@@ -1,0 +1,24 @@
+//- /com/demo/Node.java
+package com.demo;
+
+abstract class Node implements Cloneable {
+    @Override
+    public Node clone() {
+        try {
+            return (Node) super.clone();
+        } catch (CloneNotSupportedException e) {
+            throw new RuntimeException(e);
+        }
+    }
+}
+//- /com/demo/Leaf.java
+package com.demo;
+
+class Leaf extends Node {
+    @Override
+    public Leaf cl$0one() {
+        return (Leaf) super.clone();
+    }
+}
+//= expected
+(nothing)

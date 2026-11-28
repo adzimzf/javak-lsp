@@ -1,0 +1,30 @@
+//- /com/demo/StringUtil.java
+package com.demo;
+
+final class StringUtil {
+    /**
+     * Maintains cached StringBuilders.
+     * <p>
+     * Care must be taken to release the builder once its work has been completed, with {@link #releaseBuilder}
+     * @return an empty StringBuilder
+     */
+    static StringBuilder borrowBuilder() {
+        return new StringBuilder();
+    }
+
+    static String release$0Builder(StringBuilder sb) {
+        return sb.toString();
+    }
+}
+//- /com/demo/DataUtil.java
+package com.demo;
+
+class DataUtil {
+    static String boundary() {
+        StringBuilder mime = StringUtil.borrowBuilder();
+        return StringUtil.releaseBuilder(mime);
+    }
+}
+//= expected
+/com/demo/DataUtil.java:6:27-47  return StringUtil.releaseBuilder(mime);
+/com/demo/StringUtil.java:14:19-33  static String releaseBuilder(StringBuilder sb) {

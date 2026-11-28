@@ -1,0 +1,20 @@
+//- /src/main/java/com/demo/internal/SharedConstants.java
+package com.demo.internal;
+
+public final class SharedConstants {
+    public static final int DefaultBufferSize = 8192;
+}
+//- /src/main/java/com/demo/DataUtil.java
+$0package com.demo;
+
+import com.demo.internal.SharedConstants;
+
+import static com.demo.internal.SharedConstants.DefaultBufferSize;
+
+class DataUtil {
+    int size() {
+        return DefaultBufferSize + childNodeMissing();
+    }
+}
+//= expected
+/src/main/java/com/demo/DataUtil.java:9:36-52  error [67108964] The method childNodeMissing() is undefined for the type DataUtil

@@ -1,0 +1,33 @@
+//- /com/demo/NodeFilter.java
+package com.demo;
+
+public interface Node$0Filter {
+    boolean head(Object node);
+}
+//- /com/demo/Element.java
+package com.demo;
+
+class Element {
+    boolean find() {
+        NodeFilter filter = new NodeFilter() {
+            @Override
+            public boolean head(Object node) {
+                return true;
+            }
+        };
+        return filter.head(this);
+    }
+}
+//- /com/demo/Named.java
+package com.demo;
+
+class Named implements NodeFilter {
+    @Override
+    public boolean head(Object node) {
+        return false;
+    }
+}
+//= expected
+item interface NodeFilter com.demo  /com/demo/NodeFilter.java:3:18-28  public interface NodeFilter {
+subtype class Named com.demo  /com/demo/Named.java:3:7-12  class Named implements NodeFilter {
+subtype class new NodeFilter() {...} com.demo  /com/demo/Element.java:5:33-43  NodeFilter filter = new NodeFilter() {

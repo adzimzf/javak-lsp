@@ -1,0 +1,13 @@
+//- /com/demo/DataUtil.java
+package com.demo;
+
+public final class DataUtil {
+    private static final char[] mimeBoundaryChars = "-_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".toCharArray();$0
+}
+//= expected
+package com.demo;
+
+public final class DataUtil {
+	private static final char[] mimeBoundaryChars = "-_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+			.toCharArray();
+}

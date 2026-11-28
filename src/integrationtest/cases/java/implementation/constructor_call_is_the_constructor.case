@@ -1,0 +1,28 @@
+//- /com/demo/SerializationException.java
+package com.demo;
+
+public final class SerializationException extends RuntimeException {
+    public SerializationException() {
+    }
+
+    public SerializationException(Throwable cause) {
+        super(cause);
+    }
+}
+//- /com/demo/Node.java
+package com.demo;
+
+class Node {
+    void write() {
+        try {
+            run();
+        } catch (Exception exception) {
+            throw new Serialization$0Exception(exception);
+        }
+    }
+
+    void run() throws Exception {
+    }
+}
+//= expected
+/com/demo/SerializationException.java:7:12-34  public SerializationException(Throwable cause) {

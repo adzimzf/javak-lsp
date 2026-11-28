@@ -1,0 +1,15 @@
+//- /com/demo/Node.java
+package com.demo;
+
+abstract class Node implements Cloneable {
+    Node parentNode; // Nodes don't always have parents
+
+    Node root() {
+        Node node = this;
+        while (node.parent$0Node != null)
+            node = node.parentNode;
+        return node;
+    }
+}
+//= expected
+Node parentNode

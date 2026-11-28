@@ -1,0 +1,19 @@
+//- /com/demo/Document.java
+package com.demo;
+
+class Document {
+    static class Output$0Settings implements Cloneable {
+        @Override
+        public OutputSettings clone() {
+            try {
+                return (OutputSettings) super.clone();
+            } catch (CloneNotSupportedException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+}
+//= expected
+item class Document$OutputSettings com.demo  /com/demo/Document.java:4:18-32  static class OutputSettings implements Cloneable {
+supertype class Object java.lang  <library>/java.base/java/lang/Object.java
+supertype interface Cloneable java.lang  <library>/java.base/java/lang/Cloneable.java
