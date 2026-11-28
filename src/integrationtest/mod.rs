@@ -33,8 +33,11 @@
 //! - `INTEGRATION=1 cargo test itest::cases::kotlin::hover` runs one
 //!   directory.
 //!
-//! Sources declare every type they use: a case must not depend on which JDK
-//! or Kotlin stdlib the machine has.
+//! A case must not depend on which JDK or Kotlin stdlib the machine has.
+//! The JDK is the harness's own (`jdk/<major>`): the real sources of the
+//! files `jdk/files.txt` lists, cut from the JDK build jdtls was recorded
+//! with, one per version; a fixture picks one with `//- jdk: 17` and is
+//! otherwise read against JDK 25. Everything else a case uses it declares.
 
 mod cases;
 mod compat;
