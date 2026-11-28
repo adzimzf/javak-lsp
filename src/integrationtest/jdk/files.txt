@@ -65,3 +65,12 @@ java.base/java/io/InputStreamReader.java
 java.base/java/io/InputStream.java
 java.base/java/io/Reader.java
 java.base/java/util/SequencedCollection.java
+java.base/java/lang/Thread.java
+java.base/java/lang/InterruptedException.java
+java.base/java/lang/NumberFormatException.java
+java.base/java/lang/IllegalArgumentException.java
+java.base/java/lang/Enum.java
+java.base/java/lang/Record.java
+java.base/java/io/Serializable.java
+java.base/java/io/FileInputStream.java
+java.base/java/io/Closeable.java
