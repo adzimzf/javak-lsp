@@ -10,9 +10,11 @@ public class Foo {
     }
 }
 //= expected
-add(String arg0) · boolean  method
-  inserts add(${1:arg0}) over ""
-  detail List.add(String arg0) : boolean
-add(int arg0, String arg1) · void  method
-  inserts add(${1:arg0}, ${2:arg1}); over ""
-  detail List.add(int arg0, String arg1) : void
+add(String e) · boolean  method
+  inserts add(${1:e}) over ""
+  detail List.add(String e) : boolean
+  doc Appends the specified element to the end of this list (optional operation).
+add(int index, String element) · void  method
+  inserts add(${1:index}, ${2:element}); over ""
+  detail List.add(int index, String element) : void
+  doc Inserts the specified element at the specified position in this list (optional operation). Shifts the element currently at that position (if any) and any subsequent elements to the right (adds one to their indices).

@@ -26,9 +26,11 @@ public class Foo {
 DAYS · int  constant
   inserts DAYS over ""
   detail Units.DAYS : int
+  doc Value: 1
 HOURS · int  constant
   inserts HOURS over ""
   detail Units.HOURS : int
+  doc Value: 2
 valueOf(String name) · int  method
   inserts valueOf(${1:name}) over ""
   detail Units.valueOf(String name) : int

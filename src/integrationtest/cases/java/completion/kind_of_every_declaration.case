@@ -33,6 +33,7 @@ width · int  variable
 LIMIT · int  constant
   inserts LIMIT over ""
   detail Shapes<T>.LIMIT : int
+  doc Value: 3
 count · int  field
   inserts count over ""
   detail Shapes<T>.count : int
@@ -62,3 +63,4 @@ Visitor · com.demo.Shapes  interface
   detail com.demo.Shapes.Visitor
 class  snippet
   inserts class ${1:InnerShapes} {\n\n\t${0}\n} over ""
+  doc class InnerShapes {

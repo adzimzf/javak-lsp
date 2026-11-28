@@ -18,3 +18,4 @@ public class Arr {
 length · int  field
   inserts length over "leng"
   detail String[].length : int
+  doc Returns the length of this string. The length is equal to the number of [Unicode

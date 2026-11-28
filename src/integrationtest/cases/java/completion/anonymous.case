@@ -16,3 +16,4 @@ public class Test {
 Arrays · java.util  class
   inserts Arrays over "A"
   detail java.util.Arrays
+  doc This class contains various methods for manipulating arrays (such as sorting and searching). This class also contains a static factory that allows arrays to be viewed as lists.

@@ -16,3 +16,4 @@ public class Foo {
 Deprecated · java.lang  interface
   inserts Deprecated over "Deprec"
   detail java.lang.Deprecated
+  doc A program element annotated `@Deprecated` is one that programmers are discouraged from using. An element may be deprecated for any of several reasons, for example, its usage is likely to lead to errors; it may be changed incompatibly or removed in a future version; it has been superseded by a newer, usually preferable alternative; or it is obsolete.

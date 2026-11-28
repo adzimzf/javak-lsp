@@ -8,3 +8,4 @@ public class Test {
 var · Creates a new variable  snippet
   inserts String ${1:a2} = a;${0} over "a.var"
   detail Creates a new variable
+  doc String a2 = a;

@@ -15,3 +15,4 @@ public class Foo {
 concat(String str) · String  method
   inserts  over ""
   detail String.concat(String str) : String
+  doc Concatenates the specified string to the end of this string.

@@ -17,3 +17,4 @@ public class Test {
 pathSeparatorChar · char  constant
   inserts pathSeparatorChar over "pathSeparatorC"
   detail Paths.pathSeparatorChar : char
+  doc Value: ':'

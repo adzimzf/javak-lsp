@@ -8,3 +8,4 @@ public class Test {
 soutm · print current method to standard out  snippet
   inserts System.out.println("Test.testMethod()"); over "soutm"
   detail print current method to standard out
+  doc System.out.println("Test.testMethod()");

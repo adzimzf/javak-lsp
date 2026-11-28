@@ -11,12 +11,15 @@ public class Test {
 List · java.awt  class
   inserts List over "List"
   detail java.awt.List
+  doc The `List` component presents the user with a scrolling list of text items. The list can be set up so that the user can choose either one item or multiple items.
   adds import java.awt.List;
 List · java.util  interface
   inserts List over "List"
   detail java.util.List
+  doc An ordered collection, where the user has precise control over where in the list each element is inserted. The user can access elements by their integer index (position in the list), and search for elements in the list.
   adds import java.util.List;
 List · com.sun.tools.javac.util  class
   inserts List over "List"
   detail com.sun.tools.javac.util.List
+  doc A class for generic linked lists. Links are supposed to be immutable, the only exception being the incremental construction of lists via ListBuffers. List is the main container class in GJC. Most data structures and algorithms in GJC use lists rather than arrays.
   adds import com.sun.tools.javac.util.List;

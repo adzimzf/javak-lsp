@@ -8,3 +8,4 @@ public class Foo {
 sysout · print to standard out  snippet
   inserts System.out.println(${0}); over "sysout"
   detail print to standard out
+  doc System.out.println();

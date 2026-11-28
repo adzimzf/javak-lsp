@@ -9,45 +9,60 @@ public class Test {
 String()  constructor
   inserts String() over "S"
   detail java.lang.String.String()
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(String original)  constructor
   inserts String(${1:original}) over "S"
   detail java.lang.String.String(String original)
+  doc Initializes a newly created `String` object so that it represents the same sequence of characters as the argument; in other words, the newly created string is a copy of the argument string. Unless an explicit copy of `original` is needed, use of this constructor is unnecessary since Strings are immutable.
 String(StringBuffer buffer)  constructor
   inserts String(${1:buffer}) over "S"
   detail java.lang.String.String(StringBuffer buffer)
+  doc Allocates a new string that contains the sequence of characters currently contained in the string buffer argument. The contents of the string buffer are copied; subsequent modification of the string buffer does not affect the newly created string.
 String(StringBuilder builder)  constructor
   inserts String(${1:builder}) over "S"
   detail java.lang.String.String(StringBuilder builder)
+  doc Allocates a new string that contains the sequence of characters currently contained in the string builder argument. The contents of the string builder are copied; subsequent modification of the string builder does not affect the newly created string.
 String(byte[] ascii, int hibyte)  constructor  deprecated
   inserts String(${1:ascii}, ${2:hibyte}) over "S"
   detail java.lang.String.String(byte[] ascii, int hibyte)
+  doc **Deprecated.** *This method does not properly convert bytes into
 String(byte[] ascii, int hibyte, int offset, int count)  constructor  deprecated
   inserts String(${1:ascii}, ${2:hibyte}, ${3:offset}, ${4:count}) over "S"
   detail java.lang.String.String(byte[] ascii, int hibyte, int offset, int count)
+  doc **Deprecated.** *This method does not properly convert bytes into characters.
 String(byte[] bytes)  constructor
   inserts String(${1:bytes}) over "S"
   detail java.lang.String.String(byte[] bytes)
+  doc Constructs a new `String` by decoding the specified array of bytes using the [default charset]. The length of the new `String` is a function of the charset, and hence may not be equal to the length of the byte array.
 String(byte[] bytes, Charset charset)  constructor
   inserts String(${1:bytes}, ${2:charset}) over "S"
   detail java.lang.String.String(byte[] bytes, Charset charset)
+  doc Constructs a new `String` by decoding the specified array of bytes using the specified [charset]. The length of the new `String` is a function of the charset, and hence may not be equal to the length of the byte array.
 String(byte[] bytes, String charsetName)  constructor
   inserts String(${1:bytes}, ${2:charsetName}) over "S"
   detail java.lang.String.String(byte[] bytes, String charsetName)
+  doc Constructs a new `String` by decoding the specified array of bytes using the specified [charset]. The length of the new `String` is a function of the charset, and hence may not be equal to the length of the byte array.
 String(byte[] bytes, int offset, int length)  constructor
   inserts String(${1:bytes}, ${2:offset}, ${3:length}) over "S"
   detail java.lang.String.String(byte[] bytes, int offset, int length)
+  doc Constructs a new `String` by decoding the specified subarray of bytes using the [default charset]. The length of the new `String` is a function of the charset, and hence may not be equal to the length of the subarray.
 String(byte[] bytes, int offset, int length, Charset charset)  constructor
   inserts String(${1:bytes}, ${2:offset}, ${3:length}, ${4:charset}) over "S"
   detail java.lang.String.String(byte[] bytes, int offset, int length, Charset charset)
+  doc Constructs a new `String` by decoding the specified subarray of bytes using the specified [charset]. The length of the new `String` is a function of the charset, and hence may not be equal to the length of the subarray.
 String(byte[] bytes, int offset, int length, String charsetName)  constructor
   inserts String(${1:bytes}, ${2:offset}, ${3:length}, ${4:charsetName}) over "S"
   detail java.lang.String.String(byte[] bytes, int offset, int length, String charsetName)
+  doc Constructs a new `String` by decoding the specified subarray of bytes using the specified charset. The length of the new `String` is a function of the charset, and hence may not be equal to the length of the subarray.
 String(char[] value)  constructor
   inserts String(${1:value}) over "S"
   detail java.lang.String.String(char[] value)
+  doc Allocates a new `String` so that it represents the sequence of characters currently contained in the character array argument. The contents of the character array are copied; subsequent modification of the character array does not affect the newly created string.
 String(char[] value, int offset, int count)  constructor
   inserts String(${1:value}, ${2:offset}, ${3:count}) over "S"
   detail java.lang.String.String(char[] value, int offset, int count)
+  doc Allocates a new `String` that contains characters from a subarray of the character array argument. The `offset` argument is the index of the first character of the subarray and the `count` argument specifies the length of the subarray. The contents of the subarray are copied; subsequent modification of the character array does not affect the newly created string.
 String(int[] codePoints, int offset, int count)  constructor
   inserts String(${1:codePoints}, ${2:offset}, ${3:count}) over "S"
   detail java.lang.String.String(int[] codePoints, int offset, int count)
+  doc Allocates a new `String` that contains characters from a subarray of the [Unicode code point] array argument. The `offset` argument is the index of the first code point of the subarray and the `count` argument specifies the length of the subarray. The contents of the subarray are converted to `char`s; subsequent modification of the `int` array does not affect the newly created string.

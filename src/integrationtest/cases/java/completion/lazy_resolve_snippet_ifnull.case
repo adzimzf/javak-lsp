@@ -8,3 +8,4 @@ public class Test {
 ifnull · if statement checking for null  snippet
   inserts if (${1:obj} == null) {\n\t$TM_SELECTED_TEXT${0}\n} over "ifnull"
   detail if statement checking for null
+  doc if (obj == null) {

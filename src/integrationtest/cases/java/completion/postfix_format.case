@@ -8,9 +8,12 @@ public class Test {
 format(Locale l, String format, Object... args) · String  method
   inserts format(${1:l}, ${2:format}, ${3:args}) over "format"
   detail String.format(Locale l, String format, Object... args) : String
+  doc Returns a formatted string using the specified locale, format string, and arguments.
 format(String format, Object... args) · String  method
   inserts format(${1:format}, ${2:args}) over "format"
   detail String.format(String format, Object... args) : String
+  doc Returns a formatted string using the specified format string and arguments.
 format · Sends the affected object to the String.format(..) method  snippet
   inserts String.format(a, ${0}); over "a.format"
   detail Sends the affected object to the String.format(..) method
+  doc String.format(a, );

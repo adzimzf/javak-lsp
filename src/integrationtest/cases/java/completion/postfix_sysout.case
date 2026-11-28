@@ -8,3 +8,4 @@ public class Test {
 sysout · Sends the affected object to a System.out.println(..) call  snippet
   inserts System.out.println(a);${0} over "a.sysout"
   detail Sends the affected object to a System.out.println(..) call
+  doc System.out.println(a);

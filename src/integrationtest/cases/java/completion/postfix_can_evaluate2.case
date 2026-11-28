@@ -13,3 +13,4 @@ public class Test {
 isEmpty() · boolean  method
   inserts isEmpty() over ""
   detail List.isEmpty() : boolean
+  doc Returns `true` if this list contains no elements.

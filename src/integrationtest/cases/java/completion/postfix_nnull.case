@@ -8,3 +8,4 @@ public class Test {
 nnull · Creates an if statement and checks if the expression does not resolve to null  snippet
   inserts if (a != null) {\n\t${0}\n} over "a.nnull"
   detail Creates an if statement and checks if the expression does not resolve to null
+  doc if (a != null) {

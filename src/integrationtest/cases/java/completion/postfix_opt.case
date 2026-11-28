@@ -8,3 +8,4 @@ public class Test {
 opt · Creates an Optional.ofNullable(..) call  snippet
   inserts Optional.ofNullable(identifier) over "identifier.opt"
   detail Creates an Optional.ofNullable(..) call
+  doc Optional.ofNullable(identifier)

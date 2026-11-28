@@ -14,7 +14,7 @@ public class Links {
     }
 }
 //= expected
-Add Javadoc comment  (refactor)
+Add Javadoc comment  (quickassist)
 Change modifiers to final where possible  (source.generate.finalModifiers)
 Generate toString()  (source.generate.toString)
 Inline Method  (refactor.inline)

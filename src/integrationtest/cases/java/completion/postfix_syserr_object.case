@@ -9,3 +9,4 @@ public class Test {
 syserr · Sends the affected object to a System.err.println(..) call  snippet
   inserts System.err.println(foo);${0} over "foo.syserr"
   detail Sends the affected object to a System.err.println(..) call
+  doc System.err.println(foo);

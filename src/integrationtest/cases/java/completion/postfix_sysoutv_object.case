@@ -9,3 +9,4 @@ public class Test {
 sysoutv · Sends the affected object to a System.out.println(..) call  snippet
   inserts System.out.println("foo = " + foo);${0} over "foo.sysoutv"
   detail Sends the affected object to a System.out.println(..) call
+  doc System.out.println("foo = " + foo);

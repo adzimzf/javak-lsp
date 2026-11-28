@@ -8,3 +8,4 @@ public class Foo {
 Object()  constructor
   inserts Object() over "O"
   detail java.lang.Object.Object()
+  doc Constructs a new object.

@@ -12,45 +12,60 @@ String()  constructor
 String()  constructor
   inserts String() over "String"
   detail java.lang.String.String()
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(String original)  constructor
   inserts String(${1:original}) over "String"
   detail java.lang.String.String(String original)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(StringBuffer buffer)  constructor
   inserts String(${1:buffer}) over "String"
   detail java.lang.String.String(StringBuffer buffer)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(StringBuilder builder)  constructor
   inserts String(${1:builder}) over "String"
   detail java.lang.String.String(StringBuilder builder)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] ascii, int hibyte)  constructor  deprecated
   inserts String(${1:ascii}, ${2:hibyte}) over "String"
   detail java.lang.String.String(byte[] ascii, int hibyte)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] ascii, int hibyte, int offset, int count)  constructor  deprecated
   inserts String(${1:ascii}, ${2:hibyte}, ${3:offset}, ${4:count}) over "String"
   detail java.lang.String.String(byte[] ascii, int hibyte, int offset, int count)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] bytes)  constructor
   inserts String(${1:bytes}) over "String"
   detail java.lang.String.String(byte[] bytes)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] bytes, Charset charset)  constructor
   inserts String(${1:bytes}, ${2:charset}) over "String"
   detail java.lang.String.String(byte[] bytes, Charset charset)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] bytes, String charsetName)  constructor
   inserts String(${1:bytes}, ${2:charsetName}) over "String"
   detail java.lang.String.String(byte[] bytes, String charsetName)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] bytes, int offset, int length)  constructor
   inserts String(${1:bytes}, ${2:offset}, ${3:length}) over "String"
   detail java.lang.String.String(byte[] bytes, int offset, int length)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] bytes, int offset, int length, Charset charset)  constructor
   inserts String(${1:bytes}, ${2:offset}, ${3:length}, ${4:charset}) over "String"
   detail java.lang.String.String(byte[] bytes, int offset, int length, Charset charset)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(byte[] bytes, int offset, int length, String charsetName)  constructor
   inserts String(${1:bytes}, ${2:offset}, ${3:length}, ${4:charsetName}) over "String"
   detail java.lang.String.String(byte[] bytes, int offset, int length, String charsetName)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(char[] value)  constructor
   inserts String(${1:value}) over "String"
   detail java.lang.String.String(char[] value)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(char[] value, int offset, int count)  constructor
   inserts String(${1:value}, ${2:offset}, ${3:count}) over "String"
   detail java.lang.String.String(char[] value, int offset, int count)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.
 String(int[] codePoints, int offset, int count)  constructor
   inserts String(${1:codePoints}, ${2:offset}, ${3:count}) over "String"
   detail java.lang.String.String(int[] codePoints, int offset, int count)
+  doc Initializes a newly created `String` object so that it represents an empty character sequence. Note that use of this constructor is unnecessary since Strings are immutable.

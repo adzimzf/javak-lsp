@@ -9,4 +9,5 @@ public class Foo {
 	}
 }
 //= expected
-(nothing)
+5:13  ...values:␣
+7:13  ...values:␣

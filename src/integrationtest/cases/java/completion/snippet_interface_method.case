@@ -7,3 +7,4 @@ method$0
 method · method  snippet
   inserts ${1|public,private|} ${2:void} ${3:name}(${4}); over "method"
   detail method
+  doc public void name();
