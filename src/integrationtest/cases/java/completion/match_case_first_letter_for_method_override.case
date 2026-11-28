@@ -1,5 +1,5 @@
-//- /Test.java
-package org.sample
+//- /org/sample/Test.java
+package org.sample;
 public class Test {
 	public void testMethod(int a, int b){}
 	public void testMethod(int b){}
@@ -14,9 +14,9 @@ testMethod(int a, int b) · void  method
 testMethod(int b) · void  method
   inserts @Override\npublic void testMethod(int b) {\n    ${0:super.testMethod(b);}\n} over "t"
   detail Override method in 'Test'
-Test  class
+Test · org.sample  class
   inserts Test over "t"
-  detail Test
-TestOverride  class
+  detail org.sample.Test
+TestOverride · org.sample  class
   inserts TestOverride over "t"
-  detail TestOverride
+  detail org.sample.TestOverride

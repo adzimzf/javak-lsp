@@ -1,11 +1,11 @@
-//- /src/main/java/org/example/Zero.java
+//- /org/example/Zero.java
 package org.example;
 
 public class Zero {
     public void f$0oo() {
     }
 }
-//- /src/main/java/org/example/One.java
+//- /org/example/One.java
 package org.example;
 
 public class One extends Zero {
@@ -13,17 +13,17 @@ public class One extends Zero {
     public void foo() {
     }
 }
-//- /src/main/java/org/example/Two.java
+//- /org/example/Two.java
 package org.example;
 
 public class Two extends Zero {
 }
-//- /src/main/java/org/example/Three.java
+//- /org/example/Three.java
 package org.example;
 
 public class Three extends One {
 }
-//- /src/main/java/org/example/Four.java
+//- /org/example/Four.java
 package org.example;
 
 public class Four extends One {
@@ -32,12 +32,12 @@ public class Four extends One {
         super.foo();
     }
 }
-//- /src/main/java/org/example/Five.java
+//- /org/example/Five.java
 package org.example;
 
 public class Five extends Two {
 }
-//- /src/main/java/org/example/Six.java
+//- /org/example/Six.java
 package org.example;
 
 public class Six extends Two {
@@ -47,6 +47,6 @@ public class Six extends Two {
     }
 }
 //= expected
-item class Zero main.java.org.example  /src/main/java/org/example/Zero.java:4:17-20  public void foo() {
-subtype class One main.java.org.example  /src/main/java/org/example/One.java:5:17-20  public void foo() {
-subtype symbol Two main.java.org.example  /src/main/java/org/example/Two.java:3:14-17  public class Two extends Zero {
+item class Zero org.example  /org/example/Zero.java:4:17-20  public void foo() {
+subtype class One org.example  /org/example/One.java:5:17-20  public void foo() {
+subtype symbol Two org.example  /org/example/Two.java:3:14-17  public class Two extends Zero {

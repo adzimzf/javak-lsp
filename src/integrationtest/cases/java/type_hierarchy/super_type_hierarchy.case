@@ -1,4 +1,4 @@
-//- /src/main/java/org/sample/CallHierarchy.java
+//- /org/sample/CallHierarchy.java
 package org.sample;
 
 import org.apache.commons.lang3.builder.Builder;
@@ -22,7 +22,7 @@ public class CallHierarchy {
   }
 
 }
-//- /src/main/java/java/Foo.java (not open)
+//- /java/Foo.java (not open)
 package java;
 
 import org.apache.commons.lang3.StringUtils;
@@ -40,7 +40,7 @@ public class Foo {
 
 	}
 }
-//- /src/main/java/java/Foo3.java (not open)
+//- /java/Foo3.java (not open)
 package java;
 
 import java.util.HashSet;
@@ -62,7 +62,7 @@ public class Foo3 {
 		System.out.println(util);
 	}
 }
-//- /src/main/java/java/Foo2.java (not open)
+//- /java/Foo2.java (not open)
 package java;
 
 import java.io.IOException;
@@ -120,7 +120,7 @@ public class Foo2 {
     }
 
 }
-//- /src/main/java/org/sample/CallHierarchyOther.java (not open)
+//- /org/sample/CallHierarchyOther.java (not open)
 package org.sample;
 
 public class CallHierarchyOther {
@@ -137,7 +137,7 @@ public class CallHierarchyOther {
   }
   
 }
-//- /src/main/java/org/sample/Foo4.java (not open)
+//- /org/sample/Foo4.java (not open)
 package org.sample;
 
 /**
@@ -170,7 +170,7 @@ class Foo4 {
 		}
 	}
 }
-//- /src/main/java/org/sample/Bar.java (not open)
+//- /org/sample/Bar.java (not open)
 package org.sample;
 
 /**
@@ -200,7 +200,7 @@ public class Bar {
 		Bar, Zoo
 	}
 }
-//- /src/main/java/org/sample/TestBreakContinue.java (not open)
+//- /org/sample/TestBreakContinue.java (not open)
 package org.sample;
 
 public class TestBreakContinue {
@@ -227,7 +227,7 @@ public class TestBreakContinue {
 		}
 	}
 }
-//- /src/main/java/org/sample/TestJavadoc.java (not open)
+//- /org/sample/TestJavadoc.java (not open)
 package org.sample;
 import org.apache.commons.lang3.text.WordUtils;
 public class TestJavadoc {
@@ -250,5 +250,5 @@ public class TestJavadoc {
 	}
 }
 //= expected
-item class CallHierarchy$FooBuilder main.java.org.sample  /src/main/java/org/sample/CallHierarchy.java:8:23-33  public static class FooBuilder implements Builder<Object> {
+item class CallHierarchy$FooBuilder org.sample  /org/sample/CallHierarchy.java:8:23-33  public static class FooBuilder implements Builder<Object> {
 supertype class Object java.lang  <library>/java.base/java/lang/Object.java
