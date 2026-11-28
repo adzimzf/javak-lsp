@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    int size() {
+        return 0;
+    }
+}
+
+class Main extends Base {
+    String size() {
+        return "";
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:10:5-11  error [67109268] The return type is incompatible with Base.size()

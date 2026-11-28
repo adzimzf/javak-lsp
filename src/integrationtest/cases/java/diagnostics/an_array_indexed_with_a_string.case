@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int first(int[] values) {
+        return values["0"];
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:23-26  error [16777233] Type mismatch: cannot convert from String to int

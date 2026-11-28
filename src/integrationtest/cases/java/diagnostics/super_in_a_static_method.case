@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static String text() {
+        return super.toString();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:16-21  error [536871112] Cannot use super in a static context

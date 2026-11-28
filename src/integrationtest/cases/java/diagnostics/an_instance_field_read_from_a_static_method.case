@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int count;
+
+    static int read() {
+        return count;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:7:16-21  error [33554506] Cannot make a static reference to the non-static field count

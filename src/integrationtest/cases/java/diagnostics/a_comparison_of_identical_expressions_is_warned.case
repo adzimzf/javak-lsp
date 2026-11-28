@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    boolean same(int n) {
+        return n == n;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:16-22  warning [536871123] Comparing identical expressions

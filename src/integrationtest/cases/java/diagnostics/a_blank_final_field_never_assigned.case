@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    private final int size;
+
+    int size() {
+        return size;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:4:23-27  error [33554513] The blank final field size may not have been initialized

@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void check(int n) {
+        if (n) {
+            System.out.println(n);
+        }
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:13-14  error [16777233] Type mismatch: cannot convert from int to boolean

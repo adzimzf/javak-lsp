@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    String name(int n) {
+        switch (n) {
+            case 1:
+                return "one";
+            case 1:
+                return "uno";
+            default:
+                return "many";
+        }
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:8:18-19  error [33554602] Duplicate case

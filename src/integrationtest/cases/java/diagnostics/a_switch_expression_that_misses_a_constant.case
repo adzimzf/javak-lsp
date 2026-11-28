@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Colour { RED, GREEN, BLUE }
+
+class Main {
+    String name(Colour colour) {
+        return switch (colour) {
+            case RED -> "red";
+            case GREEN -> "green";
+        };
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:7:24-30  error [1073743533] A Switch expression should cover all possible values

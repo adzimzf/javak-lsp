@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.ArrayList;
+import java.util.List;
+
+class Main {
+    List<String> names() {
+        List raw = new ArrayList();
+        return raw;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:8:9-13  warning [16777788] List is a raw type. References to generic type List<E> should be parameterized
+/src/main/java/com/demo/Main.java:8:24-33  warning [16777788] ArrayList is a raw type. References to generic type ArrayList<E> should be parameterized
+/src/main/java/com/demo/Main.java:9:16-19  warning [16777748] Type safety: The expression of type List needs unchecked conversion to conform to List<String>

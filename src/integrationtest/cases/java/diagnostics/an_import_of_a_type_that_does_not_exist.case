@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.Missing;
+
+class Main {
+}
+//= expected
+/src/main/java/com/demo/Main.java:3:8-25  error [268435846] The import java.util.Missing cannot be resolved

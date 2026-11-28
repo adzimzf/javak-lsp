@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int read(boolean flag) {
+        int n;
+        if (flag) {
+            n = 1;
+        }
+        return n;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:16-17  error [536870963] The local variable n may not have been initialized

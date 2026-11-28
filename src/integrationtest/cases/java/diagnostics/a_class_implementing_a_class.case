@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Shape {
+}
+
+class Main implements Shape {
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:23-28  error [16777531] The type Shape cannot be a superinterface of Main; a superinterface must be an interface

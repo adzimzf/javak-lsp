@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int length() {
+        String text = null;
+        return text.length();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:16-20  warning [536871363] Null pointer access: The variable text can only be null at this location

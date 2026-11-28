@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int x) {
+    void reset() {
+        x = 0;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:9-10  error [33554512] The final field Main.x cannot be assigned

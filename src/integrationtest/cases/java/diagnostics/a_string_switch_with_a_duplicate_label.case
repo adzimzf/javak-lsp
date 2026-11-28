@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int code(String s) {
+        switch (s) {
+            case "a":
+                return 1;
+            case "a":
+                return 2;
+        }
+        return 0;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:8:18-21  error [33554602] Duplicate case

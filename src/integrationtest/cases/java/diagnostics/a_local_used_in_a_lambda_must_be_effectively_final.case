@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Runnable count() {
+        int n = 0;
+        n++;
+        return () -> System.out.println(n);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:9-10  error [536871586] Local variable n is required to be final or effectively final based on its usage
+/src/main/java/com/demo/Main.java:7:41-42  error [536871575] Local variable n defined in an enclosing scope must be final or effectively final

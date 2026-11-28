@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    String text(int n) {
+        return n.toString();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:16-28  error [67108978] Cannot invoke toString() on the primitive type int

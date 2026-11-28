@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Object make() {
+        Object o = () -> 1;
+        return o;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:20-27  error [553648781] The target type of this expression must be a functional interface

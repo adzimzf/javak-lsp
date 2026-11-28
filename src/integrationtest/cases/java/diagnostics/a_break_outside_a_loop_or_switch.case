@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void stop() {
+        break;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:9-15  error [536871084] break cannot be used outside of a loop or a switch

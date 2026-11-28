@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box {
+    private int size;
+}
+
+class Main {
+    int read(Box box) {
+        return box.size;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:4:17-21  warning [570425421] The value of the field Box.size is not used
+/src/main/java/com/demo/Main.java:9:20-24  error [33554503] The field Box.size is not visible

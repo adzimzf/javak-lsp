@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        int unused = 1;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:13-19  warning [536870973] The value of the local variable unused is not used

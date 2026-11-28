@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.io.IOException;
+
+class Main {
+    void open() {
+        throw new IOException("closed");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:7:9-41  error [16777384] Unhandled exception type IOException

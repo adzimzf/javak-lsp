@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    private void helper() {
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:4:18-26  warning [603979894] The method helper() from the type Main is never used locally

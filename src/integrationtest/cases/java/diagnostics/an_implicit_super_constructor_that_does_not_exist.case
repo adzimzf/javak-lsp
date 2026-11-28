@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    Base(int size) {
+    }
+}
+
+class Main extends Base {
+    Main() {
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:5-11  error [134217871] Implicit super constructor Base() is undefined. Must explicitly invoke another constructor

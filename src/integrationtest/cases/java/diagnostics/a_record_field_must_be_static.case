@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int x) {
+    int y;
+}
+//= expected
+/src/main/java/com/demo/Main.java:4:9-10  error [16778949] Instance fields may not be declared in a record class

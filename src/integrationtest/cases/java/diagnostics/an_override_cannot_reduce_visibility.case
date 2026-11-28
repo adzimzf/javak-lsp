@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    public void run() {
+    }
+}
+
+class Main extends Base {
+    void run() {
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:10-15  error [67109273] Cannot reduce the visibility of the inherited method from Base

@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+sealed class Shape permits Circle {
+}
+
+final class Circle extends Shape {
+}
+
+final class Main extends Shape {
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:26-31  error [16779068] The class Main cannot extend the class Shape as it is not a permitted subtype of Shape

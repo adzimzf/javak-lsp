@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void take(Integer n, Object o) {
+    }
+
+    void take(Object o, Integer n) {
+    }
+
+    void use() {
+        take(1, 2);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:11:9-13  error [67108966] The method take(Integer, Object) is ambiguous for the type Main

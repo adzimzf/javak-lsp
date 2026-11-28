@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    private final int size = 1;
+
+    void grow() {
+        size = 2;
+    }
+
+    int size() {
+        return size;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:7:9-13  error [33554512] The final field Main.size cannot be assigned

@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int twice() {
+        final int n = 1;
+        n = 2;
+        return n;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:9-10  error [536870970] The final local variable n cannot be assigned. It must be blank and not using a compound assignment

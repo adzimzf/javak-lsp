@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Integer cast(String text) {
+        return (Integer) text;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:16-30  error [16777372] Cannot cast from String to Integer

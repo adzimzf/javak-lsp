@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    private static class Helper {
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:4:26-32  warning [553648135] The type Main.Helper is never used locally
