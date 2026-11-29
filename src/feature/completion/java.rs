@@ -852,7 +852,10 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
             }
         }
     } else {
-        for file in &snapshot.files {
+        // The libraries' types come from their index below, in its order,
+        // whichever of their files happen to be read already.
+        let libraries_indexed = snapshot.libraries().is_some();
+        for file in snapshot.files.iter().filter(|file| !(file.library && libraries_indexed)) {
             for (name, declaration) in types_of(file) {
                 if starts_with(name, context.prefix) {
                     add(name, Some(snapshot.qualified_type_name(file, declaration)));
@@ -860,7 +863,25 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
             }
         }
         if let Some(libraries) = snapshot.libraries() {
-            for (name, packages) in libraries.types_starting_in_packages(context.prefix) {
+            let imported = imports(context.written);
+            let own_package = snapshot.package(context.written).unwrap_or_default();
+            for (name, mut packages) in libraries.types_starting_in_packages(context.prefix) {
+                // jdtls ranks the types of a name alike but for one the file
+                // names without an import (first) and an internal one of the
+                // JDK's (`com.sun.…`, last); alike, by package.
+                let named_already = |package: &str| {
+                    package == own_package
+                        || package == "java.lang"
+                        || imported.iter().any(|import| {
+                            !import.is_static
+                                && if import.wildcard {
+                                    import.name == package
+                                } else {
+                                    import.name == format!("{package}.{name}")
+                                }
+                        })
+                };
+                packages.sort_by_cached_key(|package| (!named_already(package), is_internal_package(package), package.clone()));
                 for package in packages {
                     let qualified = if package.is_empty() { name.clone() } else { format!("{package}.{name}") };
                     add(&name, Some(qualified));
@@ -2010,4 +2031,9 @@ fn package_types(snapshot: &Snapshot, package: &str) -> Vec<String> {
     }
     names.sort();
     names
+}
+
+/// A package of the JDK's own implementation, not its API.
+fn is_internal_package(package: &str) -> bool {
+    ["sun.", "com.sun.", "jdk."].iter().any(|prefix| package.starts_with(prefix)) || package.contains(".internal")
 }

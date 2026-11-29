@@ -130,6 +130,16 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
         in_order: bool,
         postfix: bool,
     }
+    // How overloads of one name stand: jdtls ranks them alike, and they are
+    // read in the order of what their labels write (`abs(double a)` before
+    // `abs(int a)`).
+    let overload_order = |left: &Ranked, right: &Ranked| -> std::cmp::Ordering {
+        let label = |ranked: &Ranked| ranked.proposal.label_detail.clone().unwrap_or_default();
+        label(left)
+            .cmp(&label(right))
+            .then(left.parameters.cmp(&right.parameters))
+            .then(right.index.cmp(&left.index))
+    };
     let mut ranked = Vec::new();
     for (order, offer) in offers.into_iter().enumerate() {
         let mut relevance = 0;
@@ -191,15 +201,14 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 .cmp(&left.relevance)
                 .then(left.proposal.kind.cmp(&right.proposal.kind))
                 .then_with(|| jdt_name_order(&left.completion, &right.completion))
-                .then(left.parameters.cmp(&right.parameters))
-                .then(right.index.cmp(&left.index))
+                .then_with(|| overload_order(left, right))
         });
     } else {
         ranked.sort_by(|left, right| {
             let overloads = if left.in_order && right.in_order {
                 left.index.cmp(&right.index)
             } else {
-                left.parameters.cmp(&right.parameters).then(right.index.cmp(&left.index))
+                overload_order(left, right)
             };
             left.proposal
                 .sort
@@ -374,7 +383,7 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
             snippet: offered.snippet,
             replaces: offered.replaces,
             import,
-            insert: offered.insert,
+            insert: offered.insert.or(described.insert.clone()),
             ..described
         };
     }
