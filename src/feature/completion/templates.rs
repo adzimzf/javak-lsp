@@ -95,8 +95,7 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     let before = text.lines().take(context.name.start.line as usize + 1).collect::<Vec<_>>().join("\n");
     let written_kind = before
         .split(|character: char| !character.is_alphanumeric() && character != '_')
-        .filter(|word| matches!(*word, "class" | "interface" | "enum" | "record"))
-        .last();
+        .rfind(|word| matches!(*word, "class" | "interface" | "enum" | "record"));
     let in_record = match declaration {
         Some(declaration) if !unclosed => declaration.kind == "record_declaration",
         _ => written_kind == Some("record"),

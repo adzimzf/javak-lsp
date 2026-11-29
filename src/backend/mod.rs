@@ -285,15 +285,31 @@ impl Backend {
             }
             findings.extend(snapshot.inapplicable_calls(file));
             let on_source_root = self.indexer.on_source_root(uri);
+            let mut rules = if on_source_root { snapshot.rule_reports(file) } else { Vec::new() };
+            if on_source_root {
+                rules.extend(snapshot.type_reports(file));
+            }
+            let rule_errors = rules.iter().any(|report| report.level == compiler::Level::Error);
             // So far `diagnostics` holds the package mismatch alone.
             let elsewhere = compiler::Errors {
-                any: !findings.is_empty() || !diagnostics.is_empty(),
+                any: !findings.is_empty() || !diagnostics.is_empty() || rule_errors,
                 wrong_package: !diagnostics.is_empty(),
             };
             reports = compiler::reports(file, on_source_root, elsewhere);
-            if on_source_root {
-                reports.extend(snapshot.type_reports(file));
-            }
+            reports.extend(rules);
+            // An import that cannot be resolved is not also unused.
+            let unresolved: Vec<Position> = reports
+                .iter()
+                .filter(|report| report.finding.message.starts_with("The import ") && report.finding.message.ends_with(" cannot be resolved"))
+                .map(|report| report.finding.at)
+                .collect();
+            reports.retain(|report| !(report.finding.message.ends_with(" is never used") && unresolved.contains(&report.finding.at)));
+            let errors: Vec<Position> = findings
+                .iter()
+                .map(|finding| finding.at)
+                .chain(reports.iter().filter(|report| report.level == compiler::Level::Error).map(|report| report.finding.at))
+                .collect();
+            crate::feature::semantic::rules::quiet_unused_beside_errors(file, &mut reports, &errors);
             // Eclipse weighs `@SuppressWarnings` only in a file without errors.
             let has_errors = !findings.is_empty() || reports.iter().any(|report| report.level == compiler::Level::Error);
             if has_errors {

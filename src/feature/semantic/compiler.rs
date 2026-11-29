@@ -32,10 +32,121 @@ pub struct Report {
     pub unnecessary: bool,
 }
 
+/// The ids of what [`super::rules`] reports: a message's start (or, after
+/// `*`, a part it holds) and the id.
+const RULE_PROBLEMS: &[(&str, u32)] = &[
+    ("break cannot be used outside of a loop", 536_871_084),
+    ("continue cannot be used outside of a loop", 536_871_085),
+    ("*may not have been initialized", 33_554_513),
+    ("Unhandled exception type ", 16_777_384),
+    ("Cannot cast from ", 16_777_372),
+    ("*This exception is never thrown from the try statement body", 83_886_247),
+    ("*It is already handled by the catch block for ", 553_648_315),
+    ("*cannot subclass the final class ", 16_777_529),
+    ("*a superclass must be a class", 16_777_528),
+    ("*a superinterface must be an interface", 16_777_531),
+    ("The hierarchy of the type ", 16_777_543),
+    ("Cycle detected: ", 16_777_533),
+    ("*is undefined for default constructor. Must define an explicit constructor", 134_217_868),
+    ("*is undefined. Must explicitly invoke another constructor", 134_217_871),
+    ("Comparing identical expressions", 536_871_123),
+    ("Type mismatch: cannot convert from ", 16_777_233),
+    ("The constructor ", 0),
+    ("Duplicate case", 33_554_602),
+    ("Duplicate field ", 33_554_772),
+    ("*cannot be resolved or is not a field", 33_554_502),
+    ("The final local variable ", 536_870_970),
+    ("The final field ", 33_554_512),
+    ("Incorrect number of arguments for type ", 16_777_741),
+    ("The target type of this expression must be a functional interface", 553_648_781),
+    ("Lambda expression's signature does not match", 553_648_784),
+    ("Duplicate local variable ", 536_870_967),
+    ("The local variable ", 0),
+    ("The value of the local variable ", 536_870_973),
+    ("*is required to be final or effectively final based on its usage", 536_871_586),
+    ("*defined in an enclosing scope must be final or effectively final", 536_871_575),
+    ("*that is applicable here", 603_979_903),
+    ("Cannot invoke ", 67_108_978),
+    ("This method must return a result of type ", 603_979_884),
+    ("This method requires a body instead of a semicolon", 603_979_883),
+    ("Null pointer access: ", 536_871_363),
+    ("*is a raw type. References to generic type ", 16_777_788),
+    ("Type safety: The expression of type ", 16_777_748),
+    ("Instance fields may not be declared in a record class", 16_778_949),
+    ("Resource leak: ", 536_871_799),
+    ("*as it is not a permitted subtype of ", 16_779_068),
+    ("Unreachable code", 536_871_073),
+    ("*should be accessed in a static way", 603_979_893),
+    ("A Switch expression should cover all possible values", 1_073_743_533),
+    ("Bound mismatch: ", 16_777_742),
+    ("*is already defined", 16_777_539),
+    ("Cannot infer type for local variable initialized to 'null'", 16_778_720),
+    ("Cannot use 'var' on variable without initializer", 1_073_743_327),
+    ("Void methods cannot return a value", 67_108_969),
+    ("Cannot instantiate the type ", 16_777_373),
+    ("*must be an abstract class to define abstract methods", 16_777_549),
+    ("*can only be defined by an abstract class", 67_109_227),
+    ("Abstract methods do not specify a body", 603_979_889),
+    ("*is ambiguous for the type ", 67_108_966),
+    ("*cannot be resolved", 0),
+    ("The assignment to variable ", 536_871_090),
+    ("Cannot make a static reference to the non-static field ", 33_554_506),
+    ("Cannot make a static reference to the non-static method ", 603_979_977),
+    ("Incompatible conditional operand types ", 16_777_232),
+    ("The operator ", 536_871_072),
+    ("Cannot reduce the visibility of the inherited method from ", 67_109_273),
+    ("Cannot override the final method from ", 67_109_265),
+    ("*is not compatible with throws clause in ", 67_109_266),
+    ("The return type is incompatible with ", 67_109_268),
+    ("Cannot use super in a static context", 536_871_112),
+    ("The field ", 0),
+    ("The method ", 0),
+    ("The type ", 0),
+];
+
+/// The id of what [`super::rules`] reports, where the message is one.
+fn rule_problem_id(message: &str) -> Option<u32> {
+    // Messages that start alike and differ further on.
+    let specific = if message.starts_with("The constructor ") {
+        Some(if message.ends_with(" is not visible") { 134_217_859 } else { 134_217_858 })
+    } else if message.starts_with("The local variable ") {
+        Some(if message.ends_with(" may not have been initialized") { 536_870_963 } else { 536_870_973 })
+    } else if message.starts_with("The field ") && message.ends_with(" is not visible") {
+        Some(33_554_503)
+    } else if message.starts_with("The method ") && message.ends_with(" is not visible") {
+        Some(67_108_965)
+    } else if message.starts_with("The method ") && message.ends_with(" is never used locally") {
+        Some(603_979_894)
+    } else if message.starts_with("The type ") && message.ends_with(" is never used locally") {
+        Some(553_648_135)
+    } else if message.starts_with("The import ") && message.ends_with(" cannot be resolved") {
+        Some(268_435_846)
+    } else if message.ends_with(" cannot be resolved to a type") || message.ends_with(" cannot be resolved to a variable") {
+        None
+    } else if message.starts_with("The blank final field ") {
+        Some(33_554_513)
+    } else {
+        None
+    };
+    if specific.is_some() {
+        return specific;
+    }
+    RULE_PROBLEMS.iter().find_map(|(pattern, id)| {
+        let matches = match pattern.strip_prefix('*') {
+            Some(part) => message.contains(part),
+            None => message.starts_with(pattern),
+        };
+        (matches && *id != 0).then_some(*id)
+    })
+}
+
 /// The number Eclipse files a problem under (JDT's `IProblem` id), read
 /// from its message: jdtls sends it as the diagnostic's code. `None` for
 /// one it sends without (a feature above the source level).
 pub fn problem_id(message: &str) -> Option<u32> {
+    if let Some(id) = rule_problem_id(message) {
+        return Some(id);
+    }
     let has = |part: &str| message.contains(part);
     let id = if message.ends_with("only syntax errors are reported") {
         32
@@ -508,8 +619,11 @@ fn unread_fields(file: &FileView) -> Vec<Report> {
         .filter(|used| used.access == crate::parser::java::lombok::Access::Read)
         .map(|used| used.field)
         .collect();
-    let mut read: HashSet<&str> = HashSet::new();
-    let mut declared: Vec<(&Syn, String)> = Vec::new();
+    // A private field is read only in the top-level type that declares it:
+    // a name of another reads another variable, or one it cannot see.
+    let mut read: HashSet<((u32, u32), &str)> = HashSet::new();
+    let mut declared: Vec<(&Syn, String, (u32, u32))> = Vec::new();
+    let top_level_of = |ancestors: &[&Syn]| ancestors.get(1).map_or((0, 0), |top| (top.start.line, top.start.column));
     each_with_ancestors(&file.tree, &mut Vec::new(), &mut |node, ancestors| {
         if node.kind != "identifier" {
             return;
@@ -533,18 +647,18 @@ fn unread_fields(file: &FileView) -> Vec<Report> {
                     .is_some_and(|modifiers| modifiers.text.contains("SuppressWarnings"))
             });
             if let Some(owner) = owner.filter(|_| has_modifier(field, "private") && !suppressed) {
-                declared.push((node, owner));
+                declared.push((node, owner, top_level_of(ancestors)));
             }
             return;
         }
         if !only_written(node, ancestors) {
-            read.insert(node.text.as_str());
+            read.insert((top_level_of(ancestors), node.text.as_str()));
         }
     });
     declared
         .into_iter()
-        .filter(|(name, _)| !read.contains(name.text.as_str()) && !read_by_lombok.contains(&name.start))
-        .map(|(name, owner)| {
+        .filter(|(name, _, top)| !read.contains(&(*top, name.text.as_str())) && !read_by_lombok.contains(&name.start))
+        .map(|(name, owner, _)| {
             unnecessary(
                 name.start,
                 name.end,

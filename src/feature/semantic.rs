@@ -3,6 +3,8 @@
 //! names its nodes the way the Java grammar does.
 
 mod checks;
+pub mod rules;
+mod typerules;
 mod tokens;
 mod typecheck;
 
@@ -66,6 +68,10 @@ pub struct Snapshot {
     /// The names of the methods a type and every type above it declare,
     /// by the type's place, for a type whose whole hierarchy is known.
     method_names: dashmap::DashMap<(Url, u32, u32, usize), Option<MethodNames>>,
+    /// The type the diagnostics' rules know an expression to have, by the
+    /// expression's node: every rule over an expression asks of the
+    /// expressions in it again.
+    certain_types: dashmap::DashMap<usize, Option<Type>>,
 }
 
 /// Where a type is declared: the address of its file, and the child
@@ -257,6 +263,7 @@ impl Snapshot {
             named_uses: elsa::sync::FrozenMap::new(),
             searched_files: dashmap::DashMap::new(),
             method_names: dashmap::DashMap::new(),
+            certain_types: dashmap::DashMap::new(),
         }
     }
 
@@ -1475,12 +1482,17 @@ impl Snapshot {
         // A member Lombok generates sits at its annotation, outside the
         // builder class declaring it: that class is found as the one whose
         // body holds the member.
-        let generated = method.node.is_generated();
-        let holder = nested_types(&method.file.tree).into_iter().rev().filter(|_| generated).find(|declaration| {
-            declaration
-                .child("body")
-                .is_some_and(|body| body.children.iter().any(|member| std::ptr::eq(member, method.node)))
-        });
+        let holder = method
+            .node
+            .is_generated()
+            .then(|| {
+                nested_types(&method.file.tree).into_iter().rev().find(|declaration| {
+                    declaration
+                        .child("body")
+                        .is_some_and(|body| body.children.iter().any(|member| std::ptr::eq(member, method.node)))
+                })
+            })
+            .flatten();
         let declaring = std::iter::once(method.node)
             .chain(holder)
             .chain(path_to(&method.file.tree, method.node.start).into_iter().rev())
@@ -2703,8 +2715,11 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
                     }
                 }
             }
-            "expression_statement" | "if_statement" | "while_statement" | "for_statement"
-            | "return_statement" => {
+            // A pattern's variable is declared by `instanceof` or a `case`:
+            // a statement that writes neither is not walked.
+            "expression_statement" | "if_statement" | "while_statement" | "for_statement" | "return_statement"
+                if child.text.contains("instanceof") || child.text.contains("case") =>
+            {
                 for pattern in child.walk() {
                     match pattern.kind.as_str() {
                         "type_pattern" => {

@@ -30,6 +30,9 @@ const OBJECT_METHODS: &[&str] = &[
     "wait",
 ];
 
+/// [`OBJECT_METHODS`], for the other checks.
+pub(super) const OBJECT_METHOD_NAMES: &[&str] = OBJECT_METHODS;
+
 /// The methods a class can call without a receiver, by name.
 pub(super) type Methods<'a> = HashMap<String, Vec<Found<'a>>>;
 
@@ -216,7 +219,10 @@ impl Snapshot {
         }
         hierarchy.push(std::ptr::from_ref(of.node) as usize);
         let resolved = self.supertypes(of);
-        resolved.len() == written_supertypes(of.node)
+        // The JDK's sources are all there in a JDK: a type of it these
+        // sources leave out is one no method call of the workspace needs.
+        let jdk = of.file.library && crate::feature::inlay::jdk_module(&of.file.uri).is_some();
+        (resolved.len() == written_supertypes(of.node) || jdk)
             && resolved
                 .iter()
                 .all(|supertype| self.hierarchy_known(supertype, hierarchy))
