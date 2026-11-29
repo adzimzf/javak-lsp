@@ -156,6 +156,18 @@ impl Libraries {
         count
     }
 
+    /// The version of the JDK whose `lib/src.zip` is indexed, as its
+    /// `release` file names it (`25.0.5.1`).
+    pub fn jdk_version(&self) -> Option<String> {
+        let jars = self.jars.read().ok()?;
+        let sources = jars.iter().find(|jar| jar.file_name().is_some_and(|name| name == "src.zip"))?;
+        let release = std::fs::read_to_string(sources.parent()?.parent()?.join("release")).ok()?;
+        release.lines().find_map(|line| {
+            let value = line.strip_prefix("JAVA_VERSION=")?;
+            Some(value.trim().trim_matches('"').to_owned())
+        })
+    }
+
     /// The word index of `jar`: read from the cache, else built and kept
     /// there.
     fn word_index(&self, jar: &Path) -> Option<Arc<WordIndex>> {

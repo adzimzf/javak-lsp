@@ -948,7 +948,10 @@ impl Snapshot {
                         let primitive_given = is_primitive(&given.name) && given.dimensions == 0;
                         if primitive_given {
                             // A primitive goes to a primitive or, boxed, to `Object`.
-                            return is_primitive(&element.name) || matches!(element.name.as_str(), "Object" | "Number" | "Comparable" | "Serializable");
+                            // A type variable (`T... values`) takes it boxed too.
+                            return is_primitive(&element.name)
+                                || element.name.len() == 1
+                                || matches!(element.name.as_str(), "Object" | "Number" | "Comparable" | "Serializable");
                         }
                         given.dimensions == element.dimensions
                             && (given.name == element.name || accepted_at(index).contains(&element.name) || element.name.len() == 1)
@@ -3233,7 +3236,16 @@ impl Linker<'_, '_> {
 
 impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
     fn link(&self, target: &str) -> Option<String> {
-        let found = self.named(target)?;
+        let Some(found) = self.named(target) else {
+            // The JDK's javadoc names only what the JDK has, all of which a
+            // full JDK holds even where these sources leave it out.
+            let in_the_jdk = self.from.file.library
+                && crate::feature::inlay::jdk_module(&self.from.file.uri).is_some()
+                && !target.trim_start_matches('#').is_empty()
+                && !target.starts_with('<')
+                && !target.starts_with('"');
+            return in_the_jdk.then(|| self.from.file.uri.to_string());
+        };
         Some(format!("{}#{}", found.file.uri, found.name.start.line + 1))
     }
 

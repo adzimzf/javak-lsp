@@ -1172,7 +1172,20 @@ impl LanguageServer for Backend {
         // jdtls follows the signature with the javadoc; a declaration in
         // the workspace's sources says nothing of where it is.
         let mut parts = vec![signature];
-        if let Some(documentation) = hover.documentation {
+        // A JDK declaration says which JDK and module it is from.
+        let source = hover
+            .found
+            .file
+            .library
+            .then(|| crate::feature::inlay::jdk_module(&hover.found.file.uri))
+            .flatten()
+            .zip(snapshot.libraries().and_then(|libraries| libraries.jdk_version()))
+            .map(|(module, version)| format!("Source: *[Java {version} (module: {module})]({})*", hover.found.file.uri));
+        let documentation = match (hover.documentation, source) {
+            (Some(documentation), Some(source)) => Some(format!("{documentation}\n\n{source}")),
+            (documentation, source) => documentation.or(source),
+        };
+        if let Some(documentation) = documentation {
             parts.push(MarkedString::String(documentation));
         }
         Ok(Some(Hover {
