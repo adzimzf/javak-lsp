@@ -173,11 +173,11 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
     };
     let written = snapshot.type_of_declaration(member);
     let description = written.as_ref().map(|written| jdt_type(snapshot, from, written));
-    // jdtls shows the value of a text constant, not of a number.
+    // jdtls shows the value a constant is initialized with, where it is a
+    // literal.
     let documentation = (kind == ItemKind::Constant)
         .then(|| constant_value(member))
         .flatten()
-        .filter(|value| value.starts_with('"'))
         .map(|value| format!("Value: {value}"))
         .or_else(|| snapshot.javadoc_summary_of(member));
     Shown {

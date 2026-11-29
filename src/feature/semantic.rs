@@ -4511,10 +4511,29 @@ impl Snapshot {
         self.dispatching(method, is_abstract)
     }
 
-    /// The methods whose calls may run `method`, as jdtls counts them among
-    /// its references: the ones it overrides up its supertypes and the ones
-    /// overriding it down its subtypes, with the same parameter types — not
-    /// a sibling's, and none for a static or private method.
+    /// Whether a library's member can be called from `file`: a package-private
+    /// one of the JDK (`AbstractStringBuilder.append(AbstractStringBuilder)`)
+    /// only from its own package, as jdtls offers them.
+    pub fn library_member_accessible(&self, candidate: &Found<'_>, file: &FileView) -> bool {
+        if !candidate.file.library {
+            return true;
+        }
+        let modifiers = candidate.node.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let words: Vec<&str> = modifiers.split_whitespace().collect();
+        if words.iter().any(|word| matches!(*word, "public" | "protected")) {
+            return true;
+        }
+        let in_interface = path_to(&candidate.file.tree, candidate.node.start)
+            .into_iter()
+            .rev()
+            .find(|node| is_type_declaration(node) && !std::ptr::eq(*node, candidate.node))
+            .is_some_and(|owner| matches!(owner.kind.as_str(), "interface_declaration" | "annotation_type_declaration"));
+        if in_interface && !words.contains(&"private") {
+            return true;
+        }
+        !words.contains(&"private") && self.package(candidate.file) == self.package(file)
+    }
+
     /// Whether a method overrides one every class has from `Object`
     /// (`clone()`, `equals(Object)`), which no supertype list names.
     pub fn overrides_object(&self, method: &Found<'_>) -> bool {
@@ -4537,6 +4556,10 @@ impl Snapshot {
         })
     }
 
+    /// The methods whose calls may run `method`, as jdtls counts them among
+    /// its references: the ones it overrides up its supertypes and the ones
+    /// overriding it down its subtypes, with the same parameter types — not
+    /// a sibling's, and none for a static or private method.
     pub fn dispatching_to<'a>(&'a self, method: &Found<'a>) -> Vec<Found<'a>> {
         self.dispatching(method, true)
     }

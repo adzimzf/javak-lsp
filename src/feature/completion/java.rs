@@ -713,6 +713,7 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                 .into_iter()
                 .filter(|(member, _)| member.kind == "constructor_declaration")
                 .map(|(member, named)| Found { file: found.file, node: member, name: named, bindings: found.bindings.clone() })
+                .filter(|constructor| snapshot.library_member_accessible(constructor, context.written))
                 .collect();
             let declarations: Vec<super::Proposed> = if constructors.is_empty() {
                 vec![super::Proposed {
@@ -733,8 +734,12 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                             .into_iter()
                             .map(|parameter| parameter.name)
                             .collect();
+                        let shown = super::Shown {
+                            documentation: snapshot.javadoc_summary_of(constructor),
+                            ..constructor_shown(&qualified, &found.name.text, &written, &written_name, &names, qualified_from)
+                        };
                         super::Proposed {
-                            shown: constructor_shown(&qualified, &found.name.text, &written, &written_name, &names, qualified_from),
+                            shown,
                             parameters: Some(written),
                             names,
                             deprecated: super::shown::deprecated(constructor.node),

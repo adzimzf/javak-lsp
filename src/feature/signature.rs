@@ -487,7 +487,7 @@ fn candidates_of<'a>(
             if call.child("object").is_none() {
                 called = callable_here(file, at, called);
             }
-            called.retain(|candidate| library_member_accessible(snapshot, candidate, file));
+            called.retain(|candidate| snapshot.library_member_accessible(candidate, file));
             // `((G) f).foo(…)`: jdtls offers the methods of that name the
             // class around the call declares too.
             if call.child("object").is_some_and(|object| object.kind == "parenthesized_expression")
@@ -523,29 +523,6 @@ fn candidates_of<'a>(
         }
         _ => None,
     }
-}
-
-/// Whether a library's member can be called from `file`: a package-private
-/// one of the JDK (`AbstractStringBuilder.append(AbstractStringBuilder)`)
-/// only from its own package, as jdtls offers them.
-fn library_member_accessible(snapshot: &Snapshot, candidate: &Found<'_>, file: &FileView) -> bool {
-    if !candidate.file.library {
-        return true;
-    }
-    let modifiers = candidate.node.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
-    let words: Vec<&str> = modifiers.split_whitespace().collect();
-    if words.iter().any(|word| matches!(*word, "public" | "protected")) {
-        return true;
-    }
-    let in_interface = path_to(&candidate.file.tree, candidate.node.start)
-        .into_iter()
-        .rev()
-        .find(|node| crate::feature::semantic::is_type_declaration(node) && !std::ptr::eq(*node, candidate.node))
-        .is_some_and(|owner| matches!(owner.kind.as_str(), "interface_declaration" | "annotation_type_declaration"));
-    if in_interface && !words.contains(&"private") {
-        return true;
-    }
-    !words.contains(&"private") && snapshot.package(candidate.file) == snapshot.package(file)
 }
 
 /// The methods of `candidates` an unqualified call at `at` can call: in a

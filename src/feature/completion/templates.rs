@@ -16,28 +16,26 @@ use crate::parser::{Position, Syn};
 /// Where templates rank: before keywords, as jdtls lists them.
 const TEMPLATE: &str = "8";
 
-/// A statement template: its key, its description, its body and whether
-/// jdtls documents it with what it writes.
+/// A statement template: its key, its description and its body.
 struct Statement {
     key: &'static str,
     description: &'static str,
     body: &'static str,
-    documented: bool,
 }
 
 const SELECTED: &str = "$TM_SELECTED_TEXT";
 
 const STATEMENTS: &[Statement] = &[
-    Statement { key: "sysout", description: "print to standard out", body: "System.out.println(${0});", documented: false },
-    Statement { key: "sout", description: "print to standard out", body: "System.out.println(${0});", documented: false },
-    Statement { key: "syserr", description: "print to standard err", body: "System.err.println(${0});", documented: false },
-    Statement { key: "serr", description: "print to standard err", body: "System.err.println(${0});", documented: false },
-    Statement { key: "if", description: "if statement", body: "if (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n}", documented: true },
-    Statement { key: "ifelse", description: "if-else statement", body: "if (${1:con}) {\n\t${2}\n} else {\n\t${0}\n}", documented: true },
-    Statement { key: "ifnull", description: "if statement checking for null", body: "if (${1:obj} == null) {\n\t$TM_SELECTED_TEXT${0}\n}", documented: false },
-    Statement { key: "ifnotnull", description: "if statement checking for not null", body: "if (${1:obj} != null) {\n\t$TM_SELECTED_TEXT${0}\n}", documented: false },
-    Statement { key: "while", description: "while statement", body: "while (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n}", documented: false },
-    Statement { key: "dowhile", description: "do-while statement", body: "do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:con});", documented: true },
+    Statement { key: "sysout", description: "print to standard out", body: "System.out.println(${0});" },
+    Statement { key: "sout", description: "print to standard out", body: "System.out.println(${0});" },
+    Statement { key: "syserr", description: "print to standard err", body: "System.err.println(${0});" },
+    Statement { key: "serr", description: "print to standard err", body: "System.err.println(${0});" },
+    Statement { key: "if", description: "if statement", body: "if (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "ifelse", description: "if-else statement", body: "if (${1:con}) {\n\t${2}\n} else {\n\t${0}\n}" },
+    Statement { key: "ifnull", description: "if statement checking for null", body: "if (${1:obj} == null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "ifnotnull", description: "if statement checking for not null", body: "if (${1:obj} != null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "while", description: "while statement", body: "while (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "dowhile", description: "do-while statement", body: "do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:con});" },
 ];
 
 /// The templates a statement may start with, for a key begun.
@@ -48,8 +46,7 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
     let mut offers: Vec<Offer> = STATEMENTS
         .iter()
         .map(|template| {
-            let doc = template.documented.then(|| expanded(template.body));
-            template_offer(template.key, Some(template.description), template.body.to_owned(), doc)
+            template_offer(template.key, Some(template.description), template.body.to_owned(), None)
         })
         .collect();
     // `soutm` and `systrace`: the method being written, by name.
@@ -186,14 +183,12 @@ fn types(context: &Context<'_>, kinds: &[&str], documented: bool) -> Vec<Offer> 
 }
 
 /// A postfix template: its key, its description, what it writes of the
-/// expression `{e}`, what the expression must be, and whether jdtls
-/// documents it with what it writes.
+/// expression `{e}` and what the expression must be.
 struct Postfix {
     key: &'static str,
     description: &'static str,
     body: &'static str,
     wants: Wants,
-    documented: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -208,26 +203,26 @@ enum Wants {
 }
 
 const POSTFIX: &[Postfix] = &[
-    Postfix { key: "assert", description: "Creates an assert statement", body: "assert {e};", wants: Wants::Boolean, documented: false },
-    Postfix { key: "cast", description: "Casts the expression to a new type", body: "((${1}){e})${0}", wants: Wants::Anything, documented: true },
-    Postfix { key: "else", description: "Creates a negated if statement", body: "if (!{e}) {\n\t${0}\n}", wants: Wants::Boolean, documented: true },
-    Postfix { key: "if", description: "Creates a if statement", body: "if ({e}) {\n\t${0}\n}", wants: Wants::Boolean, documented: true },
-    Postfix { key: "not", description: "Negates the expression", body: "!{e}", wants: Wants::Boolean, documented: true },
-    Postfix { key: "while", description: "Creates a while loop", body: "while ({e}) {\n\t${0}\n}", wants: Wants::Boolean, documented: false },
-    Postfix { key: "nnull", description: "Creates an if statement and checks if the expression does not resolve to null", body: "if ({e} != null) {\n\t${0}\n}", wants: Wants::Reference, documented: false },
-    Postfix { key: "null", description: "Creates an if statement which checks if expression resolves to null", body: "if ({e} == null) {\n\t${0}\n}", wants: Wants::Reference, documented: false },
-    Postfix { key: "opt", description: "Creates an Optional.ofNullable(..) call", body: "Optional.ofNullable({e})", wants: Wants::Reference, documented: false },
-    Postfix { key: "par", description: "Places the expression in parentheses", body: "({e})", wants: Wants::Anything, documented: true },
-    Postfix { key: "format", description: "Sends the affected object to the String.format(..) method", body: "String.format({e}, ${0});", wants: Wants::Text, documented: false },
-    Postfix { key: "sysout", description: "Sends the affected object to a System.out.println(..) call", body: "System.out.println({e});${0}", wants: Wants::Anything, documented: false },
-    Postfix { key: "sysoutv", description: "Sends the affected object to a System.out.println(..) call", body: "System.out.println(\"{e} = \" + {e});${0}", wants: Wants::Anything, documented: false },
-    Postfix { key: "sysouf", description: "Sends the affected object to a System.out.printf(..) call", body: "System.out.printf(\"\", {e});${0}", wants: Wants::Anything, documented: false },
-    Postfix { key: "syserr", description: "Sends the affected object to a System.err.println(..) call", body: "System.err.println({e});${0}", wants: Wants::Anything, documented: false },
-    Postfix { key: "throw", description: "Throws the given Exception", body: "throw {e};", wants: Wants::Throwable, documented: false },
-    Postfix { key: "fori", description: "Creates a for statement which iterates over an array", body: "for (int ${1:{n}} = 0; ${1:{n}} < {e}.length; ${1:{n}}++) {\n\t${0}\n}", wants: Wants::Array, documented: false },
-    Postfix { key: "forr", description: "Creates a for statement which iterates over an array in reverse order", body: "for (int ${1:{n}} = {e}.length - 1; ${1:{n}} >= 0; ${1:{n}}--) {\n\t${0}\n}", wants: Wants::Array, documented: false },
-    Postfix { key: "for", description: "Creates a for statement", body: "for ({t} ${1:{n}} : {e}) {\n\t${0}\n}", wants: Wants::Iterable, documented: false },
-    Postfix { key: "var", description: "Creates a new variable", body: "{v} ${1:{n}} = {e};${0}", wants: Wants::Anything, documented: false },
+    Postfix { key: "assert", description: "Creates an assert statement", body: "assert {e};", wants: Wants::Boolean },
+    Postfix { key: "cast", description: "Casts the expression to a new type", body: "((${1}){e})${0}", wants: Wants::Anything },
+    Postfix { key: "else", description: "Creates a negated if statement", body: "if (!{e}) {\n\t${0}\n}", wants: Wants::Boolean },
+    Postfix { key: "if", description: "Creates a if statement", body: "if ({e}) {\n\t${0}\n}", wants: Wants::Boolean },
+    Postfix { key: "not", description: "Negates the expression", body: "!{e}", wants: Wants::Boolean },
+    Postfix { key: "while", description: "Creates a while loop", body: "while ({e}) {\n\t${0}\n}", wants: Wants::Boolean },
+    Postfix { key: "nnull", description: "Creates an if statement and checks if the expression does not resolve to null", body: "if ({e} != null) {\n\t${0}\n}", wants: Wants::Reference },
+    Postfix { key: "null", description: "Creates an if statement which checks if expression resolves to null", body: "if ({e} == null) {\n\t${0}\n}", wants: Wants::Reference },
+    Postfix { key: "opt", description: "Creates an Optional.ofNullable(..) call", body: "Optional.ofNullable({e})", wants: Wants::Reference },
+    Postfix { key: "par", description: "Places the expression in parentheses", body: "({e})", wants: Wants::Anything },
+    Postfix { key: "format", description: "Sends the affected object to the String.format(..) method", body: "String.format({e}, ${0});", wants: Wants::Text },
+    Postfix { key: "sysout", description: "Sends the affected object to a System.out.println(..) call", body: "System.out.println({e});${0}", wants: Wants::Anything },
+    Postfix { key: "sysoutv", description: "Sends the affected object to a System.out.println(..) call", body: "System.out.println(\"{e} = \" + {e});${0}", wants: Wants::Anything },
+    Postfix { key: "sysouf", description: "Sends the affected object to a System.out.printf(..) call", body: "System.out.printf(\"\", {e});${0}", wants: Wants::Anything },
+    Postfix { key: "syserr", description: "Sends the affected object to a System.err.println(..) call", body: "System.err.println({e});${0}", wants: Wants::Anything },
+    Postfix { key: "throw", description: "Throws the given Exception", body: "throw {e};", wants: Wants::Throwable },
+    Postfix { key: "fori", description: "Creates a for statement which iterates over an array", body: "for (int ${1:{n}} = 0; ${1:{n}} < {e}.length; ${1:{n}}++) {\n\t${0}\n}", wants: Wants::Array },
+    Postfix { key: "forr", description: "Creates a for statement which iterates over an array in reverse order", body: "for (int ${1:{n}} = {e}.length - 1; ${1:{n}} >= 0; ${1:{n}}--) {\n\t${0}\n}", wants: Wants::Array },
+    Postfix { key: "for", description: "Creates a for statement", body: "for ({t} ${1:{n}} : {e}) {\n\t${0}\n}", wants: Wants::Iterable },
+    Postfix { key: "var", description: "Creates a new variable", body: "{v} ${1:{n}} = {e};${0}", wants: Wants::Anything },
 ];
 
 /// The postfix templates of `receiver.key|`, for a key begun: what fits
@@ -275,8 +270,7 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Optio
                 .replace("{n}", &name)
                 .replace("{t}", &element)
                 .replace("{v}", &variable_type);
-            let doc = template.documented.then(|| expanded(&text));
-            let mut offer = template_offer(template.key, Some(template.description), text, doc);
+            let mut offer = template_offer(template.key, Some(template.description), text, None);
             offer.shown.replaces = Some(from);
             offer.postfix = true;
             offer
@@ -328,7 +322,8 @@ fn template_offer(key: &str, description: Option<&str>, text: String, documentat
             kind: Some(ItemKind::Snippet),
             description: description.map(str::to_owned),
             detail: description.map(str::to_owned),
-            documentation: documentation.map(|text| format!("```java\n{text}\n```")),
+            // jdtls documents a template with the code it writes.
+            documentation: Some(format!("```java\n{}\n```", documentation.unwrap_or_else(|| expanded(&text)))),
             insert: Some(text),
             snippet: true,
             no_import: true,
