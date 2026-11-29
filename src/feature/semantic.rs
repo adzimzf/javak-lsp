@@ -3029,6 +3029,12 @@ impl Snapshot {
     }
 }
 
+/// Whether two methods' erased parameter types agree, a type variable
+/// (`?`) agreeing with any type.
+fn same_erasure(left: &[String], right: &[String]) -> bool {
+    left.len() == right.len() && left.iter().zip(right).all(|(left, right)| left == right || left == "?" || right == "?")
+}
+
 /// What a `break` or `continue` with no label leaves.
 fn is_loop_or_switch(node: &Syn) -> bool {
     matches!(
@@ -4712,15 +4718,19 @@ impl Snapshot {
                 continue;
             }
             seen.push(place);
+            // `setValue(String)` overrides `Map.Entry`'s `setValue(V)`.
             let same = members_of(supertype.node).into_iter().find(|(member, named)| {
                 member.kind == "method_declaration"
                     && named.text == method.name.text
-                    && self.erased_parameter_types(&Found {
-                        file: supertype.file,
-                        node: member,
-                        name: named,
-                        bindings: Bindings::new(),
-                    }) == wanted
+                    && same_erasure(
+                        &self.erased_parameter_types(&Found {
+                            file: supertype.file,
+                            node: member,
+                            name: named,
+                            bindings: Bindings::new(),
+                        }),
+                        &wanted,
+                    )
             });
             if let Some((member, named)) = same {
                 return Some(Found {

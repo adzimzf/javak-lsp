@@ -995,9 +995,15 @@ fn visible(
             }
             if let Some(at) = seen.iter().position(|known| *known == named.text) {
                 let offer: &mut Offer = &mut offers[at];
+                // An override of a generic method (`setValue(String)` of
+                // `setValue(V)`) is the same one.
+                let same = |known: &Vec<String>| {
+                    known.len() == signature.len()
+                        && known.iter().zip(&signature).all(|(left, right)| left == right || left == "?" || right == "?")
+                };
                 let overloaded = is_method
                     && offer.kind == OfferKind::Method
-                    && !signatures[at].contains(&signature);
+                    && !signatures[at].iter().any(same);
                 if overloaded {
                     signatures[at].push(signature);
                     offer.declarations.push(proposed);
