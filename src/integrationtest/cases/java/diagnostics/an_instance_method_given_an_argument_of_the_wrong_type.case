@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Counter {
+    void add(int n) {
+    }
+}
+
+class Main {
+    void use(Counter counter) {
+        counter.add("one");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:10:17-20  error [67108979] The method add(int) in the type Counter is not applicable for the arguments (String)

@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    Base(int size) {
+    }
+}
+
+class Main extends Base {
+    Main() {
+        super("big");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:10:9-22  error [134217858] The constructor Base(String) is undefined

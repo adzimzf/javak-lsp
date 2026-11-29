@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static String repeat(String text, int times) {
+        return text.repeat(times);
+    }
+
+    String use() {
+        return repeat(3, "a");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:16-22  error [67108979] The method repeat(String, int) in the type Main is not applicable for the arguments (int, String)

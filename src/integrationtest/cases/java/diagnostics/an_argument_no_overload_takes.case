@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static void show(int n) {
+    }
+
+    static void show(String text) {
+    }
+
+    void use() {
+        show(1.5);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:11:9-13  error [67108979] The method show(int) in the type Main is not applicable for the arguments (double)

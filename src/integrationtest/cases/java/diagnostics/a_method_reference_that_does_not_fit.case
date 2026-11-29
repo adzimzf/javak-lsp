@@ -1,0 +1,21 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Function;
+
+class Main {
+    static int apply(Function<String, Integer> f) {
+        return f.apply("a");
+    }
+
+    static int length(int n) {
+        return n;
+    }
+
+    int use() {
+        return apply(Main::length);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:15:16-21  error [67108979] The method apply(Function<String,Integer>) in the type Main is not applicable for the arguments (Main::length)
+/src/main/java/com/demo/Main.java:15:22-34  error [603979903] The type Main does not define length(String) that is applicable here

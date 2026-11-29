@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static <T extends Number> T first(T a, T b) {
+        return a;
+    }
+
+    Object use() {
+        return first(1, "2");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:16-21  error [67108979] The method first(T, T) in the type Main is not applicable for the arguments (int, String)
