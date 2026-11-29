@@ -39,8 +39,8 @@ pub fn javadoc_markdown(comment: &str, resolve: &dyn Resolve) -> String {
 }
 
 /// A Javadoc comment as a completion item's documentation shows it, as
-/// jdtls's: a `@deprecated` note first, then the description; the other
-/// tags are left to the hover.
+/// jdtls's: a `@deprecated` note first, then the description and the
+/// other tags as the hover lists them.
 pub fn javadoc_summary(comment: &str, resolve: &dyn Resolve) -> String {
     let (description, tags) = javadoc_parts(comment);
     let mut parts: Vec<String> = tags
@@ -49,9 +49,10 @@ pub fn javadoc_summary(comment: &str, resolve: &dyn Resolve) -> String {
         // Its lines kept, as jdtls keeps them there.
         .map(|(_, text)| format!("**Deprecated.** *{}*", prose(&format!("<p>{text}"), resolve)))
         .collect();
-    let description = prose(&description, resolve);
-    if !description.is_empty() {
-        parts.push(description);
+    let others: Vec<(String, String)> = tags.into_iter().filter(|(name, _)| name != "deprecated").collect();
+    let rest = javadoc_with_tags(prose(&description, resolve), &others, resolve);
+    if !rest.is_empty() {
+        parts.push(rest);
     }
     parts.join("\n\n")
 }

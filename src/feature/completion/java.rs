@@ -306,6 +306,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         offers.extend(types(context));
     }
     if let Some(expected) = &expected {
+        offers.extend(lambda_offer(context, expected));
         offers.push(expected_offer(context, expected));
     }
     // A name begun may be a package's: `foo|` offers `foo`.
@@ -464,6 +465,60 @@ fn keywords(words: &[&str]) -> Vec<Offer> {
             ..Offer::default()
         })
         .collect()
+}
+
+/// A lambda of the functional interface the place wants, as jdtls offers
+/// it before everything: `(Integer t, Long u) ->`, writing the parameters'
+/// names, documented with what the interface's method says.
+fn lambda_offer(context: &Context<'_>, expected: &Type) -> Option<Offer> {
+    if !context.prefix.is_empty() || expected.dimensions > 0 {
+        return None;
+    }
+    let snapshot = context.snapshot;
+    let interface = snapshot.of_type(expected, context.file).filter(|found| found.node.kind == "interface_declaration")?;
+    let abstract_methods: Vec<(&Syn, &Syn)> = members_of(interface.node)
+        .into_iter()
+        .filter(|(member, _)| {
+            member.kind == "method_declaration"
+                && member.child("body").is_none()
+                && !member.first("modifiers").is_some_and(|modifiers| {
+                    modifiers.text.split_whitespace().any(|word| matches!(word, "static" | "default" | "private"))
+                })
+        })
+        .collect();
+    let [(method, name)] = abstract_methods[..] else {
+        return None;
+    };
+    // The interface's type arguments as written, `Object` where it is raw.
+    let mut bindings = crate::feature::semantic::Bindings::new();
+    for (index, variable) in crate::feature::semantic::type_parameter_names(interface.node).into_iter().enumerate() {
+        let bound = expected.arguments.get(index).cloned().unwrap_or_else(|| Type { name: "Object".to_owned(), ..Type::default() });
+        bindings.insert(variable, bound);
+    }
+    let parameters = crate::feature::semantic::parameters(method, &bindings);
+    let label: Vec<String> = parameters.iter().map(|parameter| format!("{} {}", parameter.written, parameter.name)).collect();
+    let placeholders: Vec<String> =
+        parameters.iter().enumerate().map(|(index, parameter)| format!("${{{}:{}}}", index + 1, parameter.name)).collect();
+    let written = if placeholders.len() == 1 { placeholders[0].clone() } else { format!("({})", placeholders.join(", ")) };
+    let returns = method
+        .child("type")
+        .map(|written| crate::feature::semantic::substituted(crate::feature::semantic::type_of_node(written), &bindings).written());
+    let found = Found { file: interface.file, node: method, name, bindings: crate::feature::semantic::Bindings::new() };
+    Some(Offer {
+        name: format!("({}) ->", label.join(", ")),
+        rank: format!("{EXPECTED}("),
+        kind: super::OfferKind::Method,
+        shown: super::Shown {
+            kind: Some(super::ItemKind::Method),
+            description: returns,
+            insert: Some(format!("{written} -> ${{0}}")),
+            snippet: true,
+            no_import: true,
+            documentation: snapshot.javadoc_summary_of(&found),
+            ..super::Shown::default()
+        },
+        ..Offer::default()
+    })
 }
 
 /// The type the place wants, as jdtls offers it first: with its type

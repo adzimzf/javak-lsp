@@ -2200,7 +2200,7 @@ fn bound(declaration: &Syn, arguments: &[Type]) -> Bindings {
         .collect()
 }
 
-pub(crate) fn substituted(written: Type, bindings: &Bindings) -> Type {
+pub fn substituted(written: Type, bindings: &Bindings) -> Type {
     if let Some(bound) = bindings.get(&written.name) {
         let mut bound = bound.clone();
         bound.dimensions += written.dimensions;
@@ -3612,7 +3612,7 @@ fn erased_bound(declaration: &Syn, name: &str) -> Option<Type> {
 }
 
 /// The names of the type parameters a declaration introduces.
-fn type_parameter_names(declaration: &Syn) -> Vec<String> {
+pub(crate) fn type_parameter_names(declaration: &Syn) -> Vec<String> {
     declaration
         .child("type_parameters")
         .map(|parameters| {

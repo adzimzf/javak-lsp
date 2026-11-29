@@ -320,7 +320,9 @@ impl Site {
         let units: Vec<u16> = line.encode_utf16().collect();
         let split = (at.column as usize).min(units.len());
         let after = String::from_utf16_lossy(&units[split..]);
-        Self { bare: starts_a_declaration(&after) }
+        // `settings().n|(key)`: the call's parentheses are written already.
+        let rest_of_name = after.trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
+        Self { bare: starts_a_declaration(&after) || rest_of_name.starts_with('(') }
     }
 }
 
