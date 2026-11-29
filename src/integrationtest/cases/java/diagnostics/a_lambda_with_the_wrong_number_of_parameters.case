@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Function;
+
+class Main {
+    static int apply(Function<String, Integer> f) {
+        return f.apply("a");
+    }
+
+    int use() {
+        return apply((a, b) -> 1);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:11:16-21  error [67108979] The method apply(Function<String,Integer>) in the type Main is not applicable for the arguments ((<no type> a, <no type> b) -> {})
+/src/main/java/com/demo/Main.java:11:22-33  error [553648784] Lambda expression's signature does not match the signature of the functional interface method apply(String)

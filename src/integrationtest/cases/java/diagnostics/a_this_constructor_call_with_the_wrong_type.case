@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Main(int size) {
+    }
+
+    Main() {
+        this("big");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:8:9-21  error [134217858] The constructor Main(String) is undefined

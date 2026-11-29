@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    StringBuilder make() {
+        return new StringBuilder(new Object(), 1);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:16-50  error [134217858] The constructor StringBuilder(Object, int) is undefined

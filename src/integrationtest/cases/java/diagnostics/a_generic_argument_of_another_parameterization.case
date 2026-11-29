@@ -1,0 +1,18 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.ArrayList;
+import java.util.List;
+
+class Main {
+    static int total(List<Integer> numbers) {
+        return numbers.size();
+    }
+
+    int use() {
+        List<String> names = new ArrayList<>();
+        return total(names);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:13:16-21  error [67108979] The method total(List<Integer>) in the type Main is not applicable for the arguments (List<String>)

@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static int sum(int... values) {
+        return values.length;
+    }
+
+    int use() {
+        return sum(1, "2", 3);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:16-19  error [67108979] The method sum(int...) in the type Main is not applicable for the arguments (int, String, int)

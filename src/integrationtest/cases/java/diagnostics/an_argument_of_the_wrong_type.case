@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static int twice(int n) {
+        return n * 2;
+    }
+
+    int use() {
+        return twice("2");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:16-21  error [67108979] The method twice(int) in the type Main is not applicable for the arguments (String)
