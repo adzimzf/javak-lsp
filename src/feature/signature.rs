@@ -218,7 +218,7 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
 
 /// A parameter as JDT writes its type: type arguments joined by a comma
 /// alone (`Function<String,String> f`).
-fn jdt_written(parameter: &str) -> String {
+pub(crate) fn jdt_written(parameter: &str) -> String {
     let mut written = String::new();
     let mut depth = 0usize;
     let mut after_comma = false;

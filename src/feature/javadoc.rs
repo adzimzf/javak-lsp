@@ -46,7 +46,8 @@ pub fn javadoc_summary(comment: &str, resolve: &dyn Resolve) -> String {
     let mut parts: Vec<String> = tags
         .iter()
         .filter(|(name, _)| name == "deprecated")
-        .map(|(_, text)| format!("**Deprecated.** *{}*", prose(text, resolve)))
+        // Its lines kept, as jdtls keeps them there.
+        .map(|(_, text)| format!("**Deprecated.** *{}*", prose(&format!("<p>{text}"), resolve)))
         .collect();
     let description = prose(&description, resolve);
     if !description.is_empty() {
@@ -154,7 +155,7 @@ fn unicode_escapes(text: &str) -> String {
 }
 
 /// A Javadoc comment's description and its block tags, each with its
-/// text on one line.
+/// lines.
 fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
     let comment = unicode_escapes(comment);
     let body = comment
@@ -191,7 +192,7 @@ fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
         } else if let Some((_, text)) = tags.last_mut() {
             if !line.trim().is_empty() {
                 if !text.is_empty() {
-                    text.push(' ');
+                    text.push('\n');
                 }
                 text.push_str(line.trim());
             }
@@ -464,7 +465,10 @@ fn decode_entities(text: &str) -> String {
 /// Prose with its inline HTML as markdown, one string a paragraph, its
 /// lines as written.
 fn inline_html_to_markdown(text: &str) -> Vec<String> {
-    let mut out = anchors(text);
+    // A blank line is no break in HTML: only an element starts a paragraph.
+    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    let text = lines.join("\n");
+    let mut out = anchors(&text);
     for level in 1..=6 {
         out = out
             .replace(&format!("<h{level}>"), &format!("\n\n{} ", "#".repeat(level)))
@@ -531,10 +535,13 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
             }
             joined.push_str(&line);
         }
-        paragraphs.push(joined);
+        paragraphs.push(joined.replace(KEPT_BREAK, "\n"));
     }
     paragraphs
 }
+
+/// A line break that stays wherever it is: in the text of a link.
+const KEPT_BREAK: char = '\u{2}';
 
 /// What a block element (`<p>`, `<dd>`) opening a paragraph is written as
 /// before the paragraphs are read: a break, then [`BLOCK_MARK`].
@@ -557,7 +564,8 @@ fn anchors(text: &str) -> String {
             .and_then(|(_, after)| after.split_once('"'))
             .map(|(href, _)| href);
         match href {
-            Some(href) => out.push_str(&format!("[{inner}]({href})")),
+            // A link's text keeps its line breaks, even in loose text.
+            Some(href) => out.push_str(&format!("[{}]({href})", inner.trim().replace('\n', &KEPT_BREAK.to_string()))),
             None => out.push_str(inner),
         }
         rest = &rest[end + 4..];
@@ -600,6 +608,8 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                     out.push_str(&link_text(target, label.trim(), resolve));
                 }
             }
+            // `{@return the size}` is a sentence of its own.
+            "return" => out.push_str(&format!("Returns {}.", argument.trim_end_matches('.'))),
             "inheritDoc" => {}
             "index" => out.push_str(argument.split_whitespace().next().unwrap_or(argument)),
             _ => out.push_str(argument),

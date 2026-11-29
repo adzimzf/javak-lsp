@@ -714,6 +714,13 @@ fn members(
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
         if written.dimensions > 0 {
             let array = shown::jdt_type(snapshot, file, &written);
+            // jdtls documents it with what the element type says of a member
+            // `length` (`String.length()` for a `String[]`).
+            let element = crate::feature::semantic::Type { dimensions: 0, ..written.clone() };
+            let documentation = snapshot
+                .of_type(&element, file)
+                .and_then(|declaration| snapshot.member(&declaration, "length", None))
+                .and_then(|member| snapshot.javadoc_summary_of(&member));
             return vec![Offer {
                 name: "length".to_owned(),
                 rank: "0length".to_owned(),
@@ -722,6 +729,7 @@ fn members(
                     kind: Some(ItemKind::Field),
                     description: Some("int".to_owned()),
                     detail: Some(format!("{array}.length : int")),
+                    documentation,
                     ..Shown::default()
                 },
                 ..Offer::default()

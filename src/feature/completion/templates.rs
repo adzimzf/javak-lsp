@@ -85,14 +85,38 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     let main = "public static void main(String[] args) {\n\t${0}\n}";
     // jdtls ranks these before the modifiers, but after one begun.
     let after_keywords = !context.prefix.is_empty();
+    let declaration = context.path.iter().rev().find(|node| is_type_declaration(node)).copied();
+    // What jdtls documents `main` with: nothing in a record's body, and in
+    // a body not closed yet the code of another template it evaluates there.
+    // A body left open is read with the parser's recovery, which may not
+    // keep the declaration around the cursor: the text says what it is.
+    let text = context.written.text.as_str();
+    let unclosed = text.matches('{').count() > text.matches('}').count();
+    let before = text.lines().take(context.name.start.line as usize + 1).collect::<Vec<_>>().join("\n");
+    let written_kind = before
+        .split(|character: char| !character.is_alphanumeric() && character != '_')
+        .filter(|word| matches!(*word, "class" | "interface" | "enum" | "record"))
+        .last();
+    let in_record = match declaration {
+        Some(declaration) if !unclosed => declaration.kind == "record_declaration",
+        _ => written_kind == Some("record"),
+    };
+    let main_documentation = |offer: Offer| -> Offer {
+        let mut offer = offer;
+        if in_record {
+            offer.shown.documentation = None;
+        } else if unclosed {
+            offer.shown.documentation = Some("```java\nObject foo = new ();\n```".to_owned());
+        }
+        offer
+    };
     let mut offers = vec![
-        template_offer("main", Some("public static main method"), main.to_owned(), None),
-        Offer {
+        main_documentation(template_offer("main", Some("public static main method"), main.to_owned(), None)),
+        main_documentation(Offer {
             alias: Some("main".to_owned()),
             ..template_offer("public static void main(String[] args)", Some("public static main method"), main.to_owned(), None)
-        },
+        }),
     ];
-    let declaration = context.path.iter().rev().find(|node| is_type_declaration(node)).copied();
     let class_name = declaration.and_then(|declaration| declaration.child("name")).map(|name| name.text.clone());
     match declaration.map(|declaration| declaration.kind.as_str()) {
         Some("interface_declaration") => offers.push(template_offer(
@@ -176,8 +200,12 @@ fn types(context: &Context<'_>, kinds: &[&str], documented: bool) -> Vec<Offer> 
             } else {
                 body
             };
-            let doc = documented.then(|| expanded(&text));
-            template_offer(kind, None, text, doc)
+            let mut offer = template_offer(kind, None, text, None);
+            // In an annotation's value jdtls documents none.
+            if context.path.iter().any(|node| matches!(node.kind.as_str(), "annotation" | "marker_annotation")) {
+                offer.shown.documentation = None;
+            }
+            offer
         })
         .collect()
 }

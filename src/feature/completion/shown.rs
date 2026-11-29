@@ -354,7 +354,9 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
         description,
         detail: Some(detail),
         import,
-        documentation: snapshot.javadoc_summary_of(&found),
+        documentation: snapshot
+            .javadoc_summary_of(&found)
+            .or_else(|| snapshot.jdk_counterpart(&found).and_then(|jdk| snapshot.javadoc_summary_of(&jdk))),
         deprecated: deprecated(found.node),
         ..Shown::default()
     })

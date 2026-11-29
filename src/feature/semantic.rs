@@ -498,6 +498,29 @@ impl Snapshot {
             .filter_map(move |candidate| self.library_file(&candidate))
     }
 
+    /// The JDK's own declaration of a type the workspace declares in a
+    /// `java` package: the one jdtls reads, the workspace's being none its
+    /// search finds.
+    pub fn jdk_counterpart<'a>(&'a self, found: &Found<'a>) -> Option<Found<'a>> {
+        if found.file.library || found.file.language != Language::Java || !is_type_declaration(found.node) {
+            return None;
+        }
+        let package = self.package(found.file)?;
+        if package != "java" && !package.starts_with("java.") {
+            return None;
+        }
+        let name = found.name.text.as_str();
+        let candidates = self.libraries.as_ref()?.declaring(name);
+        self.library_files(candidates, Some(&package), Language::Java).find_map(|file| {
+            let declaration = file
+                .tree
+                .children
+                .iter()
+                .find(|node| is_type_declaration(node) && node.child("name").is_some_and(|named| named.text == name))?;
+            self.declared(file, declaration)
+        })
+    }
+
     /// The package a file declares.
     pub(crate) fn package(&self, file: &FileView) -> Option<String> {
         let declaration = file.tree.first("package_declaration")?;
@@ -3157,7 +3180,7 @@ impl Snapshot {
         if found.file.language != Language::Java || found.node.kind != "method_declaration" {
             return None;
         }
-        let overridden = self.overridden(found)?;
+        let overridden = self.documenting_overridden(found)?;
         let comment = self.javadoc_comment(&overridden)?;
         let linker = Linker { snapshot: self, from: &overridden };
         let markdown = if markdown_commented(found) {
@@ -3169,10 +3192,20 @@ impl Snapshot {
     }
 
     /// A Java declaration's Javadoc as a completion item shows it.
+    /// A method with none of its own shows what the method it overrides
+    /// says, as the hover does.
     pub fn javadoc_summary_of(&self, found: &Found<'_>) -> Option<String> {
-        self.javadoc_comment(found)
-            .map(|comment| crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found }))
-            .filter(|markdown| !markdown.is_empty())
+        if let Some(comment) = self.javadoc_comment(found) {
+            let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found });
+            return Some(markdown).filter(|markdown| !markdown.is_empty());
+        }
+        if found.file.language != Language::Java || found.node.kind != "method_declaration" {
+            return None;
+        }
+        let overridden = self.documenting_overridden(found)?;
+        let comment = self.javadoc_comment(&overridden)?;
+        let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden });
+        Some(markdown).filter(|markdown| !markdown.is_empty())
     }
 
     fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
@@ -4537,23 +4570,37 @@ impl Snapshot {
     /// Whether a method overrides one every class has from `Object`
     /// (`clone()`, `equals(Object)`), which no supertype list names.
     pub fn overrides_object(&self, method: &Found<'_>) -> bool {
-        if method.node.kind != "method_declaration" || method.file.library {
-            return false;
+        !method.file.library && self.object_method_overridden(method).is_some()
+    }
+
+    /// The method of `Object` a method overrides (`toString()`).
+    fn object_method_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        if method.node.kind != "method_declaration" {
+            return None;
         }
-        let Some(object) = self.type_named("java.lang.Object", method.file) else {
-            return false;
-        };
+        let object = self.type_named("java.lang.Object", method.file)?;
+        if object.file.uri == method.file.uri {
+            return None;
+        }
         let wanted = self.erased_parameter_types(method);
-        members_of(object.node).into_iter().any(|(member, named)| {
-            member.kind == "method_declaration"
+        members_of(object.node).into_iter().find_map(|(member, named)| {
+            let candidate = Found {
+                file: object.file,
+                node: member,
+                name: named,
+                bindings: Bindings::new(),
+            };
+            (member.kind == "method_declaration"
                 && named.text == method.name.text
-                && self.erased_parameter_types(&Found {
-                    file: object.file,
-                    node: member,
-                    name: named,
-                    bindings: Bindings::new(),
-                }) == wanted
+                && self.erased_parameter_types(&candidate) == wanted)
+                .then_some(candidate)
         })
+    }
+
+    /// The method whose Javadoc a method without one shows: the one it
+    /// overrides, `Object`'s among them.
+    fn documenting_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        self.overridden(method).or_else(|| self.object_method_overridden(method))
     }
 
     /// The methods whose calls may run `method`, as jdtls counts them among

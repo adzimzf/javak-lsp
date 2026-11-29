@@ -1145,7 +1145,13 @@ fn member_offer(context: &Context<'_>, owner: &Found<'_>, found: &Found<'_>, gro
 
 /// One overload of a method, as a proposal shows it.
 fn proposed_method(context: &Context<'_>, owner: &Found<'_>, found: &Found<'_>, index: usize) -> super::Proposed {
-    let written = context.snapshot.parameters_written(found);
+    // JDT writes a parameter's type arguments without spaces.
+    let written: Vec<String> = context
+        .snapshot
+        .parameters_written(found)
+        .iter()
+        .map(|parameter| crate::feature::signature::jdt_written(parameter))
+        .collect();
     let (shown, names) = super::shown::method(context.snapshot, owner, found, &written);
     super::Proposed {
         returns: context.snapshot.return_written(found),
