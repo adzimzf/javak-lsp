@@ -389,6 +389,17 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
             ..described
         };
     }
+    // A constructor of a type the file does not import imports it.
+    if proposal.shown.kind == Some(ItemKind::Constructor)
+        && proposal.shown.import.is_none()
+        && proposal.shown.replaces.is_none()
+        && !proposal.shown.no_import
+        && let Some(qualified) = &proposal.qualified
+        && let Some(described) = shown::describe_type(world, file, qualified, at)
+        && described.insert.is_none()
+    {
+        proposal.shown.import = described.import;
+    }
     if proposal.shown.kind.is_none() {
         proposal.shown.kind = Some(match proposal.kind {
             OfferKind::Field => ItemKind::Field,

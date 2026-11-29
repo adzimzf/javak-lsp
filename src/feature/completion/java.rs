@@ -1498,6 +1498,9 @@ fn argument_offers(context: &Context<'_>) -> Option<Vec<Offer>> {
         return Some(offers);
     }
     let wanted = parameter_types(context, &call);
+    // A lambda of the first overload that wants a functional interface
+    // here, as jdtls offers it.
+    offers.extend(wanted.iter().find_map(|expected| lambda_offer(context, expected)));
     offers.extend(
         in_scope(context)
             .into_iter()
