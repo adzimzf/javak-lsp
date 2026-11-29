@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Colour { RED }
+
+class Main {
+    Colour make() {
+        return new Colour();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:7:20-26  error [16777373] Cannot instantiate the type Colour

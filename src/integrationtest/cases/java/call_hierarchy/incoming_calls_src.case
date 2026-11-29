@@ -77,3 +77,6 @@ incoming method method_1() : void org.sample.CallHierarchy$Base  /src/org/sample
 outgoing constructor Child() org.sample.CallHierarchy$Child  /src/org/sample/CallHierarchy.java:43:5-10  Child() {
     called at 28:7-18
     called at 29:7-18
+outgoing method currentThread() : Thread java.lang.Thread  <library>/java.base/java/lang/Thread.java
+    called at 30:7-29
+    called at 31:7-29

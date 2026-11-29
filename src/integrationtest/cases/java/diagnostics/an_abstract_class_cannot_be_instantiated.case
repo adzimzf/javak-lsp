@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+abstract class Shape {
+    abstract double area();
+}
+
+class Main {
+    Shape make() {
+        return new Shape();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:20-25  error [16777373] Cannot instantiate the type Shape

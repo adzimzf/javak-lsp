@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void order() {
+        try {
+            Integer.parseInt("1");
+        } catch (RuntimeException e) {
+            System.out.println(e);
+        } catch (NumberFormatException e) {
+            System.out.println(e);
+        }
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:18-39  error [553648315] Unreachable catch block for NumberFormatException. It is already handled by the catch block for RuntimeException

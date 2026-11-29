@@ -8,3 +8,4 @@ public class Test {
 assert · Creates an assert statement  snippet
   inserts assert identifier; over "identifier.assert"
   detail Creates an assert statement
+  doc assert identifier;

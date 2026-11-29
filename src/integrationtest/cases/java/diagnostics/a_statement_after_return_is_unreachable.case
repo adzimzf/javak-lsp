@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int value() {
+        return 1;
+        System.out.println("never");
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:9-37  error [536871073] Unreachable code

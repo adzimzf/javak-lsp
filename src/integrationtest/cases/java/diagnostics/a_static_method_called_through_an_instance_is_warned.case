@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static void run() {
+    }
+
+    void use(Main other) {
+        other.run();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:8:9-20  warning [603979893] The static method run() from the type Main should be accessed in a static way

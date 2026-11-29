@@ -23,8 +23,20 @@
 //!
 //! A `$1` after the `$0` makes the two a selection: the range a code action
 //! or a range formatting is asked for. Without one the range is empty.
+//!
+//! A `//- jdk: <major>` line before the first file picks the JDK the case
+//! is read against (`src/integrationtest/jdk/<major>`); without one it is
+//! [`DEFAULT_JDK`], the JDK the jdtls answers were recorded with.
+//!
+//! ```text
+//! //- jdk: 17
+//! //- /com/demo/Main.java
+//! ```
 
 const FILE_HEADER: &str = "//- /";
+const JDK_HEADER: &str = "//- jdk:";
+/// The JDK a case without a `//- jdk:` line is read against.
+pub(super) const DEFAULT_JDK: &str = "25";
 const NOT_OPEN: &str = "(not open)";
 const CURSOR: &str = "$0";
 const SELECTION_END: &str = "$1";
@@ -34,6 +46,8 @@ pub(super) struct Fixture {
     pub(super) cursor: Cursor,
     /// Where a selection from [`Self::cursor`] ends: `$1`, in the same file.
     pub(super) selection_end: Option<Cursor>,
+    /// The JDK's major version (`25`): a directory of `src/integrationtest/jdk`.
+    pub(super) jdk: String,
 }
 
 pub(super) struct FixtureFile {
@@ -62,7 +76,12 @@ pub(super) struct Cursor {
 impl Fixture {
     pub(super) fn parse(source: &str) -> Self {
         let mut files: Vec<FixtureFile> = Vec::new();
+        let mut jdk = DEFAULT_JDK.to_owned();
         for line in source.trim_start().lines() {
+            if let Some(version) = line.strip_prefix(JDK_HEADER).filter(|_| files.is_empty()) {
+                jdk = version.trim().to_owned();
+                continue;
+            }
             if let Some(header) = line.strip_prefix(FILE_HEADER) {
                 let header = header.trim();
                 let path = header.strip_suffix(NOT_OPEN);
@@ -85,6 +104,7 @@ impl Fixture {
             files,
             cursor,
             selection_end,
+            jdk,
         }
     }
 }
@@ -173,4 +193,16 @@ impl Fixture {
 
 fn is_identifier_part(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
+}
+
+#[test]
+fn a_jdk_line_picks_the_jdk_before_the_first_file() {
+    let fixture = Fixture::parse("//- jdk: 17\n//- /A.java\nclass A$0 {}\n");
+    assert_eq!(fixture.jdk, "17");
+    assert_eq!(fixture.files.len(), 1);
+    assert_eq!(fixture.files[0].text, "class A {}\n");
+
+    let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n//- jdk: 17\n");
+    assert_eq!(fixture.jdk, DEFAULT_JDK, "inside a file it is the file's text");
+    assert!(fixture.files[0].text.contains("//- jdk: 17"));
 }

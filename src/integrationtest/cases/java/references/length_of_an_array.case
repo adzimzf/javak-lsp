@@ -1,0 +1,16 @@
+//- /com/demo/Mime.java
+package com.demo;
+
+class Mime {
+    private static final char[] chars = "abc".toCharArray();
+
+    static String boundary(int seed) {
+        StringBuilder mime = new StringBuilder();
+        for (int i = 0; i < chars.length; i++) {
+            mime.append(chars[seed % chars.len$0gth]);
+        }
+        return mime.toString();
+    }
+}
+//= expected
+/com/demo/Mime.java:6:19-27  static String boundary(int seed) {

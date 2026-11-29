@@ -1,4 +1,4 @@
-//- /src/main/java/org/sample/CallHierarchyOther.java
+//- /org/sample/CallHierarchyOther.java
 package org.sample;
 
 public class CallHierarchyOther {
@@ -16,4 +16,4 @@ public class CallHierarchyOther {
   
 }
 //= expected
-item class X main.java.org.sample.CallHierarchyOther  /src/main/java/org/sample/CallHierarchyOther.java:12:35-36  @Deprecated public static class X {
+item class X org.sample.CallHierarchyOther  /org/sample/CallHierarchyOther.java:12:35-36  @Deprecated public static class X {

@@ -8,3 +8,4 @@ public class Test {
 serr · print to standard err  snippet
   inserts System.err.println(${0}); over "serr"
   detail print to standard err
+  doc System.err.println();

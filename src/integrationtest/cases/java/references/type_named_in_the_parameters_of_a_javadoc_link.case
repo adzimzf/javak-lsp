@@ -1,0 +1,26 @@
+//- /com/demo/Node.java
+package com.demo;
+
+abstract class No$0de {
+}
+//- /com/demo/NodeFilter.java
+package com.demo;
+
+public interface NodeFilter {
+    enum FilterResult {
+        /** Continue processing the tree */
+        CONTINUE,
+        /** Skip the child nodes, but do call {@link NodeFilter#tail(Node, int)} next. */
+        SKIP_CHILDREN,
+    }
+
+    FilterResult head(Node node, int depth);
+
+    default FilterResult tail(Node node, int depth) {
+        return FilterResult.CONTINUE;
+    }
+}
+//= expected
+/com/demo/Node.java:3:16-20  abstract class Node {
+/com/demo/NodeFilter.java:11:23-27  FilterResult head(Node node, int depth);
+/com/demo/NodeFilter.java:13:31-35  default FilterResult tail(Node node, int depth) {

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Runnable make() {
+        return new Runnable();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:20-28  error [16777373] Cannot instantiate the type Runnable

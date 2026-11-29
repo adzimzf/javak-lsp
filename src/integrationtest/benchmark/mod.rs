@@ -47,7 +47,7 @@
 mod catalog;
 mod prepare;
 mod probe;
-mod record;
+pub(super) mod record;
 mod render;
 mod report;
 

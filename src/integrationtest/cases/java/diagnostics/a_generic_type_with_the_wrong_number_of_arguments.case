@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.Map;
+
+class Main {
+    Map<String> map;
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:5-8  error [16777741] Incorrect number of arguments for type Map<K,V>; it cannot be parameterized with arguments <String>

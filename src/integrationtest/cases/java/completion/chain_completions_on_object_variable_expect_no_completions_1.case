@@ -15,6 +15,7 @@ public class Foo {
 Object · java.lang  class
   inserts Object over ""
   detail java.lang.Object
+  doc Class `Object` is the root of the class hierarchy. Every class has `Object` as a superclass. All objects, including arrays, implement the methods of this class.
 chain · Foo.ObjectChain  variable
   inserts chain over ""
 Foo  class

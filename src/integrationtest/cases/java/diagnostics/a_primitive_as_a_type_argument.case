@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.List;
+
+class Main {
+    List<int> numbers;
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:10-13  error [1610612976] Syntax error, insert "Dimensions" to complete ReferenceType

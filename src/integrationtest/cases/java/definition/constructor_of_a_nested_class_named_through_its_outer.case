@@ -1,0 +1,22 @@
+//- /com/demo/Document.java
+package com.demo;
+
+class Document {
+    static class OutputSettings {
+        private int indent = 1;
+
+        public OutputSettings() {
+            indent = 2;
+        }
+    }
+}
+//- /com/demo/Declaration.java
+package com.demo;
+
+class Declaration {
+    void write() {
+        Object settings = new Document.Output$0Settings();
+    }
+}
+//= expected
+/com/demo/Document.java:7:16-30  public OutputSettings() {

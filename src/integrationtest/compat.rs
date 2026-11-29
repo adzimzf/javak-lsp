@@ -9,9 +9,20 @@
 //! the case's own `//= expected` block is changed to say so.
 //!
 //! ```text
-//! JDTLS_CMD=jdtls cargo test compat -- --ignored --nocapture
+//! JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 \
+//!     JDTLS_CMD="jdtls --jvm-arg=-javaagent:lombok.jar" \
+//!     cargo test compat -- --ignored --nocapture
 //! git diff src/integrationtest/cases
 //! ```
+//!
+//! jdtls reads the JDK of `JAVA_HOME`, which must be the build the
+//! harness's JDK of that version was cut from (its `release` file says
+//! which) and must have its `lib/src.zip`: without the sources jdtls
+//! answers from class files (`arg0` for a parameter name, no Javadoc),
+//! which no case should expect. Only the cases read against that version
+//! (`//- jdk:`, [`super::fixture`]) are recorded; run again with another
+//! `JAVA_HOME` for the others. jdtls itself needs Java 25 to run: for an
+//! older `JAVA_HOME`, add `--java-executable=<a Java 25>` to `JDTLS_CMD`.
 //!
 //! The answer is written into the case file itself, under a `//= jdtls`
 //! line below the `//= expected` one:
@@ -87,7 +98,12 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
     let project_root = project.path().to_owned();
     write_project_marks(&project_root, language);
 
-    let cases = cases_of(language);
+    let jdk = recording_jdk();
+    let cases: Vec<(PathBuf, Kind)> = cases_of(language)
+        .into_iter()
+        .filter(|(file, _)| Fixture::parse(&Case::read(file).fixture).jdk == jdk)
+        .collect();
+    eprintln!("{suffix}: {} cases read against JDK {jdk}", cases.len());
     let mut session = Session::spawn(
         &program,
         &arguments,
@@ -95,6 +111,17 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
         &project_root.join(SOURCE_DIRECTORY),
     )
     .await;
+    // Until jdtls has indexed the JDK, a completion or a signature of a JDK
+    // member answers nothing, and only the first cases of a run would be
+    // asked that early. A workspace symbol search waits for every index, as
+    // the benchmark's does ([`super::benchmark::record`]).
+    let deadline = tokio::time::Instant::now() + READY_DEADLINE;
+    session
+        .wait_until_ready(suffix, super::benchmark::record::JDTLS_READY, deadline)
+        .await;
+    session
+        .request_by("workspace/symbol", serde_json::json!({"query": "Object"}), deadline)
+        .await;
 
     let mut disagreements = Vec::new();
     for (number, (file, kind)) in cases.iter().enumerate() {
@@ -109,6 +136,14 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
             project_root.join(SOURCE_DIRECTORY)
         });
         session.load(&fixture).await;
+        if number == 0 {
+            // jdtls's first completion after it starts answers no member of
+            // a JDK type, even once it says it is ready: it is asked once
+            // for nothing.
+            let _ = kind
+                .ask_raw(&mut session, &fixture, &case.expected, case.settles())
+                .await;
+        }
         let (actual, raw) = kind
             .ask_raw(&mut session, &fixture, &case.expected, case.settles())
             .await;
@@ -140,6 +175,42 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
     );
     cases.len()
 }
+
+/// The major version of `JAVA_HOME`'s JDK, the one jdtls reads. It must
+/// carry its sources and match the harness's JDK of that version, or the
+/// two servers would be asked about different JDKs.
+fn recording_jdk() -> String {
+    let home = PathBuf::from(std::env::var_os("JAVA_HOME").expect(
+        "set JAVA_HOME to the JDK jdtls should read, the build src/integrationtest/jdk was cut from",
+    ));
+    assert!(
+        home.join("lib/src.zip").is_file(),
+        "{}/lib/src.zip is missing: without it jdtls answers from class files",
+        home.display()
+    );
+    let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();
+    let major = super::server::jdk_major(&release)
+        .unwrap_or_else(|| panic!("{}/release names no JAVA_VERSION", home.display()));
+    let harness = std::fs::read_to_string(super::server::jdk_home(&major).join("release")).unwrap_or_default();
+    let version = |release: &str| {
+        release
+            .lines()
+            .find(|line| line.starts_with("JAVA_RUNTIME_VERSION="))
+            .map(str::to_owned)
+    };
+    if version(&release) != version(&harness) {
+        eprintln!(
+            "warning: JAVA_HOME is {:?}, the harness's JDK {major} is {:?}; \
+             rebuild it (`rebuild_jdk`) or record with that build",
+            version(&release),
+            version(&harness)
+        );
+    }
+    major
+}
+
+/// How long jdtls may take to say it is ready and to index the JDK.
+const READY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// Where a fixture's files go inside the project: a source root the server
 /// reads packages from, rather than the project directory itself.

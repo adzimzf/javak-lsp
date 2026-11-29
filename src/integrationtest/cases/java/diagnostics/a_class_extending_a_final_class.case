@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+final class Sealed {
+}
+
+class Main extends Sealed {
+}
+//= expected
+/src/main/java/com/demo/Main.java:6:20-26  error [16777529] The type Main cannot subclass the final class Sealed

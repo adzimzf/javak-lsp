@@ -18,3 +18,4 @@ public class Main {
 DAYS · int  constant
   inserts DAYS over "DA"
   detail Units.DAYS : int
+  doc Value: 1

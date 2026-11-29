@@ -1,0 +1,7 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main extends Exception {
+}
+//= expected
+(nothing)

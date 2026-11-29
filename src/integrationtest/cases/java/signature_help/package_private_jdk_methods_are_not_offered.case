@@ -1,0 +1,24 @@
+//- /com/demo/Mime.java
+package com.demo;
+
+class Mime {
+    String boundary(String chars) {
+        StringBuilder mime = new StringBuilder();
+        mime.append($0);
+        return mime.toString();
+    }
+}
+//= expected
+> append([double d]) : StringBuilder
+  append(float f) : StringBuilder
+  append(long lng) : StringBuilder
+  append(int i) : StringBuilder
+  append(char c) : StringBuilder
+  append(boolean b) : StringBuilder
+  append(char[] str) : StringBuilder
+  append(CharSequence s) : StringBuilder
+  append(StringBuffer sb) : StringBuilder
+  append(String str) : StringBuilder
+  append(Object obj) : StringBuilder
+  append(char[] str, int offset, int len) : StringBuilder
+  append(CharSequence s, int start, int end) : StringBuilder

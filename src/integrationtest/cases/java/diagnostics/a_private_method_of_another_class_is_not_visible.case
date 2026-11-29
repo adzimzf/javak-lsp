@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box {
+    private void open() {
+    }
+}
+
+class Main {
+    void use(Box box) {
+        box.open();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:10:13-17  error [67108965] The method open() from the type Box is not visible

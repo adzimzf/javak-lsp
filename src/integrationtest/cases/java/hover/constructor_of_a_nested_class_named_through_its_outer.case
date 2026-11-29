@@ -1,0 +1,19 @@
+//- /com/demo/Document.java
+package com.demo;
+
+class Document {
+    static class OutputSettings {
+        public OutputSettings() {
+        }
+    }
+}
+//- /com/demo/Declaration.java
+package com.demo;
+
+class Declaration {
+    void write() {
+        Object settings = new Document.Output$0Settings();
+    }
+}
+//= expected
+OutputSettings()

@@ -9,3 +9,4 @@ public class Test {
 blah · boolean  constant
   inserts blah over ""
   detail Test.blah : boolean
+  doc Value: false

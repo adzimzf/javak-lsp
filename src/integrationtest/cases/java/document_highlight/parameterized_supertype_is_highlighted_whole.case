@@ -1,0 +1,25 @@
+//- /com/demo/data/JpaRepository.java
+package com.demo.data;
+
+public interface JpaRepository<T, ID> {
+}
+//- /com/demo/data/JpaSpecificationExecutor.java
+package com.demo.data;
+
+public interface JpaSpecificationExecutor<T> {
+}
+//- /com/demo/User.java
+package com.demo;
+
+class User {
+}
+//- /com/demo/UserRepository.java
+package com.demo;
+
+import com.demo.data.JpaRepository;
+import com.demo.data.JpaSpecificationExecutor;
+
+public interface UserRepository extends JpaRepo$0sitory<User, Long>, JpaSpecificationExecutor<User> {
+}
+//= expected
+/com/demo/UserRepository.java:6:41-66 read  public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {

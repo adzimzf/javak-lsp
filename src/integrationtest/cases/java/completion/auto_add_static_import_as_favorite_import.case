@@ -10,4 +10,5 @@ public class Test {
 asList(T... a) · List<T>  method
   inserts asList(${1:a}) over "asList"
   detail java.util.Arrays.asList(T... a) : List<T>
+  doc Returns a fixed-size list backed by the specified array. Changes made to the array will be visible in the returned list, and changes made to the list will be visible in the array. The returned list is [Serializable] and implements [RandomAccess].
   adds import static java.util.Arrays.asList;

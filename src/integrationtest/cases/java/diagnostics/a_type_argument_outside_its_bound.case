@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box<T extends Number> {
+}
+
+class Main {
+    Box<String> box;
+}
+//= expected
+/src/main/java/com/demo/Main.java:7:9-15  error [16777742] Bound mismatch: The type String is not a valid substitute for the bounded parameter <T extends Number> of the type Box<T>

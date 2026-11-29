@@ -14,3 +14,4 @@ public class Foo {
 Integer · java.lang  class
   inserts Integer over ""
   detail java.lang.Integer
+  doc The `Integer` class is the \* java.langwrapper class for values of the primitive type `int`. An object of type `Integer` contains a single field whose type is `int`.

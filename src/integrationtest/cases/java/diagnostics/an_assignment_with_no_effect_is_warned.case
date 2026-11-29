@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int size;
+
+    void reset(int size) {
+        size = size;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:7:9-20  warning [536871090] The assignment to variable size has no effect

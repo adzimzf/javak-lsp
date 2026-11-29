@@ -1,0 +1,20 @@
+//- /com/demo/Builder.java
+package com.demo;
+
+class Builder {
+    private static StringBuil$0der create(String source) {
+        if (source == null) {
+            return null;
+        }
+        return new StringBuilder(source);
+    }
+
+    static String text(String source) {
+        StringBuilder builder = create(source);
+        return builder.toString();
+    }
+}
+//= expected
+/com/demo/Builder.java:4:20-33 read  private static StringBuilder create(String source) {
+/com/demo/Builder.java:6:13-25 read  return null;
+/com/demo/Builder.java:8:9-42 read  return new StringBuilder(source);

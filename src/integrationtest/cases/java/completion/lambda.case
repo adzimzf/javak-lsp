@@ -6,9 +6,13 @@ public class Test {
 	}
 }
 //= expected
+(Object t) -> · void  method
+  inserts ${1:t} -> ${0} over ""
+  doc Performs this operation on the given argument.
 Consumer · java.util.function  interface
   inserts Consumer over ""
   detail java.util.function.Consumer
+  doc Represents an operation that accepts a single input argument and returns no result. Unlike most other functional interfaces, `Consumer` is expected to operate via side-effects.
 args · String[]  variable
   inserts args over ""
 Test  class

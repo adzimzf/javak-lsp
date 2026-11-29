@@ -9,3 +9,4 @@ public class Test {
 throw · Throws the given Exception  snippet
   inserts throw e; over "e.throw"
   detail Throws the given Exception
+  doc throw e;

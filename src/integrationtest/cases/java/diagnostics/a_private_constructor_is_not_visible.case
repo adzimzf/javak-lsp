@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box {
+    private Box() {
+    }
+}
+
+class Main {
+    Box make() {
+        return new Box();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:10:16-25  error [134217859] The constructor Box() is not visible

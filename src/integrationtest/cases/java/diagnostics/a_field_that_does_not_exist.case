@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box {
+    int size;
+}
+
+class Main {
+    int read(Box box) {
+        return box.length;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:20-26  error [33554502] length cannot be resolved or is not a field

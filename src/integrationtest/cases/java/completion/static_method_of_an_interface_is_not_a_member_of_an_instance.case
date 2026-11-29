@@ -1,0 +1,43 @@
+//- /com/demo/Attribute.java
+package com.demo;
+
+import java.util.Map;
+
+public class Attribute implements Map.Entry<String, String> {
+    public String getKey() {
+        return "";
+    }
+
+    public String getValue() {
+        return "";
+    }
+
+    public String setValue(String value) {
+        return value;
+    }
+}
+//- /com/demo/XmlDeclaration.java
+package com.demo;
+
+import java.util.List;
+
+class XmlDeclaration {
+    void write(List<Attribute> attributes) {
+        for (Attribute attribute : attributes) {
+            String key = attribute.$0;
+        }
+    }
+}
+//= expected
+getKey() · String  method
+  inserts getKey() over ""
+  detail Attribute.getKey() : String
+  doc Returns the key corresponding to this entry.
+getValue() · String  method
+  inserts getValue() over ""
+  detail Attribute.getValue() : String
+  doc Returns the value corresponding to this entry. If the mapping has been removed from the backing map (by the iterator's `remove` operation), the results of this call are undefined.
+setValue(String value) · String  method
+  inserts setValue(${1:value}) over ""
+  detail Attribute.setValue(String value) : String
+  doc Replaces the value corresponding to this entry with the specified value (optional operation). (Writes through to the map.) The behavior of this call is undefined if the mapping has already been removed from the map (by the iterator's `remove` operation).

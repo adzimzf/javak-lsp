@@ -5,9 +5,13 @@ public class Foo {
 	}
 }
 //= expected
+() -> · void  method
+  inserts () -> ${0} over ""
+  doc Runs this operation.
 Runnable · java.lang  interface
   inserts Runnable over ""
   detail java.lang.Runnable
+  doc Represents an operation that does not return a result.
 Foo  class
   inserts Foo over ""
   detail Foo

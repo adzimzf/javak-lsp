@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int size;
+    String size;
+}
+//= expected
+/src/main/java/com/demo/Main.java:4:9-13  error [33554772] Duplicate field Main.size
+/src/main/java/com/demo/Main.java:5:12-16  error [33554772] Duplicate field Main.size

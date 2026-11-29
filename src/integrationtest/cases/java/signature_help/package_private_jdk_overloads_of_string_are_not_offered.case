@@ -1,0 +1,13 @@
+//- /com/demo/Encrypt.java
+package com.demo;
+
+class Encrypt {
+    byte[] bytes(String key) {
+        return key.getBytes($0);
+    }
+}
+//= expected
+> getBytes() : byte[]
+  getBytes(Charset charset) : byte[]
+  getBytes(String charsetName) : byte[]
+  getBytes(int srcBegin, int srcEnd, byte[] dst, int dstBegin) : void

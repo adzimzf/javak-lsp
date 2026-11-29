@@ -6,4 +6,4 @@ $0public class Foo {
 	String name = "World";
 }
 //= expected
-(nothing)
+3:33  format:␣

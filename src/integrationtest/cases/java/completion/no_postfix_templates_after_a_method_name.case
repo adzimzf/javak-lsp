@@ -1,0 +1,20 @@
+//- /com/demo/Settings.java
+package com.demo;
+
+class Settings {
+    String normalizeAttribute(String name) {
+        return name;
+    }
+
+    static Settings settings() {
+        return new Settings();
+    }
+
+    void use(String key) {
+        key = settings().n$0(key);
+    }
+}
+//= expected
+normalizeAttribute(String name) · String  method
+  inserts normalizeAttribute over "n"
+  detail Settings.normalizeAttribute(String name) : String

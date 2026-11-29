@@ -13,16 +13,20 @@ public class B {
 abs(double a) · double  method
   inserts abs(${1:a}) over "abs"
   detail java.lang.Math.abs(double a) : double
+  doc Returns the absolute value of a `double` value. If the argument is not negative, the argument is returned. If the argument is negative, the negation of the argument is returned. Special cases:
   adds import static java.lang.Math.abs;
 abs(float a) · float  method
   inserts abs(${1:a}) over "abs"
   detail java.lang.Math.abs(float a) : float
+  doc Returns the absolute value of a `float` value. If the argument is not negative, the argument is returned. If the argument is negative, the negation of the argument is returned. Special cases:
   adds import static java.lang.Math.abs;
 abs(int a) · int  method
   inserts abs(${1:a}) over "abs"
   detail java.lang.Math.abs(int a) : int
+  doc Returns the absolute value of an `int` value. If the argument is not negative, the argument is returned. If the argument is negative, the negation of the argument is returned.
   adds import static java.lang.Math.abs;
 abs(long a) · long  method
   inserts abs(${1:a}) over "abs"
   detail java.lang.Math.abs(long a) : long
+  doc Returns the absolute value of a `long` value. If the argument is not negative, the argument is returned. If the argument is negative, the negation of the argument is returned.
   adds import static java.lang.Math.abs;

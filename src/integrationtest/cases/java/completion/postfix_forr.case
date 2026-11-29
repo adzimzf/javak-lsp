@@ -8,3 +8,4 @@ public class Test {
 forr · Creates a for statement which iterates over an array in reverse order  snippet
   inserts for (int ${1:a2} = a.length - 1; ${1:a2} >= 0; ${1:a2}--) {\n\t${0}\n} over "a.forr"
   detail Creates a for statement which iterates over an array in reverse order
+  doc for (int a2 = a.length - 1; a2 >= 0; a2--) {

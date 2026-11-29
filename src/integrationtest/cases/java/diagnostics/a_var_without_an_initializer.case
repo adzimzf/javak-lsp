@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        var n;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:13-14  error [1073743327] Cannot use 'var' on variable without initializer

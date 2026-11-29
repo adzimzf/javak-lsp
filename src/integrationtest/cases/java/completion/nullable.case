@@ -17,3 +17,4 @@ public class Main {
 Runnable · java.lang  interface
   inserts Runnable over "ru"
   detail java.lang.Runnable
+  doc Represents an operation that does not return a result.

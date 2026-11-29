@@ -76,7 +76,7 @@ pub(super) struct Server {
 }
 
 /// jdtls says `ServiceReady` once the import and the first build are done.
-pub(super) const JDTLS_READY: &[(&str, Duration)] = &[("ServiceReady", Duration::from_secs(5))];
+pub(in crate::integrationtest) const JDTLS_READY: &[(&str, Duration)] = &[("ServiceReady", Duration::from_secs(5))];
 
 /// javak-lsp logs the end of its dependency sync. A project whose sync is
 /// up to date says only that its libraries are indexed; a longer quiet

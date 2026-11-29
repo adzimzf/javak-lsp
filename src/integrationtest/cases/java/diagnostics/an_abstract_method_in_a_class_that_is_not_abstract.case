@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    abstract void run();
+}
+//= expected
+/src/main/java/com/demo/Main.java:3:7-11  error [16777549] The type Main must be an abstract class to define abstract methods
+/src/main/java/com/demo/Main.java:4:19-24  error [67109227] The abstract method run in type Main can only be defined by an abstract class

@@ -15,5 +15,6 @@ public class Foo {
 equals(Object obj) · boolean  method
   inserts  over ""
   detail Object.equals(Object obj) : boolean
+  doc Indicates whether some other object is "equal to" this one.
 chain · Foo.ObjectChain  variable
   inserts chain over ""

@@ -116,7 +116,7 @@ impl Session {
         let workspace = scratch
             .as_ref()
             .map_or_else(|| PathBuf::from(MEMORY_ROOT), |directory| directory.path().to_owned());
-        let (reader, writer, root, host) = in_memory(workspace);
+        let (reader, writer, root, host) = in_memory(workspace, &fixture.jdk);
         let mut session = Self {
             writer,
             incoming: frames(reader),
@@ -348,10 +348,29 @@ impl Session {
                 .await;
         }
         if let Some(disk) = self.disk.clone() {
+            let mut emptied = Vec::new();
             for file in &files {
-                let _ = std::fs::remove_file(disk.join(&file.path));
+                let path = disk.join(&file.path);
+                let _ = std::fs::remove_file(&path);
+                // An emptied directory is still a package to jdtls: the next
+                // case would be offered `foo` because an earlier one had
+                // `/foo/A.java`. It goes, and jdtls is told it went.
+                let mut directory = path.parent();
+                while let Some(empty) = directory.filter(|directory| *directory != disk) {
+                    if std::fs::remove_dir(empty).is_err() {
+                        break;
+                    }
+                    emptied.push(Url::from_file_path(empty).expect("an absolute directory"));
+                    directory = empty.parent();
+                }
             }
             self.watched(&files, DELETED).await;
+            if !emptied.is_empty() {
+                let changes: Vec<Value> =
+                    emptied.iter().map(|uri| json!({"uri": uri, "type": DELETED})).collect();
+                self.notify("workspace/didChangeWatchedFiles", json!({"changes": changes}))
+                    .await;
+            }
         }
         self.diagnosed.clear();
         self.published.clear();
@@ -768,12 +787,12 @@ fn write_file(directory: &Path, file: &FixtureFile) {
 }
 
 /// This crate's server on the other end of an in-memory pipe, its
-/// workspace pinned at `workspace`.
-fn in_memory(workspace: PathBuf) -> (Reader, Writer, Url, Host) {
+/// workspace pinned at `workspace`, reading JDK `jdk` ([`harness_jdk`]).
+fn in_memory(workspace: PathBuf, jdk: &str) -> (Reader, Writer, Url, Host) {
     let (client_side, server_side) = tokio::io::duplex(PIPE_CAPACITY);
     let (server_reader, server_writer) = tokio::io::split(server_side);
     let root = directory_url(&workspace);
-    let (service, socket) = crate::backend::service::service(Arc::new(pinned_indexer(workspace)));
+    let (service, socket) = crate::backend::service::service(Arc::new(pinned_indexer(workspace, jdk)));
     let server = tokio::spawn(Server::new(server_reader, server_writer, socket).concurrency_level(64).serve(service));
     let (reader, writer) = tokio::io::split(client_side);
     (Box::new(reader), Box::new(writer), root, Host(server))
@@ -781,59 +800,138 @@ fn in_memory(workspace: PathBuf) -> (Reader, Writer, Url, Host) {
 
 /// An indexer whose workspace is pinned at the fixture's: it reads what is
 /// below it (nothing, at [`MEMORY_ROOT`]) and nothing else — no Gradle
-/// cache, not the machine's JDK, only the harness's own ([`stub_jdk`]). What the server derives from the root (a file's
-/// package from its directory) and what it reads below it are the
-/// fixture's alone, never the directory the tests run in.
-fn pinned_indexer(workspace: PathBuf) -> Indexer {
+/// cache, not the machine's JDK, only the harness's own ([`harness_jdk`]).
+/// What the server derives from the root (a file's package from its
+/// directory) and what it reads below it are the fixture's alone, never
+/// the directory the tests run in.
+fn pinned_indexer(workspace: PathBuf, jdk: &str) -> Indexer {
     let mut indexer = Indexer::new();
-    indexer.libraries = Arc::clone(stub_jdk());
+    indexer.libraries = harness_jdk(jdk);
     indexer.workspace_pinned.store(true, Ordering::Relaxed);
     let _ = indexer.workspace_root.set(workspace);
     indexer
 }
 
-/// Where the stub JDK's sources are: a few `java.lang` and `java.util`
-/// types, laid out as the JDK's `src.zip` lays them out.
-const STUB_JDK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/integrationtest/jdk");
+/// Where the harness's JDKs are: one directory per major version, each
+/// laid out as a JDK home (`25/release`, `25/lib/src.zip`). The `src.zip`
+/// holds the real JDK's sources of the entries [`JDK_FILES`] lists, taken
+/// from the same build jdtls was recorded with ([`rebuild_jdk`]).
+const JDK_HOMES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/integrationtest/jdk");
+/// The `src.zip` entries every harness JDK keeps, one per line.
+const JDK_FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/integrationtest/jdk/files.txt");
 
-/// The JDK every in-memory server reads: the sources below [`STUB_JDK`],
-/// zipped once per test run. A case may name `String`, `List` or
-/// `Runnable` as jdtls's tests do, and its answer is the same on every
-/// machine, whichever JDK (if any) is installed. Only what those types
-/// declare is there — a member the stub leaves out is one no case asks for.
-fn stub_jdk() -> &'static Arc<Libraries> {
-    static JDK: OnceLock<(tempfile::TempDir, Arc<Libraries>)> = OnceLock::new();
-    let (_, libraries) = JDK.get_or_init(|| {
-        let directory = tempfile::tempdir().expect("a temporary directory");
-        let zip = directory.path().join("src.zip");
-        write_zip(Path::new(STUB_JDK), &zip);
-        let libraries = Libraries::extracting_into(directory.path().join("sources"));
-        libraries.replace(&[zip]);
-        (directory, Arc::new(libraries))
-    });
-    libraries
+/// The home of the harness's JDK `version`.
+pub(super) fn jdk_home(version: &str) -> PathBuf {
+    Path::new(JDK_HOMES).join(version)
 }
 
-/// `root`'s files zipped into `zip`, each under its path below `root`.
-fn write_zip(root: &Path, zip: &Path) {
-    use std::io::Write;
-    let mut files = Vec::new();
-    crate::indexer::walk_sources(root, |path| {
-        files.push(path.to_owned());
-        std::ops::ControlFlow::Continue(())
+/// The JDK every in-memory server of a case reads: `jdk_home(version)`'s
+/// `src.zip`, indexed once per test run and version. A case may name
+/// `String`, `List` or `Runnable` as jdtls's tests do, and its answer is
+/// the same on every machine, whichever JDK (if any) is installed. Only
+/// the files [`JDK_FILES`] lists are there: a type the JDK has but the
+/// list leaves out is one no case may ask for.
+fn harness_jdk(version: &str) -> Arc<Libraries> {
+    static JDKS: OnceLock<std::sync::Mutex<HashMap<String, (Arc<tempfile::TempDir>, Arc<Libraries>)>>> =
+        OnceLock::new();
+    let mut jdks = JDKS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (_, libraries) = jdks.entry(version.to_owned()).or_insert_with(|| {
+        let zip = jdk_home(version).join("lib/src.zip");
+        assert!(
+            zip.is_file(),
+            "no harness JDK {version}: {} is missing (see `rebuild_jdk`)",
+            zip.display()
+        );
+        let extracted = tempfile::tempdir().expect("a temporary directory");
+        let libraries = Libraries::extracting_into(extracted.path().join("sources"));
+        libraries.replace(&[zip]);
+        (Arc::new(extracted), Arc::new(libraries))
     });
-    files.sort();
-    let mut writer = zip::ZipWriter::new(std::fs::File::create(zip).expect("the zip is writable"));
-    for file in files {
-        let entry = file.strip_prefix(root).expect("below the root");
-        writer
-            .start_file(entry.to_string_lossy(), zip::write::SimpleFileOptions::default())
-            .expect("an entry starts");
-        writer
-            .write_all(&std::fs::read(&file).expect("a stub source is readable"))
-            .expect("an entry is written");
+    Arc::clone(libraries)
+}
+
+/// Rebuilds the harness's JDKs from real ones: for each JDK home in
+/// `JDK_SOURCES` (comma separated), `src/integrationtest/jdk/<major>/`
+/// gets that JDK's `release` and a `lib/src.zip` of the entries
+/// [`JDK_FILES`] lists (an entry the JDK does not have is left out).
+/// Run it after adding an entry, or to add a version:
+///
+/// ```text
+/// JDK_SOURCES=/usr/lib/jvm/java-17-openjdk-amd64,/usr/lib/jvm/java-25-openjdk-amd64 \
+///     cargo test --lib integrationtest::server::rebuild_jdk -- --ignored
+/// ```
+///
+/// A JDK home without its `lib/src.zip` (Ubuntu ships it apart, in
+/// `openjdk-<major>-source`) is an error: the harness must hold the
+/// sources jdtls attaches, not its class files' `arg0` names.
+#[test]
+#[ignore = "reads JDKs installed on this machine; run it by hand"]
+fn rebuild_jdk() {
+    let homes = std::env::var("JDK_SOURCES").expect("JDK_SOURCES names the JDK homes to read");
+    let wanted = jdk_entries();
+    for home in homes.split(',').map(str::trim).filter(|home| !home.is_empty()) {
+        let home = Path::new(home);
+        let release = std::fs::read_to_string(home.join("release"))
+            .unwrap_or_else(|error| panic!("{}/release is readable: {error}", home.display()));
+        let major = jdk_major(&release)
+            .unwrap_or_else(|| panic!("{}/release names no JAVA_VERSION", home.display()));
+        let source = home.join("lib/src.zip");
+        let mut archive = zip::ZipArchive::new(
+            std::fs::File::open(&source).unwrap_or_else(|error| panic!("{} opens: {error}", source.display())),
+        )
+        .expect("src.zip is a zip");
+        let target = jdk_home(&major);
+        std::fs::create_dir_all(target.join("lib")).expect("the harness JDK is writable");
+        std::fs::write(target.join("release"), &release).expect("the release file is writable");
+        let mut kept = 0;
+        let mut writer = zip::ZipWriter::new(
+            std::fs::File::create(target.join("lib/src.zip")).expect("the zip is writable"),
+        );
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .compression_level(Some(9));
+        for entry in &wanted {
+            let Ok(mut file) = archive.by_name(entry) else {
+                eprintln!("jdk {major}: no {entry}, left out");
+                continue;
+            };
+            let mut text = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut text).expect("an entry is readable");
+            writer.start_file(entry.as_str(), options).expect("an entry starts");
+            std::io::Write::write_all(&mut writer, &text).expect("an entry is written");
+            kept += 1;
+        }
+        writer.finish().expect("the zip is finished");
+        eprintln!("jdk {major}: {kept} of {} files from {}", wanted.len(), home.display());
     }
-    writer.finish().expect("the zip is finished");
+}
+
+/// The entries of [`JDK_FILES`]: one path per line, `#` starting a comment.
+fn jdk_entries() -> Vec<String> {
+    let list = std::fs::read_to_string(JDK_FILES).expect("the JDK file list is readable");
+    let mut entries: Vec<String> = list
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    entries.sort();
+    entries.dedup();
+    entries
+}
+
+/// The major version a JDK's `release` file names: `25` of
+/// `JAVA_VERSION="25.0.5.1"`, `8` of `JAVA_VERSION="1.8.0_412"`.
+pub(super) fn jdk_major(release: &str) -> Option<String> {
+    let version = release
+        .lines()
+        .find_map(|line| line.strip_prefix("JAVA_VERSION="))?
+        .trim_matches('"');
+    let major = match version.strip_prefix("1.") {
+        Some(rest) => rest.split(['.', '_']).next()?,
+        None => version.split('.').next()?,
+    };
+    (!major.is_empty()).then(|| major.to_owned())
 }
 
 /// The `Content-Length` framed messages `reader` carries, one per item.
@@ -924,20 +1022,11 @@ fn java_runtimes() -> Value {
         return json!({});
     };
     let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();
-    let version = release
-        .lines()
-        .find_map(|line| line.strip_prefix("JAVA_VERSION="))
-        .map(|version| version.trim_matches('"').to_owned())
-        .unwrap_or_default();
     // `1.8.0_412` is JavaSE-1.8, `25.0.1` JavaSE-25.
-    let major = if let Some(rest) = version.strip_prefix("1.") {
-        format!("1.{}", rest.split(['.', '_']).next().unwrap_or_default())
-    } else {
-        version.split('.').next().unwrap_or_default().to_owned()
-    };
-    if major.is_empty() {
+    let Some(major) = jdk_major(&release).map(|major| if major == "8" { "1.8".to_owned() } else { major })
+    else {
         return json!({});
-    }
+    };
     // Every execution environment up to the JDK's own is this JDK: a
     // project asks for its level's (`JavaSE-1.8` for Java 8), and jdtls
     // would otherwise take another installed JDK for it.

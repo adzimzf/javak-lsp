@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.io.IOException;
+
+class Main {
+    void quiet() {
+        try {
+            System.out.println("quiet");
+        } catch (IOException e) {
+            System.out.println(e);
+        }
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:18-29  error [83886247] Unreachable catch block for IOException. This exception is never thrown from the try statement body

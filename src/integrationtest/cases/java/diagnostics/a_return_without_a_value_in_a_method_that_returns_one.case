@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    String name() {
+        return;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:9-16  error [603979884] This method must return a result of type String

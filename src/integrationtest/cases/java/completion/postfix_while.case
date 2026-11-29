@@ -8,3 +8,4 @@ public class Test {
 while · Creates a while loop  snippet
   inserts while (a) {\n\t${0}\n} over "a.while"
   detail Creates a while loop
+  doc while (a) {

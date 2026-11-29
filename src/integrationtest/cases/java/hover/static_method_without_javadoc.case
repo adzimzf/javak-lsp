@@ -1,0 +1,14 @@
+//- /com/demo/TextNode.java
+package com.demo;
+
+class TextNode {
+    static String normaliseWhitespace(String text) {
+        return text.trim();
+    }
+
+    static String stripLeading$0Whitespace(String text) {
+        return text.replaceFirst("^\\s+", "");
+    }
+}
+//= expected
+String stripLeadingWhitespace(String text)

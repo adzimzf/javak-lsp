@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        var n = null;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:13-14  error [16778720] Cannot infer type for local variable initialized to 'null'

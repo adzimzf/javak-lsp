@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    boolean check(String text) {
+        return text instanceof Integer;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:16-39  error [16777232] Incompatible conditional operand types String and Integer

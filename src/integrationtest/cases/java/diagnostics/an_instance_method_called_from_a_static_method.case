@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+    }
+
+    static void start() {
+        run();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:8:9-12  error [603979977] Cannot make a static reference to the non-static method run() from the type Main

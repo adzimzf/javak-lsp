@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void sleep() {
+        Thread.sleep(10);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:9-25  error [16777384] Unhandled exception type InterruptedException

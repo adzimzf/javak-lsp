@@ -15,6 +15,7 @@ public class Foo {
 String · java.lang  class
   inserts String over ""
   detail java.lang.String
+  doc The `String` class represents character strings. All string literals in Java programs, such as `"abc"`, are implemented as instances of this class.
 chain · Foo.StringChain  variable
   inserts chain over ""
 Foo  class

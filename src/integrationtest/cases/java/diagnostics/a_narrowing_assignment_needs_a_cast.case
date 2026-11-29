@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int narrow(long big) {
+        int small = big;
+        return small;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:21-24  error [16777233] Type mismatch: cannot convert from long to int

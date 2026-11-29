@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int shadow(int n) {
+        int n = 2;
+        return n;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:13-14  error [536870967] Duplicate local variable n

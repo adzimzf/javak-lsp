@@ -8,3 +8,4 @@ public class Test {
 for · Creates a for statement  snippet
   inserts for (String ${1:a2} : a) {\n\t${0}\n} over "a.for"
   detail Creates a for statement
+  doc for (String a2 : a) {

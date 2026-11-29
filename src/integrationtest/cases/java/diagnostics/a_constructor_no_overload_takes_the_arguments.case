@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Point {
+    Point(int x, int y) {
+    }
+}
+
+class Main {
+    Point origin() {
+        return new Point(0);
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:10:16-28  error [134217858] The constructor Point(int) is undefined

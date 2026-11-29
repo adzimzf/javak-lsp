@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+}
+
+class Helper {
+}
+
+class Helper {
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:7-13  error [16777539] The type Helper is already defined

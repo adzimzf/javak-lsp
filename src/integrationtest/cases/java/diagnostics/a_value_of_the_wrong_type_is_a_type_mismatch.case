@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int count() {
+        int n = "three";
+        return n;
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:5:17-24  error [16777233] Type mismatch: cannot convert from String to int

@@ -9,3 +9,4 @@ public class Test {
 String(String original) · void  method
   inserts  over ""
   detail String.String(String original)
+  doc Initializes a newly created `String` object so that it represents the same sequence of characters as the argument; in other words, the newly created string is a copy of the argument string. Unless an explicit copy of `original` is needed, use of this constructor is unnecessary since Strings are immutable.

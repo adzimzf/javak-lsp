@@ -5,9 +5,13 @@ public class Foo {
 	}
 }
 //= expected
+(Integer t, Long u) -> · void  method
+  inserts (${1:t}, ${2:u}) -> ${0} over ""
+  doc Performs this operation on the given arguments.
 BiConsumer<java.lang.Integer,java.lang.Long> · java.util.function  interface
   inserts BiConsumer over ""
   detail java.util.function.BiConsumer<java.lang.Integer,java.lang.Long>
+  doc Represents an operation that accepts two input arguments and returns no result. This is the two-arity specialization of [Consumer]. Unlike most other functional interfaces, `BiConsumer` is expected to operate via side-effects.
   adds import java.util.function.BiConsumer;
 Foo  class
   inserts Foo over ""

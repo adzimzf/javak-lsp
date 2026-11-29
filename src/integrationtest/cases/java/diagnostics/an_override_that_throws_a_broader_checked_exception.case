@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    void run() {
+    }
+}
+
+class Main extends Base {
+    void run() throws Exception {
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:9:10-32  error [67109266] Exception Exception is not compatible with throws clause in Base.run()

@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+
+class Main {
+    int first() throws IOException {
+        FileInputStream in = new FileInputStream("a.txt");
+        return in.read();
+    }
+}
+//= expected
+/src/main/java/com/demo/Main.java:8:25-27  warning [536871799] Resource leak: 'in' is never closed
