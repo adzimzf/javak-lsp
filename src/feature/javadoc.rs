@@ -39,18 +39,20 @@ pub fn javadoc_markdown(comment: &str, resolve: &dyn Resolve) -> String {
 }
 
 /// A Javadoc comment as a completion item's documentation shows it, as
-/// jdtls's: a `@deprecated` note first, then the description; the other
-/// tags are left to the hover.
+/// jdtls's: a `@deprecated` note first, then the description and the
+/// other tags as the hover lists them.
 pub fn javadoc_summary(comment: &str, resolve: &dyn Resolve) -> String {
     let (description, tags) = javadoc_parts(comment);
     let mut parts: Vec<String> = tags
         .iter()
         .filter(|(name, _)| name == "deprecated")
-        .map(|(_, text)| format!("**Deprecated.** *{}*", prose(text, resolve)))
+        // Its lines kept, as jdtls keeps them there.
+        .map(|(_, text)| format!("**Deprecated.** *{}*", prose(&format!("<p>{text}"), resolve)))
         .collect();
-    let description = prose(&description, resolve);
-    if !description.is_empty() {
-        parts.push(description);
+    let others: Vec<(String, String)> = tags.into_iter().filter(|(name, _)| name != "deprecated").collect();
+    let rest = javadoc_with_tags(prose(&description, resolve), &others, resolve);
+    if !rest.is_empty() {
+        parts.push(rest);
     }
     parts.join("\n\n")
 }
@@ -83,12 +85,80 @@ pub fn javadoc_inherited(comment: &str, resolve: &dyn Resolve) -> String {
 /// inline tags.
 fn prose(text: &str, resolve: &dyn Resolve) -> String {
     let text = snippets(text.trim());
-    inline_tags(&html_to_markdown(&text), resolve)
+    escaped_backslashes(&inline_tags(&html_to_markdown(&text), resolve))
+}
+
+/// A `\` of the text, outside code, written `\\` as Markdown wants it.
+fn escaped_backslashes(markdown: &str) -> String {
+    if !markdown.contains('\\') {
+        return markdown.to_owned();
+    }
+    let mut out = String::with_capacity(markdown.len());
+    let mut in_code = false;
+    let mut in_fence = false;
+    for (index, line) in markdown.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+            out.push_str(line);
+            continue;
+        }
+        if in_fence {
+            out.push_str(line);
+            continue;
+        }
+        for character in line.chars() {
+            match character {
+                '`' => in_code = !in_code,
+                '\\' if !in_code => out.push('\\'),
+                _ => {}
+            }
+            out.push(character);
+        }
+    }
+    out
+}
+
+/// Java's `\uXXXX` escapes read, once, as the compiler reads them before
+/// the comment: `\u005Cu0130` is the text `\u0130`.
+fn unicode_escapes(text: &str) -> String {
+    if !text.contains("\\u") {
+        return text.to_owned();
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        let escaped = index > 0 && characters[index - 1] == '\\' && {
+            // An even run of backslashes before this one escapes it.
+            let run = characters[..index].iter().rev().take_while(|before| **before == '\\').count();
+            run % 2 == 1
+        };
+        if character == '\\' && !escaped && characters.get(index + 1) == Some(&'u') {
+            let mut at = index + 1;
+            while characters.get(at) == Some(&'u') {
+                at += 1;
+            }
+            let digits: String = characters.get(at..at + 4).map(|digits| digits.iter().collect()).unwrap_or_default();
+            if let Some(decoded) = u32::from_str_radix(&digits, 16).ok().and_then(char::from_u32) {
+                out.push(decoded);
+                index = at + 4;
+                continue;
+            }
+        }
+        out.push(character);
+        index += 1;
+    }
+    out
 }
 
 /// A Javadoc comment's description and its block tags, each with its
-/// text on one line.
+/// lines.
 fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
+    let comment = unicode_escapes(comment);
     let body = comment
         .trim_start_matches("/**")
         .trim_end_matches("*/");
@@ -123,7 +193,7 @@ fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
         } else if let Some((_, text)) = tags.last_mut() {
             if !line.trim().is_empty() {
                 if !text.is_empty() {
-                    text.push(' ');
+                    text.push('\n');
                 }
                 text.push_str(line.trim());
             }
@@ -147,10 +217,19 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
         (&["since"], Some("Since:")),
         (&["uses"], Some("Uses:")),
         (&["provides"], Some("Provides:")),
-        (&["see"], None),
         (&["author"], Some("Author:")),
+        (&["see"], Some("See Also:")),
+        (&["apiNote"], Some("API Note:")),
+        (&["implSpec"], Some("Implementation Requirements:")),
+        (&["implNote"], Some("Implementation Note:")),
         (&["deprecated"], Some("Deprecated.")),
     ];
+    const SKIPPED: &[&str] = &["inheritDoc", "hidden", "serial", "serialData", "serialField", "version"];
+    // Beside a tag it does not know (`@jls`), jdtls lists the `@see`s
+    // without their heading.
+    let has_unknown = tags.iter().any(|(name, _)| {
+        !HEADINGS.iter().any(|(names, _)| names.contains(&name.as_str())) && !SKIPPED.contains(&name.as_str())
+    });
     let known: Vec<&str> = HEADINGS.iter().flat_map(|(names, _)| names.iter().copied()).collect();
     let mut sections: Vec<(String, Vec<String>)> = Vec::new();
     for (names, heading) in HEADINGS {
@@ -170,11 +249,12 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
             })
             .collect();
         if !entries.is_empty() {
+            let heading = heading.filter(|_| !(names.contains(&"see") && has_unknown));
             sections.push((heading.map(|heading| format!("**{heading}**")).unwrap_or_default(), entries));
         }
     }
     for (name, text) in tags {
-        if known.contains(&name.as_str()) || matches!(name.as_str(), "inheritDoc" | "hidden" | "serial" | "serialData" | "serialField" | "version" | "apiNote" | "implSpec" | "implNote") {
+        if known.contains(&name.as_str()) || SKIPPED.contains(&name.as_str()) {
             continue;
         }
         let text = prose(text, resolve);
@@ -386,14 +466,20 @@ fn decode_entities(text: &str) -> String {
 /// Prose with its inline HTML as markdown, one string a paragraph, its
 /// lines as written.
 fn inline_html_to_markdown(text: &str) -> Vec<String> {
-    let mut out = anchors(text);
+    // A blank line is no break in HTML: only an element starts a paragraph.
+    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    let text = lines.join("\n");
+    let mut out = anchors(&text);
     for level in 1..=6 {
         out = out
             .replace(&format!("<h{level}>"), &format!("\n\n{} ", "#".repeat(level)))
             .replace(&format!("</h{level}>"), "\n\n");
     }
+    // A paragraph a block element opens keeps its lines; loose text (before
+    // the first `<p>`, after a `</pre>`) has them joined, as jdtls's
+    // converter joins them.
     for (tag, replacement) in [
-        ("<p>", "\n\n"),
+        ("<p>", BLOCK),
         ("</p>", "\n\n"),
         ("<br>", "\n"),
         ("<br/>", "\n"),
@@ -415,26 +501,53 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         ("</li>", ""),
         ("<dl>", "\n\n"),
         ("</dl>", "\n\n"),
-        ("<dt>", "\n\n"),
+        ("<dt>", BLOCK),
         ("</dt>", "\n\n"),
-        ("<dd>", "\n\n"),
+        ("<dd>", BLOCK),
         ("</dd>", "\n\n"),
     ] {
         out = out.replace(tag, replacement);
     }
     let out = decode_entities(&out);
-    out.split("\n\n")
-        .map(|paragraph| {
-            paragraph
-                .lines()
-                .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-                .filter(|line| !line.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .filter(|joined| !joined.is_empty())
-        .collect()
+    let mut paragraphs = Vec::new();
+    let mut opened = false;
+    for paragraph in out.split("\n\n") {
+        let (block, paragraph) = match paragraph.trim_start().strip_prefix(BLOCK_MARK) {
+            Some(rest) => (true, rest),
+            None => (false, paragraph),
+        };
+        // A block element's paragraph ends where the next starts.
+        let block = block || (opened && paragraph.trim().is_empty());
+        let lines: Vec<String> = paragraph
+            .lines()
+            .map(|line| line.replace(BLOCK_MARK, "").split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|line| !line.is_empty())
+            .collect();
+        if lines.is_empty() {
+            opened = block;
+            continue;
+        }
+        opened = false;
+        let mut joined = String::new();
+        for line in lines {
+            if !joined.is_empty() {
+                let starts_item = line.starts_with("* ") || line.starts_with('#');
+                joined.push(if block || starts_item { '\n' } else { ' ' });
+            }
+            joined.push_str(&line);
+        }
+        paragraphs.push(joined.replace(KEPT_BREAK, "\n"));
+    }
+    paragraphs
 }
+
+/// A line break that stays wherever it is: in the text of a link.
+const KEPT_BREAK: char = '\u{2}';
+
+/// What a block element (`<p>`, `<dd>`) opening a paragraph is written as
+/// before the paragraphs are read: a break, then [`BLOCK_MARK`].
+const BLOCK: &str = "\n\n\u{1}";
+const BLOCK_MARK: char = '\u{1}';
 
 /// `<a href="u">text</a>` as `[text](u)`; an anchor without a target
 /// (`<a id="…">`) as its text.
@@ -452,7 +565,8 @@ fn anchors(text: &str) -> String {
             .and_then(|(_, after)| after.split_once('"'))
             .map(|(href, _)| href);
         match href {
-            Some(href) => out.push_str(&format!("[{inner}]({href})")),
+            // A link's text keeps its line breaks, even in loose text.
+            Some(href) => out.push_str(&format!("[{}]({href})", inner.trim().replace('\n', &KEPT_BREAK.to_string()))),
             None => out.push_str(inner),
         }
         rest = &rest[end + 4..];
@@ -495,6 +609,8 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                     out.push_str(&link_text(target, label.trim(), resolve));
                 }
             }
+            // `{@return the size}` is a sentence of its own.
+            "return" => out.push_str(&format!("Returns {}.", argument.trim_end_matches('.'))),
             "inheritDoc" => {}
             "index" => out.push_str(argument.split_whitespace().next().unwrap_or(argument)),
             _ => out.push_str(argument),
@@ -537,8 +653,17 @@ mod tests {
     }
 
     #[test]
-    fn a_paragraph_keeps_its_lines() {
-        assert_eq!(html_to_markdown("One line\nand the next."), "One line\nand the next.");
+    fn a_paragraph_keeps_its_lines_and_loose_text_is_joined() {
+        assert_eq!(
+            html_to_markdown("One line\nand the next.\n<p> A paragraph\nof two lines."),
+            "One line and the next.\n\nA paragraph\nof two lines."
+        );
+    }
+
+    #[test]
+    fn a_unicode_escape_is_read_and_a_backslash_escaped() {
+        let comment = "/**\n * Returns {@code \"T\\u005Cu0130\"}, where '\\u005Cu0130' is I.\n */";
+        assert_eq!(javadoc_markdown(comment, &Unresolved), "Returns `\"T\\u0130\"`, where '\\\\u0130' is I.");
     }
 
     #[test]

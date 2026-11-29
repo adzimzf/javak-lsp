@@ -218,7 +218,7 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
 
 /// A parameter as JDT writes its type: type arguments joined by a comma
 /// alone (`Function<String,String> f`).
-fn jdt_written(parameter: &str) -> String {
+pub(crate) fn jdt_written(parameter: &str) -> String {
     let mut written = String::new();
     let mut depth = 0usize;
     let mut after_comma = false;
@@ -487,6 +487,14 @@ fn candidates_of<'a>(
             if call.child("object").is_none() {
                 called = callable_here(file, at, called);
             }
+            called.retain(|candidate| snapshot.library_member_accessible(candidate, file));
+            // `((G) f).foo(…)`: jdtls offers the methods of that name the
+            // class around the call declares too.
+            if call.child("object").is_some_and(|object| object.kind == "parenthesized_expression")
+                && let Some(enclosing) = snapshot.enclosing(file, at)
+            {
+                called.extend(snapshot.members_called(&enclosing, &name.text));
+            }
             // Every class is an `Object`, whether or not it says so.
             if called.is_empty()
                 && file.language == crate::language::Language::Java
@@ -742,20 +750,7 @@ fn called_name(found: &Found<'_>) -> String {
 /// The parameters of the chosen candidate, with the type arguments of the
 /// receiver filled in.
 fn substituted_parameters(snapshot: &Snapshot, chosen: &Found<'_>) -> Vec<String> {
-    let written = snapshot.parameters_written(chosen);
-    // A library method of a type with its arguments given is JDT's
-    // parameterized binding, whose parameters it names `arg0`, `arg1`.
-    if chosen.file.library && chosen.file.language == crate::language::Language::Java && !chosen.bindings.is_empty() {
-        return written
-            .iter()
-            .enumerate()
-            .map(|(index, parameter)| match parameter.rsplit_once(' ') {
-                Some((written_type, _)) => format!("{written_type} arg{index}"),
-                None => parameter.clone(),
-            })
-            .collect();
-    }
-    written
+    snapshot.parameters_written(chosen)
 }
 
 /// The identifier the cursor is in, if any: a caller uses it to tell a

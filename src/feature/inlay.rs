@@ -9,9 +9,7 @@
 //! its parameter names from the class file, which has only `arg0, arg1`,
 //! and jdtls hints no such name. The JDK's are the exception: jdtls reads
 //! them from the JDK's `src.zip` (`new ArrayList<>(16)` shows
-//! `initialCapacity:`) — though not for a file of the unnamed package,
-//! which it opens outside any project of the workspace, in one whose JDK
-//! has no source attached (`String.format("%s", name)` shows nothing).
+//! `initialCapacity:`), a file of the unnamed package's calls too.
 
 use crate::feature::semantic::{parameters_of, FileView, Found, Snapshot};
 use crate::parser::{Position, Syn};
@@ -25,7 +23,6 @@ pub struct Hint {
 /// The hints of the calls in `file` between `from` and `to`.
 pub fn hints(snapshot: &Snapshot, file: &FileView, from: Position, to: Position) -> Vec<Hint> {
     let mut hints = Vec::new();
-    let in_a_package = file.tree.first("package_declaration").is_some();
     for node in file.tree.walk() {
         if node.end < from || node.start > to {
             continue;
@@ -47,7 +44,7 @@ pub fn hints(snapshot: &Snapshot, file: &FileView, from: Position, to: Position)
         let (Some(callee), Some(arguments)) = (callee, node.child("arguments")) else {
             continue;
         };
-        if callee.file.library && !(in_a_package && is_jdk_source(&callee.file.uri)) {
+        if callee.file.library && !is_jdk_source(&callee.file.uri) {
             continue;
         }
         hints.extend(of_call(&callee, arguments));
@@ -110,12 +107,19 @@ fn of_call(callee: &Found<'_>, arguments: &Syn) -> Vec<Hint> {
 /// Whether a library file is one of the JDK's `src.zip`: its entries sit
 /// below their module's directory (`java.base/java/util/List.java`).
 fn is_jdk_source(uri: &tower_lsp::lsp_types::Url) -> bool {
-    uri.path_segments().is_some_and(|mut segments| {
-        segments.any(|segment| {
+    jdk_module(uri).is_some()
+}
+
+/// The module a file of the JDK's `src.zip` is in (`java.base`), read from
+/// the directory its entry sits below.
+pub fn jdk_module(uri: &tower_lsp::lsp_types::Url) -> Option<String> {
+    let mut segments = uri.path_segments()?;
+    segments
+        .find(|segment| {
             let module = segment.strip_prefix("java.").or_else(|| segment.strip_prefix("jdk."));
             module.is_some_and(|rest| !rest.is_empty() && rest.chars().all(|character| character.is_ascii_lowercase() || character == '.'))
         })
-    })
+        .map(str::to_owned)
 }
 
 /// A literal as JDT has them: a number, a string, a character, a boolean,

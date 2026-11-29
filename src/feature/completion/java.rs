@@ -306,6 +306,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         offers.extend(types(context));
     }
     if let Some(expected) = &expected {
+        offers.extend(lambda_offer(context, expected));
         offers.push(expected_offer(context, expected));
     }
     // A name begun may be a package's: `foo|` offers `foo`.
@@ -464,6 +465,60 @@ fn keywords(words: &[&str]) -> Vec<Offer> {
             ..Offer::default()
         })
         .collect()
+}
+
+/// A lambda of the functional interface the place wants, as jdtls offers
+/// it before everything: `(Integer t, Long u) ->`, writing the parameters'
+/// names, documented with what the interface's method says.
+fn lambda_offer(context: &Context<'_>, expected: &Type) -> Option<Offer> {
+    if !context.prefix.is_empty() || expected.dimensions > 0 {
+        return None;
+    }
+    let snapshot = context.snapshot;
+    let interface = snapshot.of_type(expected, context.file).filter(|found| found.node.kind == "interface_declaration")?;
+    let abstract_methods: Vec<(&Syn, &Syn)> = members_of(interface.node)
+        .into_iter()
+        .filter(|(member, _)| {
+            member.kind == "method_declaration"
+                && member.child("body").is_none()
+                && !member.first("modifiers").is_some_and(|modifiers| {
+                    modifiers.text.split_whitespace().any(|word| matches!(word, "static" | "default" | "private"))
+                })
+        })
+        .collect();
+    let [(method, name)] = abstract_methods[..] else {
+        return None;
+    };
+    // The interface's type arguments as written, `Object` where it is raw.
+    let mut bindings = crate::feature::semantic::Bindings::new();
+    for (index, variable) in crate::feature::semantic::type_parameter_names(interface.node).into_iter().enumerate() {
+        let bound = expected.arguments.get(index).cloned().unwrap_or_else(|| Type { name: "Object".to_owned(), ..Type::default() });
+        bindings.insert(variable, bound);
+    }
+    let parameters = crate::feature::semantic::parameters(method, &bindings);
+    let label: Vec<String> = parameters.iter().map(|parameter| format!("{} {}", parameter.written, parameter.name)).collect();
+    let placeholders: Vec<String> =
+        parameters.iter().enumerate().map(|(index, parameter)| format!("${{{}:{}}}", index + 1, parameter.name)).collect();
+    let written = if placeholders.len() == 1 { placeholders[0].clone() } else { format!("({})", placeholders.join(", ")) };
+    let returns = method
+        .child("type")
+        .map(|written| crate::feature::semantic::substituted(crate::feature::semantic::type_of_node(written), &bindings).written());
+    let found = Found { file: interface.file, node: method, name, bindings: crate::feature::semantic::Bindings::new() };
+    Some(Offer {
+        name: format!("({}) ->", label.join(", ")),
+        rank: format!("{EXPECTED}("),
+        kind: super::OfferKind::Method,
+        shown: super::Shown {
+            kind: Some(super::ItemKind::Method),
+            description: returns,
+            insert: Some(format!("{written} -> ${{0}}")),
+            snippet: true,
+            no_import: true,
+            documentation: snapshot.javadoc_summary_of(&found),
+            ..super::Shown::default()
+        },
+        ..Offer::default()
+    })
 }
 
 /// The type the place wants, as jdtls offers it first: with its type
@@ -713,6 +768,7 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                 .into_iter()
                 .filter(|(member, _)| member.kind == "constructor_declaration")
                 .map(|(member, named)| Found { file: found.file, node: member, name: named, bindings: found.bindings.clone() })
+                .filter(|constructor| snapshot.library_member_accessible(constructor, context.written))
                 .collect();
             let declarations: Vec<super::Proposed> = if constructors.is_empty() {
                 vec![super::Proposed {
@@ -733,8 +789,12 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                             .into_iter()
                             .map(|parameter| parameter.name)
                             .collect();
+                        let shown = super::Shown {
+                            documentation: snapshot.javadoc_summary_of(constructor),
+                            ..constructor_shown(&qualified, &found.name.text, &written, &written_name, &names, qualified_from)
+                        };
                         super::Proposed {
-                            shown: constructor_shown(&qualified, &found.name.text, &written, &written_name, &names, qualified_from),
+                            shown,
                             parameters: Some(written),
                             names,
                             deprecated: super::shown::deprecated(constructor.node),
@@ -847,7 +907,10 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
             }
         }
     } else {
-        for file in &snapshot.files {
+        // The libraries' types come from their index below, in its order,
+        // whichever of their files happen to be read already.
+        let libraries_indexed = snapshot.libraries().is_some();
+        for file in snapshot.files.iter().filter(|file| !(file.library && libraries_indexed)) {
             for (name, declaration) in types_of(file) {
                 if starts_with(name, context.prefix) {
                     add(name, Some(snapshot.qualified_type_name(file, declaration)));
@@ -855,7 +918,25 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
             }
         }
         if let Some(libraries) = snapshot.libraries() {
-            for (name, packages) in libraries.types_starting_in_packages(context.prefix) {
+            let imported = imports(context.written);
+            let own_package = snapshot.package(context.written).unwrap_or_default();
+            for (name, mut packages) in libraries.types_starting_in_packages(context.prefix) {
+                // jdtls ranks the types of a name alike but for one the file
+                // names without an import (first) and an internal one of the
+                // JDK's (`com.sun.…`, last); alike, by package.
+                let named_already = |package: &str| {
+                    package == own_package
+                        || package == "java.lang"
+                        || imported.iter().any(|import| {
+                            !import.is_static
+                                && if import.wildcard {
+                                    import.name == package
+                                } else {
+                                    import.name == format!("{package}.{name}")
+                                }
+                        })
+                };
+                packages.sort_by_cached_key(|package| (!named_already(package), is_internal_package(package), package.clone()));
                 for package in packages {
                     let qualified = if package.is_empty() { name.clone() } else { format!("{package}.{name}") };
                     add(&name, Some(qualified));
@@ -1140,7 +1221,13 @@ fn member_offer(context: &Context<'_>, owner: &Found<'_>, found: &Found<'_>, gro
 
 /// One overload of a method, as a proposal shows it.
 fn proposed_method(context: &Context<'_>, owner: &Found<'_>, found: &Found<'_>, index: usize) -> super::Proposed {
-    let written = context.snapshot.parameters_written(found);
+    // JDT writes a parameter's type arguments without spaces.
+    let written: Vec<String> = context
+        .snapshot
+        .parameters_written(found)
+        .iter()
+        .map(|parameter| crate::feature::signature::jdt_written(parameter))
+        .collect();
     let (shown, names) = super::shown::method(context.snapshot, owner, found, &written);
     super::Proposed {
         returns: context.snapshot.return_written(found),
@@ -1411,6 +1498,9 @@ fn argument_offers(context: &Context<'_>) -> Option<Vec<Offer>> {
         return Some(offers);
     }
     let wanted = parameter_types(context, &call);
+    // A lambda of the first overload that wants a functional interface
+    // here, as jdtls offers it.
+    offers.extend(wanted.iter().find_map(|expected| lambda_offer(context, expected)));
     offers.extend(
         in_scope(context)
             .into_iter()
@@ -1999,4 +2089,9 @@ fn package_types(snapshot: &Snapshot, package: &str) -> Vec<String> {
     }
     names.sort();
     names
+}
+
+/// A package of the JDK's own implementation, not its API.
+fn is_internal_package(package: &str) -> bool {
+    ["sun.", "com.sun.", "jdk."].iter().any(|prefix| package.starts_with(prefix)) || package.contains(".internal")
 }

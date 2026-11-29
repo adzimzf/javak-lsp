@@ -651,11 +651,15 @@ impl<'a, 't> Formatter<'a, 't> {
                             .map(|object| object.id())
                             == Some(child.id())
                 });
-                // Eclipse wraps before a `.` that follows a call, never one
-                // after a name (`errors.add(…)` stays together).
-                let after_a_call = node
-                    .child_by_field_name("object")
-                    .is_some_and(|object| matches!(object.kind(), "method_invocation" | "object_creation_expression"));
+                // Eclipse wraps before a `.` that follows a call or a
+                // literal, never one after a name (`errors.add(…)` stays
+                // together).
+                let after_a_call = node.child_by_field_name("object").is_some_and(|object| {
+                    matches!(
+                        object.kind(),
+                        "method_invocation" | "object_creation_expression" | "string_literal" | "parenthesized_expression"
+                    )
+                });
                 for child in children.iter().filter(|child| child.kind() == "." && after_a_call) {
                     let at = self.index_of(*child);
                     self.wrap(at, point(owner, true, self));

@@ -173,11 +173,11 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
     };
     let written = snapshot.type_of_declaration(member);
     let description = written.as_ref().map(|written| jdt_type(snapshot, from, written));
-    // jdtls shows the value of a text constant, not of a number.
+    // jdtls shows the value a constant is initialized with, where it is a
+    // literal.
     let documentation = (kind == ItemKind::Constant)
         .then(|| constant_value(member))
         .flatten()
-        .filter(|value| value.starts_with('"'))
         .map(|value| format!("Value: {value}"))
         .or_else(|| snapshot.javadoc_summary_of(member));
     Shown {
@@ -346,15 +346,25 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
         names.push(simple);
         names.join(".")
     };
-    let import = needs_import(snapshot, from, &found, package.as_deref(), enclosing.is_empty())
-        .then(|| format!("import {};\n", snapshot.qualified_type_name(found.file, found.node)));
+    let qualified_name = snapshot.qualified_type_name(found.file, found.node);
+    // A type the file cannot name by its simple name (another type of that
+    // name is imported) is written qualified, and imports nothing.
+    let hidden = imports(from).into_iter().any(|import| {
+        !import.wildcard && !import.is_static && import.last_segment() == found.name.text && import.name != qualified_name
+    });
+    let import = (!hidden && needs_import(snapshot, from, &found, package.as_deref(), enclosing.is_empty()))
+        .then(|| format!("import {qualified_name};\n"));
+    let insert = hidden.then(|| qualified_name.clone());
     Some(Shown {
         kind: Some(type_kind(found.node)),
         label: Some(label),
         description,
         detail: Some(detail),
         import,
-        documentation: snapshot.javadoc_summary_of(&found),
+        insert,
+        documentation: snapshot
+            .javadoc_summary_of(&found)
+            .or_else(|| snapshot.jdk_counterpart(&found).and_then(|jdk| snapshot.javadoc_summary_of(&jdk))),
         deprecated: deprecated(found.node),
         ..Shown::default()
     })

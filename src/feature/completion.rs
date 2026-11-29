@@ -130,6 +130,16 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
         in_order: bool,
         postfix: bool,
     }
+    // How overloads of one name stand: jdtls ranks them alike, and they are
+    // read in the order of what their labels write (`abs(double a)` before
+    // `abs(int a)`).
+    let overload_order = |left: &Ranked, right: &Ranked| -> std::cmp::Ordering {
+        let label = |ranked: &Ranked| ranked.proposal.label_detail.clone().unwrap_or_default();
+        label(left)
+            .cmp(&label(right))
+            .then(left.parameters.cmp(&right.parameters))
+            .then(right.index.cmp(&left.index))
+    };
     let mut ranked = Vec::new();
     for (order, offer) in offers.into_iter().enumerate() {
         let mut relevance = 0;
@@ -191,15 +201,14 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 .cmp(&left.relevance)
                 .then(left.proposal.kind.cmp(&right.proposal.kind))
                 .then_with(|| jdt_name_order(&left.completion, &right.completion))
-                .then(left.parameters.cmp(&right.parameters))
-                .then(right.index.cmp(&left.index))
+                .then_with(|| overload_order(left, right))
         });
     } else {
         ranked.sort_by(|left, right| {
             let overloads = if left.in_order && right.in_order {
                 left.index.cmp(&right.index)
             } else {
-                left.parameters.cmp(&right.parameters).then(right.index.cmp(&left.index))
+                overload_order(left, right)
             };
             left.proposal
                 .sort
@@ -311,7 +320,9 @@ impl Site {
         let units: Vec<u16> = line.encode_utf16().collect();
         let split = (at.column as usize).min(units.len());
         let after = String::from_utf16_lossy(&units[split..]);
-        Self { bare: starts_a_declaration(&after) }
+        // `settings().n|(key)`: the call's parentheses are written already.
+        let rest_of_name = after.trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
+        Self { bare: starts_a_declaration(&after) || rest_of_name.starts_with('(') }
     }
 }
 
@@ -374,9 +385,20 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
             snippet: offered.snippet,
             replaces: offered.replaces,
             import,
-            insert: offered.insert,
+            insert: offered.insert.or(described.insert.clone()),
             ..described
         };
+    }
+    // A constructor of a type the file does not import imports it.
+    if proposal.shown.kind == Some(ItemKind::Constructor)
+        && proposal.shown.import.is_none()
+        && proposal.shown.replaces.is_none()
+        && !proposal.shown.no_import
+        && let Some(qualified) = &proposal.qualified
+        && let Some(described) = shown::describe_type(world, file, qualified, at)
+        && described.insert.is_none()
+    {
+        proposal.shown.import = described.import;
     }
     if proposal.shown.kind.is_none() {
         proposal.shown.kind = Some(match proposal.kind {
@@ -714,6 +736,13 @@ fn members(
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
         if written.dimensions > 0 {
             let array = shown::jdt_type(snapshot, file, &written);
+            // jdtls documents it with what the element type says of a member
+            // `length` (`String.length()` for a `String[]`).
+            let element = crate::feature::semantic::Type { dimensions: 0, ..written.clone() };
+            let documentation = snapshot
+                .of_type(&element, file)
+                .and_then(|declaration| snapshot.member(&declaration, "length", None))
+                .and_then(|member| snapshot.javadoc_summary_of(&member));
             return vec![Offer {
                 name: "length".to_owned(),
                 rank: "0length".to_owned(),
@@ -722,6 +751,7 @@ fn members(
                     kind: Some(ItemKind::Field),
                     description: Some("int".to_owned()),
                     detail: Some(format!("{array}.length : int")),
+                    documentation,
                     ..Shown::default()
                 },
                 ..Offer::default()
@@ -976,9 +1006,15 @@ fn visible(
             }
             if let Some(at) = seen.iter().position(|known| *known == named.text) {
                 let offer: &mut Offer = &mut offers[at];
+                // An override of a generic method (`setValue(String)` of
+                // `setValue(V)`) is the same one.
+                let same = |known: &Vec<String>| {
+                    known.len() == signature.len()
+                        && known.iter().zip(&signature).all(|(left, right)| left == right || left == "?" || right == "?")
+                };
                 let overloaded = is_method
                     && offer.kind == OfferKind::Method
-                    && !signatures[at].contains(&signature);
+                    && !signatures[at].iter().any(same);
                 if overloaded {
                     signatures[at].push(signature);
                     offer.declarations.push(proposed);

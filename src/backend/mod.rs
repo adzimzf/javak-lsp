@@ -285,15 +285,31 @@ impl Backend {
             }
             findings.extend(snapshot.inapplicable_calls(file));
             let on_source_root = self.indexer.on_source_root(uri);
+            let mut rules = if on_source_root { snapshot.rule_reports(file) } else { Vec::new() };
+            if on_source_root {
+                rules.extend(snapshot.type_reports(file));
+            }
+            let rule_errors = rules.iter().any(|report| report.level == compiler::Level::Error);
             // So far `diagnostics` holds the package mismatch alone.
             let elsewhere = compiler::Errors {
-                any: !findings.is_empty() || !diagnostics.is_empty(),
+                any: !findings.is_empty() || !diagnostics.is_empty() || rule_errors,
                 wrong_package: !diagnostics.is_empty(),
             };
             reports = compiler::reports(file, on_source_root, elsewhere);
-            if on_source_root {
-                reports.extend(snapshot.type_reports(file));
-            }
+            reports.extend(rules);
+            // An import that cannot be resolved is not also unused.
+            let unresolved: Vec<Position> = reports
+                .iter()
+                .filter(|report| report.finding.message.starts_with("The import ") && report.finding.message.ends_with(" cannot be resolved"))
+                .map(|report| report.finding.at)
+                .collect();
+            reports.retain(|report| !(report.finding.message.ends_with(" is never used") && unresolved.contains(&report.finding.at)));
+            let errors: Vec<Position> = findings
+                .iter()
+                .map(|finding| finding.at)
+                .chain(reports.iter().filter(|report| report.level == compiler::Level::Error).map(|report| report.finding.at))
+                .collect();
+            crate::feature::semantic::rules::quiet_unused_beside_errors(file, &mut reports, &errors);
             // Eclipse weighs `@SuppressWarnings` only in a file without errors.
             let has_errors = !findings.is_empty() || reports.iter().any(|report| report.level == compiler::Level::Error);
             if has_errors {
@@ -1172,7 +1188,20 @@ impl LanguageServer for Backend {
         // jdtls follows the signature with the javadoc; a declaration in
         // the workspace's sources says nothing of where it is.
         let mut parts = vec![signature];
-        if let Some(documentation) = hover.documentation {
+        // A JDK declaration says which JDK and module it is from.
+        let source = hover
+            .found
+            .file
+            .library
+            .then(|| crate::feature::inlay::jdk_module(&hover.found.file.uri))
+            .flatten()
+            .zip(snapshot.libraries().and_then(|libraries| libraries.jdk_version()))
+            .map(|(module, version)| format!("Source: *[Java {version} (module: {module})]({})*", hover.found.file.uri));
+        let documentation = match (hover.documentation, source) {
+            (Some(documentation), Some(source)) => Some(format!("{documentation}\n\n{source}")),
+            (documentation, source) => documentation.or(source),
+        };
+        if let Some(documentation) = documentation {
             parts.push(MarkedString::String(documentation));
         }
         Ok(Some(Hover {
@@ -1296,7 +1325,9 @@ impl LanguageServer for Backend {
         let tied = snapshot.tied_to(&found);
         // A method overriding a library's cannot be renamed alone, and the
         // library's is not the workspace's to rename: jdtls refuses.
-        if found.file.language == Language::Java && tied.iter().any(|tied| tied.file.library) {
+        if found.file.language == Language::Java
+            && (tied.iter().any(|tied| tied.file.library) || tied.iter().any(|tied| snapshot.overrides_object(tied)))
+        {
             return Ok(None);
         }
         // A top-level type its file is named after moves the file with it.
@@ -1955,6 +1986,19 @@ fn symbol_kind(kind: Kind) -> SymbolKind {
 fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
         let at = params.text_document_position;
         let snapshot = indexer.snapshot();
+        // An array's `length` is a field no type declares: jdtls answers
+        // with the members that read one.
+        if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
+            let places = snapshot
+                .array_length_readers()
+                .into_iter()
+                .map(|(uri, name)| Location {
+                    uri: uri.clone(),
+                    range: Range { start: lsp_position(name.start), end: lsp_position(name.end) },
+                })
+                .collect();
+            return Ok(Some(places));
+        }
         let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
         else {
             return Ok(None);
@@ -2010,8 +2054,9 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
                 let calls = call_hierarchy::call_sites(&snapshot, &found);
                 uses.extend(calls.into_iter().map(|(file, start, _)| (&file.uri, start)));
             }
+            // jdtls's search leaves a javadoc's `{@link}` out of the
+            // references; highlights and renames still reach it.
             uses = as_jdtls_reports(&snapshot, &found, uses);
-            uses.extend(snapshot.javadoc_uses_of(&found));
         }
         uses.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
         uses.dedup();

@@ -54,8 +54,19 @@ jdtls would tell it where the server can be sure: a feature its module's
 source level does not have (a text block below 15), a call no method of its
 name takes (`parse(test)` of `parse(String, Parser)`), and what the Eclipse
 compiler says of the file's own text (task tags, duplicate methods, dead
-code, unused private fields and imports, …). A file on no source root of
-any module is read for its syntax and task tags only.
+code, unused private fields and imports, …). Its statements and
+declarations are checked as Eclipse checks them (`src/feature/semantic/rules.rs`,
+`typerules.rs`): jumps with nowhere to go, unreachable code, missing
+returns, variables read before they are assigned or assigned when final,
+values, arguments and casts of types that do not fit, members used
+statically or from outside their class, impossible hierarchies and
+overrides, generics given the wrong arguments, unhandled or never-thrown
+checked exceptions, and the null dereferences, unclosed resources and
+unused locals and private members Eclipse warns of. A rule speaks only
+where the sources settle it: an expression whose type it would have to
+infer, or a statement whose flow it does not follow, is left to jdtls. A
+file on no source root of any module is read for its syntax and task tags
+only.
 
 ## Libraries
 
