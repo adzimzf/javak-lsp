@@ -1296,7 +1296,9 @@ impl LanguageServer for Backend {
         let tied = snapshot.tied_to(&found);
         // A method overriding a library's cannot be renamed alone, and the
         // library's is not the workspace's to rename: jdtls refuses.
-        if found.file.language == Language::Java && tied.iter().any(|tied| tied.file.library) {
+        if found.file.language == Language::Java
+            && (tied.iter().any(|tied| tied.file.library) || tied.iter().any(|tied| snapshot.overrides_object(tied)))
+        {
             return Ok(None);
         }
         // A top-level type its file is named after moves the file with it.
@@ -1955,6 +1957,19 @@ fn symbol_kind(kind: Kind) -> SymbolKind {
 fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
         let at = params.text_document_position;
         let snapshot = indexer.snapshot();
+        // An array's `length` is a field no type declares: jdtls answers
+        // with the members that read one.
+        if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
+            let places = snapshot
+                .array_length_readers()
+                .into_iter()
+                .map(|(uri, name)| Location {
+                    uri: uri.clone(),
+                    range: Range { start: lsp_position(name.start), end: lsp_position(name.end) },
+                })
+                .collect();
+            return Ok(Some(places));
+        }
         let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
         else {
             return Ok(None);
@@ -2010,8 +2025,9 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
                 let calls = call_hierarchy::call_sites(&snapshot, &found);
                 uses.extend(calls.into_iter().map(|(file, start, _)| (&file.uri, start)));
             }
+            // jdtls's search leaves a javadoc's `{@link}` out of the
+            // references; highlights and renames still reach it.
             uses = as_jdtls_reports(&snapshot, &found, uses);
-            uses.extend(snapshot.javadoc_uses_of(&found));
         }
         uses.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
         uses.dedup();

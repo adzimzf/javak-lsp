@@ -394,23 +394,12 @@ pub fn call_sites_of_any<'a>(
                 }
                 _ => of.name.text.clone(),
             };
-            // In Java the libraries' sources too, as jdtls searches them. A
-            // library calls only its own declarations and its
-            // dependencies', never the workspace's.
-            let library = if of.file.language == crate::language::Language::Java
-                && targets.iter().any(|target| target.file.library)
-            {
-                // A method is called by its name before `(`; a type or a
-                // constructor by its name after `new`, also before `(`.
-                snapshot.library_files_calling(&name)
-            } else {
-                Vec::new()
-            };
+            // The workspace's calls only: jdtls's call hierarchy does not
+            // list a library's own calls of a library method.
             let files: Vec<&'a FileView> = snapshot
                 .files
                 .iter()
                 .filter(|file| !file.library)
-                .chain(library)
                 .filter(|file| file.text.contains(name.as_str()))
                 .collect();
             let in_file = |file: &'a FileView| {
@@ -507,6 +496,10 @@ pub fn detail(snapshot: &Snapshot, found: &Found<'_>) -> Option<String> {
 
 /// What `of` calls, each callee once, in the order first called.
 pub fn outgoing<'a>(snapshot: &'a Snapshot, of: &Found<'a>) -> Vec<Calls<'a>> {
+    // jdtls reads no calls out of a library's method.
+    if of.file.library {
+        return Vec::new();
+    }
     let body: Vec<&Syn> = match of.node.kind.as_str() {
         "method_declaration"
         | "constructor_declaration"

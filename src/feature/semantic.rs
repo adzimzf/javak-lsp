@@ -1694,6 +1694,63 @@ impl Snapshot {
         self.chosen(candidates, arguments, from)
     }
 
+    /// Whether a field access is `length` of an array.
+    pub fn is_array_length(&self, access: &Syn, file: &FileView) -> bool {
+        access.kind == "field_access"
+            && access.child("field").is_some_and(|field| field.text == "length")
+            && access
+                .child("object")
+                .and_then(|object| self.type_of_expression(object, file))
+                .is_some_and(|written| written.dimensions > 0)
+    }
+
+    /// The cursor on the `length` of an array: the field access.
+    pub fn array_length_at(&self, uri: &Url, at: Position) -> bool {
+        let Some(file) = self.file(uri) else {
+            return false;
+        };
+        let Some(name) = identifier_at(&file.tree, at).filter(|name| name.text == "length") else {
+            return false;
+        };
+        let path = path_to(&file.tree, name.start);
+        path.iter().rev().nth(1).is_some_and(|access| {
+            access.child("field").is_some_and(|field| field.start == name.start) && self.is_array_length(access, file)
+        })
+    }
+
+    /// Where jdtls finds an array's `length` read: the name of each method,
+    /// constructor or field of the workspace that reads one.
+    pub fn array_length_readers(&self) -> Vec<(&Url, &Syn)> {
+        let mut readers = Vec::new();
+        for file in self.files.iter().filter(|file| !file.library && file.language == Language::Java) {
+            if !file.text.contains(".length") {
+                continue;
+            }
+            for access in file.tree.walk() {
+                if !self.is_array_length(access, file) {
+                    continue;
+                }
+                let path = path_to(&file.tree, access.start);
+                let member = path.iter().rev().find_map(|node| match node.kind.as_str() {
+                    "method_declaration" | "constructor_declaration" | "compact_constructor_declaration" => node.child("name"),
+                    "variable_declarator"
+                        if path.iter().any(|outer| outer.kind == "field_declaration")
+                            && !path.iter().any(|inner| is_callable(inner)) =>
+                    {
+                        node.child("name")
+                    }
+                    _ => None,
+                });
+                if let Some(member) = member
+                    && !readers.iter().any(|(uri, named): &(&Url, &Syn)| **uri == file.uri && named.start == member.start)
+                {
+                    readers.push((&file.uri, member));
+                }
+            }
+        }
+        readers
+    }
+
     /// The constructor `new Circle(…)` calls, else — for a class that
     /// declares none — the class itself, standing for its default one.
     pub fn created<'a>(&'a self, creation: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
@@ -1702,6 +1759,19 @@ impl Snapshot {
         let declaration = self.of_type(&type_of_node(created), file)?;
         let arguments = creation.child("arguments").map(|at| (at, file));
         let constructor = self.member(&declaration, &declaration.name.text, arguments);
+        // A record's canonical constructor, which it does not write, is not
+        // one of fewer parameters it does.
+        if declaration.node.kind == "record_declaration"
+            && let Some(written) = &constructor
+            && written.node.kind == "constructor_declaration"
+        {
+            let given = creation.child("arguments").map_or(0, |arguments| {
+                arguments.children.iter().filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",")).count()
+            });
+            if given != parameters_of(written.node).len() && given == components_of(declaration.node).len() {
+                return Some(declaration);
+            }
+        }
         constructor.or(Some(declaration))
     }
 
@@ -2717,6 +2787,14 @@ impl Snapshot {
                 .last()
                 .is_some_and(|last| last.start == name.start);
             if ends_there {
+                // `new Document.OutputSettings()` calls a constructor.
+                let creation = path.iter().rev().find(|node| {
+                    node.kind == "object_creation_expression"
+                        && node.child("type").is_some_and(|created| created.start == dotted.start && created.end == dotted.end)
+                });
+                if let Some(creation) = creation {
+                    return self.created(creation, file);
+                }
                 return self.type_named(&dotted.text, file);
             }
         }
@@ -4425,6 +4503,28 @@ impl Snapshot {
     /// its references: the ones it overrides up its supertypes and the ones
     /// overriding it down its subtypes, with the same parameter types — not
     /// a sibling's, and none for a static or private method.
+    /// Whether a method overrides one every class has from `Object`
+    /// (`clone()`, `equals(Object)`), which no supertype list names.
+    pub fn overrides_object(&self, method: &Found<'_>) -> bool {
+        if method.node.kind != "method_declaration" || method.file.library {
+            return false;
+        }
+        let Some(object) = self.type_named("java.lang.Object", method.file) else {
+            return false;
+        };
+        let wanted = self.erased_parameter_types(method);
+        members_of(object.node).into_iter().any(|(member, named)| {
+            member.kind == "method_declaration"
+                && named.text == method.name.text
+                && self.erased_parameter_types(&Found {
+                    file: object.file,
+                    node: member,
+                    name: named,
+                    bindings: Bindings::new(),
+                }) == wanted
+        })
+    }
+
     pub fn dispatching_to<'a>(&'a self, method: &Found<'a>) -> Vec<Found<'a>> {
         self.dispatching(method, true)
     }
@@ -4859,13 +4959,20 @@ impl Snapshot {
             return Vec::new();
         };
         let at_its_declaration = found.file.uri == *uri && (found.name.covers(at) || found.name.end == at);
-        // `new Point(…)` asks of the class, as jdtls answers it.
-        let found = match found.node.kind.as_str() {
-            "constructor_declaration" | "compact_constructor_declaration" if !at_its_declaration => {
-                self.owning_type(&found).unwrap_or(found)
+        // `new Point(…)` of a constructor Point declares is that
+        // constructor, as jdtls answers it; of one it does not declare, the
+        // class (below).
+        if is_constructor(found.node) {
+            if at_its_declaration {
+                return Vec::new();
             }
-            _ => found,
-        };
+            return vec![Found {
+                file: found.file,
+                node: found.node,
+                name: found.name,
+                bindings: Bindings::new(),
+            }];
+        }
         let itself = || Found {
             file: found.file,
             node: found.node,

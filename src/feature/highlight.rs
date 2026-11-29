@@ -126,7 +126,30 @@ pub fn special(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec
     if let Some(places) = thrown(&path, at) {
         return Some(places);
     }
+    if let Some(places) = array_lengths(snapshot, &path, file) {
+        return Some(places);
+    }
     implementations(snapshot, &path, file, at)
+}
+
+/// The `length` of an array: jdtls's one field every array shares, so
+/// every array's `length` in the file.
+fn array_lengths(snapshot: &Snapshot, path: &[&Syn], file: &FileView) -> Option<Vec<Highlight>> {
+    let name = path.last().filter(|node| is_identifier(node) && node.text == "length")?;
+    let access = path.iter().rev().nth(1).filter(|node| node.kind == "field_access")?;
+    access.child("field").filter(|field| field.start == name.start)?;
+    if !snapshot.is_array_length(access, file) {
+        return None;
+    }
+    let places = file
+        .tree
+        .walk()
+        .into_iter()
+        .filter(|node| node.kind == "field_access" && snapshot.is_array_length(node, file))
+        .filter_map(|node| node.child("field"))
+        .map(Highlight::read)
+        .collect();
+    Some(places)
 }
 
 /// A use of a name as jdtls highlights it: the name — the whole qualified
@@ -473,7 +496,7 @@ fn implementations(
     let list = path
         .iter()
         .rev()
-        .find(|node| matches!(node.kind.as_str(), "super_interfaces" | "superclass"))?;
+        .find(|node| matches!(node.kind.as_str(), "super_interfaces" | "superclass" | "extends_interfaces"))?;
     // The type the list names, not one of its type arguments.
     let written = list
         .walk()
@@ -499,7 +522,7 @@ fn implementations(
     let class = path.iter().rev().find(|node| {
         matches!(
             node.kind.as_str(),
-            "class_declaration" | "enum_declaration" | "record_declaration"
+            "class_declaration" | "enum_declaration" | "record_declaration" | "interface_declaration"
         )
     })?;
     let implemented = snapshot.type_named(&name.text, file)?;
