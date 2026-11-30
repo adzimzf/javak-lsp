@@ -28,5 +28,5 @@ package lombok;
 
 public @interface val {
 }
-//= expected (pending)
+//= expected
 Person person - com.demo.Main.run()

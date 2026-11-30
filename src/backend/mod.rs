@@ -692,7 +692,8 @@ fn java_completion_item(
     let additional_text_edits = shown.import.map(|import| {
         let (at, after_a_line) = imports_at;
         let new_text = if after_a_line { format!("\n{}", import.trim_end()) } else { import };
-        vec![TextEdit { range: Range { start: at, end: at }, new_text }]
+        let edit = TextEdit { range: Range { start: at, end: at }, new_text };
+        if shown.import_twice { vec![edit.clone(), edit] } else { vec![edit] }
     });
     let inserted = shown.insert.unwrap_or(proposal.name.clone());
     // What a qualified name being written is replaced with, whole.
@@ -1167,12 +1168,18 @@ impl LanguageServer for Backend {
         let snapshot = self.indexer.snapshot();
         let Some(hover) = snapshot.hover_at(&at.text_document.uri, cursor(at.position)) else {
             let package = snapshot.package_at(&at.text_document.uri, cursor(at.position));
-            return Ok(package.map(|package| Hover {
-                contents: HoverContents::Array(vec![MarkedString::LanguageString(LanguageString {
-                    language: "java".to_owned(),
-                    value: package,
-                })]),
-                range: None,
+            return Ok(package.map(|package| {
+                // A package only the JDK has says which JDK and module.
+                let source = snapshot
+                    .libraries()
+                    .filter(|_| !snapshot.workspace_has_package(&package))
+                    .and_then(|libraries| Some((libraries.jdk_module_of_package(&package)?, libraries.jdk_version()?)))
+                    .map(|(module, version)| MarkedString::String(format!("Source: *Java {version} (module: {module})*")));
+                let name = MarkedString::LanguageString(LanguageString { language: "java".to_owned(), value: package });
+                Hover {
+                    contents: HoverContents::Array(std::iter::once(name).chain(source).collect()),
+                    range: None,
+                }
             }));
         };
         let signature = MarkedString::LanguageString(LanguageString {

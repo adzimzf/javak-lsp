@@ -33,6 +33,7 @@ java.base/java/util/ArrayList.java
 java.base/java/util/Arrays.java
 java.base/java/util/Collection.java
 java.base/java/util/Comparator.java
+java.base/java/util/Formatter.java
 java.base/java/util/HashMap.java
 java.base/java/util/Iterator.java
 java.base/java/util/List.java
@@ -45,11 +46,13 @@ java.base/java/util/function/Consumer.java
 java.base/java/util/function/Function.java
 java.base/java/util/function/IntFunction.java
 java.base/java/util/function/Predicate.java
+java.base/java/util/function/Supplier.java
 java.base/java/util/stream/Collector.java
 java.base/java/util/stream/Collectors.java
 java.base/java/util/stream/Stream.java
 java.sql/java/sql/Connection.java
 java.sql/java/sql/SQLException.java
+java.rmi/javax/rmi/ssl/SslRMIClientSocketFactory.java
 java.xml/javax/xml/XMLConstants.java
 java.base/java/lang/StringBuilder.java
 java.base/java/lang/StringBuffer.java

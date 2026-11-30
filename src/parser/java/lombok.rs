@@ -27,6 +27,9 @@
 //! looking a member up by name finds them. Where jdtls shows what a body
 //! does at the annotation (highlights), [`uses`] says so.
 //!
+//! A local written `val` (`lombok.val`) is read as the `final var` Lombok
+//! makes of it ([`final_var_of_val`]).
+//!
 //! Only Lombok's defaults are followed: no `lombok.config`, and of the
 //! annotations, the ones that only add members from the class's own
 //! fields.
@@ -134,6 +137,10 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
     for child in &mut node.children {
         expand_in(child, imports);
     }
+    if matches!(node.kind.as_str(), "local_variable_declaration" | "enhanced_for_statement") {
+        final_var_of_val(node, imports);
+        return;
+    }
     if node.kind != "class_declaration" {
         return;
     }
@@ -148,6 +155,49 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
     let closing = body.children.iter().rposition(|child| child.kind == "}");
     let at = closing.unwrap_or(body.children.len());
     body.children.splice(at..at, generated);
+}
+
+/// `val person = …;` (or `for (val person : …)`): a `final var`, as
+/// Lombok makes it. The type is read `var`, where it is written, holding
+/// the name as written (which the import of `lombok.val` is used by), and
+/// the `final` is a modifier of no width at its start.
+fn final_var_of_val(declaration: &mut Syn, imports: &[String]) {
+    let Some(written) = declaration.children.iter_mut().find(|child| child.field.as_deref() == Some("type")) else {
+        return;
+    };
+    let is_val = matches!(written.kind.as_str(), "type_identifier" | "scoped_type_identifier")
+        && lombok_name(&written.text, imports).as_deref() == Some("val");
+    if !is_val {
+        return;
+    }
+    let as_written = written.clone();
+    written.kind = "type_identifier".to_owned();
+    written.text = "var".to_owned();
+    written.children = vec![Syn { field: None, ..as_written }];
+    let at = written.start;
+    let final_word = Syn {
+        kind: "final".to_owned(),
+        field: None,
+        text: "final".to_owned(),
+        start: at,
+        end: at,
+        children: Vec::new(),
+    };
+    if let Some(modifiers) = declaration.children.iter_mut().find(|child| child.kind == "modifiers") {
+        if !modifiers.children.iter().any(|child| child.kind == "final") {
+            modifiers.children.push(final_word);
+        }
+        return;
+    }
+    let modifiers = Syn {
+        kind: "modifiers".to_owned(),
+        field: None,
+        text: "final".to_owned(),
+        start: at,
+        end: at,
+        children: vec![final_word],
+    };
+    declaration.children.insert(0, modifiers);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +250,8 @@ struct Field {
     /// parameter, as written.
     non_null: Option<String>,
     annotations: Vec<Annotation>,
+    /// The description of the field's Javadoc, its block tags left out.
+    javadoc: Option<String>,
 }
 
 fn classes(tree: &Syn) -> Vec<&Syn> {
@@ -285,11 +337,15 @@ fn has_modifier(declaration: &Syn, modifier: &str) -> bool {
 
 fn fields_of(body: &Syn, imports: &[String]) -> Vec<Field> {
     let mut fields = Vec::new();
-    for declaration in body
-        .children
-        .iter()
-        .filter(|child| child.kind == "field_declaration" && !child.is_generated())
-    {
+    for (index, declaration) in body.children.iter().enumerate() {
+        if declaration.kind != "field_declaration" || declaration.is_generated() {
+            continue;
+        }
+        let javadoc = index
+            .checked_sub(1)
+            .and_then(|above| body.children.get(above))
+            .filter(|above| above.kind == "block_comment" && above.text.starts_with("/**"))
+            .map(|comment| javadoc_description(&comment.text));
         let Some(written_type) = declaration.child("type") else {
             continue;
         };
@@ -322,10 +378,27 @@ fn fields_of(body: &Syn, imports: &[String]) -> Vec<Field> {
                 initialized: declarator.child("value").is_some(),
                 non_null: non_null.clone(),
                 annotations: annotations.clone(),
+                javadoc: javadoc.clone(),
             });
         }
     }
     fields
+}
+
+/// The description of a Javadoc comment: its lines without the comment's
+/// marks, up to its first block tag.
+fn javadoc_description(comment: &str) -> String {
+    let body = comment.trim_start_matches("/**").trim_end_matches("*/");
+    body.lines()
+        .map(|line| {
+            let line = line.trim_start();
+            line.strip_prefix('*').unwrap_or(line).trim()
+        })
+        .take_while(|line| !line.starts_with('@'))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
 }
 
 fn capitalized(name: &str) -> String {
@@ -721,7 +794,11 @@ fn plan_builder(
             } else {
                 fields.push_str(&format!("private {written} {name};\n"));
             }
-            setters.push_str(&format!("public {builder_type} {name}({written} {name}) {{}}\n"));
+            // Lombok documents the setter with the field's description.
+            let description = field.javadoc.as_deref().map(|text| format!("{text}\n")).unwrap_or_default();
+            setters.push_str(&format!(
+                "/**\n{description}@param {name}\n@return {{@code this}}.\n*/\npublic {builder_type} {name}({written} {name}) {{}}\n"
+            ));
         }
     }
     if hierarchical {
@@ -925,11 +1002,23 @@ fn build(members: &[Member]) -> Vec<Syn> {
                 }
             }
             if member.kind == MemberKind::Type {
-                // The builder's own members are generated too.
+                // The builder's own members are generated too, each
+                // keeping the Javadoc written above it.
                 for body in node.children.iter_mut().filter(|child| child.kind == "class_body") {
-                    for inner in body.children.iter_mut().filter(|inner| !matches!(inner.kind.as_str(), "{" | "}")) {
-                        inner.field = Some(GENERATED.to_owned());
+                    let mut javadoc = None;
+                    let mut members = Vec::new();
+                    for mut inner in std::mem::take(&mut body.children) {
+                        if inner.kind == "block_comment" {
+                            javadoc = Some(inner);
+                            continue;
+                        }
+                        if !matches!(inner.kind.as_str(), "{" | "}") {
+                            inner.field = Some(GENERATED.to_owned());
+                            inner.children.extend(javadoc.take());
+                        }
+                        members.push(inner);
                     }
+                    body.children = members;
                 }
             }
             node.field = Some(GENERATED.to_owned());

@@ -32,7 +32,7 @@ package lombok;
 
 public @interface val {
 }
-//= expected (pending)
+//= expected
 area() · double  method
   inserts area() over ""
   detail Circle.area() : double

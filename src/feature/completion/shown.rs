@@ -46,6 +46,9 @@ pub struct Shown {
     pub documentation: Option<String>,
     /// The import choosing the item adds.
     pub import: Option<String>,
+    /// [`Shown::import`] is sent as two edits, as jdtls's postfix
+    /// templates send it.
+    pub import_twice: bool,
     /// What it writes, where that is not the name (or the call).
     pub insert: Option<String>,
     /// Whether [`Shown::insert`] is a snippet.

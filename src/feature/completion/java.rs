@@ -270,6 +270,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             }];
         }
         let mut offers = types(context);
+        if prefix.chars().count() == 1 {
+            offers = named_by_the_file(context, offers);
+        }
         if let Some(expected) = &expected {
             offers.push(expected_offer(context, expected));
         }
@@ -697,6 +700,38 @@ fn receiver_chain_start(path: &[&Syn], receiver: &Syn) -> Position {
         .map_or(receiver.start, |node| node.start)
 }
 
+/// The offers of the types the file names already, somewhere else than
+/// at the cursor, and of the workspace's types: what jdtls offers after
+/// `new` on one letter, without searching the libraries.
+fn named_by_the_file(context: &Context<'_>, offers: Vec<Offer>) -> Vec<Offer> {
+    let snapshot = context.snapshot;
+    let mut named: Vec<(&str, Option<String>)> = Vec::new();
+    for node in context.written.tree.walk() {
+        if node.kind == "type_identifier" && !node.covers(context.name.start) && !named.iter().any(|(name, _)| *name == node.text) {
+            let qualified = snapshot
+                .type_named(&node.text, context.written)
+                .map(|found| snapshot.qualified_type_name(found.file, found.node));
+            named.push((&node.text, qualified));
+        }
+    }
+    let workspace: Vec<String> = snapshot
+        .files
+        .iter()
+        .filter(|file| !file.library)
+        .flat_map(|file| types_of(file).into_iter().map(move |(_, declaration)| snapshot.qualified_type_name(file, declaration)))
+        .collect();
+    offers
+        .into_iter()
+        .filter(|offer| {
+            let Some(qualified) = offer.qualified.as_deref() else {
+                return true;
+            };
+            named.iter().any(|(name, named)| *name == offer.name && named.as_deref() == Some(qualified))
+                || workspace.iter().any(|known| known == qualified)
+        })
+        .collect()
+}
+
 /// What `new` offers of the types `offers` names, as jdtls does: a class's
 /// constructors, each its own proposal (the default one where it declares
 /// none); an interface's or abstract class's anonymous class. With no
@@ -706,6 +741,9 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
     let snapshot = context.snapshot;
     let file = context.file;
     let mut created = Vec::new();
+    let expected = expected_type(context)
+        .and_then(|expected| snapshot.of_type(&expected, file))
+        .map(|found| snapshot.qualified_type_name(found.file, found.node));
     for offer in offers {
         let Some(found) = offer
             .qualified
@@ -777,6 +815,10 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                     ..super::Proposed::default()
                 }]
             } else {
+                // jdtls documents the constructors of a type the place does
+                // not want each with what the type's first one says.
+                let first_documented = (expected.as_deref() != Some(qualified.as_str()))
+                    .then(|| snapshot.javadoc_summary_of(&constructors[0]));
                 let mut constructors = constructors;
                 // jdtls lists them by what their label writes.
                 constructors.sort_by_cached_key(|constructor| snapshot.parameters_written(constructor).join(", "));
@@ -790,7 +832,7 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                             .map(|parameter| parameter.name)
                             .collect();
                         let shown = super::Shown {
-                            documentation: snapshot.javadoc_summary_of(constructor),
+                            documentation: first_documented.clone().unwrap_or_else(|| snapshot.javadoc_summary_of(constructor)),
                             ..constructor_shown(&qualified, &found.name.text, &written, &written_name, &names, qualified_from)
                         };
                         super::Proposed {

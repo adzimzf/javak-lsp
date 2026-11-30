@@ -28,5 +28,5 @@ package lombok;
 
 public @interface val {
 }
-//= expected (pending)
+//= expected
 /com/demo/Person.java:3:14-20  public class Person {
