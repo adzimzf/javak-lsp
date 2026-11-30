@@ -3194,7 +3194,9 @@ impl Snapshot {
     /// A method with none of its own (or only a `///` comment, which jdtls
     /// does not read) shows what the method it overrides says.
     pub fn javadoc_of(&self, found: &Found<'_>) -> Option<String> {
-        if let Some(comment) = self.javadoc_comment(found) {
+        // What Lombok documents a member with, jdtls's hover does not
+        // show: it reads the source, where the member is not.
+        if let Some(comment) = self.javadoc_comment(found).filter(|_| !found.node.is_generated()) {
             let markdown = crate::feature::javadoc::javadoc_markdown(comment, &Linker { snapshot: self, from: found });
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
@@ -3243,6 +3245,13 @@ impl Snapshot {
         } else {
             found.node
         };
+        // A member Lombok generates carries the Javadoc it gives it.
+        if declaration.is_generated() {
+            return declaration
+                .first("block_comment")
+                .filter(|comment| comment.text.starts_with("/**"))
+                .map(|comment| comment.text.as_str());
+        }
         self.comment_above(found.file, declaration)
             .filter(|comment| comment.text.starts_with("/**"))
             .map(|comment| comment.text.as_str())
@@ -3337,11 +3346,16 @@ impl Snapshot {
     /// Whether a file of the workspace or of a library is in `package` or
     /// below it.
     pub fn package_exists(&self, package: &str) -> bool {
+        self.workspace_has_package(package) || self.libraries.as_ref().is_some_and(|libraries| libraries.has_package(package))
+    }
+
+    /// Whether a file of the workspace is in `package` or below it.
+    pub fn workspace_has_package(&self, package: &str) -> bool {
         let below = format!("{package}.");
-        let in_workspace = self.files.iter().any(|candidate| {
-            package_of(self, candidate).is_some_and(|declared| declared == package || declared.starts_with(&below))
-        });
-        in_workspace || self.libraries.as_ref().is_some_and(|libraries| libraries.has_package(package))
+        self.files.iter().any(|candidate| {
+            !candidate.library
+                && package_of(self, candidate).is_some_and(|declared| declared == package || declared.starts_with(&below))
+        })
     }
 }
 

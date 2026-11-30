@@ -210,11 +210,15 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
             } else {
                 overload_order(left, right)
             };
-            left.proposal
-                .sort
-                .cmp(&right.proposal.sort)
-                .then(left.order.cmp(&right.order))
-                .then(overloads)
+            // The constructors of types of one name, ranked alike, mix
+            // by their labels, then their types.
+            let constructors = |ranked: &Ranked| ranked.proposal.shown.kind == Some(ItemKind::Constructor);
+            let offered = if constructors(left) && constructors(right) && left.proposal.name == right.proposal.name {
+                overload_order(left, right).then_with(|| left.proposal.shown.detail.cmp(&right.proposal.shown.detail))
+            } else {
+                left.order.cmp(&right.order).then(overloads)
+            };
+            left.proposal.sort.cmp(&right.proposal.sort).then(offered)
         });
     }
     postfix.sort_by(|left, right| left.proposal.sort.cmp(&right.proposal.sort));

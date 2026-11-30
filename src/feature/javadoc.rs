@@ -84,8 +84,31 @@ pub fn javadoc_inherited(comment: &str, resolve: &dyn Resolve) -> String {
 /// Javadoc prose as Markdown: `{@snippet}`s as code, the HTML, then the
 /// inline tags.
 fn prose(text: &str, resolve: &dyn Resolve) -> String {
-    let text = snippets(text.trim());
-    escaped_backslashes(&inline_tags(&html_to_markdown(&text), resolve))
+    let text = marked_broken_anchor_links(&snippets(text.trim()));
+    escaped_backslashes(&inline_tags(&html_to_markdown(&text), resolve)).replace(ESCAPED_STAR, "\\*")
+}
+
+/// `{@linkplain` with its reference to another page's anchor on the next
+/// line (`java.lang##wrapperClass`): the reference marked with
+/// [`ESCAPED_STAR`], for the `*` JDT keeps of that line.
+fn marked_broken_anchor_links(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{@link") {
+        let after_name = start + "{@link".len();
+        let name_end = after_name + rest[after_name..].strip_prefix("plain").map_or(0, |_| "plain".len());
+        out.push_str(&rest[..name_end]);
+        rest = &rest[name_end..];
+        let space = rest.len() - rest.trim_start().len();
+        let target = rest[space..].split(|character: char| character.is_whitespace() || character == '}').next().unwrap_or_default();
+        if space > 0 && rest[..space].contains('\n') && target.contains("##") && !target.starts_with("##") {
+            out.push(' ');
+            out.push(ESCAPED_STAR);
+            rest = &rest[space..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A `\` of the text, outside code, written `\\` as Markdown wants it.
@@ -543,6 +566,8 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
 
 /// A line break that stays wherever it is: in the text of a link.
 const KEPT_BREAK: char = '\u{2}';
+/// A `*` written escaped, `\*`, whose backslash is not the text's own.
+const ESCAPED_STAR: char = '\u{3}';
 
 /// What a block element (`<p>`, `<dd>`) opening a paragraph is written as
 /// before the paragraphs are read: a break, then [`BLOCK_MARK`].
@@ -603,6 +628,19 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                 if target.starts_with("##") {
                     // An anchor of the page: its label, as text.
                     out.push_str(label.trim());
+                } else if let Some((page, _)) = target.split_once("##") {
+                    // An anchor of another page, which JDT does not read:
+                    // the page's name and the label run together, and a
+                    // reference on the next line keeps that line's `*`
+                    // ([`marked_broken_anchor_links`]).
+                    if let Some(page) = page.strip_prefix(ESCAPED_STAR) {
+                        out.push(ESCAPED_STAR);
+                        out.push(' ');
+                        out.push_str(page);
+                    } else {
+                        out.push_str(page);
+                    }
+                    out.push_str(label.trim());
                 } else if name == "linkplain" && resolve.link(target).is_none() && !label.trim().is_empty() {
                     out.push_str(label.trim());
                 } else {
@@ -634,6 +672,17 @@ mod tests {
             "is equivalent to:\n\n> ```\n> char data[] = {'a', 'b'};\n> \
              String str = new String(data);\n> ```\n\nHere are more."
         );
+    }
+
+    #[test]
+    fn a_link_to_an_anchor_of_another_page_runs_its_name_into_the_label() {
+        // As jdtls 1.64.0 renders them.
+        let one_line = "/** One {@linkplain java.lang##wrapperClass wrapper class} end. */";
+        assert_eq!(javadoc_markdown(one_line, &Unresolved), "One java.langwrapper class end.");
+        let broken = "/**\n * Two {@linkplain\n * java.lang##wrapperClass wrapper class} end.\n */";
+        assert_eq!(javadoc_markdown(broken, &Unresolved), "Two \\* java.langwrapper class end.");
+        let unlabelled = "/** Five {@linkplain String##x} end. */";
+        assert_eq!(javadoc_markdown(unlabelled, &Unresolved), "Five String end.");
     }
 
     #[test]

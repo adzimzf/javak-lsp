@@ -200,6 +200,8 @@ struct Field {
     /// parameter, as written.
     non_null: Option<String>,
     annotations: Vec<Annotation>,
+    /// The description of the field's Javadoc, its block tags left out.
+    javadoc: Option<String>,
 }
 
 fn classes(tree: &Syn) -> Vec<&Syn> {
@@ -285,11 +287,15 @@ fn has_modifier(declaration: &Syn, modifier: &str) -> bool {
 
 fn fields_of(body: &Syn, imports: &[String]) -> Vec<Field> {
     let mut fields = Vec::new();
-    for declaration in body
-        .children
-        .iter()
-        .filter(|child| child.kind == "field_declaration" && !child.is_generated())
-    {
+    for (index, declaration) in body.children.iter().enumerate() {
+        if declaration.kind != "field_declaration" || declaration.is_generated() {
+            continue;
+        }
+        let javadoc = index
+            .checked_sub(1)
+            .and_then(|above| body.children.get(above))
+            .filter(|above| above.kind == "block_comment" && above.text.starts_with("/**"))
+            .map(|comment| javadoc_description(&comment.text));
         let Some(written_type) = declaration.child("type") else {
             continue;
         };
@@ -322,10 +328,27 @@ fn fields_of(body: &Syn, imports: &[String]) -> Vec<Field> {
                 initialized: declarator.child("value").is_some(),
                 non_null: non_null.clone(),
                 annotations: annotations.clone(),
+                javadoc: javadoc.clone(),
             });
         }
     }
     fields
+}
+
+/// The description of a Javadoc comment: its lines without the comment's
+/// marks, up to its first block tag.
+fn javadoc_description(comment: &str) -> String {
+    let body = comment.trim_start_matches("/**").trim_end_matches("*/");
+    body.lines()
+        .map(|line| {
+            let line = line.trim_start();
+            line.strip_prefix('*').unwrap_or(line).trim()
+        })
+        .take_while(|line| !line.starts_with('@'))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
 }
 
 fn capitalized(name: &str) -> String {
@@ -721,7 +744,11 @@ fn plan_builder(
             } else {
                 fields.push_str(&format!("private {written} {name};\n"));
             }
-            setters.push_str(&format!("public {builder_type} {name}({written} {name}) {{}}\n"));
+            // Lombok documents the setter with the field's description.
+            let description = field.javadoc.as_deref().map(|text| format!("{text}\n")).unwrap_or_default();
+            setters.push_str(&format!(
+                "/**\n{description}@param {name}\n@return {{@code this}}.\n*/\npublic {builder_type} {name}({written} {name}) {{}}\n"
+            ));
         }
     }
     if hierarchical {
@@ -925,11 +952,23 @@ fn build(members: &[Member]) -> Vec<Syn> {
                 }
             }
             if member.kind == MemberKind::Type {
-                // The builder's own members are generated too.
+                // The builder's own members are generated too, each
+                // keeping the Javadoc written above it.
                 for body in node.children.iter_mut().filter(|child| child.kind == "class_body") {
-                    for inner in body.children.iter_mut().filter(|inner| !matches!(inner.kind.as_str(), "{" | "}")) {
-                        inner.field = Some(GENERATED.to_owned());
+                    let mut javadoc = None;
+                    let mut members = Vec::new();
+                    for mut inner in std::mem::take(&mut body.children) {
+                        if inner.kind == "block_comment" {
+                            javadoc = Some(inner);
+                            continue;
+                        }
+                        if !matches!(inner.kind.as_str(), "{" | "}") {
+                            inner.field = Some(GENERATED.to_owned());
+                            inner.children.extend(javadoc.take());
+                        }
+                        members.push(inner);
                     }
+                    body.children = members;
                 }
             }
             node.field = Some(GENERATED.to_owned());

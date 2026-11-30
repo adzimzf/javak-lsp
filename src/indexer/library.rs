@@ -471,6 +471,43 @@ impl Libraries {
             .any(|file| file.package == package || file.package.starts_with(&below))
     }
 
+    /// The JDK module jdtls says `package` is from, where the JDK's
+    /// sources have it (or a package below it): of several modules that
+    /// do (`javax`), the one JDT meets first, which keeps the JDK's
+    /// modules in a Java `HashSet` — so the first in that set's order.
+    pub fn jdk_module_of_package(&self, package: &str) -> Option<String> {
+        let indexed = self.by_name.read().ok()?;
+        let below = format!("{package}.");
+        let mut modules: Vec<&str> = Vec::new();
+        let mut holding: Vec<&str> = Vec::new();
+        for file in indexed.types.values().flatten() {
+            if file.jar.file_name().is_none_or(|name| name != "src.zip") {
+                continue;
+            }
+            let Some((module, _)) = file.entry.split_once('/') else {
+                continue;
+            };
+            if !modules.contains(&module) {
+                modules.push(module);
+            }
+            if (file.package == package || file.package.starts_with(&below)) && !holding.contains(&module) {
+                holding.push(module);
+            }
+        }
+        // `new HashSet<>(modules)`: a table of the next power of two at
+        // least `size / 0.75 + 1` (16 at least), a name in the bucket of
+        // its spread hash, a bucket's names in the order added (by name).
+        let buckets = ((modules.len() as f64 / 0.75) as usize + 1).max(16).next_power_of_two();
+        holding.sort_unstable();
+        holding
+            .into_iter()
+            .min_by_key(|module| {
+                let hash = java_string_hash(module);
+                (hash ^ (hash >> 16)) as usize & (buckets - 1)
+            })
+            .map(str::to_owned)
+    }
+
     /// The simple names of the types the files of `package` declare.
     pub fn types_in_package(&self, package: &str) -> Vec<String> {
         let Ok(indexed) = self.by_name.read() else {
@@ -899,4 +936,9 @@ mod unshipped_tests {
         zip_of(&alone, &["a/A.java"]);
         assert!(super::unshipped_entries(&alone).is_empty());
     }
+}
+
+/// `String.hashCode()` of Java.
+fn java_string_hash(text: &str) -> u32 {
+    text.encode_utf16().fold(0u32, |hash, unit| hash.wrapping_mul(31).wrapping_add(u32::from(unit)))
 }

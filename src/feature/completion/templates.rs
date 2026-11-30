@@ -300,9 +300,39 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Optio
             let mut offer = template_offer(template.key, Some(template.description), text, None);
             offer.shown.replaces = Some(from);
             offer.postfix = true;
+            // `var` declares the variable with its type, which it imports.
+            if template.body.contains("{v}") && let Some(written) = written_type {
+                offer.shown.import = imports_of(context, &raw_variables_as_object(written));
+                // jdtls's postfix templates add their import twice.
+                offer.shown.import_twice = true;
+            }
             offer
         })
         .collect()
+}
+
+/// The imports writing `written` in the file needs: of the type and of
+/// its type arguments, one a line.
+fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
+    fn collect(context: &Context<'_>, written: &Type, imports: &mut Vec<String>) {
+        if let Some(found) = context.snapshot.of_type(written, context.file)
+            && is_type_declaration(found.node)
+        {
+            let qualified = context.snapshot.qualified_type_name(found.file, found.node);
+            if let Some(import) = super::shown::describe_type(context.snapshot, context.file, &qualified, context.name.start)
+                .and_then(|shown| shown.import)
+                && !imports.contains(&import)
+            {
+                imports.push(import);
+            }
+        }
+        for argument in &written.arguments {
+            collect(context, argument, imports);
+        }
+    }
+    let mut imports = Vec::new();
+    collect(context, written, &mut imports);
+    (!imports.is_empty()).then(|| imports.concat())
 }
 
 /// The name a variable taking `expression` is given: a call's method
