@@ -11,8 +11,11 @@
 //! package com.demo;
 //! class Main { void run(Greeter greeter) { greeter.gr$0eet(); } }
 //! //= expected
-//! /com/demo/Greeter.java:2:24  class Greeter { String greet() { return ""; } }
+//! [{"range":{"end":{"character":28,"line":1},"start":{"character":23,"line":1}},"uri":"file:///com/demo/Greeter.java"}]
 //! ```
+//!
+//! The answer is the server's JSON response as it sent it, on one line
+//! ([`super::request`]).
 //!
 //! A `//= <name>` line below it starts another block: `//= jdtls` is what
 //! that server was recorded answering ([`super::compat`]). The case is the
@@ -36,7 +39,7 @@ use std::path::{Path, PathBuf};
 use futures::stream::{self, StreamExt};
 
 use super::fixture::Fixture;
-use super::request::{Kind, Settles, NOTHING};
+use super::request::{has_content, Kind, Settles};
 use super::server::Session;
 
 pub(super) const EXTENSION: &str = "case";
@@ -216,10 +219,7 @@ async fn run_case(file: &Path, kind: Kind) -> Option<String> {
     let case = Case::read(file);
     let fixture = Fixture::parse(&case.fixture);
     let mut session = Session::open(&fixture).await;
-    let (actual, raw) = kind
-        .ask_raw(&mut session, &fixture, &case.expected, case.settles())
-        .await;
-    dump_raw(file, "javak", &raw);
+    let actual = kind.ask(&mut session, &fixture, case.settles()).await;
     if asked_for(RECORD_VARIABLE) {
         write_answer_block(file, "javak", &actual);
     }
@@ -277,13 +277,13 @@ impl Case {
         }
     }
 
-    /// A case whose answer is nothing is asked once; any other waits for
-    /// the server to have something to say.
+    /// A case whose answer is empty (`null`, `[]`, a completion list with
+    /// no items) is asked once; any other waits for the server to have
+    /// something to say.
     pub(super) fn settles(&self) -> Settles {
-        if self.expected.trim() == NOTHING {
-            Settles::Immediately
-        } else {
-            Settles::WhenAnswered
+        match serde_json::from_str::<serde_json::Value>(&self.expected) {
+            Ok(answer) if !has_content(&answer) => Settles::Immediately,
+            _ => Settles::WhenAnswered,
         }
     }
 }
@@ -441,14 +441,4 @@ pub(super) fn case_files(directory: &Path) -> Vec<PathBuf> {
         .collect();
     files.sort();
     files
-}
-
-/// Debug aid: `CASE_RAW=<dir>` writes each raw answer there.
-pub(super) fn dump_raw(file: &Path, server: &str, raw: &serde_json::Value) {
-    let Ok(directory) = std::env::var("CASE_RAW") else { return };
-    let relative = file.strip_prefix(cases_root()).unwrap_or(file).to_string_lossy().replace('/', "__");
-    let _ = std::fs::write(
-        Path::new(&directory).join(format!("{relative}.{server}.json")),
-        serde_json::to_string_pretty(raw).unwrap_or_default(),
-    );
 }

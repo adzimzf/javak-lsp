@@ -160,15 +160,6 @@ impl Fixture {
         self.text(path).map_or(0, |text| text.lines().count())
     }
 
-    /// Whether `name` is written somewhere in the fixture as a whole word.
-    pub(super) fn spells(&self, name: &str) -> bool {
-        self.files.iter().any(|file| {
-            file.text
-                .split(|character: char| !is_identifier_part(character))
-                .any(|word| word == name)
-        })
-    }
-
     /// The identifier the cursor is in or right after.
     pub(super) fn word_at_cursor(&self) -> String {
         let line = self

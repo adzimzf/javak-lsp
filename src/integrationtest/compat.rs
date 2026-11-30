@@ -12,6 +12,7 @@
 //! JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 \
 //!     JDTLS_CMD="jdtls --jvm-arg=-javaagent:lombok.jar" \
 //!     cargo test compat -- --ignored --nocapture
+//! KOTLIN_LSP_CMD=kotlin-lsp cargo test compat -- --ignored --nocapture
 //! git diff src/integrationtest/cases
 //! ```
 //!
@@ -55,7 +56,10 @@ use super::request::Kind;
 use super::server::Session;
 
 /// The command to run, and the suffix its answers are recorded under.
-const SERVERS: &[(&str, &str, &str)] = &[("JDTLS_CMD", "jdtls", "java")];
+const SERVERS: &[(&str, &str, &str)] = &[
+    ("JDTLS_CMD", "jdtls", "java"),
+    ("KOTLIN_LSP_CMD", "kotlinlsp", "kotlin"),
+];
 
 /// Records what the server named by its environment variable answers every
 /// case of its language.
@@ -108,7 +112,7 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
         &program,
         &arguments,
         &project_root,
-        &project_root.join(SOURCE_DIRECTORY),
+        &project_root.join(source_directory(language)),
     )
     .await;
     // Until jdtls has indexed the JDK, a completion or a signature of a JDK
@@ -133,21 +137,16 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
         session.place_at(&if spells_its_source_root {
             project_root.clone()
         } else {
-            project_root.join(SOURCE_DIRECTORY)
+            project_root.join(source_directory(language))
         });
         session.load(&fixture).await;
         if number == 0 {
             // jdtls's first completion after it starts answers no member of
             // a JDK type, even once it says it is ready: it is asked once
             // for nothing.
-            let _ = kind
-                .ask_raw(&mut session, &fixture, &case.expected, case.settles())
-                .await;
+            let _ = kind.ask(&mut session, &fixture, case.settles()).await;
         }
-        let (actual, raw) = kind
-            .ask_raw(&mut session, &fixture, &case.expected, case.settles())
-            .await;
-        super::cases::dump_raw(file, "jdtls", &raw);
+        let actual = kind.ask(&mut session, &fixture, case.settles()).await;
         session.unload(&fixture).await;
         if fixture.files.iter().any(|file| file.path == "pom.xml") {
             // The case brought its own build file and took it away again.
@@ -214,7 +213,12 @@ const READY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5 * 6
 
 /// Where a fixture's files go inside the project: a source root the server
 /// reads packages from, rather than the project directory itself.
-const SOURCE_DIRECTORY: &str = "src/main/java";
+fn source_directory(language: &str) -> &'static str {
+    match language {
+        "kotlin" => "src/main/kotlin",
+        _ => "src/main/java",
+    }
+}
 
 /// Narrows what is recorded to the cases whose path contains this, so a
 /// handshake can be tried on one directory before minutes are spent on
@@ -245,13 +249,23 @@ fn cases_of(language: &str) -> Vec<(PathBuf, Kind)> {
 /// build file naming one source root, so every case's package resolves the
 /// same way it does in [`super::server`].
 fn write_project_marks(root: &Path, language: &str) {
-    assert_eq!(language, "java", "only Java projects are described so far");
-    std::fs::create_dir_all(root.join(SOURCE_DIRECTORY)).expect("the source root is writable");
-    // ponytail: the smallest Maven project jdtls recognises. A Gradle or
-    // multi-module layout would need a real build file; add one when a case
-    // needs a dependency, which none does — a case declares every type it
-    // uses.
-    let pom = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+    std::fs::create_dir_all(root.join(source_directory(language)))
+        .expect("the source root is writable");
+    let pom = match language {
+        // ponytail: the smallest Maven project jdtls recognises. A Gradle or
+        // multi-module layout would need a real build file; add one when a
+        // case needs a dependency, which none does — a case declares every
+        // type it uses.
+        "java" => JAVA_POM,
+        // The Kotlin server reads the source root and the standard library
+        // from the build file, as it would in any Maven project.
+        "kotlin" => KOTLIN_POM,
+        other => panic!("no project is described for {other} yet"),
+    };
+    std::fs::write(root.join("pom.xml"), pom).expect("the build file is writable");
+}
+
+const JAVA_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>javak.lsp</groupId>
   <artifactId>compat</artifactId>
@@ -263,8 +277,35 @@ fn write_project_marks(root: &Path, language: &str) {
   </properties>
 </project>
 "#;
-    std::fs::write(root.join("pom.xml"), pom).expect("the build file is writable");
-}
+
+const KOTLIN_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>javak.lsp</groupId>
+  <artifactId>compat</artifactId>
+  <version>1</version>
+  <properties>
+    <kotlin.version>2.2.20</kotlin.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.jetbrains.kotlin</groupId>
+      <artifactId>kotlin-stdlib</artifactId>
+      <version>${kotlin.version}</version>
+    </dependency>
+  </dependencies>
+  <build>
+    <sourceDirectory>src/main/kotlin</sourceDirectory>
+    <plugins>
+      <plugin>
+        <groupId>org.jetbrains.kotlin</groupId>
+        <artifactId>kotlin-maven-plugin</artifactId>
+        <version>${kotlin.version}</version>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+"#;
 
 /// `cargo test compat -- --ignored` passes the command as one string, so a
 /// program with arguments (`java -jar …`) is split on spaces.

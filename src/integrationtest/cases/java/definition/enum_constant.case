@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Unit.java:4:5-10  METRE,
+[{"range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Unit.java"}]
