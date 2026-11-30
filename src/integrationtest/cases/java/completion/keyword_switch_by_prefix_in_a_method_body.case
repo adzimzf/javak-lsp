@@ -1,0 +1,15 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        sw$0
+    }
+}
+//= expected (pending)
+switch · switch statement  snippet
+  inserts switch (${1:value}) {\n\tcase ${2:value}:\n\t\t${0}\n\t\tbreak;\n\n\tdefault:\n\t\tbreak;\n} over "sw"
+  detail switch statement
+  doc switch (value) {
+switch  keyword
+  inserts switch over "sw"

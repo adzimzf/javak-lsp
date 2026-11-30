@@ -1,0 +1,11 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        re$0
+    }
+}
+//= expected (pending)
+return  keyword
+  inserts return  over "re"

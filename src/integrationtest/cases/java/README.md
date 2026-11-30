@@ -183,6 +183,17 @@ Notes on how an answer is written down:
   locals, then fields, then methods, then types; an exact name first; a value
   of the expected type (an assignment, an argument) before others, which are
   still offered; an inherited or deprecated member is not ranked lower.
+- The `keyword*` cases with a prefix (`i`, `sw`, `pu`, `re`, …) list the
+  keywords and snippets they ask about in their answer: a keyword is never
+  spelled in a fixture, so a case that does not list it never sees it
+  (`match_case_first_letter` answers `(nothing)` for that reason, not
+  because jdtls offers nothing). jdtls ranks statement snippets and
+  keywords before every type (`keyword_ranked_before_types_of_the_same_prefix`):
+  on a real JDK, `i` matches hundreds of types and the answer is cut at 50
+  items, so a server that ranks the types first leaves `if` out. With
+  nothing typed in a method body jdtls offers the statement snippets
+  (`if`, `switch`, `foreach`, `try_catch`, `new`, …), and `public` is
+  offered at the top level and in a class body, never in a method body.
 - A case marked `//= expected (pending)` writes down what jdtls answers
   where javak-lsp has no such check yet: it passes while the two differ and
   fails the day the server answers it, so the marker comes off then.

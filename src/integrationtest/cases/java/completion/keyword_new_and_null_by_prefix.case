@@ -1,0 +1,15 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        n$0
+    }
+}
+//= expected (pending)
+new · create new object  snippet
+  inserts ${1:Object} ${2:foo} = new ${1}(${3});\n${0} over "n"
+  detail create new object
+  doc Object foo = new ();
+new  keyword
+  inserts new  over "n"
