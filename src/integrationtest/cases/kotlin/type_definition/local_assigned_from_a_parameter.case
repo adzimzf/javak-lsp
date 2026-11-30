@@ -12,4 +12,4 @@ class Main {
     }
 }
 //= expected
-(nothing)
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"}]

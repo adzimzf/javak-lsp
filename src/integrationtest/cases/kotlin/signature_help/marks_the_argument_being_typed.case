@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-> print(text: String, [copies: Int])
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"print(text: String, copies: Int): Unit","parameters":[{"label":[6,18]},{"label":[20,31]}]}]}

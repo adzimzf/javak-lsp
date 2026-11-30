@@ -17,4 +17,4 @@ class Main {
     }
 }
 //= expected
-fun print(text: String, copies: Int)
+{"contents":{"kind":"markdown","value":"````kotlin\nfun print(text: String, copies: Int)\n````\n"},"range":{"end":{"character":21,"line":4},"start":{"character":16,"line":4}}}

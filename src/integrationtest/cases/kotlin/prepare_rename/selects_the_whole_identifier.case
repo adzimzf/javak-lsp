@@ -8,4 +8,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.kt:6:16-24  return subtotal
+{"placeholder":"subtotal","range":{"end":{"character":23,"line":5},"start":{"character":15,"line":5}}}

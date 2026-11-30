@@ -9,6 +9,4 @@ class Main {
     }
 }
 //= expected (pending)
-/com/demo/Main.kt:5:13-17  val name = first
-/com/demo/Main.kt:6:23-27  val loud = "${name}!"
-/com/demo/Main.kt:7:24-28  return "Hello $name" + loud
+[{"kind":3,"range":{"end":{"character":16,"line":4},"start":{"character":12,"line":4}}},{"kind":2,"range":{"end":{"character":26,"line":5},"start":{"character":22,"line":5}}},{"kind":2,"range":{"end":{"character":27,"line":6},"start":{"character":23,"line":6}}}]

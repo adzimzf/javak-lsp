@@ -54,6 +54,12 @@ def normalized(body):
     return body + "\n" if body.strip() else ""
 
 
+def is_expected(header):
+    """`//= expected`, or `//= expected (pending)`, whose marker stays: the
+    javak suite decides when it comes off."""
+    return header == EXPECTED or header.startswith(EXPECTED + " ")
+
+
 def language_of(path):
     return path.relative_to(CASES).parts[0]
 
@@ -78,13 +84,13 @@ def main():
                     if header.split()[1:2] and header.split()[1] in RECORDERS}
         if not recorded:
             continue
-        kept = [(header, body) for header, body in blocks if header.split()[1:2] not in ([r] for r in RECORDERS)]
+        kept = [(header, body) for header, body in blocks if header.split()[1:2] not in [[r] for r in RECORDERS]]
         source = args.source or DEFAULT_FROM.get(language_of(path))
         answer = recorded.get(source)
 
         accept = not args.strip and answer is not None
         if accept:
-            expected = next((normalized(body) for header, body in kept if header == EXPECTED), "")
+            expected = next((normalized(body) for header, body in kept if is_expected(header)), "")
             answer = normalized(answer)
             if '"failed":' in answer:
                 refused.append(f"{relative}: {source} failed: {answer.strip()}")
@@ -96,7 +102,7 @@ def main():
                 accept = False
 
         if accept:
-            kept = [(header, answer if header == EXPECTED else body) for header, body in kept]
+            kept = [(header, answer if is_expected(header) else body) for header, body in kept]
             changed.append(relative)
         else:
             stripped.append(relative)

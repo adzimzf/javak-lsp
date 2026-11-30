@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected (pending)
-val radius: Double
+{"contents":{"kind":"markdown","value":"````kotlin\nval radius: Double\n````\n"},"range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}}}
