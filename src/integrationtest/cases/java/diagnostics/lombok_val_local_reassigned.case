@@ -23,5 +23,5 @@ package lombok;
 
 public @interface val {
 }
-//= expected (pending)
+//= expected
 /src/main/java/com/demo/Main.java:8:9-15  error [536870970] The final local variable person cannot be assigned. It must be blank and not using a compound assignment

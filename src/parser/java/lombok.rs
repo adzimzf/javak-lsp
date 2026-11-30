@@ -27,6 +27,9 @@
 //! looking a member up by name finds them. Where jdtls shows what a body
 //! does at the annotation (highlights), [`uses`] says so.
 //!
+//! A local written `val` (`lombok.val`) is read as the `final var` Lombok
+//! makes of it ([`final_var_of_val`]).
+//!
 //! Only Lombok's defaults are followed: no `lombok.config`, and of the
 //! annotations, the ones that only add members from the class's own
 //! fields.
@@ -134,6 +137,10 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
     for child in &mut node.children {
         expand_in(child, imports);
     }
+    if matches!(node.kind.as_str(), "local_variable_declaration" | "enhanced_for_statement") {
+        final_var_of_val(node, imports);
+        return;
+    }
     if node.kind != "class_declaration" {
         return;
     }
@@ -148,6 +155,49 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
     let closing = body.children.iter().rposition(|child| child.kind == "}");
     let at = closing.unwrap_or(body.children.len());
     body.children.splice(at..at, generated);
+}
+
+/// `val person = …;` (or `for (val person : …)`): a `final var`, as
+/// Lombok makes it. The type is read `var`, where it is written, holding
+/// the name as written (which the import of `lombok.val` is used by), and
+/// the `final` is a modifier of no width at its start.
+fn final_var_of_val(declaration: &mut Syn, imports: &[String]) {
+    let Some(written) = declaration.children.iter_mut().find(|child| child.field.as_deref() == Some("type")) else {
+        return;
+    };
+    let is_val = matches!(written.kind.as_str(), "type_identifier" | "scoped_type_identifier")
+        && lombok_name(&written.text, imports).as_deref() == Some("val");
+    if !is_val {
+        return;
+    }
+    let as_written = written.clone();
+    written.kind = "type_identifier".to_owned();
+    written.text = "var".to_owned();
+    written.children = vec![Syn { field: None, ..as_written }];
+    let at = written.start;
+    let final_word = Syn {
+        kind: "final".to_owned(),
+        field: None,
+        text: "final".to_owned(),
+        start: at,
+        end: at,
+        children: Vec::new(),
+    };
+    if let Some(modifiers) = declaration.children.iter_mut().find(|child| child.kind == "modifiers") {
+        if !modifiers.children.iter().any(|child| child.kind == "final") {
+            modifiers.children.push(final_word);
+        }
+        return;
+    }
+    let modifiers = Syn {
+        kind: "modifiers".to_owned(),
+        field: None,
+        text: "final".to_owned(),
+        start: at,
+        end: at,
+        children: vec![final_word],
+    };
+    declaration.children.insert(0, modifiers);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

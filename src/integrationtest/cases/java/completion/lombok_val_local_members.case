@@ -28,7 +28,7 @@ package lombok;
 
 public @interface val {
 }
-//= expected (pending)
+//= expected
 getName() · String  method
   inserts getName() over ""
   detail Person.getName() : String
