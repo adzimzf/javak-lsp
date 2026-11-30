@@ -26,3 +26,21 @@ benchmark-quick repos="" seed="":
     cargo build --release
     JDTLS_COMPAT=1 JDTLS_COMPAT_REUSE=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" \
         cargo test --release --lib {{benchmark_test}} -- --nocapture --test-threads=1
+
+#   just jdtls                      every Java case
+#   just jdtls definition           only the cases whose path contains it
+#
+# `git diff src/integrationtest/cases` is the report.
+# Records what jdtls answers each Java case, under `//= jdtls`.
+jdtls only="" cmd="jdtls":
+    JDTLS_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" \
+        cargo test --lib compat -- --ignored --nocapture
+
+#   just kotlin                     every Kotlin case
+#   just kotlin definition          only the cases whose path contains it
+#   just kotlin "" /path/to/kotlin-lsp
+#
+# Records what the Kotlin LSP answers each Kotlin case, under `//= kotlinlsp`.
+kotlin only="" cmd="kotlin-lsp":
+    KOTLIN_LSP_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" \
+        cargo test --lib compat -- --ignored --nocapture

@@ -382,13 +382,6 @@ impl Session {
         !self.capabilities["diagnosticProvider"].is_null()
     }
 
-    /// Whether the server fills in a completion item when it is chosen
-    /// (`completionItem/resolve`): its documentation, its detail and the
-    /// imports it adds.
-    pub(super) fn resolves_completion(&self) -> bool {
-        self.capabilities["completionProvider"]["resolveProvider"].as_bool() == Some(true)
-    }
-
     /// The token types and modifiers the server's semantic tokens index.
     pub(super) fn semantic_legend(&self) -> &Value {
         &self.capabilities["semanticTokensProvider"]["legend"]
@@ -484,6 +477,40 @@ impl Session {
             return format!("/{below_root}");
         }
         library_place(uri).unwrap_or_else(|| uri.to_owned())
+    }
+
+    /// `answer` with the temporary workspace spelled the same on every run
+    /// and by every server, so javak's answer and jdtls's compare equal:
+    /// the fixture's root as `file:///` (its path as `/`), and a project
+    /// above it on disk as `file:///<project>/`. Each is masked as given and
+    /// with its symlinks resolved — macOS's `/var/folders/…` is
+    /// `/private/var/folders/…`, and a JVM answers with either. Everything
+    /// else — library URIs included — is left as the server sent it.
+    pub(super) fn masked(&self, answer: &Value) -> Value {
+        let mut directories = vec![(&self.root, "/")];
+        if self.project != self.root {
+            directories.push((&self.project, "/<project>/"));
+        }
+        let mut prefixes = Vec::new();
+        for (url, masked) in directories {
+            let Ok(path) = url.to_file_path() else {
+                prefixes.push((url.to_string(), format!("file://{masked}")));
+                continue;
+            };
+            let resolved = std::fs::canonicalize(&path).ok();
+            for path in std::iter::once(path).chain(resolved) {
+                if let Ok(url) = Url::from_directory_path(&path) {
+                    prefixes.push((url.to_string(), format!("file://{masked}")));
+                }
+                let path = format!("{}/", path.display().to_string().trim_end_matches('/'));
+                prefixes.push((path, masked.to_owned()));
+            }
+        }
+        // Longest first: `/var/folders/x/` is inside `/private/var/folders/x/`,
+        // and the project's prefix inside its source root's.
+        prefixes.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
+        prefixes.dedup();
+        mask(answer, &prefixes)
     }
 
     /// The `result` of `method`, asked again until `settled` accepts it or
@@ -774,6 +801,27 @@ fn what_it_says(message: &Value) -> String {
 
 /// `directory` as a `file://` URL ending in `/`, so a fixture path joins
 /// onto it.
+/// `value` with every string's `prefixes` replaced, in order; the keys of
+/// an object are strings too (a rename's `changes` is keyed by URI).
+fn mask(value: &Value, prefixes: &[(String, String)]) -> Value {
+    let text = |text: &str| {
+        prefixes
+            .iter()
+            .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+    };
+    match value {
+        Value::String(string) => Value::String(text(string)),
+        Value::Array(items) => Value::Array(items.iter().map(|item| mask(item, prefixes)).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, field)| (text(key), mask(field, prefixes)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 fn directory_url(directory: &Path) -> Url {
     Url::from_directory_path(directory).expect("an absolute directory")
 }
