@@ -1,0 +1,27 @@
+//- /com/demo/Counter.java
+package com.demo;
+
+class Counter {
+    static int create() {
+        return 0;
+    }
+
+    int current() {
+        return 0;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Counter counter) {
+        counter.c$0
+    }
+}
+//= expected
+current() · int  method
+  inserts current() over "c"
+  detail Counter.current() : int
+create() · int  method
+  inserts create() over "c"
+  detail Counter.create() : int

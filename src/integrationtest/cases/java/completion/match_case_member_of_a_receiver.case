@@ -1,0 +1,32 @@
+//- /com/demo/Person.java
+package com.demo;
+
+public class Person {
+    public String getName() {
+        return "";
+    }
+
+    public String GetTitle() {
+        return "";
+    }
+
+    public int Get;
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Person person) {
+        person.G$0
+    }
+}
+//= expected (pending)
+Get · int  field
+  inserts Get over "G"
+  detail Person.Get : int
+GetTitle() · String  method
+  inserts GetTitle() over "G"
+  detail Person.GetTitle() : String
+getName() · String  method
+  inserts getName() over "G"
+  detail Person.getName() : String

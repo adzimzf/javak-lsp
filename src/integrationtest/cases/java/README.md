@@ -164,6 +164,41 @@ Notes on how an answer is written down:
   at the annotation, a field's references include its builder setter's
   calls, and the outline lists `OrderBuilder` with its fields
   (`express$value` and `express$set` for the default).
+- The `lombok_val_*` cases (completion, definition, type_definition, hover,
+  diagnostics) were recorded from jdtls 1.64.0 with Lombok 1.18.48 as a Java
+  agent, and bring `lombok/val.java` as a stub. A `val` local is a `final`
+  local of its initializer's type, written `val` or `lombok.val`, in a
+  declaration or an enhanced `for`: its members are the type's, its type
+  definition is the type's class and not the `val` annotation, its hover
+  names the type (`Person person`), and assigning it again is the compiler's
+  error for a final local.
+- The `match_case_*` cases without a jdtls test check jdtls's own default
+  for `java.completion.matchCase`, `OFF` (vscode-java sends `firstLetter`;
+  other editors send nothing): a name matches a prefix whatever its case,
+  and the names that match it in case rank first. A lowercase prefix offers
+  the capitalised names after the lowercase ones, a capitalised prefix the
+  lowercase ones after the capitalised; `cOU` matches either case, `gN`
+  matches `getName`. On a real JDK the answer is cut at 50 items
+  (`java.completion.maxResults`), and `C` matches thousands of types, so a
+  lowercase name is usually cut and jdtls only looks strict: these were
+  recorded with `"completion": {"maxResults": 0}` added to the settings
+  `server.rs` sends, so nothing is cut. Their names (`Cobweb`, `Cobble`,
+  `Cabinet`, `Courier`) are no JDK type's.
+- The `priority_*` cases check the order jdtls ranks items in (`sortText`):
+  locals, then fields, then methods, then types; an exact name first; a value
+  of the expected type (an assignment, an argument) before others, which are
+  still offered; an inherited or deprecated member is not ranked lower.
+- The `keyword*` cases with a prefix (`i`, `sw`, `pu`, `re`, …) list the
+  keywords and snippets they ask about in their answer: a keyword is never
+  spelled in a fixture, so a case that does not list it never sees it
+  (`match_case_first_letter` answers `(nothing)` for that reason, not
+  because jdtls offers nothing). jdtls ranks statement snippets and
+  keywords before every type (`keyword_ranked_before_types_of_the_same_prefix`):
+  on a real JDK, `i` matches hundreds of types and the answer is cut at 50
+  items, so a server that ranks the types first leaves `if` out. With
+  nothing typed in a method body jdtls offers the statement snippets
+  (`if`, `switch`, `foreach`, `try_catch`, `new`, …), and `public` is
+  offered at the top level and in a class body, never in a method body.
 - A case marked `//= expected (pending)` writes down what jdtls answers
   where javak-lsp has no such check yet: it passes while the two differ and
   fails the day the server answers it, so the marker comes off then.
@@ -613,9 +648,9 @@ Answer: the items offered, best first, as a client sorts them, of those the
 fixture spells or the case lists, each with its kind, the text it inserts
 and what it replaces, its detail, documentation and the edits it adds (see
 the notes above). The expectations were recorded with jdtls 1.64.0
-(`compat.rs`), so they follow jdtls's defaults: a type matches a prefix
-whatever its case, anything else only with its first letter as typed
-(`java.completion.matchCase`); with no prefix the only types offered are the
+(`compat.rs`), so they follow jdtls's defaults: a name matches a prefix
+whatever its case, those that match it in case first
+(`java.completion.matchCase` is `OFF`); with no prefix the only types offered are the
 file's own; a declared type puts itself first in the value being written.
 
 | case | jdtls test |

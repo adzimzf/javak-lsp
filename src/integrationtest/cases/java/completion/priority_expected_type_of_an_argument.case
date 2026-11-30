@@ -1,0 +1,22 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+class Circle {
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void take(Circle circle) {
+    }
+
+    void run(Circle area) {
+        int alpha = 1;
+        take(a$0);
+    }
+}
+//= expected (pending)
+area · Circle  variable
+  inserts area over "a"
+alpha · int  variable
+  inserts alpha over "a"

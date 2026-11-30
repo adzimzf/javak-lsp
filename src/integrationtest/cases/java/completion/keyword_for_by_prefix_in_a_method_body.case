@@ -1,0 +1,15 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        fo$0
+    }
+}
+//= expected (pending)
+for  keyword
+  inserts for over "fo"
+foreach · iterate over an array or Iterable  snippet
+  inserts for (${1:iterable_type} ${2:iterable_element} : ${3:iterable}) {\n\t$TM_SELECTED_TEXT${0}\n} over "fo"
+  detail iterate over an array or Iterable
+  doc for (iterable_type iterable_element : iterable) {

@@ -1,0 +1,10 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        pu$0
+    }
+}
+//= expected
+(nothing)

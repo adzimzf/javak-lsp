@@ -1,0 +1,19 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        i$0
+    }
+}
+//= expected (pending)
+if · if statement  snippet
+  inserts if (${1:condition}) {\n\t$TM_SELECTED_TEXT${0}\n} over "i"
+  detail if statement
+  doc if (condition) {
+if  keyword
+  inserts if over "i"
+int  keyword
+  inserts int over "i"
+interface  keyword
+  inserts interface  over "i"

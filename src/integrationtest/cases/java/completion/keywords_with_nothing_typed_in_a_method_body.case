@@ -1,0 +1,66 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run() {
+        $0
+    }
+}
+//= expected (pending)
+run() · void  method
+  inserts run(); over ""
+  detail Main.run() : void
+Main · com.demo  class
+  inserts Main over ""
+  detail com.demo.Main
+class  snippet
+  inserts class ${1:InnerMain} {\n\n\t${0}\n} over ""
+  doc class InnerMain {
+dowhile · do-while statement  snippet
+  inserts do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:condition}); over ""
+  detail do-while statement
+  doc do {
+foreach · iterate over an array or Iterable  snippet
+  inserts for (${1:iterable_type} ${2:iterable_element} : ${3:iterable}) {\n\t$TM_SELECTED_TEXT${0}\n} over ""
+  detail iterate over an array or Iterable
+  doc for (iterable_type iterable_element : iterable) {
+fori · iterate over array  snippet
+  inserts for (${1:int} ${2:i} = ${3:0}; ${2:i} < ${4:array.length}; ${2:i}++) {\n\t$TM_SELECTED_TEXT${0}\n} over ""
+  detail iterate over array
+  doc for (int i = 0; i < array.length; i++) {
+if · if statement  snippet
+  inserts if (${1:condition}) {\n\t$TM_SELECTED_TEXT${0}\n} over ""
+  detail if statement
+  doc if (condition) {
+ifelse · if-else statement  snippet
+  inserts if (${1:condition}) {\n\t${2}\n} else {\n\t${0}\n} over ""
+  detail if-else statement
+  doc if (condition) {
+new · create new object  snippet
+  inserts ${1:Object} ${2:foo} = new ${1}(${3});\n${0} over ""
+  detail create new object
+  doc Object foo = new ();
+switch · switch statement  snippet
+  inserts switch (${1:key}) {\n\tcase ${2:value}:\n\t\t${0}\n\t\tbreak;\n\n\tdefault:\n\t\tbreak;\n} over ""
+  detail switch statement
+  doc switch (key) {
+syserr · print to standard err  snippet
+  inserts System.err.println(${0}); over ""
+  detail print to standard err
+  doc System.err.println();
+sysout · print to standard out  snippet
+  inserts System.out.println(${0}); over ""
+  detail print to standard out
+  doc System.out.println();
+try_catch · try/catch block  snippet
+  inserts try {\n\t$TM_SELECTED_TEXT${1}\n} catch (${2:Exception} ${3:e}) {\n\t${0}// TODO: handle exception\n} over ""
+  detail try/catch block
+  doc try {
+try_resources · try/catch block with resources  snippet
+  inserts try (${1}) {\n\t$TM_SELECTED_TEXT${2}\n} catch (${3:Exception} ${4:e}) {\n\t${0}// TODO: handle exception\n} over ""
+  detail try/catch block with resources
+  doc try () {
+while · while statement  snippet
+  inserts while (${1:condition}) {\n\t$TM_SELECTED_TEXT${0}\n} over ""
+  detail while statement
+  doc while (condition) {

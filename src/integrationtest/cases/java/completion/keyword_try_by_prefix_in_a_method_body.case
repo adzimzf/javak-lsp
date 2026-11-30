@@ -1,0 +1,11 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        tr$0
+    }
+}
+//= expected
+try  keyword
+  inserts try over "tr"

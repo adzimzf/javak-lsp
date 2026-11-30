@@ -1,0 +1,15 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run() {
+        int alpha = 1;
+        String area = "";
+        String label = a$0
+    }
+}
+//= expected (pending)
+area · String  variable
+  inserts area over "a"
+alpha · int  variable
+  inserts alpha over "a"

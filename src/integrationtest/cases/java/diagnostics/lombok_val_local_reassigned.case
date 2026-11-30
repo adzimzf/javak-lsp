@@ -1,0 +1,27 @@
+//- /src/main/java/com/demo/Person.java
+package com.demo;
+
+public class Person {
+    public String getName() {
+        return "";
+    }
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import lombok.val;
+
+class Main {
+    String run() {
+        val person = new Person();
+        person = new Person();
+        return person.getName();
+    }
+}
+//- /src/main/java/lombok/val.java (not open)
+package lombok;
+
+public @interface val {
+}
+//= expected (pending)
+/src/main/java/com/demo/Main.java:8:9-15  error [536870970] The final local variable person cannot be assigned. It must be blank and not using a compound assignment

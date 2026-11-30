@@ -1,0 +1,11 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        fi$0
+    }
+}
+//= expected
+final  keyword
+  inserts final over "fi"

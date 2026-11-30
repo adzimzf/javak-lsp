@@ -1,0 +1,43 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int count;
+    int Cobweb;
+
+    void compute() {
+    }
+
+    void Cobble() {
+    }
+
+    static class Cabinet {
+    }
+
+    void run(int cost) {
+        C$0
+    }
+}
+//= expected (pending)
+Cobweb · int  field
+  inserts Cobweb over "C"
+  detail Main.Cobweb : int
+Cobble() · void  method
+  inserts Cobble(); over "C"
+  detail Main.Cobble() : void
+Cabinet · com.demo.Main  class
+  inserts Cabinet over "C"
+  detail com.demo.Main.Cabinet
+cost · int  variable
+  inserts cost over "C"
+count · int  field
+  inserts count over "C"
+  detail Main.count : int
+compute() · void  method
+  inserts compute(); over "C"
+  detail Main.compute() : void
+class  keyword
+  inserts class  over "C"
+com · (package)  module
+  inserts com over "C"
+  detail (package) com

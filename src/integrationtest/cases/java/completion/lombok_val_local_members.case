@@ -1,0 +1,37 @@
+//- /com/demo/Person.java
+package com.demo;
+
+public class Person {
+    private String name;
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+import lombok.val;
+
+class Main {
+    void run() {
+        val person = new Person();
+        person.$0
+    }
+}
+//- /lombok/val.java (not open)
+package lombok;
+
+public @interface val {
+}
+//= expected (pending)
+getName() · String  method
+  inserts getName() over ""
+  detail Person.getName() : String
+setName(String name) · void  method
+  inserts setName(${1:name}); over ""
+  detail Person.setName(String name) : void

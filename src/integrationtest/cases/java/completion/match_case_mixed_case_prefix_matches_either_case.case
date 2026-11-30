@@ -1,0 +1,27 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int count;
+    int Courier;
+
+    void compute() {
+    }
+
+    void Cobble() {
+    }
+
+    static class Cabinet {
+    }
+
+    void run(int cost) {
+        cOU$0
+    }
+}
+//= expected (pending)
+Courier · int  field
+  inserts Courier over "cOU"
+  detail Main.Courier : int
+count · int  field
+  inserts count over "cOU"
+  detail Main.count : int

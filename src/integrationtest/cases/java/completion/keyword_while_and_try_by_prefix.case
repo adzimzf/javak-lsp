@@ -1,0 +1,15 @@
+//- /com/demo/Main.java
+package com.demo;
+
+public class Main {
+    void run(int count, Object value) {
+        wh$0
+    }
+}
+//= expected (pending)
+while · while statement  snippet
+  inserts while (${1:condition}) {\n\t$TM_SELECTED_TEXT${0}\n} over "wh"
+  detail while statement
+  doc while (condition) {
+while  keyword
+  inserts while over "wh"

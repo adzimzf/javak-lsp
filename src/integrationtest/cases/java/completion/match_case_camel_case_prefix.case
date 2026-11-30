@@ -1,0 +1,23 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String getName() {
+        return "";
+    }
+
+    String getNickname() {
+        return "";
+    }
+
+    void run() {
+        gN$0
+    }
+}
+//= expected (pending)
+getName() · String  method
+  inserts getName() over "gN"
+  detail Main.getName() : String
+getNickname() · String  method
+  inserts getNickname() over "gN"
+  detail Main.getNickname() : String
