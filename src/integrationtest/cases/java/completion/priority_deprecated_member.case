@@ -1,0 +1,26 @@
+//- /com/demo/Loader.java
+package com.demo;
+
+class Loader {
+    @Deprecated
+    void loadAll() {
+    }
+
+    void loadOne() {
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Loader loader) {
+        loader.load$0
+    }
+}
+//= expected
+loadAll() · void  method  deprecated
+  inserts loadAll(); over "load"
+  detail Loader.loadAll() : void
+loadOne() · void  method
+  inserts loadOne(); over "load"
+  detail Loader.loadOne() : void

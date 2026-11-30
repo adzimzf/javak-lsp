@@ -1,0 +1,30 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int count;
+    int Coupon;
+
+    void compute() {
+    }
+
+    void Compile() {
+    }
+
+    static class Cache {
+    }
+
+    void run(int cost) {
+        C$0
+    }
+}
+//= expected
+Coupon · int  field
+  inserts Coupon over "C"
+  detail Main.Coupon : int
+Compile() · void  method
+  inserts Compile(); over "C"
+  detail Main.Compile() : void
+Cache · com.demo.Main  class
+  inserts Cache over "C"
+  detail com.demo.Main.Cache

@@ -1,0 +1,31 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    boolean valid;
+
+    void validate() {
+    }
+
+    static class Valuer {
+    }
+
+    void run(int valueCount) {
+        int value = 1;
+        val$0
+    }
+}
+//= expected
+value · int  variable
+  inserts value over "val"
+valueCount · int  variable
+  inserts valueCount over "val"
+valid · boolean  field
+  inserts valid over "val"
+  detail Main.valid : boolean
+validate() · void  method
+  inserts validate(); over "val"
+  detail Main.validate() : void
+Valuer · com.demo.Main  class
+  inserts Valuer over "val"
+  detail com.demo.Main.Valuer

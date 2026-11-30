@@ -1,0 +1,29 @@
+//- /com/demo/Base.java
+package com.demo;
+
+class Base {
+    void apply() {
+    }
+}
+//- /com/demo/Child.java
+package com.demo;
+
+class Child extends Base {
+    void assign() {
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Child child) {
+        child.a$0
+    }
+}
+//= expected
+apply() · void  method
+  inserts apply(); over "a"
+  detail Base.apply() : void
+assign() · void  method
+  inserts assign(); over "a"
+  detail Child.assign() : void

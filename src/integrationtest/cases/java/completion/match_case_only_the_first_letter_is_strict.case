@@ -1,0 +1,27 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int count;
+    int Coupon;
+
+    void compute() {
+    }
+
+    void Compile() {
+    }
+
+    static class Cache {
+    }
+
+    void run(int cost) {
+        cOU$0
+    }
+}
+//= expected (pending)
+Coupon · int  field
+  inserts Coupon over "cOU"
+  detail Main.Coupon : int
+count · int  field
+  inserts count over "cOU"
+  detail Main.count : int

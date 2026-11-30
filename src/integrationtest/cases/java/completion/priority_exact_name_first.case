@@ -1,0 +1,24 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int total;
+
+    int totalCount() {
+        return 0;
+    }
+
+    void run() {
+        int totals = 0;
+        total$0
+    }
+}
+//= expected (pending)
+total · int  field
+  inserts total over "total"
+  detail Main.total : int
+totals · int  variable
+  inserts totals over "total"
+totalCount() · int  method
+  inserts totalCount() over "total"
+  detail Main.totalCount() : int

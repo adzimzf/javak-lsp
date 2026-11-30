@@ -1,0 +1,32 @@
+//- /com/demo/Person.java
+package com.demo;
+
+public class Person {
+    private String name;
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+import lombok.val;
+
+class Main {
+    String run() {
+        val person = new Person();
+        return per$0son.getName();
+    }
+}
+//- /lombok/val.java (not open)
+package lombok;
+
+public @interface val {
+}
+//= expected (pending)
+Person person - com.demo.Main.run()

@@ -1,0 +1,34 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int count;
+    int Coupon;
+
+    void compute() {
+    }
+
+    void Compile() {
+    }
+
+    static class Cache {
+    }
+
+    void run(int cost) {
+        c$0
+    }
+}
+//= expected (pending)
+cost · int  variable
+  inserts cost over "c"
+count · int  field
+  inserts count over "c"
+  detail Main.count : int
+compute() · void  method
+  inserts compute(); over "c"
+  detail Main.compute() : void
+class  snippet
+  inserts class ${1:InnerMain} {\n\n\t${0}\n} over "c"
+  doc class InnerMain {
+class  keyword
+  inserts class  over "c"

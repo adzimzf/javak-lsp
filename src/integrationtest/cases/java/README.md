@@ -164,6 +164,25 @@ Notes on how an answer is written down:
   at the annotation, a field's references include its builder setter's
   calls, and the outline lists `OrderBuilder` with its fields
   (`express$value` and `express$set` for the default).
+- The `lombok_val_*` cases (completion, definition, type_definition, hover,
+  diagnostics) were recorded from jdtls 1.64.0 with Lombok 1.18.48 as a Java
+  agent, and bring `lombok/val.java` as a stub. A `val` local is a `final`
+  local of its initializer's type, written `val` or `lombok.val`, in a
+  declaration or an enhanced `for`: its members are the type's, its type
+  definition is the type's class and not the `val` annotation, its hover
+  names the type (`Person person`), and assigning it again is the compiler's
+  error for a final local.
+- The `match_case_*` cases without a jdtls test check
+  `java.completion.matchCase` at its default, `firstletter`, on names the
+  fixture declares in both cases: a lowercase prefix offers no capitalised
+  member and no capitalised type, a capitalised one no lowercase name; a
+  prefix with a capital after its first letter (`cOU`) matches either case,
+  a camel-case prefix (`gN`) matches `getName`, and after a `.` a
+  capitalised prefix still offers the lowercase members, last.
+- The `priority_*` cases check the order jdtls ranks items in (`sortText`):
+  locals, then fields, then methods, then types; an exact name first; a value
+  of the expected type (an assignment, an argument) before others, which are
+  still offered; an inherited or deprecated member is not ranked lower.
 - A case marked `//= expected (pending)` writes down what jdtls answers
   where javak-lsp has no such check yet: it passes while the two differ and
   fails the day the server answers it, so the marker comes off then.

@@ -1,0 +1,29 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+class Circle {
+    double area() {
+        return 3.14;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+import lombok.val;
+
+class Main {
+    void run(Circle[] circles) {
+        for (val circle : circles) {
+            circle.$0
+        }
+    }
+}
+//- /lombok/val.java (not open)
+package lombok;
+
+public @interface val {
+}
+//= expected (pending)
+area() · double  method
+  inserts area() over ""
+  detail Circle.area() : double
