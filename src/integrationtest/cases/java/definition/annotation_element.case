@@ -13,4 +13,4 @@ package com.demo;
 class Main {
 }
 //= expected
-/com/demo/Config.java:4:12-16  String name();
+[{"range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Config.java"}]

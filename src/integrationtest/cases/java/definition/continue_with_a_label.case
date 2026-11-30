@@ -25,4 +25,4 @@ class Loops {
     }
 }
 //= expected
-/com/demo/Loops.java:6:9-14:29  outer: while (true) {
+[{"range":{"end":{"character":28,"line":13},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Loops.java"}]

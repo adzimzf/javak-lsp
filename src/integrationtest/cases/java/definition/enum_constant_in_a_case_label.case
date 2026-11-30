@@ -21,4 +21,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Unit.java:5:5-9  FOOT
+[{"range":{"end":{"character":8,"line":4},"start":{"character":4,"line":4}},"uri":"file:///com/demo/Unit.java"}]

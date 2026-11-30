@@ -10,4 +10,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:4:9-14  int total;
+[{"range":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Main.java"}]

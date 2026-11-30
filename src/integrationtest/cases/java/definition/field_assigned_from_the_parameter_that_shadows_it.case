@@ -9,4 +9,4 @@ class Circle {
     }
 }
 //= expected
-/com/demo/Circle.java:4:12-18  double radius;
+[{"range":{"end":{"character":17,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Circle.java"}]

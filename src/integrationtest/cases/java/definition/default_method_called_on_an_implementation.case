@@ -26,4 +26,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Shape.java:6:20-28  default String describe() {
+[{"range":{"end":{"character":27,"line":5},"start":{"character":19,"line":5}},"uri":"file:///com/demo/Shape.java"}]

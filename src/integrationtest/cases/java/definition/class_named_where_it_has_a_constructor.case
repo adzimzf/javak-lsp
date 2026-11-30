@@ -8,4 +8,4 @@ class Point {
     }
 }
 //= expected
-/com/demo/Point.java:3:7-12  class Point {
+[{"range":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Point.java"}]
