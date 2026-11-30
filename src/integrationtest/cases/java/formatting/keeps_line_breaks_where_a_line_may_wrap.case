@@ -29,31 +29,4 @@ public class Wraps {
     }
 }
 //= expected
-package com.demo;
-
-public class Wraps {
-	void wraps() {
-		String s = "a" +
-				"b";
-		int r = compute(1,
-				2,
-				3);
-		boolean b = r > 1
-				&& r < 3;
-		StringBuilder sb = new StringBuilder()
-				.append("x")
-				.append("y");
-		int y = 1;
-		int z = y > 1 ? 2
-				: 3;
-		int[] arr = {
-				1, 2,
-				3
-		};
-	}
-
-	int compute(int a,
-			int b, int c) {
-		return a + b + c;
-	}
-}
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":20,"line":2}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":4},"start":{"character":18,"line":3}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":12,"line":5},"start":{"character":24,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":6},"start":{"character":16,"line":5}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":8,"line":7},"start":{"character":26,"line":6}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":8,"line":8},"start":{"character":10,"line":7}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":9},"start":{"character":11,"line":8}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":12,"line":10},"start":{"character":25,"line":9}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":11},"start":{"character":21,"line":10}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":16,"line":12},"start":{"character":46,"line":11}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":12,"line":13},"start":{"character":28,"line":12}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":14},"start":{"character":25,"line":13}}},{"newText":" ","range":{"end":{"character":12,"line":15},"start":{"character":11,"line":14}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":16},"start":{"character":18,"line":15}}},{"newText":" ","range":{"end":{"character":12,"line":17},"start":{"character":19,"line":16}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":12,"line":18},"start":{"character":17,"line":17}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":19},"start":{"character":16,"line":18}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":12,"line":20},"start":{"character":21,"line":19}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":12,"line":21},"start":{"character":17,"line":20}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":22},"start":{"character":13,"line":21}}},{"newText":"\n\t","range":{"end":{"character":4,"line":23},"start":{"character":10,"line":22}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":24},"start":{"character":5,"line":23}}},{"newText":"\n\t\t\t","range":{"end":{"character":12,"line":25},"start":{"character":22,"line":24}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":26},"start":{"character":27,"line":25}}},{"newText":"\n\t","range":{"end":{"character":4,"line":27},"start":{"character":25,"line":26}}}]

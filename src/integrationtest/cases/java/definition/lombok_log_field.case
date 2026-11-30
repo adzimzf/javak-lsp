@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-/com/demo/Service.java:7:1-7  @Slf4j
+[{"range":{"end":{"character":6,"line":6},"start":{"character":0,"line":6}},"uri":"file:///com/demo/Service.java"}]

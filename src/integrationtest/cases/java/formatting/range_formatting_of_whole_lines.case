@@ -8,15 +8,4 @@ $0      void m(){int x=1;
   void n( int y ){ y=y+1; }
 }
 //= expected
-package com.demo;
-public class Partial {
-  int  a=1;
-
-	void m() {
-		int x = 1;
-		if (x > 1) {
-			x++;
-		}
-	}
-  void n( int y ){ y=y+1; }
-}
+[{"newText":"\n\t","range":{"end":{"character":6,"line":3},"start":{"character":0,"line":3}}},{"newText":" ","range":{"end":{"character":14,"line":3},"start":{"character":14,"line":3}}},{"newText":"\n\t\t","range":{"end":{"character":15,"line":3},"start":{"character":15,"line":3}}},{"newText":" ","range":{"end":{"character":20,"line":3},"start":{"character":20,"line":3}}},{"newText":" ","range":{"end":{"character":21,"line":3},"start":{"character":21,"line":3}}},{"newText":"\n\t\t","range":{"end":{"character":4,"line":4},"start":{"character":23,"line":3}}},{"newText":" ","range":{"end":{"character":6,"line":4},"start":{"character":6,"line":4}}},{"newText":" ","range":{"end":{"character":8,"line":4},"start":{"character":8,"line":4}}},{"newText":" ","range":{"end":{"character":9,"line":4},"start":{"character":9,"line":4}}},{"newText":" ","range":{"end":{"character":11,"line":4},"start":{"character":11,"line":4}}},{"newText":"\n\t\t\t","range":{"end":{"character":12,"line":4},"start":{"character":12,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":16,"line":4},"start":{"character":16,"line":4}}},{"newText":"\n\t","range":{"end":{"character":2,"line":5},"start":{"character":17,"line":4}}}]

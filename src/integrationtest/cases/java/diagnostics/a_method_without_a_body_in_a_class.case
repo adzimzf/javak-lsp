@@ -5,4 +5,4 @@ class Main {
     void run();
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:10-15  error [603979883] This method requires a body instead of a semicolon
+[{"code":"603979883","message":"This method requires a body instead of a semicolon","range":{"end":{"character":14,"line":3},"start":{"character":9,"line":3}},"severity":1,"source":"Java"}]

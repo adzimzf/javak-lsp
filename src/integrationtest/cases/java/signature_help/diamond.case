@@ -9,5 +9,4 @@ public class E {
 	}
 }
 //= expected
-> foo([Object o1]) : void
-  foo(Object o1, Object o2) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"foo(Object o1) : void","parameters":[{"label":"Object o1"}]},{"label":"foo(Object o1, Object o2) : void","parameters":[{"label":"Object o1"},{"label":"Object o2"}]}]}

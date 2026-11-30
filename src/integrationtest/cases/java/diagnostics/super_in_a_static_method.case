@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:16-21  error [536871112] Cannot use super in a static context
+[{"code":"536871112","message":"Cannot use super in a static context","range":{"end":{"character":20,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

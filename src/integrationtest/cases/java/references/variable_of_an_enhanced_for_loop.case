@@ -11,4 +11,4 @@ class Names {
     }
 }
 //= expected
-/com/demo/Names.java:7:29-33  total = total + name.length();
+[{"range":{"end":{"character":32,"line":6},"start":{"character":28,"line":6}},"uri":"file:///com/demo/Names.java"}]

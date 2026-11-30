@@ -57,5 +57,4 @@ public class Foo2 {
 
 }
 //= expected
-void javadocLinkToMethodInClass()
-[newMethodBeingLinkedToo]
+{"contents":[{"language":"java","value":"void src.main.java.java.Foo2.javadocLinkToMethodInClass()"},"[newMethodBeingLinkedToo](file:///src/main/java/java/Foo2.java#23)","Source: *[compat](file:///src/main/java/java/Foo2.java#19)*"]}

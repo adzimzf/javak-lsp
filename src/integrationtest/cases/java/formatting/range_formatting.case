@@ -5,8 +5,4 @@ $0	void foo(){
     }$1
 	}
 //= expected
-package org.sample;
-      public class Baz {
-			void foo() {
-			}
-	}
+[{"newText":"\t\t\t","range":{"end":{"character":1,"line":2},"start":{"character":0,"line":2}}},{"newText":" ","range":{"end":{"character":11,"line":2},"start":{"character":11,"line":2}}},{"newText":"\n\t\t\t","range":{"end":{"character":4,"line":3},"start":{"character":12,"line":2}}}]

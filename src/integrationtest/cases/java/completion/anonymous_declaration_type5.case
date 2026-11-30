@@ -3,5 +3,4 @@ public class Foo {
     public static void main(String[] args) {
         run("name", new Runnable($0
 //= expected
-Runnable() · Anonymous Inner Type  class
-  inserts () {\n\t${0}\n}; over "("
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[1,6]},"editRange":{"insert":{"end":{"character":33,"line":2},"start":{"character":32,"line":2}},"replace":{"end":{"character":33,"line":2},"start":{"character":32,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["572","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"572"},"filterText":"() {\n\t${0}\n};","insertText":"Runnable","kind":7,"label":"Runnable","labelDetails":{"description":"Anonymous Inner Type","detail":"()"},"sortText":"999999372","textEditText":"() {\n\t${0}\n};"}]}

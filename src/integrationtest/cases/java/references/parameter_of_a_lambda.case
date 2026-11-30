@@ -13,6 +13,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:5:16-21  return input -> input + input;
-/com/demo/Main.java:5:25-30  return input -> input + input;
-/com/demo/Main.java:5:33-38  return input -> input + input;
+[{"range":{"end":{"character":20,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":29,"line":4},"start":{"character":24,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":37,"line":4},"start":{"character":32,"line":4}},"uri":"file:///com/demo/Main.java"}]

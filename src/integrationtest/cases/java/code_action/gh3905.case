@@ -7,8 +7,4 @@ public class E {
     }
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change modifiers to final where possible  (source.generate.finalModifiers)
-Generate toString()  (quickassist)
-Generate toString()  (source.generate.toString)
-Sort Members for 'E.java'  (source.sortMembers)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n     * SubType\n     */\n    ","range":{"end":{"character":4,"line":4},"start":{"character":4,"line":4}}}],"textDocument":{"uri":"file:///E.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///E.java":[{"newText":"\n\n\t\t@Override\n\t\tpublic String toString() {\n\t\t\treturn \"SubType []\";\n\t\t}","range":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}}}]}},"kind":"quickassist","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{"file:///E.java":[{"newText":"\n\n\t\t@Override\n\t\tpublic String toString() {\n\t\t\treturn \"SubType []\";\n\t\t}","range":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}}}]}},"kind":"source.generate.toString","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"final ","range":{"end":{"character":25,"line":2},"start":{"character":25,"line":2}}}],"textDocument":{"uri":"file:///E.java","version":null}}]},"kind":"source.generate.finalModifiers","title":"Change modifiers to final where possible"},{"diagnostics":[],"edit":{"changes":{"file:///E.java":[{"newText":"public class SubType extends SuperType {\n    }\n    public class SuperType {\n        public SuperType(String name) {}\n    }","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":1}}}]}},"kind":"source.sortMembers","title":"Sort Members for 'E.java'"}]

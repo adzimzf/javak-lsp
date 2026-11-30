@@ -17,4 +17,4 @@ class Main {
     }
 }
 //= expected
-Circle(double radius)
+{"contents":[{"language":"java","value":"com.demo.Circle.Circle(double radius)"},"Source: *[compat](file:///com/demo/Circle.java#7)*"]}

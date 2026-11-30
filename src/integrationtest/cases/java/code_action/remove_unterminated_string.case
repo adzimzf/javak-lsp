@@ -5,5 +5,4 @@ String s = "$0some str$1
 	}
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate toString()  (source.generate.toString)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n\t * \n\t */\n\t","range":{"end":{"character":1,"line":1},"start":{"character":1,"line":1}}}],"textDocument":{"uri":"file:///Foo.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///Foo.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"Foo []\";\n\t}","range":{"end":{"character":2,"line":3},"start":{"character":2,"line":3}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

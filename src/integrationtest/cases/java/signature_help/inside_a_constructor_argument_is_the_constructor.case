@@ -15,4 +15,4 @@ class E {
     }
 }
 //= expected
-> Circle()
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"Circle()","parameters":[]}]}

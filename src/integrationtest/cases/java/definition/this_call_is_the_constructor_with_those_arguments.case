@@ -18,4 +18,4 @@ public class CharacterReader {
     }
 }
 //= expected
-/com/demo/CharacterReader.java:8:12-27  public CharacterReader(Reader input) {
+[{"range":{"end":{"character":26,"line":7},"start":{"character":11,"line":7}},"uri":"file:///com/demo/CharacterReader.java"}]

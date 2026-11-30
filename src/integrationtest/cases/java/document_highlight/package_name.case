@@ -4,4 +4,4 @@ package com.de$0mo;
 class Usage {
 }
 //= expected
-/com/demo/Usage.java:1:9-17 read  package com.demo;
+[{"kind":2,"range":{"end":{"character":16,"line":0},"start":{"character":8,"line":0}}}]

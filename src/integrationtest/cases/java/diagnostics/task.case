@@ -4,4 +4,4 @@ public class E {
     // TODO task
 }
 //= expected
-/src/main/java/test1/E.java:3:8-17  info [536871362] TODO task
+[{"code":"536871362","message":"TODO task","range":{"end":{"character":16,"line":2},"start":{"character":7,"line":2}},"severity":3,"source":"Java"}]

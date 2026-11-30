@@ -10,7 +10,4 @@ public class MyTest {
     }
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change signature for 'test'  (refactor.change.signature)
-Generate toString()  (source.generate.toString)
-Make Static  (refactor.inline)
+[{"command":{"arguments":["changeSignature",{"context":{"diagnostics":[]},"range":{"end":{"character":5,"line":3},"start":{"character":5,"line":3}},"textDocument":{"uri":"file:///src/test/java/org/sample/MyTest.java"}}],"command":"java.action.applyRefactoringCommand","title":"Change signature for 'test'"},"diagnostics":[],"kind":"refactor.change.signature","title":"Change signature for 'test'"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":" static","range":{"end":{"character":10,"line":4},"start":{"character":10,"line":4}}}],"textDocument":{"uri":"file:///src/test/java/org/sample/MyTest.java","version":null}}]},"kind":"refactor.inline","title":"Make Static"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n     * \n     */\n    ","range":{"end":{"character":4,"line":3},"start":{"character":4,"line":3}}}],"textDocument":{"uri":"file:///src/test/java/org/sample/MyTest.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///src/test/java/org/sample/MyTest.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"MyTest []\";\n\t}","range":{"end":{"character":5,"line":8},"start":{"character":5,"line":8}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

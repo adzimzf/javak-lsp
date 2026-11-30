@@ -11,4 +11,4 @@ class Outer {
     }
 }
 //= expected
-/com/demo/Outer.java:4:9-14  int count;
+[{"range":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Outer.java"}]

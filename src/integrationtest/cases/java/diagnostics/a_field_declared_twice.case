@@ -6,5 +6,4 @@ class Main {
     String size;
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:9-13  error [33554772] Duplicate field Main.size
-/src/main/java/com/demo/Main.java:5:12-16  error [33554772] Duplicate field Main.size
+[{"code":"33554772","message":"Duplicate field Main.size","range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"severity":1,"source":"Java"},{"code":"33554772","message":"Duplicate field Main.size","range":{"end":{"character":15,"line":4},"start":{"character":11,"line":4}},"severity":1,"source":"Java"}]

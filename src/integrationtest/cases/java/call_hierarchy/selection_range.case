@@ -10,4 +10,4 @@ public class Foo {
 	public void $0someMethod() {}
 }
 //= expected
-item method someMethod() : void org.sample.Foo  /src/org/sample/Foo.java:9:14-24  public void someMethod() {}
+{"incomingCalls":[],"items":[{"detail":"src.org.sample.Foo","kind":6,"name":"someMethod() : void","range":{"end":{"character":28,"line":8},"start":{"character":1,"line":8}},"selectionRange":{"end":{"character":23,"line":8},"start":{"character":13,"line":8}},"uri":"file:///src/org/sample/Foo.java"}],"outgoingCalls":[]}

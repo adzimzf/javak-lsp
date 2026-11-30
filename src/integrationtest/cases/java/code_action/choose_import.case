@@ -15,6 +15,4 @@ public class B {
 	C c;
 }
 //= expected
-Generate Getters  (source.generate.accessors)
-Generate Getters and Setters  (source.generate.accessors)
-Generate Setters  (source.generate.accessors)
+[{"diagnostics":[],"edit":{"changes":{"file:///p/B.java":[{"newText":"public C getC() {\n\t\treturn c;\n\t}\n\n\tpublic void setC(C c) {\n\t\tthis.c = c;\n\t}\n\n\t","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Getters and Setters"},{"diagnostics":[],"edit":{"changes":{"file:///p/B.java":[{"newText":"public C getC() {\n\t\treturn c;\n\t}\n\n\t","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"},{"diagnostics":[],"edit":{"changes":{"file:///p/B.java":[{"newText":"public void setC(C c) {\n\t\tthis.c = c;\n\t}\n\n\t","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Setters"}]

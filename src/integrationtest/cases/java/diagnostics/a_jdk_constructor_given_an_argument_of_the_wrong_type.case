@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:16-50  error [134217858] The constructor StringBuilder(Object, int) is undefined
+[{"code":"134217858","message":"The constructor StringBuilder(Object, int) is undefined","range":{"end":{"character":49,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

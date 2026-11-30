@@ -17,10 +17,4 @@ class Main {
     }
 }
 //= expected
-print(String text) · void  method
-  inserts print(${1:text}); over "pri"
-  detail Printer.print(String text) : void
-printOld(String text) · void  method  deprecated
-  inserts printOld(${1:text}); over "pri"
-  detail Printer.printOld(String text) : void
-  doc **Deprecated.** *use [print(String)]*
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":19,"line":4},"start":{"character":16,"line":4}},"replace":{"end":{"character":19,"line":4},"start":{"character":16,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2689","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2689"},"detail":"Printer.print(String text) : void","filterText":"print(String text) : void","insertText":"print","kind":2,"label":"print","labelDetails":{"description":"void","detail":"(String text)"},"sortText":"999999035","textEditText":"print(${1:text});"},{"command":{"arguments":["2689","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"2689"},"detail":"Printer.printOld(String text) : void","filterText":"printOld(String text) : void","insertText":"printOld","kind":2,"label":"printOld","labelDetails":{"description":"void","detail":"(String text)"},"sortText":"999999035","tags":[1],"textEditText":"printOld(${1:text});"}]}

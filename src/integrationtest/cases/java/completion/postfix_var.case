@@ -5,7 +5,4 @@ public class Test {
 		a.var$0	}
 }
 //= expected
-var · Creates a new variable  snippet
-  inserts String ${1:a2} = a;${0} over "a.var"
-  detail Creates a new variable
-  doc String a2 = a;
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["16733","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16733"},"filterText":"a.var","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"var","labelDetails":{"description":"Creates a new variable"},"sortText":"999999999","textEdit":{"newText":"String ${1:a2} = a;${0}","range":{"end":{"character":7,"line":3},"start":{"character":2,"line":3}}}}]}

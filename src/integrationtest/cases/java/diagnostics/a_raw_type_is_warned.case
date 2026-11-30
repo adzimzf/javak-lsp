@@ -11,6 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:8:9-13  warning [16777788] List is a raw type. References to generic type List<E> should be parameterized
-/src/main/java/com/demo/Main.java:8:24-33  warning [16777788] ArrayList is a raw type. References to generic type ArrayList<E> should be parameterized
-/src/main/java/com/demo/Main.java:9:16-19  warning [16777748] Type safety: The expression of type List needs unchecked conversion to conform to List<String>
+[{"code":"16777788","message":"List is a raw type. References to generic type List<E> should be parameterized","range":{"end":{"character":12,"line":7},"start":{"character":8,"line":7}},"severity":2,"source":"Java"},{"code":"16777788","message":"ArrayList is a raw type. References to generic type ArrayList<E> should be parameterized","range":{"end":{"character":32,"line":7},"start":{"character":23,"line":7}},"severity":2,"source":"Java"},{"code":"16777748","message":"Type safety: The expression of type List needs unchecked conversion to conform to List<String>","range":{"end":{"character":18,"line":8},"start":{"character":15,"line":8}},"severity":2,"source":"Java"}]

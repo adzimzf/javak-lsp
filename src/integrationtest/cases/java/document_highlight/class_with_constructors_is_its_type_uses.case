@@ -12,8 +12,4 @@ class Po$0int {
     }
 }
 //= expected
-/com/demo/Point.java:3:7-12 read  class Point {
-/com/demo/Point.java:4:12-17 read  static Point origin = new Point(0, 0);
-/com/demo/Point.java:4:31-36 read  static Point origin = new Point(0, 0);
-/com/demo/Point.java:9:5-10 read  Point copy() {
-/com/demo/Point.java:10:20-25 read  return new Point(1, 2);
+[{"kind":2,"range":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}},{"kind":2,"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}}},{"kind":2,"range":{"end":{"character":35,"line":3},"start":{"character":30,"line":3}}},{"kind":2,"range":{"end":{"character":9,"line":8},"start":{"character":4,"line":8}}},{"kind":2,"range":{"end":{"character":24,"line":9},"start":{"character":19,"line":9}}}]

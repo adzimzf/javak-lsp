@@ -3,4 +3,4 @@ package test;
 /// {@link #newMethodBeingLinkedToo}
 public class M$0arkdown{}
 //= expected
-Markdown
+{"contents":[{"language":"java","value":"test.Markdown"},"Source: *[compat](file:///test/Markdown.java#3)*"]}

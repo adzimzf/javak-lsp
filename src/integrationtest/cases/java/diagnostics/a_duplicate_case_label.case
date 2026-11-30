@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:8:18-19  error [33554602] Duplicate case
+[{"code":"33554602","message":"Duplicate case","range":{"end":{"character":18,"line":7},"start":{"character":17,"line":7}},"severity":1,"source":"Java"}]

@@ -11,4 +11,4 @@ public class Greeter {
     }
 }
 //= expected
-(nothing)
+null

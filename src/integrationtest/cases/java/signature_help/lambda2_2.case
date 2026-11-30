@@ -7,4 +7,4 @@ public class E {
 	}
 }
 //= expected
-> filter([Predicate<? super String> predicate]) : Stream<String>
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"filter(Predicate<? super String> predicate) : Stream<String>","parameters":[{"label":"Predicate<? super String> predicate"}]}]}

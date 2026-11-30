@@ -24,4 +24,4 @@ package lombok;
 public @interface val {
 }
 //= expected
-/src/main/java/com/demo/Main.java:8:9-15  error [536870970] The final local variable person cannot be assigned. It must be blank and not using a compound assignment
+[{"code":"536870970","message":"The final local variable person cannot be assigned. It must be blank and not using a compound assignment","range":{"end":{"character":14,"line":7},"start":{"character":8,"line":7}},"severity":1,"source":"Java"}]

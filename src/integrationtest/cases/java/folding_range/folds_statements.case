@@ -54,21 +54,4 @@ public class StatementFoldingRange$0 {
     }
 }
 //= expected
-3..5 comment
-6..54
-8..53
-11..24
-12..19
-13..14
-15..17
-20..21
-22..23
-27..28
-29..30
-31..33
-37..52
-38..41
-42..48
-43..44
-45..47
-49..51
+[{"endLine":4,"kind":"comment","startLine":2},{"endLine":53,"startLine":5},{"endLine":52,"startLine":7},{"endLine":51,"startLine":36},{"endLine":40,"startLine":37},{"endLine":47,"startLine":41},{"endLine":23,"startLine":10},{"endLine":43,"startLine":42},{"endLine":18,"startLine":11},{"endLine":13,"startLine":12},{"endLine":46,"startLine":44},{"endLine":16,"startLine":14},{"endLine":50,"startLine":48},{"endLine":20,"startLine":19},{"endLine":22,"startLine":21},{"endLine":27,"startLine":26},{"endLine":29,"startLine":28},{"endLine":32,"startLine":30}]

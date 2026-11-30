@@ -11,4 +11,4 @@ class TextNode {
     }
 }
 //= expected
-String stripLeadingWhitespace(String text)
+{"contents":[{"language":"java","value":"String com.demo.TextNode.stripLeadingWhitespace(String text)"},"Source: *[compat](file:///com/demo/TextNode.java#8)*"]}

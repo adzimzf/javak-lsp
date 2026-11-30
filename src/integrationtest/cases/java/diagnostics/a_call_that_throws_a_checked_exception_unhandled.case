@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:9-25  error [16777384] Unhandled exception type InterruptedException
+[{"code":"16777384","message":"Unhandled exception type InterruptedException","range":{"end":{"character":24,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

@@ -8,4 +8,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:16-20  warning [536871363] Null pointer access: The variable text can only be null at this location
+[{"code":"536871363","message":"Null pointer access: The variable text can only be null at this location","range":{"end":{"character":19,"line":5},"start":{"character":15,"line":5}},"severity":2,"source":"Java"}]

@@ -6,7 +6,4 @@ public class E {
    }
 }
 //= expected
-  RuntimeException()
-  RuntimeException(Throwable cause)
-> RuntimeException([String message])
-  RuntimeException(String message, Throwable cause)
+{"activeParameter":0,"activeSignature":2,"signatures":[{"label":"RuntimeException()","parameters":[]},{"label":"RuntimeException(Throwable cause)","parameters":[{"label":"Throwable cause"}]},{"label":"RuntimeException(String message)","parameters":[{"label":"String message"}]},{"label":"RuntimeException(String message, Throwable cause)","parameters":[{"label":"String message"},{"label":"Throwable cause"}]}]}

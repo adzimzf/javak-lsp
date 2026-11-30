@@ -11,4 +11,4 @@ class E<T> {
     }
 }
 //= expected
-<U> U bar(U s)
+{"contents":[{"language":"java","value":"<U> U com.demo.E.bar(U s)"},"Source: *[compat](file:///com/demo/E.java#8)*"]}

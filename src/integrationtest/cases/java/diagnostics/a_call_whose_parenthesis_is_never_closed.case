@@ -6,4 +6,4 @@ class Ma$0in {
   }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:24-28  error [1610612976] Syntax error, insert ")" to complete Expression
+[{"code":"1610612976","message":"Syntax error, insert \")\" to complete Expression","range":{"end":{"character":27,"line":3},"start":{"character":23,"line":3}},"severity":1,"source":"Java"}]

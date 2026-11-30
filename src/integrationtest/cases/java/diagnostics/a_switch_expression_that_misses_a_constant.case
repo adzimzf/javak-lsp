@@ -12,4 +12,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:24-30  error [1073743533] A Switch expression should cover all possible values
+[{"code":"1073743533","message":"A Switch expression should cover all possible values","range":{"end":{"character":29,"line":6},"start":{"character":23,"line":6}},"severity":1,"source":"Java"}]

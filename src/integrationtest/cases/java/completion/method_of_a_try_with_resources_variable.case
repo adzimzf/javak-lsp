@@ -29,6 +29,4 @@ public class Main {
     }
 }
 //= expected
-read() · String  method
-  inserts read() over "re"
-  detail Reader.read() : String
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":21,"line":5},"start":{"character":19,"line":5}},"replace":{"end":{"character":21,"line":5},"start":{"character":19,"line":5}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12919","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12919"},"detail":"Reader.read() : String","filterText":"read() : String","insertText":"read","kind":2,"label":"read","labelDetails":{"description":"String","detail":"()"},"sortText":"999999035","textEditText":"read()"}]}

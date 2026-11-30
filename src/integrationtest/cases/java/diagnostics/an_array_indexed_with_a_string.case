@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:23-26  error [16777233] Type mismatch: cannot convert from String to int
+[{"code":"16777233","message":"Type mismatch: cannot convert from String to int","range":{"end":{"character":25,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

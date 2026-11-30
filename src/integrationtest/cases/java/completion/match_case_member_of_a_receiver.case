@@ -21,12 +21,4 @@ class Main {
     }
 }
 //= expected (pending)
-Get · int  field
-  inserts Get over "G"
-  detail Person.Get : int
-GetTitle() · String  method
-  inserts GetTitle() over "G"
-  detail Person.GetTitle() : String
-getName() · String  method
-  inserts getName() over "G"
-  detail Person.getName() : String
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}},"replace":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12854","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12854"},"detail":"Person.Get : int","filterText":"Get","insertText":"Get","kind":5,"label":"Get","labelDetails":{"description":"int"},"sortText":"999999034","textEditText":"Get"},{"command":{"arguments":["12854","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"12854"},"detail":"Person.GetTitle() : String","filterText":"GetTitle() : String","insertText":"GetTitle","kind":2,"label":"GetTitle","labelDetails":{"description":"String","detail":"()"},"sortText":"999999035","textEditText":"GetTitle()"},{"command":{"arguments":["12854","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"12854"},"detail":"Object.getClass() : Class<?>","filterText":"getClass() : Class<?>","insertText":"getClass","kind":2,"label":"getClass","labelDetails":{"description":"Class<?>","detail":"()"},"sortText":"999999195","textEditText":"getClass()"},{"command":{"arguments":["12854","3"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"3","rid":"12854"},"detail":"Person.getName() : String","filterText":"getName() : String","insertText":"getName","kind":2,"label":"getName","labelDetails":{"description":"String","detail":"()"},"sortText":"999999195","textEditText":"getName()"}]}

@@ -9,4 +9,4 @@ public class E {
     }
 }
 //= expected
-/src/main/java/test1/E.java:4:20-6:10  warning [536871061] Dead code
+[{"code":"536871061","message":"Dead code","range":{"end":{"character":55,"line":3},"start":{"character":19,"line":3}},"severity":2,"source":"Java"}]

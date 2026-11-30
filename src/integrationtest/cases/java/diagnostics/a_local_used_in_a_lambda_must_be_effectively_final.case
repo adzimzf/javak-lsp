@@ -9,5 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:9-10  error [536871586] Local variable n is required to be final or effectively final based on its usage
-/src/main/java/com/demo/Main.java:7:41-42  error [536871575] Local variable n defined in an enclosing scope must be final or effectively final
+[{"code":"536871586","message":"Local variable n is required to be final or effectively final based on its usage","range":{"end":{"character":9,"line":5},"start":{"character":8,"line":5}},"severity":1,"source":"Java"},{"code":"536871575","message":"Local variable n defined in an enclosing scope must be final or effectively final","range":{"end":{"character":41,"line":6},"start":{"character":40,"line":6}},"severity":1,"source":"Java"}]

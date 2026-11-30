@@ -14,6 +14,4 @@ class MovingObject {
    public void speed(int x, int y, int z) {}
 }
 //= expected
-> speed([int x]) : void
-  speed(int x, int y) : void
-  speed(int x, int y, int z) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"speed(int x) : void","parameters":[{"label":"int x"}]},{"label":"speed(int x, int y) : void","parameters":[{"label":"int x"},{"label":"int y"}]},{"label":"speed(int x, int y, int z) : void","parameters":[{"label":"int x"},{"label":"int y"},{"label":"int z"}]}]}

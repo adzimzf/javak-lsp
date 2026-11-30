@@ -15,7 +15,4 @@ class Reader {
     }
 }
 //= expected
-/com/demo/Reader.java:5:13-18  int count = 0;
-/com/demo/Reader.java:6:9-14  count = count + holder.count;
-/com/demo/Reader.java:6:17-22  count = count + holder.count;
-/com/demo/Reader.java:7:16-21  return count;
+[{"range":{"end":{"character":17,"line":4},"start":{"character":12,"line":4}},"uri":"file:///com/demo/Reader.java"},{"range":{"end":{"character":13,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Reader.java"},{"range":{"end":{"character":21,"line":5},"start":{"character":16,"line":5}},"uri":"file:///com/demo/Reader.java"},{"range":{"end":{"character":20,"line":6},"start":{"character":15,"line":6}},"uri":"file:///com/demo/Reader.java"}]

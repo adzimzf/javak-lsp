@@ -10,4 +10,4 @@ public class E {
 	}
 }
 //= expected
-> asList([T... a]) : List<T>
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"asList(T... a) : List<T>","parameters":[{"label":"T... a"}]}]}

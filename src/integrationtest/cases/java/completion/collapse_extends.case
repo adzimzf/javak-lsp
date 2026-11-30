@@ -11,9 +11,4 @@ public class TestSuper {
 	public void test(String x, int y){}
 }
 //= expected
-test(String x) · void  method
-  inserts test(${1:x}); over "test"
-  detail Test.test(String x) : void
-test(String x, int y) · void  method
-  inserts test(${1:x}, ${2:y}); over "test"
-  detail TestSuper.test(String x, int y) : void
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}},"replace":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["1572","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"1572"},"detail":"Test.test(String x) : void","filterText":"test(String x) : void","insertText":"test","kind":2,"label":"test","labelDetails":{"description":"void","detail":"(String x)"},"sortText":"999998971","textEditText":"test(${1:x});"},{"command":{"arguments":["1572","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"1572"},"detail":"TestSuper.test(String x, int y) : void","filterText":"test(String x, int y) : void","insertText":"test","kind":2,"label":"test","labelDetails":{"description":"void","detail":"(String x, int y)"},"sortText":"999998971","textEditText":"test(${1:x}, ${2:y});"}]}

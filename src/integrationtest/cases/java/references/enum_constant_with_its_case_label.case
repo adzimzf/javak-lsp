@@ -23,6 +23,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:4:22-27  Unit unit = Unit.METRE;
-/com/demo/Main.java:8:18-23  case METRE:
-/com/demo/Unit.java:4:5-10  METRE,
+[{"range":{"end":{"character":26,"line":3},"start":{"character":21,"line":3}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":22,"line":7},"start":{"character":17,"line":7}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Unit.java"}]

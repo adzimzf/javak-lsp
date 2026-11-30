@@ -9,4 +9,4 @@ class Base {
 class Main extends Base {
 }
 //= expected
-/src/main/java/com/demo/Main.java:8:7-11  error [134217868] Implicit super constructor Base() is undefined for default constructor. Must define an explicit constructor
+[{"code":"134217868","message":"Implicit super constructor Base() is undefined for default constructor. Must define an explicit constructor","range":{"end":{"character":10,"line":7},"start":{"character":6,"line":7}},"severity":1,"source":"Java"}]

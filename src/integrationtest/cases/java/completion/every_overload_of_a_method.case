@@ -14,12 +14,4 @@ public class Test {
     }
 }
 //= expected
-test(String x) · void  method
-  inserts test(${1:x}); over "tes"
-  detail Test.test(String x) : void
-test(String x, int y) · void  method
-  inserts test(${1:x}, ${2:y}); over "tes"
-  detail Test.test(String x, int y) : void
-test(String x, int y, boolean z) · void  method
-  inserts test(${1:x}, ${2:y}, ${3:z}); over "tes"
-  detail Test.test(String x, int y, boolean z) : void
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":15,"line":11},"start":{"character":12,"line":11}},"replace":{"end":{"character":15,"line":11},"start":{"character":12,"line":11}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2697","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2697"},"detail":"Test.test(String x) : void","filterText":"test(String x) : void","insertText":"test","kind":2,"label":"test","labelDetails":{"description":"void","detail":"(String x)"},"sortText":"999999035","textEditText":"test(${1:x});"},{"command":{"arguments":["2697","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"2697"},"detail":"Test.test(String x, int y) : void","filterText":"test(String x, int y) : void","insertText":"test","kind":2,"label":"test","labelDetails":{"description":"void","detail":"(String x, int y)"},"sortText":"999999035","textEditText":"test(${1:x}, ${2:y});"},{"command":{"arguments":["2697","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"2697"},"detail":"Test.test(String x, int y, boolean z) : void","filterText":"test(String x, int y, boolean z) : void","insertText":"test","kind":2,"label":"test","labelDetails":{"description":"void","detail":"(String x, int y, boolean z)"},"sortText":"999999035","textEditText":"test(${1:x}, ${2:y}, ${3:z});"}]}

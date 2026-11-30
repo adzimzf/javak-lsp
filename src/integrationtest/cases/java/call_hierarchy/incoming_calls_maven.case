@@ -16,4 +16,4 @@ public class CallHierarchyOther {
   
 }
 //= expected
-item class X org.sample.CallHierarchyOther  /org/sample/CallHierarchyOther.java:12:35-36  @Deprecated public static class X {
+{"incomingCalls":[],"items":[{"detail":"org.sample.CallHierarchyOther","kind":5,"name":"X","range":{"end":{"character":3,"line":13},"start":{"character":2,"line":11}},"selectionRange":{"end":{"character":35,"line":11},"start":{"character":34,"line":11}},"tags":[1],"uri":"file:///org/sample/CallHierarchyOther.java"}],"outgoingCalls":null}

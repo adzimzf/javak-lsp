@@ -12,6 +12,4 @@ class Buffer {
 	}
 }
 //= expected
-8:40  initialCapacity:␣
-9:13  index:␣
-9:16  element:␣
+[{"label":"initialCapacity:","paddingRight":true,"position":{"character":39,"line":7}},{"label":"index:","paddingRight":true,"position":{"character":12,"line":8}},{"label":"element:","paddingRight":true,"position":{"character":15,"line":8}}]

@@ -10,4 +10,4 @@ class E {
     }
 }
 //= expected
-> foo(int a, [String... args]) : void
+{"activeParameter":1,"activeSignature":0,"signatures":[{"label":"foo(int a, String... args) : void","parameters":[{"label":"int a"},{"label":"String... args"}]}]}

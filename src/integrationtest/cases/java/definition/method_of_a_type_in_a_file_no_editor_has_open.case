@@ -14,4 +14,4 @@ public class Zamzam {
     }
 }
 //= expected
-/org/jsoup/parser/Parser.java:4:19-35  public String defaultNamespace() { return ""; }
+[{"range":{"end":{"character":34,"line":3},"start":{"character":18,"line":3}},"uri":"file:///org/jsoup/parser/Parser.java"}]

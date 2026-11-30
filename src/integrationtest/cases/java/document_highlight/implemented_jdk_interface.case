@@ -10,5 +10,4 @@ class Task implements Runn$0able {
     }
 }
 //= expected
-/com/demo/Task.java:3:23-31 read  class Task implements Runnable {
-/com/demo/Task.java:5:17-20 read  public void run() {
+[{"kind":2,"range":{"end":{"character":19,"line":4},"start":{"character":16,"line":4}}},{"kind":2,"range":{"end":{"character":30,"line":2},"start":{"character":22,"line":2}}}]

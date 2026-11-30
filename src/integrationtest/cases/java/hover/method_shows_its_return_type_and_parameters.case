@@ -10,4 +10,4 @@ class E {
     }
 }
 //= expected
-int foo(String s)
+{"contents":[{"language":"java","value":"int com.demo.E.foo(String s)"},"Source: *[compat](file:///com/demo/E.java#4)*"]}

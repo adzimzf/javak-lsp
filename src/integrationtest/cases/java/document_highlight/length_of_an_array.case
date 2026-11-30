@@ -13,6 +13,4 @@ class Mime {
     }
 }
 //= expected
-/com/demo/Mime.java:8:35-41 read  for (int i = 0; i < chars.length + other.length; i++) {
-/com/demo/Mime.java:8:50-56 read  for (int i = 0; i < chars.length + other.length; i++) {
-/com/demo/Mime.java:9:44-50 read  mime.append(chars[seed % chars.length]);
+[{"kind":2,"range":{"end":{"character":40,"line":7},"start":{"character":34,"line":7}}},{"kind":2,"range":{"end":{"character":55,"line":7},"start":{"character":49,"line":7}}},{"kind":2,"range":{"end":{"character":49,"line":8},"start":{"character":43,"line":8}}}]

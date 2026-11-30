@@ -15,9 +15,4 @@ class Main {
     }
 }
 //= expected (pending)
-getName() · String  method
-  inserts getName() over "gN"
-  detail Main.getName() : String
-getNickname() · String  method
-  inserts getNickname() over "gN"
-  detail Main.getNickname() : String
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":10,"line":12},"start":{"character":8,"line":12}},"replace":{"end":{"character":10,"line":12},"start":{"character":8,"line":12}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12842","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12842"},"detail":"Main.getName() : String","filterText":"getName() : String","insertText":"getName","kind":2,"label":"getName","labelDetails":{"description":"String","detail":"()"},"sortText":"999999243","textEditText":"getName()"},{"command":{"arguments":["12842","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"12842"},"detail":"Main.getNickname() : String","filterText":"getNickname() : String","insertText":"getNickname","kind":2,"label":"getNickname","labelDetails":{"description":"String","detail":"()"},"sortText":"999999243","textEditText":"getNickname()"}]}

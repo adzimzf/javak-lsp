@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:20-28  error [16777373] Cannot instantiate the type Runnable
+[{"code":"16777373","message":"Cannot instantiate the type Runnable","range":{"end":{"character":27,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"}]

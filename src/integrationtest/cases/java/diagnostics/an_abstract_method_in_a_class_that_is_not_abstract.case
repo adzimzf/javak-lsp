@@ -5,5 +5,4 @@ class Main {
     abstract void run();
 }
 //= expected
-/src/main/java/com/demo/Main.java:3:7-11  error [16777549] The type Main must be an abstract class to define abstract methods
-/src/main/java/com/demo/Main.java:4:19-24  error [67109227] The abstract method run in type Main can only be defined by an abstract class
+[{"code":"16777549","message":"The type Main must be an abstract class to define abstract methods","range":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}},"severity":1,"source":"Java"},{"code":"67109227","message":"The abstract method run in type Main can only be defined by an abstract class","range":{"end":{"character":23,"line":3},"start":{"character":18,"line":3}},"severity":1,"source":"Java"}]

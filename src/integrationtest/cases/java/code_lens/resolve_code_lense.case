@@ -790,6 +790,4 @@ public class Test{
     }
 }
 //= expected
-/src/java/Foo.java:6:14-17  public class Foo {
-/src/java/Foo.java:8:21-25  public static void main(String[] args) {
-/src/java/Foo.java:16:14-17  public void foo(String input) {}
+[{"data":["file:///src/java/Foo.java",{"character":20,"line":7},"references"],"range":{"end":{"character":24,"line":7},"start":{"character":20,"line":7}}},{"data":["file:///src/java/Foo.java",{"character":13,"line":15},"references"],"range":{"end":{"character":16,"line":15},"start":{"character":13,"line":15}}},{"data":["file:///src/java/Foo.java",{"character":13,"line":5},"references"],"range":{"end":{"character":16,"line":5},"start":{"character":13,"line":5}}}]

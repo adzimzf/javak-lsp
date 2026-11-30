@@ -1570,37 +1570,4 @@ public class Foo {
 	}
 }
 //= expected
-class  snippet
-  inserts /**\n * ${1:InnerTestJavadoc}\n */\npublic class ${1:InnerTestJavadoc} {\n\n\t${0}\n} over ""
-  doc /**
-enum  snippet
-  inserts /**\n * ${1:InnerTestJavadoc}\n */\npublic enum ${1:InnerTestJavadoc} {\n\n\t${0}\n} over ""
-  doc /**
-interface  snippet
-  inserts /**\n * ${1:InnerTestJavadoc}\n */\npublic interface ${1:InnerTestJavadoc} {\n\n\t${0}\n} over ""
-  doc /**
-record  snippet
-  inserts /**\n * ${1:InnerTestJavadoc}\n */\npublic record ${1:InnerTestJavadoc}(${0}) {\n} over ""
-  doc /**
-abstract  keyword
-  inserts abstract over ""
-class  keyword
-  inserts class over ""
-enum  keyword
-  inserts enum over ""
-final  keyword
-  inserts final over ""
-import  keyword
-  inserts import over ""
-interface  keyword
-  inserts interface over ""
-non-sealed  keyword
-  inserts non-sealed over ""
-package  keyword
-  inserts package over ""
-public  keyword
-  inserts public over ""
-record  keyword
-  inserts record over ""
-sealed  keyword
-  inserts sealed over ""
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3]},"editRange":{"insert":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}},"replace":{"end":{"character":7,"line":0},"start":{"character":0,"line":0}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"documentation":{"kind":"markdown","value":"```java\n/**\n * InnerTestJavadoc\n */\npublic class InnerTestJavadoc {\n\n\t\n}\n```"},"filterText":"class","insertText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic class ${1:InnerTestJavadoc} {\n\n\t${0}\n}","kind":15,"label":"class","sortText":"999999212","textEditText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic class ${1:InnerTestJavadoc} {\n\n\t${0}\n}"},{"documentation":{"kind":"markdown","value":"```java\n/**\n * InnerTestJavadoc\n */\npublic interface InnerTestJavadoc {\n\n\t\n}\n```"},"filterText":"interface","insertText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic interface ${1:InnerTestJavadoc} {\n\n\t${0}\n}","kind":15,"label":"interface","sortText":"999999212","textEditText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic interface ${1:InnerTestJavadoc} {\n\n\t${0}\n}"},{"documentation":{"kind":"markdown","value":"```java\n/**\n * InnerTestJavadoc\n */\npublic record InnerTestJavadoc() {\n}\n```"},"filterText":"record","insertText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic record ${1:InnerTestJavadoc}(${0}) {\n}","kind":15,"label":"record","sortText":"999999212","textEditText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic record ${1:InnerTestJavadoc}(${0}) {\n}"},{"documentation":{"kind":"markdown","value":"```java\n/**\n * InnerTestJavadoc\n */\npublic enum InnerTestJavadoc {\n\n\t\n}\n```"},"filterText":"enum","insertText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic enum ${1:InnerTestJavadoc} {\n\n\t${0}\n}","kind":15,"label":"enum","sortText":"999999212","textEditText":"/**\n * ${1:InnerTestJavadoc}\n */\npublic enum ${1:InnerTestJavadoc} {\n\n\t${0}\n}"},{"command":{"arguments":["6087","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"6087"},"filterText":"abstract","kind":14,"label":"abstract","sortText":"999999213","textEditText":"abstract"},{"command":{"arguments":["6087","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"6087"},"filterText":"class","kind":14,"label":"class","sortText":"999999213","textEditText":"class"},{"command":{"arguments":["6087","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"6087"},"filterText":"enum","kind":14,"label":"enum","sortText":"999999213","textEditText":"enum"},{"command":{"arguments":["6087","3"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"3","rid":"6087"},"filterText":"final","kind":14,"label":"final","sortText":"999999213","textEditText":"final"},{"command":{"arguments":["6087","4"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"4","rid":"6087"},"filterText":"import","kind":14,"label":"import","sortText":"999999213","textEditText":"import"},{"command":{"arguments":["6087","5"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"5","rid":"6087"},"filterText":"interface","kind":14,"label":"interface","sortText":"999999213","textEditText":"interface"},{"command":{"arguments":["6087","6"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"6","rid":"6087"},"filterText":"non-sealed","kind":14,"label":"non-sealed","sortText":"999999213","textEditText":"non-sealed"},{"command":{"arguments":["6087","7"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"7","rid":"6087"},"filterText":"package","kind":14,"label":"package","sortText":"999999213","textEditText":"package"},{"command":{"arguments":["6087","8"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"8","rid":"6087"},"filterText":"public","kind":14,"label":"public","sortText":"999999213","textEditText":"public"},{"command":{"arguments":["6087","9"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"9","rid":"6087"},"filterText":"record","kind":14,"label":"record","sortText":"999999213","textEditText":"record"},{"command":{"arguments":["6087","10"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"10","rid":"6087"},"filterText":"sealed","kind":14,"label":"sealed","sortText":"999999213","textEditText":"sealed"}]}

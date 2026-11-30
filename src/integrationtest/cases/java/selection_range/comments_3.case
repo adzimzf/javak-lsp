@@ -32,7 +32,4 @@ class Foo4 {
 	}
 }
 //= expected
-19:28..19:69
-19:2..31:3
-3:1..32:2
-1:1..33:1
+[{"parent":{"parent":{"parent":{"range":{"end":{"character":0,"line":32},"start":{"character":0,"line":0}}},"range":{"end":{"character":1,"line":31},"start":{"character":0,"line":2}}},"range":{"end":{"character":2,"line":30},"start":{"character":1,"line":18}}},"range":{"end":{"character":68,"line":18},"start":{"character":27,"line":18}}}]

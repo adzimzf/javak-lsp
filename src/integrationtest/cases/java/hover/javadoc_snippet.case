@@ -13,10 +13,4 @@ package test1;
 public class Te$0st {
 }
 //= expected
-Test
-A simple program.
-class HelloWorld {
-public static void main(String... args) {
-System.out.**println**("Hello World!");
-}
-}
+{"contents":[{"language":"java","value":"test1.Test"},"A simple program.\n\nclass HelloWorld {  \npublic static void main(String... args) {  \nSystem.out.**println**(\"Hello World!\");  \n}  \n}  \n  \n","Source: *[compat](file:///test1/Test.java#12)*"]}

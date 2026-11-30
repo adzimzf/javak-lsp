@@ -7,4 +7,4 @@ interface Shape {
 class Main extends Shape {
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:20-25  error [16777528] The type Shape cannot be the superclass of Main; a superclass must be a class
+[{"code":"16777528","message":"The type Shape cannot be the superclass of Main; a superclass must be a class","range":{"end":{"character":24,"line":5},"start":{"character":19,"line":5}},"severity":1,"source":"Java"}]

@@ -10,6 +10,4 @@ public class Foo {
 	}
 }
 //= expected
-/src/main/java/java/Foo.java:4:22-26  error [536871112] Cannot use this in a static context
-/src/main/java/java/Foo.java:6:14-23  error [67109219] Duplicate method method1() in type Foo
-/src/main/java/java/Foo.java:8:14-23  error [67109219] Duplicate method method1() in type Foo
+[{"code":"536871112","message":"Cannot use this in a static context","range":{"end":{"character":25,"line":3},"start":{"character":21,"line":3}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method method1() in type Foo","range":{"end":{"character":22,"line":5},"start":{"character":13,"line":5}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method method1() in type Foo","range":{"end":{"character":22,"line":7},"start":{"character":13,"line":7}},"severity":1,"source":"Java"}]

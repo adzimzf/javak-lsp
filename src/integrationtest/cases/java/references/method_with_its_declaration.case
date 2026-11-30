@@ -11,5 +11,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:5:26-38  String message = getMessage();
-/com/demo/Main.java:8:12-22  String getMessage() {
+[{"range":{"end":{"character":37,"line":4},"start":{"character":25,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":21,"line":7},"start":{"character":11,"line":7}},"uri":"file:///com/demo/Main.java"}]

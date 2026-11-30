@@ -113,10 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Service  7:1-20:2 at 9:14-21
-  constant log  7:1-7 at 7:1-7
-  field repo  10:5-29 at 10:24-28
-  field label  11:5-12:26 at 12:20-25
-  field count  13:5-23 at 13:17-22
-  method run(Person) : void  15:5-19:6 at 15:10-13
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":14,"name":"log","range":{"end":{"character":6,"line":6},"start":{"character":0,"line":6}},"selectionRange":{"end":{"character":6,"line":6},"start":{"character":0,"line":6}}},{"detail":"","kind":8,"name":"repo","range":{"end":{"character":28,"line":9},"start":{"character":4,"line":9}},"selectionRange":{"end":{"character":27,"line":9},"start":{"character":23,"line":9}}},{"detail":"","kind":8,"name":"label","range":{"end":{"character":25,"line":11},"start":{"character":4,"line":10}},"selectionRange":{"end":{"character":24,"line":11},"start":{"character":19,"line":11}}},{"detail":"","kind":8,"name":"count","range":{"end":{"character":22,"line":12},"start":{"character":4,"line":12}},"selectionRange":{"end":{"character":21,"line":12},"start":{"character":16,"line":12}}},{"detail":" : void","kind":6,"name":"run(Person)","range":{"end":{"character":5,"line":18},"start":{"character":4,"line":14}},"selectionRange":{"end":{"character":12,"line":14},"start":{"character":9,"line":14}}}],"detail":"","kind":5,"name":"Service","range":{"end":{"character":1,"line":19},"start":{"character":0,"line":6}},"selectionRange":{"end":{"character":20,"line":8},"start":{"character":13,"line":8}}}]

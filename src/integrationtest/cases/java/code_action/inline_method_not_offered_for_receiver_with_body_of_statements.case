@@ -14,8 +14,4 @@ public class G {
     }
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change modifiers to final where possible  (source.generate.finalModifiers)
-Generate Getters  (source.generate.accessors)
-Invert conditions  (refactor)
-Sort Members for 'G.java'  (source.sortMembers)
+[{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"!current().equals(n)","range":{"end":{"character":34,"line":6},"start":{"character":15,"line":6}}}],"textDocument":{"uri":"file:///p/G.java","version":null}}]},"kind":"refactor","title":"Invert conditions"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n     * @param n\n     * @return\n     */\n    ","range":{"end":{"character":4,"line":5},"start":{"character":4,"line":5}}}],"textDocument":{"uri":"file:///p/G.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/G.java":[{"newText":"public String getCurrent() {\n\t\treturn current;\n\t}\n\n\t","range":{"end":{"character":4,"line":9},"start":{"character":4,"line":9}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"final String n) {\n        return current().equals(n);\n    }\n\n    String current() {\n        final ","range":{"end":{"character":8,"line":10},"start":{"character":22,"line":5}}}],"textDocument":{"uri":"file:///p/G.java","version":null}}]},"kind":"source.generate.finalModifiers","title":"Change modifiers to final where possible"},{"diagnostics":[],"edit":{"changes":{"file:///p/G.java":[{"newText":"String current() {\n        String value = current;\n        return value;\n    }\n\n    boolean currentIs(String n) {\n        return current().equals(n);\n    }","range":{"end":{"character":5,"line":12},"start":{"character":4,"line":5}}}]}},"kind":"source.sortMembers","title":"Sort Members for 'G.java'"}]

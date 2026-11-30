@@ -3,9 +3,4 @@ class Foo {
 	public$0
 };
 //= expected
-public  keyword
-  inserts public  over "public"
-public static void main(String[] args) · public static main method  snippet
-  inserts public static void main(String[] args) {\n\t${0}\n} over "public"
-  detail public static main method
-  doc public static void main(String[] args) {
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,7,8,9,11]},"editRange":{"insert":{"end":{"character":7,"line":1},"start":{"character":1,"line":1}},"replace":{"end":{"character":7,"line":1},"start":{"character":1,"line":1}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["16769","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16769"},"filterText":"public ","kind":14,"label":"public","sortText":"999999149","textEditText":"public "},{"command":{"arguments":["16769","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"16769"},"detail":"java.security.PublicKey","filterText":"PublicKey","insertText":"PublicKey","kind":8,"label":"PublicKey","labelDetails":{"description":"java.security"},"sortText":"999999340","textEditText":"PublicKey"},{"command":{"arguments":["16770","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16770"},"detail":"public static main method","kind":15,"label":"public static void main(String[] args)","labelDetails":{"description":"public static main method"},"sortText":"999999999","textEditText":"public static void main(String[] args) {\n\t${0}\n}"}]}

@@ -7,4 +7,4 @@ public class Foo {
 	}
 }
 //= expected
-5:44  format:␣
+[{"label":"format:","paddingRight":true,"position":{"character":43,"line":4}}]

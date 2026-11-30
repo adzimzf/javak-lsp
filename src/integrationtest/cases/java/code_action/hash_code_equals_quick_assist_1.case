@@ -5,6 +5,4 @@ public class $0A$1 {
 	public final String name = "test";
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate Getter for 'name'  (quickassist)
-Generate Getters  (source.generate.accessors)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n * A\n */\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n\tpublic String getName() {\n\t\treturn name;\n\t}","range":{"end":{"character":35,"line":3},"start":{"character":35,"line":3}}}]}},"kind":"quickassist","title":"Generate Getter for 'name'"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n\tpublic String getName() {\n\t\treturn name;\n\t}","range":{"end":{"character":35,"line":3},"start":{"character":35,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"}]

@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:23-27  error [33554513] The blank final field size may not have been initialized
+[{"code":"33554513","data":{"arguments":["size"]},"message":"The blank final field size may not have been initialized","range":{"end":{"character":26,"line":3},"start":{"character":22,"line":3}},"severity":1,"source":"Java"}]

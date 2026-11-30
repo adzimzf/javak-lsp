@@ -8,11 +8,4 @@ $0package org.sample;
 // @formatter:on
 }
 //= expected
-package org.sample;
-
-public class Baz {
-// @formatter:off
-	void foo(){
-    }
-// @formatter:on
-}
+[{"newText":"\n\n","range":{"end":{"character":6,"line":2},"start":{"character":19,"line":0}}}]

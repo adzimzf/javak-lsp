@@ -27,6 +27,4 @@ class Plot {
     }
 }
 //= expected
-/com/demo/Circle.java:4:12-16  double area() {
-/com/demo/Circle.java:9:16-22  return area() * 2;
-/com/demo/Main.java:5:37-43  return plot.area() + circle.area();
+[{"range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":21,"line":8},"start":{"character":15,"line":8}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":42,"line":4},"start":{"character":36,"line":4}},"uri":"file:///com/demo/Main.java"}]

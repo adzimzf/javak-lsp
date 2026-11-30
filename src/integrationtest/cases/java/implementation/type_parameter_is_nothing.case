@@ -71,4 +71,4 @@ public interface IFoo {
     void someMethod();
 }
 //= expected
-(nothing)
+null

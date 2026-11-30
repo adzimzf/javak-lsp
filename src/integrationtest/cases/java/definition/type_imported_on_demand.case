@@ -14,4 +14,4 @@ public class Foo2 {
     F$0oo bar;
 }
 //= expected
-/com/demo/one/Foo.java:3:14-17  public class Foo {
+[{"range":{"end":{"character":16,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/one/Foo.java"}]

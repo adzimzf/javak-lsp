@@ -11,6 +11,4 @@ public class InvalidInputRange$0 {
     }
 }
 //= expected
-3..5 comment
-6..11
-8..10
+[{"endLine":4,"kind":"comment","startLine":2},{"endLine":10,"startLine":5},{"endLine":9,"startLine":7}]

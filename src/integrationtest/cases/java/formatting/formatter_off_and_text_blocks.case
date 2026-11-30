@@ -16,19 +16,4 @@ public class Kept {
     }
 }
 //= expected
-package com.demo;
-
-public class Kept {
-	// @formatter:off
-    int[][] grid = {
-        {1, 0},
-        {0, 1},
-    };
-    // @formatter:on
-	String text() {
-		return """
-				hello
-				  world
-				""";
-	}
-}
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":19,"line":2}}},{"newText":"\n\t","range":{"end":{"character":4,"line":9},"start":{"character":20,"line":8}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":10},"start":{"character":19,"line":9}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":14,"line":11},"start":{"character":18,"line":10}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":14,"line":12},"start":{"character":19,"line":11}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":14,"line":13},"start":{"character":21,"line":12}}},{"newText":"\n\t","range":{"end":{"character":4,"line":14},"start":{"character":18,"line":13}}}]

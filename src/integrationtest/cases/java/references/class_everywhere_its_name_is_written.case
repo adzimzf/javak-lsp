@@ -31,12 +31,4 @@ package com.demo;
 class Round extends Circle {
 }
 //= expected
-/com/demo/Circle.java:3:7-13  class Circle {
-/com/demo/Circle.java:6:12-18  static Circle unit() {
-/com/demo/Circle.java:7:20-26  return new Circle();
-/com/demo/Main.java:4:5-11  Circle circle;
-/com/demo/Main.java:5:9-15  Box<Circle> box;
-/com/demo/Main.java:8:9-15  Circle same = (Circle) shape;
-/com/demo/Main.java:8:24-30  Circle same = (Circle) shape;
-/com/demo/Main.java:9:16-22  return Circle.count;
-/com/demo/Round.java:3:21-27  class Round extends Circle {
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":17,"line":5},"start":{"character":11,"line":5}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":25,"line":6},"start":{"character":19,"line":6}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":14,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":14,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":29,"line":7},"start":{"character":23,"line":7}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":21,"line":8},"start":{"character":15,"line":8}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":26,"line":2},"start":{"character":20,"line":2}},"uri":"file:///com/demo/Round.java"}]

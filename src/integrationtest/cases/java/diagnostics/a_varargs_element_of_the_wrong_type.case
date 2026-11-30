@@ -11,4 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:16-19  error [67108979] The method sum(int...) in the type Main is not applicable for the arguments (int, String, int)
+[{"code":"67108979","message":"The method sum(int...) in the type Main is not applicable for the arguments (int, String, int)","range":{"end":{"character":18,"line":8},"start":{"character":15,"line":8}},"severity":1,"source":"Java"}]

@@ -11,4 +11,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:6:18-24  for (int number : numbers) {
+[{"range":{"end":{"character":23,"line":5},"start":{"character":17,"line":5}},"uri":"file:///com/demo/Main.java"}]

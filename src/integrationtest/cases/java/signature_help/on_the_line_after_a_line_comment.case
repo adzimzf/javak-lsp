@@ -42,4 +42,4 @@ public class Controller {
     }
 }
 //= expected
-> generator([Config config], List<String> columns) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"generator(Config config, List<String> columns) : void","parameters":[{"label":"Config config"},{"label":"List<String> columns"}]}]}

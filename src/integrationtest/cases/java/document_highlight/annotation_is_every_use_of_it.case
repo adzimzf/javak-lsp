@@ -16,5 +16,4 @@ class Shape implements Runnable {
     }
 }
 //= expected
-/com/demo/Shape.java:4:6-14 read  @Override
-/com/demo/Shape.java:8:6-14 read  @Override
+[{"kind":2,"range":{"end":{"character":13,"line":3},"start":{"character":5,"line":3}}},{"kind":2,"range":{"end":{"character":13,"line":7},"start":{"character":5,"line":7}}}]

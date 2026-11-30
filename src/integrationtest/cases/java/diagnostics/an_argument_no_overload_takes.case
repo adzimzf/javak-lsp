@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:11:9-13  error [67108979] The method show(int) in the type Main is not applicable for the arguments (double)
+[{"code":"67108979","message":"The method show(int) in the type Main is not applicable for the arguments (double)","range":{"end":{"character":12,"line":10},"start":{"character":8,"line":10}},"severity":1,"source":"Java"}]

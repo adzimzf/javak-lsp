@@ -10,7 +10,4 @@ public class MyTest {
     }
 }
 //= expected (pending)
-/src/test/java/org/sample/MyTest.java:4:5-10  error [16777218] Test cannot be resolved to a type
-/src/test/java/org/sample/MyTest.java:6:9-21  error [67108964] The method assertEquals(int, int, String) is undefined for the type MyTest
-/src/test/java/org/sample/MyTest.java:7:9-19  error [67108964] The method assertThat(String, boolean) is undefined for the type MyTest
-/src/test/java/org/sample/MyTest.java:8:9-12  error [67108964] The method any() is undefined for the type MyTest
+[{"code":"16777218","message":"Test cannot be resolved to a type","range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"},{"code":"67108964","message":"The method assertEquals(int, int, String) is undefined for the type MyTest","range":{"end":{"character":20,"line":5},"start":{"character":8,"line":5}},"severity":1,"source":"Java"},{"code":"67108964","message":"The method assertThat(String, boolean) is undefined for the type MyTest","range":{"end":{"character":18,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"},{"code":"67108964","message":"The method any() is undefined for the type MyTest","range":{"end":{"character":11,"line":7},"start":{"character":8,"line":7}},"severity":1,"source":"Java"}]

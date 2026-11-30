@@ -113,5 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-/com/demo/Service.java:8:2-25 read  @RequiredArgsConstructor
-/com/demo/Service.java:10:19-23 read  private final Repo repo;
+[{"kind":2,"range":{"end":{"character":22,"line":9},"start":{"character":18,"line":9}}},{"kind":2,"range":{"end":{"character":24,"line":7},"start":{"character":1,"line":7}}}]

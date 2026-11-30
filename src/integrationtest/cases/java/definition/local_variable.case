@@ -10,4 +10,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:7:13-18  int total = first + second;
+[{"range":{"end":{"character":17,"line":6},"start":{"character":12,"line":6}},"uri":"file:///com/demo/Main.java"}]

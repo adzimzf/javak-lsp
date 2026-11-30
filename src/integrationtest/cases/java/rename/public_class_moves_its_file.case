@@ -13,8 +13,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Circle.java:3  public class Renamed {
-/com/demo/Circle.java:4  public Renamed() {}
-/com/demo/Main.java:4  Renamed make() {
-/com/demo/Main.java:5  return new Renamed();
-moves /com/demo/Circle.java -> /com/demo/Renamed.java
+{"changes":{},"documentChanges":[{"edits":[{"newText":"Renamed {\n    public Renamed","range":{"end":{"character":17,"line":3},"start":{"character":13,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Circle.java","version":null}},{"edits":[{"newText":"Renamed make() {\n        return new Renamed","range":{"end":{"character":25,"line":4},"start":{"character":4,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Main.java","version":null}},{"kind":"rename","newUri":"file:///com/demo/Renamed.java","oldUri":"file:///com/demo/Circle.java"}]}

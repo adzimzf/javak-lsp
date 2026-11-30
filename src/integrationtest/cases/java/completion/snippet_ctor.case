@@ -5,7 +5,4 @@ public class MainClass {
 ctor$0
 }
 //= expected
-ctor · constructor  snippet
-  inserts ${1|public,protected,private|} AnotherClass(${2}) {\n\t${3:super();}${0}\n} over "ctor"
-  detail constructor
-  doc public AnotherClass() {
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,7,8,9,11]}},"items":[{"command":{"arguments":["20102","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"20102"},"detail":"constructor","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"ctor","labelDetails":{"description":"constructor"},"sortText":"999999999","textEdit":{"newText":"${1|public,protected,private|} AnotherClass(${2}) {\n\t${3:super();}${0}\n}","range":{"end":{"character":4,"line":3},"start":{"character":0,"line":3}}}}]}

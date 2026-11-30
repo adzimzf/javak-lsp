@@ -7,15 +7,4 @@ public class GenericClassWithBoundedTypeParameterAndSupertype<T extends Number> 
 	ArrayList<T> {
 }
 //= expected
-1:9  foo  namespace
-3:8  java  namespace [importDeclaration]
-3:13  util  namespace [importDeclaration]
-3:18  ArrayList  class [public, generic, importDeclaration]
-5:1  public  modifier
-5:8  class  modifier
-5:14  GenericClassWithBoundedTypeParameterAndSupertype  class [declaration, public, generic]
-5:63  T  typeParameter [declaration]
-5:73  Number  class [abstract, public]
-5:81  extends  modifier
-6:2  ArrayList  class [public, generic]
-6:12  T  typeParameter [typeArgument]
+{"data":[0,8,3,0,0,2,7,4,0,4096,0,5,4,0,4096,0,5,9,1,5184,2,0,6,11,0,0,7,5,11,0,0,6,48,1,1104,0,49,1,6,16,0,10,6,1,65,0,-8,7,11,0,1,1,9,1,1088,0,10,1,6,2048,-1,80,7,11,0,1,1,9,1,1088,0,10,1,6,2048]}

@@ -16,4 +16,4 @@ class Declaration {
     }
 }
 //= expected
-OutputSettings()
+{"contents":[{"language":"java","value":"com.demo.Document.OutputSettings.OutputSettings()"},"Source: *[compat](file:///com/demo/Document.java#5)*"]}

@@ -11,6 +11,4 @@ class E {
     }
 }
 //= expected
-/com/demo/E.java:5  * @param renamed int
-/com/demo/E.java:7  int foo(int renamed) {
-/com/demo/E.java:9  return e.foo(renamed);
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed int\n     */\n    int foo(int renamed) {\n        E e = new E();\n        return e.foo(renamed","range":{"end":{"character":22,"line":8},"start":{"character":14,"line":4}}}],"textDocument":{"uri":"file:///com/demo/E.java","version":null}}]}

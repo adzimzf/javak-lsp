@@ -30,4 +30,4 @@ class Main {
     // Abracadabra$0
 }
 //= expected
-(nothing)
+null

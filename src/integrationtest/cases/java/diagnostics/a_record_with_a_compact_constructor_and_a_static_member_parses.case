@@ -14,4 +14,4 @@ record Ma$0in(int width, int height) {
   }
 }
 //= expected
-(nothing)
+[]

@@ -6,9 +6,4 @@ public class Baz {
 }
 }
 //= expected
-package org.sample;
-
-public class Baz {
-	void foo() {
-	}
-}
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":18,"line":2}}},{"newText":" ","range":{"end":{"character":14,"line":3},"start":{"character":14,"line":3}}},{"newText":"\n\t","range":{"end":{"character":0,"line":4},"start":{"character":15,"line":3}}}]

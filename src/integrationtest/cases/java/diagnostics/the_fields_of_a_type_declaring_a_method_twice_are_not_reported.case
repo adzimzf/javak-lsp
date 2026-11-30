@@ -6,6 +6,4 @@ public class Twice {
     void m() {}
 }
 //= expected
-/src/main/java/p/Twice.java:3:17-23  warning [570425421] The value of the field Twice.unused is not used
-/src/main/java/p/Twice.java:4:10-13  error [67109219] Duplicate method m() in type Twice
-/src/main/java/p/Twice.java:5:10-13  error [67109219] Duplicate method m() in type Twice
+[{"code":"570425421","message":"The value of the field Twice.unused is not used","range":{"end":{"character":22,"line":2},"start":{"character":16,"line":2}},"severity":2,"source":"Java"},{"code":"67109219","message":"Duplicate method m() in type Twice","range":{"end":{"character":12,"line":3},"start":{"character":9,"line":3}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method m() in type Twice","range":{"end":{"character":12,"line":4},"start":{"character":9,"line":4}},"severity":1,"source":"Java"}]

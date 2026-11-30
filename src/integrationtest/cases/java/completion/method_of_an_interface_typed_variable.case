@@ -15,6 +15,4 @@ public class Test {
     }
 }
 //= expected
-run() · void  method
-  inserts run(); over "ru"
-  detail Runner.run() : void
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":17,"line":4},"start":{"character":15,"line":4}},"replace":{"end":{"character":17,"line":4},"start":{"character":15,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12935","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12935"},"detail":"Runner.run() : void","filterText":"run() : void","insertText":"run","kind":2,"label":"run","labelDetails":{"description":"void","detail":"()"},"sortText":"999999035","textEditText":"run();"}]}

@@ -10,4 +10,4 @@ class E {
     }
 }
 //= expected
-> foo([int[] a], char[] b) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"foo(int[] a, char[] b) : void","parameters":[{"label":"int[] a"},{"label":"char[] b"}]}]}

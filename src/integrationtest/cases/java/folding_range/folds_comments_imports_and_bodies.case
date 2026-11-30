@@ -31,11 +31,4 @@ public class SimpleFoldingRange$0 {
 // single-line
 // comments
 //= expected
-3..4 imports
-6..8 comment
-9..27
-11..15 comment
-16..18
-20..25
-21..23
-29..31 comment
+[{"endLine":7,"kind":"comment","startLine":5},{"endLine":14,"kind":"comment","startLine":10},{"endLine":30,"kind":"comment","startLine":28},{"endLine":3,"kind":"imports","startLine":2},{"endLine":26,"startLine":8},{"endLine":17,"startLine":15},{"endLine":24,"startLine":19},{"endLine":22,"startLine":20}]

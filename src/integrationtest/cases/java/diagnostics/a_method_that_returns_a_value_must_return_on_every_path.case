@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:9-20  error [603979884] This method must return a result of type int
+[{"code":"603979884","message":"This method must return a result of type int","range":{"end":{"character":19,"line":3},"start":{"character":8,"line":3}},"severity":1,"source":"Java"}]

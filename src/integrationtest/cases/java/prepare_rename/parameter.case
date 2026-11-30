@@ -11,4 +11,4 @@ class E {
     }
 }
 //= expected
-/com/demo/E.java:5:16-19  return str.length();
+{"end":{"character":18,"line":4},"start":{"character":15,"line":4}}

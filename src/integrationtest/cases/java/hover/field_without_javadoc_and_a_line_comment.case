@@ -12,4 +12,4 @@ abstract class Node implements Cloneable {
     }
 }
 //= expected
-Node parentNode
+{"contents":[{"language":"java","value":"Node parentNode"},"Source: *[compat](file:///com/demo/Node.java#4)*"]}

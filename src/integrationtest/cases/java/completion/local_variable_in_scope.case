@@ -9,5 +9,4 @@ public class Test {
     }
 }
 //= expected
-greeting · String  variable
-  inserts greeting over "gree"
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":12,"line":6},"start":{"character":8,"line":6}},"replace":{"end":{"character":12,"line":6},"start":{"character":8,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12817","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12817"},"filterText":"greeting","insertText":"greeting","kind":6,"label":"greeting","labelDetails":{"description":"String"},"sortText":"999999161","textEditText":"greeting"},{"command":{"arguments":["12817","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"12817"},"detail":"java.util.stream.Gatherer.Integrator.Greedy","filterText":"Greedy","insertText":"Greedy","kind":8,"label":"Greedy","labelDetails":{"description":"java.util.stream.Gatherer.Integrator"},"sortText":"999999340","textEditText":"Greedy"}]}

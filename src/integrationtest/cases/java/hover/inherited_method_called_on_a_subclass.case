@@ -20,4 +20,4 @@ class Main {
     }
 }
 //= expected
-String label()
+{"contents":[{"language":"java","value":"String com.demo.Shape.label()"},"Source: *[compat](file:///com/demo/Shape.java#4)*"]}

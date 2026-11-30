@@ -71,5 +71,4 @@ public interface IFoo {
     void someMethod();
 }
 //= expected
-/org/sample/Foo.java:3:14-17  public class Foo {
-/org/sample/FooChild.java:3:14-22  public class FooChild extends Foo {
+[{"range":{"end":{"character":16,"line":2},"start":{"character":13,"line":2}},"uri":"file:///org/sample/Foo.java"},{"range":{"end":{"character":21,"line":2},"start":{"character":13,"line":2}},"uri":"file:///org/sample/FooChild.java"}]

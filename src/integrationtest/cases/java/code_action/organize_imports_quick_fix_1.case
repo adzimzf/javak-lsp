@@ -5,7 +5,4 @@ public class Foo {
 		String bar = "astring";	}
 }
 //= expected
-Change modifiers to final where possible  (source.generate.finalModifiers)
-Generate toString()  (source.generate.toString)
-Organize imports  (quickassist)
-Organize imports  (source.organizeImports)
+[{"diagnostics":[],"edit":{"changes":{"file:///Foo.java":[{"newText":"","range":{"end":{"character":0,"line":1},"start":{"character":0,"line":0}}}]}},"kind":"quickassist","title":"Organize imports"},{"diagnostics":[],"edit":{"changes":{"file:///Foo.java":[{"newText":"","range":{"end":{"character":0,"line":1},"start":{"character":0,"line":0}}}]}},"kind":"source.organizeImports","title":"Organize imports"},{"diagnostics":[],"edit":{"changes":{"file:///Foo.java":[{"newText":"@Override\n\tpublic String toString() {\n\t\treturn \"Foo []\";\n\t}\n\n\t","range":{"end":{"character":1,"line":2},"start":{"character":1,"line":2}}}]}},"kind":"source.generate.toString","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"final ","range":{"end":{"character":2,"line":3},"start":{"character":2,"line":3}}}],"textDocument":{"uri":"file:///Foo.java","version":null}}]},"kind":"source.generate.finalModifiers","title":"Change modifiers to final where possible"}]

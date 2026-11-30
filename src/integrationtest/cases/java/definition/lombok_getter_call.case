@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-/com/demo/Person.java:7:20-24  private String name;
+[{"range":{"end":{"character":23,"line":6},"start":{"character":19,"line":6}},"uri":"file:///com/demo/Person.java"}]

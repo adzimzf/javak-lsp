@@ -9,6 +9,4 @@ package test1;
 public class Te$0st {
 }
 //= expected
-Test
-A simple program.
-int x = 1;
+{"contents":[{"language":"java","value":"test1.Test"},"A simple program.\n\nint x = 1;  \n  \n","Source: *[compat](file:///test1/Test.java#8)*"]}

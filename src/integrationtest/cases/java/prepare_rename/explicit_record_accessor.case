@@ -7,4 +7,4 @@ record R(int value) {
     }
 }
 //= expected
-/com/demo/R.java:4:16-21  public int value() {
+{"end":{"character":20,"line":3},"start":{"character":15,"line":3}}

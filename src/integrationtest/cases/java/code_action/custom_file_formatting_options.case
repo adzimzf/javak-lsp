@@ -12,8 +12,4 @@ public class E {
 	}
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change modifiers to final where possible  (source.generate.finalModifiers)
-Convert to anonymous class creation  (refactor)
-Generate toString()  (source.generate.toString)
-Sort Members for 'E.java'  (source.sortMembers)
+[{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"new I() {\n\t\t\t@Override\n\t\t\tpublic void method() {\n\t\t\t}\n\t\t}","range":{"end":{"character":3,"line":9},"start":{"character":6,"line":8}}}],"textDocument":{"uri":"file:///test1/E.java","version":null}}]},"kind":"refactor","title":"Convert to anonymous class creation"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n\t * \n\t */\n\t","range":{"end":{"character":1,"line":7},"start":{"character":1,"line":7}}}],"textDocument":{"uri":"file:///test1/E.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///test1/E.java":[{"newText":"\n\t@Override\n\tpublic String toString() {\n\t\treturn \"E []\";\n\t}","range":{"end":{"character":2,"line":10},"start":{"character":2,"line":10}}}]}},"kind":"source.generate.toString","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"final ","range":{"end":{"character":10,"line":5},"start":{"character":10,"line":5}}}],"textDocument":{"uri":"file:///test1/E.java","version":null}}]},"kind":"source.generate.finalModifiers","title":"Change modifiers to final where possible"},{"diagnostics":[],"edit":{"changes":{"file:///test1/E.java":[{"newText":"public class E {\n\tvoid bar(I i) {\n\t}\n\tvoid foo() {\n\t\tbar(() /*[*//*]*/-> {\n\t\t});\n\t}\n}\ninterface I {\n\tvoid method();\n}","range":{"end":{"character":1,"line":11},"start":{"character":0,"line":1}}}]}},"kind":"source.sortMembers","title":"Sort Members for 'E.java'"}]

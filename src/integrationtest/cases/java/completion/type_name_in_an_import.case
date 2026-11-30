@@ -16,6 +16,4 @@ import com.demo.data.Ro$0
 public class Foo {
 }
 //= expected
-Row · com.demo.data  class
-  inserts Row; over "Ro"
-  detail com.demo.data.Row
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[8,9]},"editRange":{"insert":{"end":{"character":23,"line":2},"start":{"character":21,"line":2}},"replace":{"end":{"character":23,"line":2},"start":{"character":21,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["21203","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"21203"},"detail":"com.demo.data.Row","filterText":"Row;","insertText":"Row","kind":7,"label":"Row","labelDetails":{"description":"com.demo.data"},"sortText":"999999212","textEditText":"Row;"}]}

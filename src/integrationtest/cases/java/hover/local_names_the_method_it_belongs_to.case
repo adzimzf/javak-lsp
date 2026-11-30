@@ -8,4 +8,4 @@ class Main {
     }
 }
 //= expected
-int total - com.demo.Main.sum(int, int)
+{"contents":[{"language":"java","value":"int total - com.demo.Main.sum(int, int)"},"Source: *[compat](file:///com/demo/Main.java#5)*"]}

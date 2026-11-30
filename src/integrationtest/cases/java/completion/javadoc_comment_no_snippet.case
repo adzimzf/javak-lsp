@@ -5,4 +5,4 @@ public class Foo {
 	}
 }
 //= expected
-(nothing)
+{"isIncomplete":false,"itemDefaults":{},"items":[{"documentation":" * @param i\n * @param s\n","filterText":"Javadoc comment","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"Javadoc comment","sortText":"999999999","textEdit":{"newText":"\n * ${0}\n * @param i\n * @param s\n","range":{"end":{"character":4,"line":1},"start":{"character":4,"line":1}}}}]}

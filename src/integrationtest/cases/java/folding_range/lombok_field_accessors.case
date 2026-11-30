@@ -113,10 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-3..6 imports
-8..8
-9..9
-10..16
-11..11
-13..13
-14..14
+[{"endLine":5,"kind":"imports","startLine":2},{"endLine":15,"startLine":9},{"endLine":10,"startLine":10},{"endLine":12,"startLine":12},{"endLine":13,"startLine":13},{"endLine":7,"startLine":7},{"endLine":8,"startLine":8}]

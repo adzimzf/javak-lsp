@@ -5,7 +5,4 @@ public class Test {
 		dowhile$0	}
 }
 //= expected
-dowhile · do-while statement  snippet
-  inserts do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:con}); over "dowhile"
-  detail do-while statement
-  doc do {
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":9,"line":3},"start":{"character":2,"line":3}},"replace":{"end":{"character":9,"line":3},"start":{"character":2,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12779","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12779"},"detail":"com.sun.source.tree.DoWhileLoopTree","filterText":"DoWhileLoopTree","insertText":"DoWhileLoopTree","kind":8,"label":"DoWhileLoopTree","labelDetails":{"description":"com.sun.source.tree"},"sortText":"999999372","textEditText":"DoWhileLoopTree"},{"command":{"arguments":["12780","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12780"},"detail":"do-while statement","kind":15,"label":"dowhile","labelDetails":{"description":"do-while statement"},"sortText":"999999999","textEditText":"do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:con});"}]}

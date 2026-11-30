@@ -16,10 +16,4 @@ public enum Foo$0 {
     }
 }
 //= expected
-package org.sample  1:1-20 at 1:1-20
-enum Foo  3:1-16:2 at 3:13-16
-  enum-member FOO1  4:5-12 at 4:5-9
-  enum-member FOO2  5:5-12 at 5:5-9
-  field value  7:5-29 at 7:23-28
-  constructor Foo(int)  9:5-11:6 at 9:5-8
-  method getValue() : int  13:5-15:6 at 13:16-24
+[{"detail":"","kind":4,"name":"org.sample","range":{"end":{"character":19,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":19,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":22,"name":"FOO1","range":{"end":{"character":11,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":8,"line":3},"start":{"character":4,"line":3}}},{"detail":"","kind":22,"name":"FOO2","range":{"end":{"character":11,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":8,"line":4},"start":{"character":4,"line":4}}},{"detail":"","kind":8,"name":"value","range":{"end":{"character":28,"line":6},"start":{"character":4,"line":6}},"selectionRange":{"end":{"character":27,"line":6},"start":{"character":22,"line":6}}},{"detail":"","kind":9,"name":"Foo(int)","range":{"end":{"character":5,"line":10},"start":{"character":4,"line":8}},"selectionRange":{"end":{"character":7,"line":8},"start":{"character":4,"line":8}}},{"detail":" : int","kind":6,"name":"getValue()","range":{"end":{"character":5,"line":14},"start":{"character":4,"line":12}},"selectionRange":{"end":{"character":23,"line":12},"start":{"character":15,"line":12}}}],"detail":"","kind":10,"name":"Foo","range":{"end":{"character":1,"line":15},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":12,"line":2}}}]

@@ -71,4 +71,4 @@ public interface IFoo {
     void someMethod();
 }
 //= expected
-/org/sample/Foo3.java:3:14-18  public class Foo3 extends Foo2 {
+[{"range":{"end":{"character":17,"line":2},"start":{"character":13,"line":2}},"uri":"file:///org/sample/Foo3.java"}]

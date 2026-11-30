@@ -18,6 +18,4 @@ public class Main {
     }
 }
 //= expected
-rgb() · int  method
-  inserts rgb() over "rg"
-  detail Color.rgb() : int
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":27,"line":4},"start":{"character":25,"line":4}},"replace":{"end":{"character":27,"line":4},"start":{"character":25,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12931","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12931"},"detail":"Color.rgb() : int","filterText":"rgb() : int","insertText":"rgb","kind":2,"label":"rgb","labelDetails":{"description":"int","detail":"()"},"sortText":"999998555","textEditText":"rgb()"}]}

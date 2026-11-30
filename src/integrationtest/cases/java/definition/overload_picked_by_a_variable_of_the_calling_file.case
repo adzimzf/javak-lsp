@@ -22,4 +22,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Printer.java:7:10-15  void print(Page page) {
+[{"range":{"end":{"character":14,"line":6},"start":{"character":9,"line":6}},"uri":"file:///com/demo/Printer.java"}]

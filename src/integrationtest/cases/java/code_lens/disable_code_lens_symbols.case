@@ -790,4 +790,4 @@ public class Test{
     }
 }
 //= expected
-/src/java/IFoo.java:6:18-22  public interface IFoo {
+[{"data":["file:///src/java/IFoo.java",{"character":17,"line":5},"references"],"range":{"end":{"character":21,"line":5},"start":{"character":17,"line":5}}}]

@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-> Service([Repo repo], String label)
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"Service(Repo repo, String label)","parameters":[{"label":"Repo repo"},{"label":"String label"}]}]}

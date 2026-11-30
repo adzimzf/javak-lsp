@@ -18,4 +18,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:5:37-43  if (shape instanceof Circle circle) {
+[{"range":{"end":{"character":42,"line":4},"start":{"character":36,"line":4}},"uri":"file:///com/demo/Main.java"}]

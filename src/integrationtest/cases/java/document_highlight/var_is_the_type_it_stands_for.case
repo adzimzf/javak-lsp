@@ -10,8 +10,4 @@ class Names {
     }
 }
 //= expected
-/com/demo/Names.java:3:7-12 read  class Names {
-/com/demo/Names.java:4:5-10 read  Names next;
-/com/demo/Names.java:7:9-12 read  var current = new Names();
-/com/demo/Names.java:7:27-32 read  var current = new Names();
-/com/demo/Names.java:8:9-14 read  Names other = current.next;
+[{"kind":2,"range":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}},{"kind":2,"range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}}},{"kind":2,"range":{"end":{"character":11,"line":6},"start":{"character":8,"line":6}}},{"kind":2,"range":{"end":{"character":31,"line":6},"start":{"character":26,"line":6}}},{"kind":2,"range":{"end":{"character":13,"line":7},"start":{"character":8,"line":7}}}]

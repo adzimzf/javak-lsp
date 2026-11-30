@@ -18,4 +18,4 @@ class Caller {
     }
 }
 //= expected
-/com/demo/TestSame.java:9:10-20  void someMethod();
+[{"range":{"end":{"character":19,"line":8},"start":{"character":9,"line":8}},"uri":"file:///com/demo/TestSame.java"}]

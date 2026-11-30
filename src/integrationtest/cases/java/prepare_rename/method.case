@@ -11,4 +11,4 @@ class E {
     }
 }
 //= expected
-/com/demo/E.java:9:21-24  return this.bar();
+{"end":{"character":23,"line":8},"start":{"character":20,"line":8}}

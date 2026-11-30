@@ -71,4 +71,4 @@ public interface IFoo {
     void someMethod();
 }
 //= expected
-/org/sample/AbstractFoo.java:3:23-34  public abstract class AbstractFoo {
+[{"range":{"end":{"character":33,"line":2},"start":{"character":22,"line":2}},"uri":"file:///org/sample/AbstractFoo.java"}]

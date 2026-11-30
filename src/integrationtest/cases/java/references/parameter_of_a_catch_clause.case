@@ -23,5 +23,4 @@ class Guard {
     }
 }
 //= expected
-/com/demo/Guard.java:10:28-35  } catch (Exception failure) {
-/com/demo/Guard.java:11:20-27  return failure.getMessage();
+[{"range":{"end":{"character":34,"line":9},"start":{"character":27,"line":9}},"uri":"file:///com/demo/Guard.java"},{"range":{"end":{"character":26,"line":10},"start":{"character":19,"line":10}},"uri":"file:///com/demo/Guard.java"}]

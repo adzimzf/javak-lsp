@@ -11,4 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:16-22  error [67108979] The method repeat(String, int) in the type Main is not applicable for the arguments (String, String)
+[{"code":"67108979","message":"The method repeat(String, int) in the type Main is not applicable for the arguments (String, String)","range":{"end":{"character":21,"line":8},"start":{"character":15,"line":8}},"severity":1,"source":"Java"}]

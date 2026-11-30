@@ -7,5 +7,4 @@ public class E123 {
     }
 }
 //= expected (pending)
-/src/main/java/test1/E123.java:5:17-28  error [33554515] someInteger cannot be resolved to a variable
-/src/main/java/test1/E123.java:5:31-32  error [1610612976] Syntax error, insert ";" to complete LocalVariableDeclarationStatement
+[{"code":"33554515","message":"someInteger cannot be resolved to a variable","range":{"end":{"character":27,"line":4},"start":{"character":16,"line":4}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \";\" to complete LocalVariableDeclarationStatement","range":{"end":{"character":31,"line":4},"start":{"character":30,"line":4}},"severity":1,"source":"Java"}]

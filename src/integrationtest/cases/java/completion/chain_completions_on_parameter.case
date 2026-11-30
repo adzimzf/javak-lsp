@@ -6,14 +6,4 @@ public class Foo {
     }
 }
 //= expected
-() -> · R  method
-  inserts () -> ${0} over ""
-  doc Gets a result.
-collect(Collector<? super String,A,R> collector) · R  method
-  inserts  over ""
-  detail Stream.collect(Collector<? super String,A,R> collector) : R
-  doc Performs a [mutable
-collect(Supplier<R> supplier, BiConsumer<R,? super String> accumulator, BiConsumer<R,R> combiner) · R  method
-  inserts  over ""
-  detail Stream.collect(Supplier<R> supplier, BiConsumer<R,? super String> accumulator, BiConsumer<R,R> combiner) : R
-  doc Performs a [mutable
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,5,6,30]},"editRange":{"insert":{"end":{"character":25,"line":3},"start":{"character":25,"line":3}},"replace":{"end":{"character":25,"line":3},"start":{"character":25,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["592","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"592"},"filterText":"() -> ${0}","kind":2,"label":"() ->","labelDetails":{"description":"R"},"sortText":"999998575","textEditText":"() -> ${0}"},{"command":{"arguments":["592","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"592"},"detail":"Stream.collect(Collector<? super String,A,R> collector) : R","filterText":"collect(Collector<? super String,A,R> collector) : R","insertText":"collect","kind":2,"label":"collect","labelDetails":{"description":"R","detail":"(Collector<? super String,A,R> collector)"},"sortText":"999999099","textEdit":{"insert":{"end":{"character":25,"line":3},"start":{"character":26,"line":3}},"newText":"","replace":{"end":{"character":26,"line":3},"start":{"character":26,"line":3}}}},{"command":{"arguments":["592","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"592"},"detail":"Stream.collect(Supplier<R> supplier, BiConsumer<R,? super String> accumulator, BiConsumer<R,R> combiner) : R","filterText":"collect(Supplier<R> supplier, BiConsumer<R,? super String> accumulator, BiConsumer<R,R> combiner) : R","insertText":"collect","kind":2,"label":"collect","labelDetails":{"description":"R","detail":"(Supplier<R> supplier, BiConsumer<R,? super String> accumulator, BiConsumer<R,R> combiner)"},"sortText":"999999099","textEdit":{"insert":{"end":{"character":25,"line":3},"start":{"character":26,"line":3}},"newText":"","replace":{"end":{"character":26,"line":3},"start":{"character":26,"line":3}}}}]}

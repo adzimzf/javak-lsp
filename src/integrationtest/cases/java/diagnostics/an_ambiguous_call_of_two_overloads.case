@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:11:9-13  error [67108966] The method take(Integer, Object) is ambiguous for the type Main
+[{"code":"67108966","message":"The method take(Integer, Object) is ambiguous for the type Main","range":{"end":{"character":12,"line":10},"start":{"character":8,"line":10}},"severity":1,"source":"Java"}]

@@ -14,5 +14,4 @@ class E {
     }
 }
 //= expected
-  foo(String s) : void
-> foo(String s, [boolean bar]) : void
+{"activeParameter":1,"activeSignature":1,"signatures":[{"label":"foo(String s) : void","parameters":[{"label":"String s"}]},{"label":"foo(String s, boolean bar) : void","parameters":[{"label":"String s"},{"label":"boolean bar"}]}]}

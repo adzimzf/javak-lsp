@@ -20,6 +20,4 @@ public class Foo {
     }
 }
 //= expected
-put(String key, String value) · String  method
-  inserts put(${1:key}, ${2:value}) over "pu"
-  detail Pair.put(String key, String value) : String
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":15,"line":5},"start":{"character":13,"line":5}},"replace":{"end":{"character":15,"line":5},"start":{"character":13,"line":5}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12902","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12902"},"detail":"Pair.put(String key, String value) : String","filterText":"put(String key, String value) : String","insertText":"put","kind":2,"label":"put","labelDetails":{"description":"String","detail":"(String key, String value)"},"sortText":"999999035","textEditText":"put(${1:key}, ${2:value})"}]}

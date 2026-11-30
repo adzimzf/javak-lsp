@@ -12,4 +12,4 @@ class Main extends Base {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:10:9-22  error [134217858] The constructor Base(String) is undefined
+[{"code":"134217858","message":"The constructor Base(String) is undefined","range":{"end":{"character":21,"line":9},"start":{"character":8,"line":9}},"severity":1,"source":"Java"}]

@@ -4,4 +4,4 @@ package com.demo;
 class A extends java.lang.Ex$0ception {
 }
 //= expected
-(nothing)
+null

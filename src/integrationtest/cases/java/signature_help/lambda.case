@@ -13,4 +13,4 @@ public class SignatureHelp
   }
 }
 //= expected
-> test([Function<String,String> f]) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"test(Function<String,String> f) : void","parameters":[{"label":"Function<String,String> f"}]}]}

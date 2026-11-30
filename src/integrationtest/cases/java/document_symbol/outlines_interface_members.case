@@ -18,11 +18,4 @@ interface Shape$0<R> {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-interface Shape<R>  3:1-18:2 at 3:11-16
-  field SIDES  4:5-19 at 4:9-14
-  method area() : R  6:5-14 at 6:7-11
-  method twice() : R  8:5-10:6 at 8:15-20
-  method noop() : void  12:5-13:6 at 12:17-21
-  interface Visitor  15:5-17:6 at 15:15-22
-    method visit(Shape<?>) : void  16:9-36 at 16:14-19
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":8,"name":"SIDES","range":{"end":{"character":18,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}}},{"detail":" : R","kind":6,"name":"area()","range":{"end":{"character":13,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":10,"line":5},"start":{"character":6,"line":5}}},{"detail":" : R","kind":6,"name":"twice()","range":{"end":{"character":5,"line":9},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":19,"line":7},"start":{"character":14,"line":7}}},{"detail":" : void","kind":6,"name":"noop()","range":{"end":{"character":5,"line":12},"start":{"character":4,"line":11}},"selectionRange":{"end":{"character":20,"line":11},"start":{"character":16,"line":11}}},{"children":[{"detail":" : void","kind":6,"name":"visit(Shape<?>)","range":{"end":{"character":35,"line":15},"start":{"character":8,"line":15}},"selectionRange":{"end":{"character":18,"line":15},"start":{"character":13,"line":15}}}],"detail":"","kind":11,"name":"Visitor","range":{"end":{"character":5,"line":16},"start":{"character":4,"line":14}},"selectionRange":{"end":{"character":21,"line":14},"start":{"character":14,"line":14}}}],"detail":"","kind":11,"name":"Shape<R>","range":{"end":{"character":1,"line":17},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}}}]

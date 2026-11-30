@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:9-16  error [603979884] This method must return a result of type String
+[{"code":"603979884","message":"This method must return a result of type String","range":{"end":{"character":15,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

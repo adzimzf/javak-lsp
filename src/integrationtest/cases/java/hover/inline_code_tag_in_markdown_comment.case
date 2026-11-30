@@ -3,4 +3,4 @@ package test;
 /// Use {@code List<String>} safely.
 public class M$0arkdownCode {}
 //= expected
-MarkdownCode
+{"contents":[{"language":"java","value":"test.MarkdownCode"},"Source: *[compat](file:///test/MarkdownCode.java#3)*"]}

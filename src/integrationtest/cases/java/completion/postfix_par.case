@@ -5,7 +5,4 @@ public class Test {
 		a.par$0	}
 }
 //= expected
-par · Places the expression in parentheses  snippet
-  inserts (a) over "a.par"
-  detail Places the expression in parentheses
-  doc (a)
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["15599","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"15599"},"filterText":"a.par","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"par","labelDetails":{"description":"Places the expression in parentheses"},"sortText":"999999999","textEdit":{"newText":"(a)","range":{"end":{"character":7,"line":3},"start":{"character":2,"line":3}}}}]}

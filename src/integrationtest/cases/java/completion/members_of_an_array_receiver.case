@@ -15,7 +15,4 @@ public class Arr {
     }
 }
 //= expected
-length · int  field
-  inserts length over "leng"
-  detail String[].length : int
-  doc Returns the length of this string. The length is equal to the number of [Unicode
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":25,"line":4},"start":{"character":21,"line":4}},"replace":{"end":{"character":25,"line":4},"start":{"character":21,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12860","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12860"},"detail":"String[].length : int","filterText":"length","insertText":"length","kind":5,"label":"length","labelDetails":{"description":"int"},"sortText":"999998730","textEditText":"length"}]}

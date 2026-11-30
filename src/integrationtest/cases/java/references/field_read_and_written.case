@@ -29,8 +29,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Counter.java:4:9-14  int total;
-/com/demo/Counter.java:7:9-14  total = total + amount;
-/com/demo/Counter.java:7:17-22  total = total + amount;
-/com/demo/Counter.java:11:14-19  this.total = 0;
-/com/demo/Main.java:8:24-29  return counter.total;
+[{"range":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Counter.java"},{"range":{"end":{"character":13,"line":6},"start":{"character":8,"line":6}},"uri":"file:///com/demo/Counter.java"},{"range":{"end":{"character":21,"line":6},"start":{"character":16,"line":6}},"uri":"file:///com/demo/Counter.java"},{"range":{"end":{"character":18,"line":10},"start":{"character":13,"line":10}},"uri":"file:///com/demo/Counter.java"},{"range":{"end":{"character":28,"line":7},"start":{"character":23,"line":7}},"uri":"file:///com/demo/Main.java"}]

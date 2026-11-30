@@ -17,4 +17,4 @@ class DataUtil {
     }
 }
 //= expected
-/src/main/java/com/demo/DataUtil.java:9:36-52  error [67108964] The method childNodeMissing() is undefined for the type DataUtil
+[{"code":"67108964","message":"The method childNodeMissing() is undefined for the type DataUtil","range":{"end":{"character":51,"line":8},"start":{"character":35,"line":8}},"severity":1,"source":"Java"}]

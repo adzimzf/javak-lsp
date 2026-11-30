@@ -18,11 +18,4 @@ class Sibling {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Outer  3:1-13:2 at 3:7-12
-  field depth  4:5-15 at 4:9-14
-  class Middle  6:5-12:6 at 6:11-17
-    class Inner  7:9-11:10 at 7:15-20
-      method depth() : int  8:13-10:14 at 8:17-22
-class Sibling  15:1-18:2 at 15:7-14
-  constructor Sibling()  16:5-17:6 at 16:5-12
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":8,"name":"depth","range":{"end":{"character":14,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}}},{"children":[{"children":[{"detail":" : int","kind":6,"name":"depth()","range":{"end":{"character":13,"line":9},"start":{"character":12,"line":7}},"selectionRange":{"end":{"character":21,"line":7},"start":{"character":16,"line":7}}}],"detail":"","kind":5,"name":"Inner","range":{"end":{"character":9,"line":10},"start":{"character":8,"line":6}},"selectionRange":{"end":{"character":19,"line":6},"start":{"character":14,"line":6}}}],"detail":"","kind":5,"name":"Middle","range":{"end":{"character":5,"line":11},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":16,"line":5},"start":{"character":10,"line":5}}}],"detail":"","kind":5,"name":"Outer","range":{"end":{"character":1,"line":12},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}},{"children":[{"detail":"","kind":9,"name":"Sibling()","range":{"end":{"character":5,"line":16},"start":{"character":4,"line":15}},"selectionRange":{"end":{"character":11,"line":15},"start":{"character":4,"line":15}}}],"detail":"","kind":5,"name":"Sibling","range":{"end":{"character":1,"line":17},"start":{"character":0,"line":14}},"selectionRange":{"end":{"character":13,"line":14},"start":{"character":6,"line":14}}}]

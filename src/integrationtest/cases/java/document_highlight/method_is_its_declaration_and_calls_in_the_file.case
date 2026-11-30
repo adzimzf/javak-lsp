@@ -21,6 +21,4 @@ class Plot {
     }
 }
 //= expected
-/com/demo/Circle.java:4:12-16 read  double area() {
-/com/demo/Circle.java:9:16-20 read  return area() + this.area();
-/com/demo/Circle.java:9:30-34 read  return area() + this.area();
+[{"kind":2,"range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}}},{"kind":2,"range":{"end":{"character":19,"line":8},"start":{"character":15,"line":8}}},{"kind":2,"range":{"end":{"character":33,"line":8},"start":{"character":29,"line":8}}}]

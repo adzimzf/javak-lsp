@@ -11,4 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:16-21  error [67108979] The method twice(int) in the type Main is not applicable for the arguments (null)
+[{"code":"67108979","message":"The method twice(int) in the type Main is not applicable for the arguments (null)","range":{"end":{"character":20,"line":8},"start":{"character":15,"line":8}},"severity":1,"source":"Java"}]

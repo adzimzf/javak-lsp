@@ -19,12 +19,4 @@ enum Color$0 {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-enum Color  3:1-19:2 at 3:6-11
-  enum-member RED  4:5-8:6 at 4:5-8
-    enum {...}  4:5-8:6 at 4:5-8
-      method paint() : void  5:9-7:10 at 6:14-19
-  enum-member GREEN  9:5-15 at 9:5-10
-  field code  11:5-31 at 11:26-30
-  constructor Color(String)  13:5-15:6 at 13:5-10
-  method paint() : void  17:5-18:6 at 17:10-15
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"children":[{"children":[{"detail":" : void","kind":6,"name":"paint()","range":{"end":{"character":9,"line":6},"start":{"character":8,"line":4}},"selectionRange":{"end":{"character":18,"line":5},"start":{"character":13,"line":5}}}],"detail":"","kind":10,"name":"{...}","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}}}],"detail":"","kind":22,"name":"RED","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}}},{"detail":"","kind":22,"name":"GREEN","range":{"end":{"character":14,"line":8},"start":{"character":4,"line":8}},"selectionRange":{"end":{"character":9,"line":8},"start":{"character":4,"line":8}}},{"detail":"","kind":8,"name":"code","range":{"end":{"character":30,"line":10},"start":{"character":4,"line":10}},"selectionRange":{"end":{"character":29,"line":10},"start":{"character":25,"line":10}}},{"detail":"","kind":9,"name":"Color(String)","range":{"end":{"character":5,"line":14},"start":{"character":4,"line":12}},"selectionRange":{"end":{"character":9,"line":12},"start":{"character":4,"line":12}}},{"detail":" : void","kind":6,"name":"paint()","range":{"end":{"character":5,"line":17},"start":{"character":4,"line":16}},"selectionRange":{"end":{"character":14,"line":16},"start":{"character":9,"line":16}}}],"detail":"","kind":10,"name":"Color","range":{"end":{"character":1,"line":18},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":10,"line":2},"start":{"character":5,"line":2}}}]

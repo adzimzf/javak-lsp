@@ -19,12 +19,4 @@ class Circle$0 {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Circle  3:1-19:2 at 3:7-13
-  constant PI  4:5-35 at 4:25-27
-  field radius  5:5-33 at 5:26-32
-  constructor Circle(double)  7:5-9:6 at 7:5-11
-  method area() : double  11:5-13:6 at 11:12-16
-  enum Unit  15:5-18:6 at 15:10-14
-    enum-member METRE  16:9-14 at 16:9-14
-    enum-member FOOT  17:9-13 at 17:9-13
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":14,"name":"PI","range":{"end":{"character":34,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":26,"line":3},"start":{"character":24,"line":3}}},{"detail":"","kind":8,"name":"radius","range":{"end":{"character":32,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":31,"line":4},"start":{"character":25,"line":4}}},{"detail":"","kind":9,"name":"Circle(double)","range":{"end":{"character":5,"line":8},"start":{"character":4,"line":6}},"selectionRange":{"end":{"character":10,"line":6},"start":{"character":4,"line":6}}},{"detail":" : double","kind":6,"name":"area()","range":{"end":{"character":5,"line":12},"start":{"character":4,"line":10}},"selectionRange":{"end":{"character":15,"line":10},"start":{"character":11,"line":10}}},{"children":[{"detail":"","kind":22,"name":"METRE","range":{"end":{"character":13,"line":15},"start":{"character":8,"line":15}},"selectionRange":{"end":{"character":13,"line":15},"start":{"character":8,"line":15}}},{"detail":"","kind":22,"name":"FOOT","range":{"end":{"character":12,"line":16},"start":{"character":8,"line":16}},"selectionRange":{"end":{"character":12,"line":16},"start":{"character":8,"line":16}}}],"detail":"","kind":10,"name":"Unit","range":{"end":{"character":5,"line":17},"start":{"character":4,"line":14}},"selectionRange":{"end":{"character":13,"line":14},"start":{"character":9,"line":14}}}],"detail":"","kind":5,"name":"Circle","range":{"end":{"character":1,"line":18},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]

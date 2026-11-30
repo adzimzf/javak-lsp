@@ -9,6 +9,4 @@ public class Foo {
     }
 }
 //= expected
-myTestString · String  field
-  inserts myTestString over "myTestS"
-  detail Foo.myTestString : String
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6]},"editRange":{"insert":{"end":{"character":20,"line":6},"start":{"character":13,"line":6}},"replace":{"end":{"character":20,"line":6},"start":{"character":13,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2705","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2705"},"detail":"Foo.myTestString : String","filterText":"myTestString","insertText":"myTestString","kind":5,"label":"myTestString","labelDetails":{"description":"String"},"sortText":"999999034","textEditText":"myTestString"}]}

@@ -12,23 +12,4 @@ public class Long {
     void callSomething(int a, int b, int c, int d) {}
 }
 //= expected
-package com.demo;
-
-public class Long {
-	int aaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccccccc,
-			dddddddddddddd;
-
-	void longCall() {
-		callSomething(aaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-				ccccccccccccccccccccccccccc, dddddddddddddd);
-		int v = aaaaaaaaaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb + ccccccccccccccccccccccccccc
-				+ dddddddddddddd + 1;
-		String w = toString().trim().strip().toLowerCase().toUpperCase().intern().repeat(2).trim().strip().toLowerCase()
-				.intern();
-		throw new IllegalArgumentException(
-				"The argument that was given is not valid: " + aaaaaaaaaaaaaaaaaaaaaaaaaaaa + " and " + w);
-	}
-
-	void callSomething(int a, int b, int c, int d) {
-	}
-}
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":19,"line":2}}},{"newText":"\n\t\t\t","range":{"end":{"character":108,"line":3},"start":{"character":107,"line":3}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":4},"start":{"character":123,"line":3}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":5},"start":{"character":21,"line":4}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":93,"line":5},"start":{"character":92,"line":5}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":6},"start":{"character":138,"line":5}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":117,"line":6},"start":{"character":116,"line":6}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":7},"start":{"character":138,"line":6}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":120,"line":7},"start":{"character":120,"line":7}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":8},"start":{"character":130,"line":7}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":43,"line":8},"start":{"character":43,"line":8}}},{"newText":"\n\t","range":{"end":{"character":4,"line":9},"start":{"character":134,"line":8}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":10},"start":{"character":5,"line":9}}},{"newText":"\n\t","range":{"end":{"character":52,"line":10},"start":{"character":52,"line":10}}}]

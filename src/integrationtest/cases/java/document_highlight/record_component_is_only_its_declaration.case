@@ -13,4 +13,4 @@ record Point(int $0x, int y) {
     }
 }
 //= expected
-/com/demo/Point.java:3:18-19 write  record Point(int x, int y) {
+[{"kind":3,"range":{"end":{"character":18,"line":2},"start":{"character":17,"line":2}}}]

@@ -5,15 +5,4 @@ public class Test {
 		a.format$0	}
 }
 //= expected
-format(Locale l, String format, Object... args) · String  method
-  inserts format(${1:l}, ${2:format}, ${3:args}) over "format"
-  detail String.format(Locale l, String format, Object... args) : String
-  doc Returns a formatted string using the specified locale, format string, and arguments.
-format(String format, Object... args) · String  method
-  inserts format(${1:format}, ${2:args}) over "format"
-  detail String.format(String format, Object... args) : String
-  doc Returns a formatted string using the specified format string and arguments.
-format · Sends the affected object to the String.format(..) method  snippet
-  inserts String.format(a, ${0}); over "a.format"
-  detail Sends the affected object to the String.format(..) method
-  doc String.format(a, );
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}},"replace":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["14004","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"14004"},"detail":"String.formatted(Object... args) : String","filterText":"formatted(Object... args) : String","insertText":"formatted","kind":2,"label":"formatted","labelDetails":{"description":"String","detail":"(Object... args)"},"sortText":"999999035","textEditText":"formatted(${1:args})"},{"command":{"arguments":["14004","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"14004"},"detail":"String.format(String format, Object... args) : String","filterText":"format(String format, Object... args) : String","insertText":"format","kind":2,"label":"format","labelDetails":{"description":"String","detail":"(String format, Object... args)"},"sortText":"999999147","textEditText":"format(${1:format}, ${2:args})"},{"command":{"arguments":["14004","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"14004"},"detail":"String.format(Locale l, String format, Object... args) : String","filterText":"format(Locale l, String format, Object... args) : String","insertText":"format","kind":2,"label":"format","labelDetails":{"description":"String","detail":"(Locale l, String format, Object... args)"},"sortText":"999999147","textEditText":"format(${1:l}, ${2:format}, ${3:args})"},{"command":{"arguments":["14006","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"14006"},"filterText":"a.format","kind":15,"label":"format","labelDetails":{"description":"Sends the affected object to the String.format(..) method"},"sortText":"999999999","textEdit":{"newText":"String.format(a, ${0});","range":{"end":{"character":10,"line":3},"start":{"character":2,"line":3}}}}]}

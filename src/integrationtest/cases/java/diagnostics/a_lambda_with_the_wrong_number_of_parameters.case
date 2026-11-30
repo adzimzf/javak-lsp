@@ -13,5 +13,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:11:16-21  error [67108979] The method apply(Function<String,Integer>) in the type Main is not applicable for the arguments ((<no type> a, <no type> b) -> {})
-/src/main/java/com/demo/Main.java:11:22-33  error [553648784] Lambda expression's signature does not match the signature of the functional interface method apply(String)
+[{"code":"553648784","message":"Lambda expression's signature does not match the signature of the functional interface method apply(String)","range":{"end":{"character":32,"line":10},"start":{"character":21,"line":10}},"severity":1,"source":"Java"},{"code":"67108979","message":"The method apply(Function<String,Integer>) in the type Main is not applicable for the arguments ((<no type> a, <no type> b) -> {})","range":{"end":{"character":20,"line":10},"start":{"character":15,"line":10}},"severity":1,"source":"Java"}]

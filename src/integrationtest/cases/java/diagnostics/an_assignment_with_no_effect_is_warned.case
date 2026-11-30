@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:9-20  warning [536871090] The assignment to variable size has no effect
+[{"code":"536871090","message":"The assignment to variable size has no effect","range":{"end":{"character":19,"line":6},"start":{"character":8,"line":6}},"severity":2,"source":"Java"}]

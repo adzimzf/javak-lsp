@@ -9,8 +9,4 @@ package com.demo;
     int LIMIT = 4;
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-interface Marker  3:1-9:2 at 3:12-18
-  method value() : String  4:5-31 at 4:12-17
-  method ids() : int[]  6:5-17 at 6:11-14
-  field LIMIT  8:5-19 at 8:9-14
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":" : String","kind":6,"name":"value()","range":{"end":{"character":30,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}}},{"detail":" : int[]","kind":6,"name":"ids()","range":{"end":{"character":16,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":13,"line":5},"start":{"character":10,"line":5}}},{"detail":"","kind":8,"name":"LIMIT","range":{"end":{"character":18,"line":7},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":13,"line":7},"start":{"character":8,"line":7}}}],"detail":"","kind":11,"name":"Marker","range":{"end":{"character":1,"line":8},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":11,"line":2}}}]

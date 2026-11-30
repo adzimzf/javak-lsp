@@ -6,18 +6,4 @@ public class E {
 	}
 }
 //= expected
-> String()
-  String(StringBuilder builder)
-  String(StringBuffer buffer)
-  String(byte[] bytes)
-  String(char[] value)
-  String(String original)
-  String(byte[] bytes, Charset charset)
-  String(byte[] bytes, String charsetName)
-  String(byte[] ascii, int hibyte)
-  String(byte[] bytes, int offset, int length)
-  String(int[] codePoints, int offset, int count)
-  String(char[] value, int offset, int count)
-  String(byte[] bytes, int offset, int length, Charset charset)
-  String(byte[] bytes, int offset, int length, String charsetName)
-  String(byte[] ascii, int hibyte, int offset, int count)
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"String()","parameters":[]},{"label":"String(StringBuilder builder)","parameters":[{"label":"StringBuilder builder"}]},{"label":"String(StringBuffer buffer)","parameters":[{"label":"StringBuffer buffer"}]},{"label":"String(byte[] bytes)","parameters":[{"label":"byte[] bytes"}]},{"label":"String(char[] value)","parameters":[{"label":"char[] value"}]},{"label":"String(String original)","parameters":[{"label":"String original"}]},{"label":"String(byte[] bytes, Charset charset)","parameters":[{"label":"byte[] bytes"},{"label":"Charset charset"}]},{"label":"String(byte[] bytes, String charsetName)","parameters":[{"label":"byte[] bytes"},{"label":"String charsetName"}]},{"label":"String(byte[] ascii, int hibyte)","parameters":[{"label":"byte[] ascii"},{"label":"int hibyte"}]},{"label":"String(byte[] bytes, int offset, int length)","parameters":[{"label":"byte[] bytes"},{"label":"int offset"},{"label":"int length"}]},{"label":"String(int[] codePoints, int offset, int count)","parameters":[{"label":"int[] codePoints"},{"label":"int offset"},{"label":"int count"}]},{"label":"String(char[] value, int offset, int count)","parameters":[{"label":"char[] value"},{"label":"int offset"},{"label":"int count"}]},{"label":"String(byte[] bytes, int offset, int length, Charset charset)","parameters":[{"label":"byte[] bytes"},{"label":"int offset"},{"label":"int length"},{"label":"Charset charset"}]},{"label":"String(byte[] bytes, int offset, int length, String charsetName)","parameters":[{"label":"byte[] bytes"},{"label":"int offset"},{"label":"int length"},{"label":"String charsetName"}]},{"label":"String(byte[] ascii, int hibyte, int offset, int count)","parameters":[{"label":"byte[] ascii"},{"label":"int hibyte"},{"label":"int offset"},{"label":"int count"}]}]}

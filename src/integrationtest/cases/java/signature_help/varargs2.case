@@ -18,5 +18,4 @@ public class Varargs {
     }
 }
 //= expected
-  run(Class<?>[] classes, String[] args) : void
-> run([Class<?> clazz], String... args) : void
+{"activeParameter":0,"activeSignature":1,"signatures":[{"label":"run(Class<?>[] classes, String[] args) : void","parameters":[{"label":"Class<?>[] classes"},{"label":"String[] args"}]},{"label":"run(Class<?> clazz, String... args) : void","parameters":[{"label":"Class<?> clazz"},{"label":"String... args"}]}]}

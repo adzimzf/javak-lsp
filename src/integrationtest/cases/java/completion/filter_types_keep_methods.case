@@ -9,4 +9,4 @@ public class Test {
 	}
 }
 //= expected
-(nothing)
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":13,"line":6},"start":{"character":9,"line":6}},"replace":{"end":{"character":13,"line":6},"start":{"character":9,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2718","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2718"},"detail":"List.clear() : void","filterText":"clear() : void","insertText":"clear","kind":2,"label":"clear","labelDetails":{"description":"void","detail":"()"},"sortText":"999999035","textEditText":"clear();"}]}

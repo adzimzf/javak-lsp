@@ -29,4 +29,4 @@ class Report {
     }
 }
 //= expected
-/com/demo/Report.java:11:27-32  public String title() {
+[{"range":{"end":{"character":31,"line":10},"start":{"character":26,"line":10}},"uri":"file:///com/demo/Report.java"}]

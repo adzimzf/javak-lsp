@@ -18,7 +18,4 @@ class B {
     }
 }
 //= expected
-/com/demo/A.java:5  Renamed b = new Renamed();
-/com/demo/B.java:3  class Renamed {
-/com/demo/B.java:4  Renamed() {
-moves /com/demo/B.java -> /com/demo/Renamed.java
+{"changes":{},"documentChanges":[{"edits":[{"newText":"Renamed b = new Renamed","range":{"end":{"character":19,"line":4},"start":{"character":8,"line":4}}}],"textDocument":{"uri":"file:///com/demo/A.java","version":null}},{"edits":[{"newText":"Renamed {\n    Renamed","range":{"end":{"character":5,"line":3},"start":{"character":6,"line":2}}}],"textDocument":{"uri":"file:///com/demo/B.java","version":null}},{"kind":"rename","newUri":"file:///com/demo/Renamed.java","oldUri":"file:///com/demo/B.java"}]}

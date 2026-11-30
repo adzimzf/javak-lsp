@@ -29,4 +29,4 @@ package lombok;
 public @interface val {
 }
 //= expected
-/com/demo/Main.java:7:13-19  val person = new Person();
+[{"range":{"end":{"character":18,"line":6},"start":{"character":12,"line":6}},"uri":"file:///com/demo/Main.java"}]

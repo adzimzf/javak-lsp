@@ -20,6 +20,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:6:17-29  printer.print("one");
-/com/demo/Main.java:8:17-29  printer.print("two");
-/com/demo/Printer.java:7:10-15  void print(String text) {
+[{"range":{"end":{"character":28,"line":5},"start":{"character":16,"line":5}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":28,"line":7},"start":{"character":16,"line":7}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":14,"line":6},"start":{"character":9,"line":6}},"uri":"file:///com/demo/Printer.java"}]

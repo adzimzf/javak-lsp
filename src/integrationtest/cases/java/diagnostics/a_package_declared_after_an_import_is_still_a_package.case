@@ -6,4 +6,4 @@ class Ma$0in {
   List<String> names;
 }
 //= expected
-(nothing)
+[]

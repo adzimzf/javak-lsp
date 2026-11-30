@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:9-37  error [536871073] Unreachable code
+[{"code":"536871073","message":"Unreachable code","range":{"end":{"character":36,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

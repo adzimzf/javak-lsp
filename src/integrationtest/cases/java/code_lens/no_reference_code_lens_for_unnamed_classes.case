@@ -23,5 +23,4 @@ permits Bar {
 }
 record Bar(String name) implements Foo { }
 //= expected
-/src/main/java/UnnamedWithString.java:1:8-11  String foo() {
-/src/main/java/UnnamedWithString.java:5:6-10  void main() {
+[{"data":["file:///src/main/java/UnnamedWithString.java",{"character":7,"line":0},"references"],"range":{"end":{"character":10,"line":0},"start":{"character":7,"line":0}}},{"data":["file:///src/main/java/UnnamedWithString.java",{"character":5,"line":4},"references"],"range":{"end":{"character":9,"line":4},"start":{"character":5,"line":4}}}]

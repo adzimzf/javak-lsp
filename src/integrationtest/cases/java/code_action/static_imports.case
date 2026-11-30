@@ -7,6 +7,4 @@ public class C {
     double pi = PI;
 }
 //= expected
-Generate Getters  (source.generate.accessors)
-Generate Getters and Setters  (source.generate.accessors)
-Generate Setters  (source.generate.accessors)
+[{"diagnostics":[],"edit":{"changes":{"file:///p1/C.java":[{"newText":"public List getList() {\n\t\treturn list;\n\t}\n\tpublic void setList(List list) {\n\t\tthis.list = list;\n\t}\n\tpublic double getI() {\n\t\treturn i;\n\t}\n\tpublic void setI(double i) {\n\t\tthis.i = i;\n\t}\n\tpublic double getPi() {\n\t\treturn pi;\n\t}\n\tpublic void setPi(double pi) {\n\t\tthis.pi = pi;\n\t}\n\t","range":{"end":{"character":4,"line":3},"start":{"character":4,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Getters and Setters"},{"diagnostics":[],"edit":{"changes":{"file:///p1/C.java":[{"newText":"public List getList() {\n\t\treturn list;\n\t}\n\tpublic double getI() {\n\t\treturn i;\n\t}\n\tpublic double getPi() {\n\t\treturn pi;\n\t}\n\t","range":{"end":{"character":4,"line":3},"start":{"character":4,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"},{"diagnostics":[],"edit":{"changes":{"file:///p1/C.java":[{"newText":"public void setList(List list) {\n\t\tthis.list = list;\n\t}\n\tpublic void setI(double i) {\n\t\tthis.i = i;\n\t}\n\tpublic void setPi(double pi) {\n\t\tthis.pi = pi;\n\t}\n\t","range":{"end":{"character":4,"line":3},"start":{"character":4,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Setters"}]

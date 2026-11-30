@@ -15,4 +15,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:13:16-21  error [67108979] The method total(List<Integer>) in the type Main is not applicable for the arguments (List<String>)
+[{"code":"67108979","message":"The method total(List<Integer>) in the type Main is not applicable for the arguments (List<String>)","range":{"end":{"character":20,"line":12},"start":{"character":15,"line":12}},"severity":1,"source":"Java"}]

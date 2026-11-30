@@ -14,11 +14,4 @@ abstract class Limits$0 {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Limits  3:1-14:2 at 3:16-22
-  constant MAXIMUM  4:5-35 at 4:22-29
-  field shared  5:5-23 at 5:16-22
-  field fixed  6:5-25 at 6:15-20
-  field current  7:5-17 at 7:9-16
-  method next() : int  9:5-25 at 9:18-22
-  method next(int) : int  11:5-13:6 at 11:9-13
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":14,"name":"MAXIMUM","range":{"end":{"character":34,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":28,"line":3},"start":{"character":21,"line":3}}},{"detail":"","kind":8,"name":"shared","range":{"end":{"character":22,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":21,"line":4},"start":{"character":15,"line":4}}},{"detail":"","kind":8,"name":"fixed","range":{"end":{"character":24,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":19,"line":5},"start":{"character":14,"line":5}}},{"detail":"","kind":8,"name":"current","range":{"end":{"character":16,"line":6},"start":{"character":4,"line":6}},"selectionRange":{"end":{"character":15,"line":6},"start":{"character":8,"line":6}}},{"detail":" : int","kind":6,"name":"next()","range":{"end":{"character":24,"line":8},"start":{"character":4,"line":8}},"selectionRange":{"end":{"character":21,"line":8},"start":{"character":17,"line":8}}},{"detail":" : int","kind":6,"name":"next(int)","range":{"end":{"character":5,"line":12},"start":{"character":4,"line":10}},"selectionRange":{"end":{"character":12,"line":10},"start":{"character":8,"line":10}}}],"detail":"","kind":5,"name":"Limits","range":{"end":{"character":1,"line":13},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":21,"line":2},"start":{"character":15,"line":2}}}]

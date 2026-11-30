@@ -4,6 +4,4 @@ package p;
 public record $0A$1(String name, int age) {
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate Getters  (source.generate.accessors)
-Generate toString()  (source.generate.toString)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n * A\n * @param name\n * @param age\n */\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n\tpublic String name() {\n\t\treturn name;\n\t}\n\n\tpublic int age() {\n\t\treturn age;\n\t}","range":{"end":{"character":39,"line":2},"start":{"character":39,"line":2}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"A []\";\n\t}","range":{"end":{"character":39,"line":2},"start":{"character":39,"line":2}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

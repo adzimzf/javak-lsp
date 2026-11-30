@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:13-14  error [16778720] Cannot infer type for local variable initialized to 'null'
+[{"code":"16778720","message":"Cannot infer type for local variable initialized to 'null'","range":{"end":{"character":13,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"}]

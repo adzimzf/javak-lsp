@@ -17,6 +17,4 @@ class Zamzam {
     Parser parser;
 }
 //= expected
-/org/jsoup/azim/Zamzam.java:3:8-31  import org.jsoup.parser.Parser;
-/org/jsoup/azim/Zamzam.java:6:5-11  Parser parser;
-/org/jsoup/parser/Parser.java:3:14-20  public class Parser {
+[{"range":{"end":{"character":30,"line":2},"start":{"character":7,"line":2}},"uri":"file:///org/jsoup/azim/Zamzam.java"},{"range":{"end":{"character":10,"line":5},"start":{"character":4,"line":5}},"uri":"file:///org/jsoup/azim/Zamzam.java"},{"range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///org/jsoup/parser/Parser.java"}]

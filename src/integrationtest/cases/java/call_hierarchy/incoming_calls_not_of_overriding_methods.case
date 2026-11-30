@@ -18,6 +18,4 @@ public class Decl extends LeafNode {
     }
 }
 //= expected
-item method hasAttr(String) : boolean p.Node  /p/Node.java:3:20-27  public boolean hasAttr(String key) { return false; }
-incoming method use(Decl, Node) : void p.Decl  /p/Decl.java:5:14-26  node.hasAttr("b");
-    called at 5:14-26
+{"incomingCalls":[{"from":{"detail":"p.Decl","kind":6,"name":"use(Decl, Node) : void","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":2}},"selectionRange":{"end":{"character":25,"line":4},"start":{"character":13,"line":4}},"uri":"file:///p/Decl.java"},"fromRanges":[{"end":{"character":25,"line":4},"start":{"character":13,"line":4}}]}],"items":[{"detail":"p.Node","kind":6,"name":"hasAttr(String) : boolean","range":{"end":{"character":56,"line":2},"start":{"character":4,"line":2}},"selectionRange":{"end":{"character":26,"line":2},"start":{"character":19,"line":2}},"uri":"file:///p/Node.java"}],"outgoingCalls":[]}

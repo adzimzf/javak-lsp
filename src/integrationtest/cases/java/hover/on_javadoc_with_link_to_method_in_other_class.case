@@ -57,5 +57,4 @@ public class Foo2 {
 
 }
 //= expected
-void javadocLinkToMethodInOtherClass()
-Foo.linkedFromFoo2()
+{"contents":[{"language":"java","value":"void src.main.java.java.Foo2.javadocLinkToMethodInOtherClass()"},"Foo.linkedFromFoo2()","Source: *[compat](file:///src/main/java/java/Foo2.java#30)*"]}

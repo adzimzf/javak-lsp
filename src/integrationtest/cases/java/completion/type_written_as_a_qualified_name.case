@@ -12,6 +12,4 @@ public class Test {
     }
 }
 //= expected
-ArrayListing()  constructor
-  inserts com.demo.data.ArrayListing() over "com.demo.data.ArrayL"
-  detail com.demo.data.ArrayListing.ArrayListing()
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[8,9,26]},"editRange":{"insert":{"end":{"character":49,"line":4},"start":{"character":29,"line":4}},"replace":{"end":{"character":49,"line":4},"start":{"character":29,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["21207","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"21207"},"detail":"com.demo.data.ArrayListing.ArrayListing()","filterText":"com.demo.data.ArrayListing()()","insertText":"ArrayListing","kind":4,"label":"ArrayListing","labelDetails":{"detail":"()"},"sortText":"999998811","textEditText":"com.demo.data.ArrayListing()"}]}

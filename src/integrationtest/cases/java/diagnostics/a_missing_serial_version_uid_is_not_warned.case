@@ -4,4 +4,4 @@ $0package com.demo;
 class Main extends Exception {
 }
 //= expected
-(nothing)
+[]

@@ -2,4 +2,4 @@
 public class Foo {
     toStr$0}
 //= expected
-(nothing)
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,7,8,9,11]},"editRange":{"insert":{"end":{"character":9,"line":1},"start":{"character":4,"line":1}},"replace":{"end":{"character":9,"line":1},"start":{"character":4,"line":1}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["1568","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"1568"},"detail":"Override method in 'Object'","filterText":"toString() : String","insertText":"toString","kind":2,"label":"toString","labelDetails":{"description":"String","detail":"()"},"sortText":"999999163","textEditText":"@Override\npublic String toString() {\n    ${0:return super.toString();}\n}"},{"command":{"arguments":["1568","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"1568"},"detail":"com.sun.org.apache.xml.internal.serializer.ToStream","filterText":"ToStream","insertText":"ToStream","kind":7,"label":"ToStream","labelDetails":{"description":"com.sun.org.apache.xml.internal.serializer"},"sortText":"999999372","textEditText":"ToStream"}]}

@@ -9,5 +9,4 @@ public class Foo {
 	}
 }
 //= expected
-5:13  ...values:␣
-7:13  ...values:␣
+[{"label":"...values:","paddingRight":true,"position":{"character":12,"line":4}},{"label":"...values:","paddingRight":true,"position":{"character":12,"line":6}}]

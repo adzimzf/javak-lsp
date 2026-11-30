@@ -8,4 +8,4 @@ class Ball {
 /// Constructor: {@link Ball#Ball(int x)}
 public class M$0arkdown {}
 //= expected
-Markdown
+{"contents":[{"language":"java","value":"test.Markdown"},"Source: *[compat](file:///test/Markdown.java#8)*"]}

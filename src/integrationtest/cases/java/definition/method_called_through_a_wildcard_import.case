@@ -18,4 +18,4 @@ public class Foo2 {
     }
 }
 //= expected
-/com/demo/one/Foo.java:4:17-22  public void hello() {
+[{"range":{"end":{"character":21,"line":3},"start":{"character":16,"line":3}},"uri":"file:///com/demo/one/Foo.java"}]

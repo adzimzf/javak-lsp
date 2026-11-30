@@ -5,7 +5,4 @@ public class Test {
 		foreach$0	}
 }
 //= expected
-foreach · iterate over an array or Iterable  snippet
-  inserts for (${1:String} ${2:string} : ${3:args}) {\n\t$TM_SELECTED_TEXT${0}\n} over "foreach"
-  detail iterate over an array or Iterable
-  doc for (String string : args) {
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]}},"items":[{"command":{"arguments":["12776","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12776"},"detail":"iterate over an array or Iterable","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"foreach","labelDetails":{"description":"iterate over an array or Iterable"},"sortText":"999999999","textEdit":{"newText":"for (${1:String} ${2:string} : ${3:args}) {\n\t$TM_SELECTED_TEXT${0}\n}","range":{"end":{"character":9,"line":3},"start":{"character":2,"line":3}}}}]}

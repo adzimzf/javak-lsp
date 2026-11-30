@@ -7,4 +7,4 @@ class Foo {
     }
 }
 //= expected
-String[] args - com.demo.Foo.main(String[])
+{"contents":[{"language":"java","value":"String[] args - com.demo.Foo.main(String[])"},"Source: *[compat](file:///com/demo/Foo.java#4)*"]}

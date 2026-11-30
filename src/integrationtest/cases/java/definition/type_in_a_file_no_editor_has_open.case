@@ -14,4 +14,4 @@ public class Zamzam {
     }
 }
 //= expected
-/org/jsoup/parser/Parser.java:3:14-20  public class Parser {
+[{"range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///org/jsoup/parser/Parser.java"}]

@@ -21,4 +21,4 @@ class Leaf extends Node {
     }
 }
 //= expected
-(nothing)
+null

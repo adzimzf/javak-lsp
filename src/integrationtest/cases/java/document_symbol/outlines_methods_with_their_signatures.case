@@ -20,9 +20,4 @@ class Methods$0<T extends Comparable<T>> {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Methods<T extends Comparable<T>>  5:1-20:2 at 5:7-14
-  method first(List<E>, String...) <E> : E  6:5-8:6 at 6:11-16
-  method numbers(int[][], T) : int[]  10:5-12:6 at 10:11-18
-  method nothing() : void  14:5-15:6 at 14:10-17
-  method map() <K, V> : Map<K, V>  17:5-19:6 at 17:39-42
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":" : E","kind":6,"name":"first(List<E>, String...) <E>","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":15,"line":5},"start":{"character":10,"line":5}}},{"detail":" : int[]","kind":6,"name":"numbers(int[][], T)","range":{"end":{"character":5,"line":11},"start":{"character":4,"line":9}},"selectionRange":{"end":{"character":17,"line":9},"start":{"character":10,"line":9}}},{"detail":" : void","kind":6,"name":"nothing()","range":{"end":{"character":5,"line":14},"start":{"character":4,"line":13}},"selectionRange":{"end":{"character":16,"line":13},"start":{"character":9,"line":13}}},{"detail":" : Map<K, V>","kind":6,"name":"map() <K, V>","range":{"end":{"character":5,"line":18},"start":{"character":4,"line":16}},"selectionRange":{"end":{"character":41,"line":16},"start":{"character":38,"line":16}}}],"detail":"","kind":5,"name":"Methods<T extends Comparable<T>>","range":{"end":{"character":1,"line":19},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":13,"line":4},"start":{"character":6,"line":4}}}]

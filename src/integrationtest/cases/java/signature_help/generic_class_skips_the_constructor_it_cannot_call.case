@@ -18,4 +18,4 @@ class E {
     }
 }
 //= expected
-> V()
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"V()","parameters":[]}]}

@@ -6,4 +6,4 @@ $0public class Foo {
 	String name = "World";
 }
 //= expected
-3:33  format:␣
+[{"label":"format:","paddingRight":true,"position":{"character":32,"line":2}}]

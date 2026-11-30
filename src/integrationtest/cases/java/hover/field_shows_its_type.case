@@ -10,4 +10,4 @@ class Circle {
     }
 }
 //= expected
-double radius
+{"contents":[{"language":"java","value":"double radius"},"Source: *[compat](file:///com/demo/Circle.java#4)*"]}

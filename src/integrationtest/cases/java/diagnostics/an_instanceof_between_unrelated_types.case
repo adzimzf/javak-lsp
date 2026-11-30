@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:16-39  error [16777232] Incompatible conditional operand types String and Integer
+[{"code":"16777232","message":"Incompatible conditional operand types String and Integer","range":{"end":{"character":38,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

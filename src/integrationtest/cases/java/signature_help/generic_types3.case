@@ -10,4 +10,4 @@ public class E {
 	}
 }
 //= expected
-> getKey() : Object
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"getKey() : Object","parameters":[]}]}

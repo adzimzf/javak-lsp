@@ -26,5 +26,4 @@ class DataUtil {
     }
 }
 //= expected
-/com/demo/DataUtil.java:6:27-47  return StringUtil.releaseBuilder(mime);
-/com/demo/StringUtil.java:14:19-33  static String releaseBuilder(StringBuilder sb) {
+[{"range":{"end":{"character":46,"line":5},"start":{"character":26,"line":5}},"uri":"file:///com/demo/DataUtil.java"},{"range":{"end":{"character":32,"line":13},"start":{"character":18,"line":13}},"uri":"file:///com/demo/StringUtil.java"}]

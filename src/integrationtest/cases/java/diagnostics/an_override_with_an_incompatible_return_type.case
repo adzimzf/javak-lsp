@@ -13,4 +13,4 @@ class Main extends Base {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:10:5-11  error [67109268] The return type is incompatible with Base.size()
+[{"code":"67109268","message":"The return type is incompatible with Base.size()","range":{"end":{"character":10,"line":9},"start":{"character":4,"line":9}},"severity":1,"source":"Java"}]

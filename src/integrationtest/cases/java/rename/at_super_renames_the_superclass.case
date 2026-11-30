@@ -12,6 +12,4 @@ class B extends A {
     }
 }
 //= expected
-/com/demo/A.java:3  class renamed {
-/com/demo/A.java:8  class B extends renamed {
-moves /com/demo/A.java -> /com/demo/renamed.java
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed {\n    void bar() {\n    }\n}\n\nclass B extends renamed","range":{"end":{"character":17,"line":7},"start":{"character":6,"line":2}}}],"textDocument":{"uri":"file:///com/demo/A.java","version":null}},{"kind":"rename","newUri":"file:///com/demo/renamed.java","oldUri":"file:///com/demo/A.java"}]}

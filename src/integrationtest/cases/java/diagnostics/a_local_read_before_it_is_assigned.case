@@ -11,4 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:16-17  error [536870963] The local variable n may not have been initialized
+[{"code":"536870963","message":"The local variable n may not have been initialized","range":{"end":{"character":16,"line":8},"start":{"character":15,"line":8}},"severity":1,"source":"Java"}]

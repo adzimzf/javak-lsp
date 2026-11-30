@@ -17,5 +17,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:15:16-21  error [67108979] The method apply(Function<String,Integer>) in the type Main is not applicable for the arguments (Main::length)
-/src/main/java/com/demo/Main.java:15:22-34  error [603979903] The type Main does not define length(String) that is applicable here
+[{"code":"67108979","message":"The method apply(Function<String,Integer>) in the type Main is not applicable for the arguments (Main::length)","range":{"end":{"character":20,"line":14},"start":{"character":15,"line":14}},"severity":1,"source":"Java"},{"code":"603979903","message":"The type Main does not define length(String) that is applicable here","range":{"end":{"character":33,"line":14},"start":{"character":21,"line":14}},"severity":1,"source":"Java"}]

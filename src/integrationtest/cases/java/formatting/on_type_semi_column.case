@@ -5,8 +5,4 @@ public class Baz {
 String          name       $0;
 }
 //= expected
-package org.sample;
-
-public class Baz {
-	String name;
-}
+[{"newText":"\n\t","range":{"end":{"character":0,"line":3},"start":{"character":18,"line":2}}},{"newText":" ","range":{"end":{"character":16,"line":3},"start":{"character":6,"line":3}}},{"newText":"","range":{"end":{"character":27,"line":3},"start":{"character":20,"line":3}}}]

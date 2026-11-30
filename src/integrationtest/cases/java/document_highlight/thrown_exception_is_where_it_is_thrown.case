@@ -47,5 +47,4 @@ interface Greeter {
     void bye();
 }
 //= expected
-/com/demo/Highlight.java:6:43-50 read  public String greet(int times) throws Failure {
-/com/demo/Highlight.java:8:13-18 read  throw new Failure();
+[{"kind":2,"range":{"end":{"character":17,"line":7},"start":{"character":12,"line":7}}},{"kind":2,"range":{"end":{"character":49,"line":5},"start":{"character":42,"line":5}}}]

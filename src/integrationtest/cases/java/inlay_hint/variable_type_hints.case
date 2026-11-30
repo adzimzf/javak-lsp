@@ -28,4 +28,4 @@ $0public class Foo {
     }
 }
 //= expected
-17:46  message:␣
+[{"label":"message:","paddingRight":true,"position":{"character":45,"line":16}}]

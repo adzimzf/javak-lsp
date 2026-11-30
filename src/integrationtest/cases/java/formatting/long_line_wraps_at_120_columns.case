@@ -5,9 +5,4 @@ public final class DataUtil {
     private static final char[] mimeBoundaryChars = "-_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".toCharArray();$0
 }
 //= expected
-package com.demo;
-
-public final class DataUtil {
-	private static final char[] mimeBoundaryChars = "-_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-			.toCharArray();
-}
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":29,"line":2}}},{"newText":"\n\t\t\t","range":{"end":{"character":118,"line":3},"start":{"character":118,"line":3}}}]

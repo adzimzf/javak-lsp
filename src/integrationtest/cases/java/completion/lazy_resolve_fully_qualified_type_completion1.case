@@ -4,7 +4,4 @@ public class Test {
 	java.util.List$0
 }
 //= expected
-List · java.util  interface
-  inserts java.util.List over "java.util.List"
-  detail java.util.List
-  doc An ordered collection, where the user has precise control over where in the list each element is inserted. The user can access elements by their integer index (position in the list), and search for elements in the list.
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[8,9]},"editRange":{"insert":{"end":{"character":15,"line":2},"start":{"character":1,"line":2}},"replace":{"end":{"character":15,"line":2},"start":{"character":1,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12771","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12771"},"detail":"java.util.List","filterText":"java.util.List","insertText":"List","kind":8,"label":"List","labelDetails":{"description":"java.util"},"sortText":"999999084","textEditText":"java.util.List"},{"command":{"arguments":["12771","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"12771"},"detail":"java.util.ListIterator","filterText":"java.util.ListIterator","insertText":"ListIterator","kind":8,"label":"ListIterator","labelDetails":{"description":"java.util"},"sortText":"999999148","textEditText":"java.util.ListIterator"},{"command":{"arguments":["12771","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"12771"},"detail":"java.util.ListResourceBundle","filterText":"java.util.ListResourceBundle","insertText":"ListResourceBundle","kind":7,"label":"ListResourceBundle","labelDetails":{"description":"java.util"},"sortText":"999999148","textEditText":"java.util.ListResourceBundle"}]}

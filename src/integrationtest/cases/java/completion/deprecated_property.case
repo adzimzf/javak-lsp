@@ -5,6 +5,4 @@ public class Main {
 	DeprecatedCl$0
 }
 //= expected
-DeprecatedClass · Main  class  deprecated
-  inserts DeprecatedClass over "DeprecatedCl"
-  detail Main.DeprecatedClass
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,7,8,9,11]},"editRange":{"insert":{"end":{"character":13,"line":3},"start":{"character":1,"line":3}},"replace":{"end":{"character":13,"line":3},"start":{"character":1,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2691","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2691"},"detail":"Main.DeprecatedClass","filterText":"DeprecatedClass","insertText":"DeprecatedClass","kind":7,"label":"DeprecatedClass","labelDetails":{"description":"Main"},"sortText":"999999164","tags":[1],"textEditText":"DeprecatedClass"}]}

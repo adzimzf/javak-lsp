@@ -19,7 +19,4 @@ interface D {
     void foo();
 }
 //= expected
-/com/demo/B.java:4  public void renamed() {
-/com/demo/B.java:9  public abstract void renamed();
-/com/demo/B.java:13  public void renamed() {
-/com/demo/B.java:18  void renamed();
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed() {\n    }\n}\n\nabstract class A {\n    public abstract void renamed();\n}\n\nclass C extends A implements D {\n    public void renamed() {\n    }\n}\n\ninterface D {\n    void renamed","range":{"end":{"character":12,"line":17},"start":{"character":16,"line":3}}}],"textDocument":{"uri":"file:///com/demo/B.java","version":null}}]}

@@ -11,4 +11,4 @@ public interface Test {
     public void someMethod();
 }
 //= expected
-/src/TestSame.java:10:17-27  public void someMethod();
+[{"range":{"end":{"character":26,"line":9},"start":{"character":16,"line":9}},"uri":"file:///src/TestSame.java"}]

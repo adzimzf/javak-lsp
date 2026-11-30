@@ -15,5 +15,4 @@ class Choice {
     }
 }
 //= expected
-/com/demo/Choice.java:6:9-15 read  switch (n) {
-/com/demo/Choice.java:12:9-10 read  }
+[{"kind":2,"range":{"end":{"character":14,"line":5},"start":{"character":8,"line":5}}},{"kind":2,"range":{"end":{"character":9,"line":11},"start":{"character":8,"line":11}}}]

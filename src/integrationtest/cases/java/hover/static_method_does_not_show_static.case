@@ -10,4 +10,4 @@ class E {
     }
 }
 //= expected
-void foo2(String s, String s2)
+{"contents":[{"language":"java","value":"void com.demo.E.foo2(String s, String s2)"},"Source: *[compat](file:///com/demo/E.java#8)*"]}

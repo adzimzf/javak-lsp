@@ -4,4 +4,4 @@ package foo.bar;
 public class BaseTest extends AbstractTe$0 {
 }
 //= expected
-(nothing)
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,8,9]},"editRange":{"insert":{"end":{"character":40,"line":2},"start":{"character":30,"line":2}},"replace":{"end":{"character":40,"line":2},"start":{"character":30,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["21185","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"21185"},"detail":"jdk.internal.org.jline.terminal.impl.AbstractTerminal","filterText":"AbstractTerminal","insertText":"AbstractTerminal","kind":7,"label":"AbstractTerminal","labelDetails":{"description":"jdk.internal.org.jline.terminal.impl"},"sortText":"999998892","textEditText":"AbstractTerminal"}]}
