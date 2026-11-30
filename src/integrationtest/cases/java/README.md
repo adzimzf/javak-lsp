@@ -172,13 +172,18 @@ Notes on how an answer is written down:
   definition is the type's class and not the `val` annotation, its hover
   names the type (`Person person`), and assigning it again is the compiler's
   error for a final local.
-- The `match_case_*` cases without a jdtls test check
-  `java.completion.matchCase` at its default, `firstletter`, on names the
-  fixture declares in both cases: a lowercase prefix offers no capitalised
-  member and no capitalised type, a capitalised one no lowercase name; a
-  prefix with a capital after its first letter (`cOU`) matches either case,
-  a camel-case prefix (`gN`) matches `getName`, and after a `.` a
-  capitalised prefix still offers the lowercase members, last.
+- The `match_case_*` cases without a jdtls test check jdtls's own default
+  for `java.completion.matchCase`, `OFF` (vscode-java sends `firstLetter`;
+  other editors send nothing): a name matches a prefix whatever its case,
+  and the names that match it in case rank first. A lowercase prefix offers
+  the capitalised names after the lowercase ones, a capitalised prefix the
+  lowercase ones after the capitalised; `cOU` matches either case, `gN`
+  matches `getName`. On a real JDK the answer is cut at 50 items
+  (`java.completion.maxResults`), and `C` matches thousands of types, so a
+  lowercase name is usually cut and jdtls only looks strict: these were
+  recorded with `"completion": {"maxResults": 0}` added to the settings
+  `server.rs` sends, so nothing is cut. Their names (`Cobweb`, `Cobble`,
+  `Cabinet`, `Courier`) are no JDK type's.
 - The `priority_*` cases check the order jdtls ranks items in (`sortText`):
   locals, then fields, then methods, then types; an exact name first; a value
   of the expected type (an assignment, an argument) before others, which are
@@ -643,9 +648,9 @@ Answer: the items offered, best first, as a client sorts them, of those the
 fixture spells or the case lists, each with its kind, the text it inserts
 and what it replaces, its detail, documentation and the edits it adds (see
 the notes above). The expectations were recorded with jdtls 1.64.0
-(`compat.rs`), so they follow jdtls's defaults: a type matches a prefix
-whatever its case, anything else only with its first letter as typed
-(`java.completion.matchCase`); with no prefix the only types offered are the
+(`compat.rs`), so they follow jdtls's defaults: a name matches a prefix
+whatever its case, those that match it in case first
+(`java.completion.matchCase` is `OFF`); with no prefix the only types offered are the
 file's own; a declared type puts itself first in the value being written.
 
 | case | jdtls test |

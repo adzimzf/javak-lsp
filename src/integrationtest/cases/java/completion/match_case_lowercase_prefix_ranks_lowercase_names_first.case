@@ -3,15 +3,15 @@ package com.demo;
 
 class Main {
     int count;
-    int Coupon;
+    int Cobweb;
 
     void compute() {
     }
 
-    void Compile() {
+    void Cobble() {
     }
 
-    static class Cache {
+    static class Cabinet {
     }
 
     void run(int cost) {
@@ -32,3 +32,15 @@ class  snippet
   doc class InnerMain {
 class  keyword
   inserts class  over "c"
+com · (package)  module
+  inserts com over "c"
+  detail (package) com
+Cobweb · int  field
+  inserts Cobweb over "c"
+  detail Main.Cobweb : int
+Cobble() · void  method
+  inserts Cobble(); over "c"
+  detail Main.Cobble() : void
+Cabinet · com.demo.Main  class
+  inserts Cabinet over "c"
+  detail com.demo.Main.Cabinet

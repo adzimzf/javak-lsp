@@ -3,15 +3,15 @@ package com.demo;
 
 class Main {
     int count;
-    int Coupon;
+    int Courier;
 
     void compute() {
     }
 
-    void Compile() {
+    void Cobble() {
     }
 
-    static class Cache {
+    static class Cabinet {
     }
 
     void run(int cost) {
@@ -19,9 +19,9 @@ class Main {
     }
 }
 //= expected (pending)
-Coupon · int  field
-  inserts Coupon over "cOU"
-  detail Main.Coupon : int
+Courier · int  field
+  inserts Courier over "cOU"
+  detail Main.Courier : int
 count · int  field
   inserts count over "cOU"
   detail Main.count : int
