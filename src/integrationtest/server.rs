@@ -484,8 +484,9 @@ impl Session {
     /// the fixture's root as `file:///` (its path as `/`), and a project
     /// above it on disk as `file:///<project>/`. Each is masked as given and
     /// with its symlinks resolved — macOS's `/var/folders/…` is
-    /// `/private/var/folders/…`, and a JVM answers with either. Everything
-    /// else — library URIs included — is left as the server sent it.
+    /// `/private/var/folders/…`, and a JVM answers with either. A place in
+    /// the JDK or a library is named as [`library_place`] names it
+    /// ([`libraries_named`]); everything else is left as the server sent it.
     pub(super) fn masked(&self, answer: &Value) -> Value {
         let mut directories = vec![(&self.root, "/")];
         if self.project != self.root {
@@ -807,7 +808,7 @@ fn mask(value: &Value, prefixes: &[(String, String)]) -> Value {
     let text = |text: &str| {
         prefixes
             .iter()
-            .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+            .fold(libraries_named(text, prefixes), |text, (from, to)| text.replace(from, to))
     };
     match value {
         Value::String(string) => Value::String(text(string)),
@@ -820,6 +821,59 @@ fn mask(value: &Value, prefixes: &[(String, String)]) -> Value {
         ),
         other => other.clone(),
     }
+}
+
+/// `text` with every place in the JDK or a library in it — a whole `uri`,
+/// or a link inside hover markdown — named as [`library_place`] names it,
+/// so jdtls's `jdt://contents/…?=<project>/<JDK path>` and javak-lsp's
+/// extracted `file:///…/sources/…` compare equal, and neither holds a path
+/// of the machine that recorded it. A place below a masked directory (the
+/// fixture, its project) is the fixture's, not a library's, and is left.
+fn libraries_named(text: &str, prefixes: &[(String, String)]) -> String {
+    const STARTS: [&str; 2] = ["jdt://contents/", "file://"];
+    // Where a URI ends inside markdown or a signature: a link's `)`, a
+    // quote, a space.
+    let ends = |c: char| c.is_whitespace() || matches!(c, ')' | ']' | '"' | '\'' | '`' | '<' | '>');
+    let mut named = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = STARTS.iter().filter_map(|scheme| rest.find(scheme)).min() {
+        named.push_str(&rest[..start]);
+        let uri = &rest[start..];
+        let length = uri.find(ends).unwrap_or(uri.len());
+        let (uri, after) = uri.split_at(length);
+        let ours = prefixes.iter().any(|(from, _)| uri.starts_with(from.as_str()));
+        match library_place(uri).filter(|_| !ours) {
+            Some(place) => named.push_str(&place),
+            None => named.push_str(uri),
+        }
+        rest = after;
+    }
+    named.push_str(rest);
+    named
+}
+
+#[test]
+fn a_library_place_is_named_the_same_for_both_servers() {
+    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
+    let jdtls = "jdt://contents/java.base/java.lang/String.java?=compat/%5C/usr%5C/lib%5C/jvm%5C/java-25%3Cjava.lang(String.class";
+    let javak = "file:///tmp/x/sources/src-1a2b/java.base/java/lang/String.java";
+    assert_eq!(libraries_named(jdtls, &prefixes), "<library>/java.base/java/lang/String.java");
+    assert_eq!(libraries_named(javak, &prefixes), "<library>/java.base/java/lang/String.java");
+    assert_eq!(
+        libraries_named(&format!("see [String]({jdtls}) and [it]({javak})."), &prefixes),
+        "see [String](<library>/java.base/java/lang/String.java) and [it](<library>/java.base/java/lang/String.java)."
+    );
+}
+
+#[test]
+fn a_fixture_place_is_not_a_library_place() {
+    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
+    let fixture = "file:///tmp/case/com/demo/sources/src-1/Main.java";
+    assert_eq!(libraries_named(fixture, &prefixes), fixture);
+    assert_eq!(
+        mask(&Value::String(fixture.to_owned()), &prefixes),
+        Value::String("file:///com/demo/sources/src-1/Main.java".to_owned())
+    );
 }
 
 fn directory_url(directory: &Path) -> Url {
