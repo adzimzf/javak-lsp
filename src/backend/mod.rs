@@ -1074,13 +1074,13 @@ impl LanguageServer for Backend {
         if self.decompile_class_at(&target).await {
             let snapshot = self.indexer.snapshot();
             if let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position)) {
-                return Ok(Some(GotoDefinitionResponse::Scalar(Location {
+                return Ok(Some(GotoDefinitionResponse::Array(vec![ Location {
                     uri: found.file.uri.clone(),
                     range: name_range(found.name),
-                })));
+                }])));
             }
         }
-        Ok(Some(GotoDefinitionResponse::Scalar(location)))
+        Ok(Some(GotoDefinitionResponse::Array(vec![location])))
     }
 
     /// The method the one at the cursor overrides, as jdtls answers: a
@@ -1098,10 +1098,10 @@ impl LanguageServer for Backend {
         let Some(overridden) = snapshot.overridden(&found) else {
             return Ok(None);
         };
-        Ok(Some(request::GotoDeclarationResponse::Scalar(Location {
+        Ok(Some(request::GotoDeclarationResponse::Array(vec![ Location {
             uri: overridden.file.uri.clone(),
             range: name_range(overridden.name),
-        })))
+        }])))
     }
 
     async fn goto_type_definition(
@@ -1136,17 +1136,17 @@ impl LanguageServer for Backend {
                     else {
                         return Ok(None);
                     };
-                    return Ok(Some(request::GotoTypeDefinitionResponse::Scalar(Location {
+                    return Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![Location {
                         uri: found.file.uri.clone(),
                         range: name_range(class),
-                    })));
+                    }])));
                 }
                 // A type variable is a type: its own declaration.
                 "type_parameter" => {
-                    return Ok(Some(request::GotoTypeDefinitionResponse::Scalar(Location {
+                    return Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![ Location {
                         uri: found.file.uri.clone(),
                         range: name_range(found.name),
-                    })));
+                    }])));
                 }
                 _ => {}
             }
@@ -1157,10 +1157,10 @@ impl LanguageServer for Backend {
         let Some(declaration) = snapshot.of_type(&written, found.file) else {
             return Ok(None);
         };
-        Ok(Some(request::GotoTypeDefinitionResponse::Scalar(Location {
+        Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![ Location {
             uri: declaration.file.uri.clone(),
             range: name_range(declaration.name),
-        })))
+        }])))
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
