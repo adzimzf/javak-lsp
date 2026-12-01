@@ -6,9 +6,12 @@ benchmark_test := "integrationtest::benchmark::javak_answers_what_jdtls_answers_
 test:
     cargo test
 
-# Every integration case under src/integrationtest/cases.
-integration:
-    INTEGRATION=1 cargo test --lib integrationtest
+#   just integration                    run all test cases
+#   just integration java               run all java test cases
+#   just integration java::completion   run all java completion test cases
+#
+integration cases="":
+    INTEGRATION=1 cargo test --lib integrationtest::cases::{{cases}}
 
 #   just benchmark                  every project, evenly spaced questions
 #   just benchmark jsoup,javapoet   only those projects
