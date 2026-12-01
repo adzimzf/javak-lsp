@@ -10,7 +10,7 @@ test:
 #   just integration java                                     run all java test cases
 #   just integration java::completion                         run all java completion test cases
 #   just integration java::completion::additional_text_edit   run one case
-#
+# run integration test
 integration cases="":
     #!/usr/bin/env bash
     set -euo pipefail

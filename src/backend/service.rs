@@ -12,6 +12,7 @@ use tower_lsp::jsonrpc::{Request, Response};
 use tower_lsp::{ClientSocket, ExitedError, LspService};
 use tower_service::Service;
 
+use super::completion_list::{list_id, shape, Lists};
 use super::{backend_over, Backend};
 use crate::indexer::Indexer;
 
@@ -21,12 +22,30 @@ const ADDED_CAPABILITIES: &[&str] = &["typeHierarchyProvider"];
 /// The service and its socket, over `indexer`.
 pub fn service(indexer: Arc<Indexer>) -> (Advertised, ClientSocket) {
     let (inner, socket) = LspService::new(move |client| backend_over(indexer, client));
-    (Advertised { inner }, socket)
+    let lists = inner.inner().completion_lists();
+    (Advertised { inner, lists }, socket)
 }
 
-/// tower-lsp's service, its `initialize` answer naming what was added.
+/// tower-lsp's service, its `initialize` answer naming what was added and
+/// its Java completion lists written as jdtls writes them.
 pub struct Advertised {
     inner: LspService<Backend>,
+    /// The backend's completion lists, whose defaults a list is shaped with.
+    lists: Arc<Lists>,
+}
+
+/// A completion answer shaped with its list's defaults
+/// ([`super::completion_list::shape`]), where it is a list the backend
+/// numbered.
+fn shaped(response: Response, lists: &Lists) -> Response {
+    let (id, body) = response.into_parts();
+    let body = body.map(|result| {
+        match list_id(&result).and_then(|rid| lists.defaults(rid)) {
+            Some(defaults) => shape(result, defaults),
+            None => result,
+        }
+    });
+    Response::from_parts(id, body)
 }
 
 impl Service<Request> for Advertised {
@@ -40,9 +59,14 @@ impl Service<Request> for Advertised {
 
     fn call(&mut self, request: Request) -> Self::Future {
         let initializing = request.method() == "initialize";
+        let completing = request.method() == "textDocument/completion";
         let answer = self.inner.call(request);
+        let lists = completing.then(|| Arc::clone(&self.lists));
         Box::pin(async move {
             let response = answer.await?;
+            if let Some(lists) = lists {
+                return Ok(response.map(|response| shaped(response, &lists)));
+            }
             if !initializing {
                 return Ok(response);
             }

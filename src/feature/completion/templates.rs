@@ -111,6 +111,7 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     };
     let mut offers = vec![
         main_documentation(template_offer("main", Some("public static main method"), main.to_owned(), None)),
+        main_documentation(template_offer("psvm", Some("public static main method"), main.to_owned(), None)),
         main_documentation(Offer {
             alias: Some("main".to_owned()),
             ..template_offer("public static void main(String[] args)", Some("public static main method"), main.to_owned(), None)
@@ -143,6 +144,13 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     if after_keywords {
         for offer in &mut offers {
             offer.rank = format!("9~{}", offer.name);
+        }
+    }
+    // With nothing typed jdtls ranks them as a type would be; once a name is
+    // begun, last of all.
+    if !after_keywords {
+        for offer in &mut offers {
+            offer.relevance = Some(super::relevance::BASE + super::relevance::CASE);
         }
     }
     offers
@@ -200,6 +208,7 @@ fn types(context: &Context<'_>, kinds: &[&str], documented: bool) -> Vec<Offer> 
                 body
             };
             let mut offer = template_offer(kind, None, text, None);
+            offer.shown.listed_whole = documented;
             // In an annotation's value jdtls documents none.
             if context.path.iter().any(|node| matches!(node.kind.as_str(), "annotation" | "marker_annotation")) {
                 offer.shown.documentation = None;

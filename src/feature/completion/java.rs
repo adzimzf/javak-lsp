@@ -279,11 +279,17 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         return creations(context, offers, None);
     }
     if starts_a_member(path, name) || starts_a_recovered_member(path, name) {
-        let mut offers = types(context);
-        offers.extend(overridable(context));
+        // Ranked by JDT's relevance, as jdtls ranks them here.
+        use super::relevance;
+        let mut offers = ranked_types(context, true);
+        offers.extend(overridable(context).into_iter().map(|mut offer| {
+            offer.relevance = Some(relevance::BASE + relevance::OVERRIDE + relevance::case(&offer.name, prefix));
+            offer
+        }));
         // In a type's body jdtls writes a keyword with the space after it.
         offers.extend(keywords(MEMBER_KEYWORDS).into_iter().map(|mut offer| {
             offer.shown.insert = Some(format!("{} ", offer.name));
+            offer.relevance = Some(relevance::BASE + relevance::case(&offer.name, prefix));
             offer
         }));
         offers.extend(super::templates::members(context));
@@ -904,6 +910,16 @@ fn ends_the_statement(context: &Context<'_>) -> bool {
 /// The types a name may stand for: with no prefix, the file's own; with
 /// one, every type of the workspace and its libraries starting with it.
 fn types(context: &Context<'_>) -> Vec<Offer> {
+    ranked_types(context, false)
+}
+
+/// [`types`], each with JDT's relevance where `ranked`
+/// ([`super::Offer::relevance`]): more for a type the file names without an
+/// import (`java.lang`'s most), less for one of the JDK's internals, and
+/// more where it is spelled as the prefix is.
+fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
+    // JDT's relevance of each type found, by its qualified name.
+    let mut relevances: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
     // Each name with the qualified name of the type it is, where known:
     // types of one name in different packages are offered each.
     let mut names: Vec<(String, Option<String>)> = Vec::new();
@@ -924,6 +940,9 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
     let mut recovered_package: Option<String> = None;
     if context.prefix.is_empty() {
         for (name, declaration) in types_of(context.file) {
+            if ranked {
+                relevances.insert(snapshot.qualified_type_name(context.file, declaration), type_relevance("", true, false));
+            }
             add(name, Some(snapshot.qualified_type_name(context.file, declaration)));
             if let Some(outer) = generic_outer(context, declaration) {
                 ranks.push((name.to_owned(), format!("{outer}.{name}")));
@@ -952,10 +971,19 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
         // The libraries' types come from their index below, in its order,
         // whichever of their files happen to be read already.
         let libraries_indexed = snapshot.libraries().is_some();
+        let own_package = snapshot.package(context.written).unwrap_or_default();
+        let imported = imports(context.written);
         for file in snapshot.files.iter().filter(|file| !(file.library && libraries_indexed)) {
+            let package = snapshot.package(file).unwrap_or_default();
             for (name, declaration) in types_of(file) {
                 if starts_with(name, context.prefix) {
-                    add(name, Some(snapshot.qualified_type_name(file, declaration)));
+                    let qualified = snapshot.qualified_type_name(file, declaration);
+                    let named = package == own_package
+                        || imported.iter().any(|import| !import.is_static && (import.name == qualified || (import.wildcard && import.name == package)));
+                    if ranked {
+                        relevances.insert(qualified.clone(), type_relevance(&package, named, false));
+                    }
+                    add(name, Some(qualified));
                 }
             }
         }
@@ -981,6 +1009,10 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
                 packages.sort_by_cached_key(|package| (!named_already(package), is_internal_package(package), package.clone()));
                 for package in packages {
                     let qualified = if package.is_empty() { name.clone() } else { format!("{package}.{name}") };
+                    if ranked {
+                        let relevance = type_relevance(&package, named_already(&package), is_internal_package(&package));
+                        relevances.insert(qualified.clone(), relevance);
+                    }
                     add(&name, Some(qualified));
                 }
             }
@@ -989,7 +1021,7 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
     let mut offers: Vec<Offer> = names
         .into_iter()
         .map(|(name, qualified)| {
-            let ranked = ranks.iter().find(|(known, _)| *known == name).map_or(name.clone(), |(_, rank)| rank.clone());
+            let ranked_name = ranks.iter().find(|(known, _)| *known == name).map_or(name.clone(), |(_, rank)| rank.clone());
             let shown = recovered
                 .iter()
                 .find(|(known, _)| *known == name && qualified.is_none())
@@ -1000,12 +1032,17 @@ fn types(context: &Context<'_>) -> Vec<Offer> {
                     ..super::Shown::default()
                 })
                 .unwrap_or_default();
+            let relevance = qualified
+                .as_ref()
+                .and_then(|qualified| relevances.get(qualified))
+                .map(|relevance| relevance + super::relevance::case(&name, context.prefix));
             Offer {
-                rank: format!("{TYPE}{ranked}"),
+                rank: format!("{TYPE}{ranked_name}"),
                 name,
                 kind: super::OfferKind::Type,
                 qualified,
                 shown,
+                relevance,
                 ..Offer::default()
             }
         })
@@ -2134,6 +2171,21 @@ fn package_types(snapshot: &Snapshot, package: &str) -> Vec<String> {
 }
 
 /// A package of the JDK's own implementation, not its API.
+/// JDT's relevance of a type proposal before its spelling is weighed: a
+/// type the file names without an import (`java.lang`'s, its own package's,
+/// an imported one) more, one of the JDK's internals less.
+fn type_relevance(package: &str, named: bool, internal: bool) -> i32 {
+    if package == "java.lang" {
+        44
+    } else if named {
+        42
+    } else if internal {
+        39
+    } else {
+        41
+    }
+}
+
 fn is_internal_package(package: &str) -> bool {
     ["sun.", "com.sun.", "jdk."].iter().any(|prefix| package.starts_with(prefix)) || package.contains(".internal")
 }
