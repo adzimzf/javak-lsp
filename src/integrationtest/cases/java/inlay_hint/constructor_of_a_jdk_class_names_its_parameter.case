@@ -11,4 +11,4 @@ class Reader {
 	}
 }
 //= expected
-8:26  message:␣
+[{"label":"message:","paddingRight":true,"position":{"character":25,"line":7}}]

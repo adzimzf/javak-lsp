@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Unit.java:3:6-10  enum Unit {
+[{"range":{"end":{"character":9,"line":2},"start":{"character":5,"line":2}},"uri":"file:///com/demo/Unit.java"}]

@@ -42,4 +42,4 @@ public @interface Singular {
     String value() default "";
 }
 //= expected
-> quantity([int quantity]) : OrderBuilder
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"quantity(int quantity) : OrderBuilder","parameters":[{"label":"int quantity"}]}]}

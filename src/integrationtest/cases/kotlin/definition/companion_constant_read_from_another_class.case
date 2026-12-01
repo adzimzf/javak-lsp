@@ -15,4 +15,4 @@ class Main {
     }
 }
 //= expected (pending)
-/com/demo/Circle.kt:5:19-21  const val PI = 3.14
+[{"range":{"end":{"character":20,"line":4},"start":{"character":18,"line":4}},"uri":"file:///com/demo/Circle.kt"}]

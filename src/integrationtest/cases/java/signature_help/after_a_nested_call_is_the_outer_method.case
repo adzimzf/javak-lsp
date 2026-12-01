@@ -14,4 +14,4 @@ class E {
     }
 }
 //= expected
-> bar([String a]) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"bar(String a) : void","parameters":[{"label":"String a"}]}]}

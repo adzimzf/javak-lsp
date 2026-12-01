@@ -18,6 +18,4 @@ class Main {
     }
 }
 //= expected
-METRE · Unit  enum-member
-  inserts METRE over "ME"
-  detail Unit.METRE : Unit
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2]},"editRange":{"insert":{"end":{"character":19,"line":5},"start":{"character":17,"line":5}},"replace":{"end":{"character":19,"line":5},"start":{"character":17,"line":5}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2695","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2695"},"detail":"Unit.METRE : Unit","filterText":"METRE","insertText":"METRE","kind":20,"label":"METRE","labelDetails":{"description":"Unit"},"sortText":"999998282","textEditText":"METRE"}]}

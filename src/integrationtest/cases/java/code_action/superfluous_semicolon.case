@@ -4,7 +4,4 @@ public class Foo {
 $0;$1	}
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Extract to method  (refactor.extract.function)
-Generate toString()  (source.generate.toString)
-Surround with try/catch  (refactor)
+[{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"public class Foo {\n\tvoid foo() {\ntry {\n\t;\n} catch (Exception e) {\n}","range":{"end":{"character":1,"line":2},"start":{"character":0,"line":0}}}],"textDocument":{"uri":"file:///Foo.java","version":null}}]},"kind":"refactor","title":"Surround with try/catch"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"public class Foo {\n\tvoid foo() {\nextracted();\t}\n\n\tprivate void extracted() {\n\t\t;\n\t}","range":{"end":{"character":3,"line":2},"start":{"character":0,"line":0}}}],"textDocument":{"uri":"file:///Foo.java","version":null}}]},"kind":"refactor.extract.function","title":"Extract to method"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n\t * \n\t */\n\t","range":{"end":{"character":1,"line":1},"start":{"character":1,"line":1}}}],"textDocument":{"uri":"file:///Foo.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///Foo.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"Foo []\";\n\t}","range":{"end":{"character":3,"line":2},"start":{"character":3,"line":2}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

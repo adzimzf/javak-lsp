@@ -11,9 +11,4 @@ import com.dem$0
 public class Foo {
 }
 //= expected
-com.demo · (package)  module
-  inserts com.demo.${0:*}; over "com.dem"
-  detail (package) com.demo
-com.demo.data · (package)  module
-  inserts com.demo.data.${0:*}; over "com.dem"
-  detail (package) com.demo.data
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[8,9]},"editRange":{"insert":{"end":{"character":14,"line":2},"start":{"character":7,"line":2}},"replace":{"end":{"character":14,"line":2},"start":{"character":7,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["13973","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"13973"},"detail":"(package) com.demo","filterText":"com.demo.${0:*};","kind":9,"label":"com.demo","labelDetails":{"description":"(package)"},"sortText":"999999215","textEditText":"com.demo.${0:*};"},{"command":{"arguments":["13973","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"13973"},"detail":"(package) com.demo.data","filterText":"com.demo.data.${0:*};","kind":9,"label":"com.demo.data","labelDetails":{"description":"(package)"},"sortText":"999999215","textEditText":"com.demo.data.${0:*};"}]}

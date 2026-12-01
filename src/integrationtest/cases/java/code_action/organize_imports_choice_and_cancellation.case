@@ -7,8 +7,4 @@ package alternative; public class One {}
 $0package demo;
 class App { One one; }
 //= expected
-Add all missing imports  (source)
-Generate Getters  (source.generate.accessors)
-Generate Getters and Setters  (source.generate.accessors)
-Generate Setters  (source.generate.accessors)
-Organize imports  (source.organizeImports)
+[{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"\n\nimport alternative.One;\n\n","range":{"end":{"character":0,"line":1},"start":{"character":13,"line":0}}}]}},"kind":"source.organizeImports","title":"Organize imports"},{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"\n\nimport alternative.One;\n\n","range":{"end":{"character":0,"line":1},"start":{"character":13,"line":0}}}]}},"kind":"source","title":"Add all missing imports"},{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"public One getOne() {\n\t\treturn one;\n\t}\n\n\tpublic void setOne(One one) {\n\t\tthis.one = one;\n\t}\n\n","range":{"end":{"character":12,"line":1},"start":{"character":12,"line":1}}}]}},"kind":"source.generate.accessors","title":"Generate Getters and Setters"},{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"public One getOne() {\n\t\treturn one;\n\t}\n\n","range":{"end":{"character":12,"line":1},"start":{"character":12,"line":1}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"},{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"public void setOne(One one) {\n\t\tthis.one = one;\n\t}\n\n","range":{"end":{"character":12,"line":1},"start":{"character":12,"line":1}}}]}},"kind":"source.generate.accessors","title":"Generate Setters"}]

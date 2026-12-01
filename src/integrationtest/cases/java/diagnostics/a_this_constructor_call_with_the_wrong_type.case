@@ -10,4 +10,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:8:9-21  error [134217858] The constructor Main(String) is undefined
+[{"code":"134217858","message":"The constructor Main(String) is undefined","range":{"end":{"character":20,"line":7},"start":{"character":8,"line":7}},"severity":1,"source":"Java"}]

@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:18-29  error [83886247] Unreachable catch block for IOException. This exception is never thrown from the try statement body
+[{"code":"83886247","message":"Unreachable catch block for IOException. This exception is never thrown from the try statement body","range":{"end":{"character":28,"line":8},"start":{"character":17,"line":8}},"severity":1,"source":"Java"}]

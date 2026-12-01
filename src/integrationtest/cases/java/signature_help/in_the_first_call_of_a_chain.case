@@ -15,4 +15,4 @@ class E {
     }
 }
 //= expected
-> setFoo() : E
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"setFoo() : E","parameters":[]}]}

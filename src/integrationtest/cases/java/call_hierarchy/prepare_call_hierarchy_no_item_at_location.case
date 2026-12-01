@@ -67,4 +67,4 @@ $0
   }
 }
 //= expected
-(nothing)
+{"items":null}

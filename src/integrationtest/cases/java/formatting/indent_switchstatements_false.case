@@ -16,22 +16,4 @@ public class Baz {
     }
 }
 //= expected
-package org.sample;
-
-public class Baz {
-	private enum Numbers {
-		One, Two
-	};
-
-	public void foo() {
-		Numbers n = Numbers.One;
-		switch (n) {
-			case One:
-				return;
-			case Two:
-				return;
-			default:
-				break;
-		}
-	}
-}
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":18,"line":2}}},{"newText":"\n\t\t","range":{"end":{"character":26,"line":3},"start":{"character":26,"line":3}}},{"newText":"\n\t","range":{"end":{"character":34,"line":3},"start":{"character":34,"line":3}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":4},"start":{"character":36,"line":3}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":5},"start":{"character":23,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":6},"start":{"character":32,"line":5}}},{"newText":"\n\t\t\t","range":{"end":{"character":8,"line":7},"start":{"character":20,"line":6}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":8,"line":8},"start":{"character":17,"line":7}}},{"newText":"\n\t\t\t","range":{"end":{"character":8,"line":9},"start":{"character":15,"line":8}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":8,"line":10},"start":{"character":17,"line":9}}},{"newText":"\n\t\t\t","range":{"end":{"character":8,"line":11},"start":{"character":15,"line":10}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":8,"line":12},"start":{"character":16,"line":11}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":13},"start":{"character":14,"line":12}}},{"newText":"\n\t","range":{"end":{"character":4,"line":14},"start":{"character":9,"line":13}}}]

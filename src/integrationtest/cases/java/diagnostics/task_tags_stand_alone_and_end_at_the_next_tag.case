@@ -10,10 +10,4 @@ public class Notes {
     // TODO: colon
 }
 //= expected
-/src/main/java/p/Notes.java:3:8-18  info [536871362] TODO first
-/src/main/java/p/Notes.java:3:19-31  info [536871362] FIXME second
-/src/main/java/p/Notes.java:4:8-20  info [536871362] XXX in block
-/src/main/java/p/Notes.java:5:9-24  info [536871362] TODO in javadoc
-/src/main/java/p/Notes.java:6:8-23  info [536871362] FIXME next line
-/src/main/java/p/Notes.java:8:7-20  info [536871362] TODO no space
-/src/main/java/p/Notes.java:9:8-19  info [536871362] TODO: colon
+[{"code":"536871362","message":"FIXME next line","range":{"end":{"character":22,"line":5},"start":{"character":7,"line":5}},"severity":3,"source":"Java"},{"code":"536871362","message":"TODO no space","range":{"end":{"character":19,"line":7},"start":{"character":6,"line":7}},"severity":3,"source":"Java"},{"code":"536871362","message":"TODO: colon","range":{"end":{"character":18,"line":8},"start":{"character":7,"line":8}},"severity":3,"source":"Java"},{"code":"536871362","message":"TODO first","range":{"end":{"character":17,"line":2},"start":{"character":7,"line":2}},"severity":3,"source":"Java"},{"code":"536871362","message":"FIXME second","range":{"end":{"character":30,"line":2},"start":{"character":18,"line":2}},"severity":3,"source":"Java"},{"code":"536871362","message":"XXX in block","range":{"end":{"character":19,"line":3},"start":{"character":7,"line":3}},"severity":3,"source":"Java"},{"code":"536871362","message":"TODO in javadoc","range":{"end":{"character":23,"line":4},"start":{"character":8,"line":4}},"severity":3,"source":"Java"}]

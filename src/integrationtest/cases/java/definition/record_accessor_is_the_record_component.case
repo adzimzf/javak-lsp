@@ -12,4 +12,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Point.java:3:18-19  record Point(int x, int y) {
+[{"range":{"end":{"character":18,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Point.java"}]

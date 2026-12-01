@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-Box<String> names
+{"contents":[{"language":"java","value":"Box<String> names"},"Source: *[compat](file:///com/demo/Main.java#4)*"]}

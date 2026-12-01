@@ -3,4 +3,4 @@ package p;
 
 public @interface My$0A$1nnotation {}
 //= expected
-Add Javadoc comment  (quickassist)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n * MyAnnotation\n */\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"}]

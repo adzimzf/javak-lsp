@@ -5,9 +5,4 @@ public class Test {
 		while$0	}
 }
 //= expected
-while · while statement  snippet
-  inserts while (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n} over "while"
-  detail while statement
-  doc while (con) {
-while  keyword
-  inserts while over "while"
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":7,"line":3},"start":{"character":2,"line":3}},"replace":{"end":{"character":7,"line":3},"start":{"character":2,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12806","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12806"},"detail":"while statement","kind":15,"label":"while","labelDetails":{"description":"while statement"},"sortText":"999999148","textEditText":"while (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n}"},{"command":{"arguments":["12806","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"12806"},"detail":"do-while statement","kind":15,"label":"dowhile","labelDetails":{"description":"do-while statement"},"sortText":"999999148","textEditText":"do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:con});"},{"command":{"arguments":["12805","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12805"},"filterText":"while","kind":14,"label":"while","sortText":"999999149","textEditText":"while"},{"command":{"arguments":["12805","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"12805"},"detail":"com.sun.source.tree.WhileLoopTree","filterText":"WhileLoopTree","insertText":"WhileLoopTree","kind":8,"label":"WhileLoopTree","labelDetails":{"description":"com.sun.source.tree"},"sortText":"999999372","textEditText":"WhileLoopTree"}]}

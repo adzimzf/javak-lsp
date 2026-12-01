@@ -8,5 +8,4 @@ public class E {
 	}
 }
 //= expected
-> collect([Collector<? super String,A,R> collector]) : R
-  collect(Supplier<R> supplier, BiConsumer<R,? super String> accumulator, BiConsumer<R,R> combiner) : R
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"collect(Collector<? super String,A,R> collector) : R","parameters":[{"label":"Collector<? super String,A,R> collector"}]},{"label":"collect(Supplier<R> supplier, BiConsumer<R,? super String> accumulator, BiConsumer<R,R> combiner) : R","parameters":[{"label":"Supplier<R> supplier"},{"label":"BiConsumer<R,? super String> accumulator"},{"label":"BiConsumer<R,R> combiner"}]}]}

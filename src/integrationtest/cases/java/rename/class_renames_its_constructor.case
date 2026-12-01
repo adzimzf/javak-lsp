@@ -14,6 +14,4 @@ class E$0 {
     }
 }
 //= expected
-/com/demo/E.java:3  class Renamed {
-/com/demo/E.java:4  Renamed() {
-moves /com/demo/E.java -> /com/demo/Renamed.java
+{"changes":{},"documentChanges":[{"edits":[{"newText":"Renamed {\n    Renamed","range":{"end":{"character":5,"line":3},"start":{"character":6,"line":2}}}],"textDocument":{"uri":"file:///com/demo/E.java","version":null}},{"kind":"rename","newUri":"file:///com/demo/Renamed.java","oldUri":"file:///com/demo/E.java"}]}

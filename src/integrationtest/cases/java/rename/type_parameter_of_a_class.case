@@ -9,6 +9,4 @@ class A<T$0> {
     }
 }
 //= expected
-/com/demo/A.java:3  class A<Renamed> {
-/com/demo/A.java:4  private Renamed t;
-/com/demo/A.java:6  Renamed get() {
+{"changes":{},"documentChanges":[{"edits":[{"newText":"Renamed> {\n    private Renamed t;\n\n    Renamed","range":{"end":{"character":5,"line":5},"start":{"character":8,"line":2}}}],"textDocument":{"uri":"file:///com/demo/A.java","version":null}}]}

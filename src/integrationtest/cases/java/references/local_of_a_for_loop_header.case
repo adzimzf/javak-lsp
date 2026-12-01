@@ -14,7 +14,4 @@ class Loops {
     }
 }
 //= expected
-/com/demo/Loops.java:6:18-23  for (int index = 0; index < 3; index++) {
-/com/demo/Loops.java:6:29-34  for (int index = 0; index < 3; index++) {
-/com/demo/Loops.java:6:40-45  for (int index = 0; index < 3; index++) {
-/com/demo/Loops.java:7:29-34  total = total + index;
+[{"range":{"end":{"character":22,"line":5},"start":{"character":17,"line":5}},"uri":"file:///com/demo/Loops.java"},{"range":{"end":{"character":33,"line":5},"start":{"character":28,"line":5}},"uri":"file:///com/demo/Loops.java"},{"range":{"end":{"character":44,"line":5},"start":{"character":39,"line":5}},"uri":"file:///com/demo/Loops.java"},{"range":{"end":{"character":33,"line":6},"start":{"character":28,"line":6}},"uri":"file:///com/demo/Loops.java"}]

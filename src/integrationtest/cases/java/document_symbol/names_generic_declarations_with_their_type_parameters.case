@@ -13,8 +13,4 @@ class Box$0<T> {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Box<T>  3:1-13:2 at 3:7-10
-  field content  4:5-15 at 4:7-14
-  constructor Box(T)  6:5-8:6 at 6:5-8
-  method with(U) <U> : Box<U>  10:5-12:6 at 10:16-20
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":8,"name":"content","range":{"end":{"character":14,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":6,"line":3}}},{"detail":"","kind":9,"name":"Box(T)","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":7,"line":5},"start":{"character":4,"line":5}}},{"detail":" : Box<U>","kind":6,"name":"with(U) <U>","range":{"end":{"character":5,"line":11},"start":{"character":4,"line":9}},"selectionRange":{"end":{"character":19,"line":9},"start":{"character":15,"line":9}}}],"detail":"","kind":5,"name":"Box<T>","range":{"end":{"character":1,"line":12},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

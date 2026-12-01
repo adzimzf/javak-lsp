@@ -12,4 +12,4 @@ public class Test1 {
     }
 }
 //= expected
-Generate toString()  (source.generate.toString)
+[{"diagnostics":[],"edit":{"changes":{"file:///src/test/java/org/sample/Test1.java":[{"newText":"@Override\n\tpublic String toString() {\n\t\treturn \"Test1 []\";\n\t}\n\n\t","range":{"end":{"character":4,"line":7},"start":{"character":4,"line":7}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

@@ -47,6 +47,4 @@ interface Greeter {
     void bye();
 }
 //= expected
-/com/demo/Highlight.java:3:28-35 read  class Highlight implements Greeter {
-/com/demo/Highlight.java:32:17-22 read  public void hello() {
-/com/demo/Highlight.java:36:17-20 read  public void bye() {
+[{"kind":2,"range":{"end":{"character":21,"line":31},"start":{"character":16,"line":31}}},{"kind":2,"range":{"end":{"character":19,"line":35},"start":{"character":16,"line":35}}},{"kind":2,"range":{"end":{"character":34,"line":2},"start":{"character":27,"line":2}}}]

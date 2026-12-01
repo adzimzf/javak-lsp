@@ -2,4 +2,4 @@
 class Ma$0in {
 }
 //= expected
-(nothing)
+[{"code":"32","message":"Main.java is not on the classpath of project compat, only syntax errors are reported","range":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"severity":2,"source":"Java"}]

@@ -6,4 +6,4 @@ abstract class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:19-24  error [603979889] Abstract methods do not specify a body
+[{"code":"603979889","message":"Abstract methods do not specify a body","range":{"end":{"character":23,"line":3},"start":{"character":18,"line":3}},"severity":1,"source":"Java"}]

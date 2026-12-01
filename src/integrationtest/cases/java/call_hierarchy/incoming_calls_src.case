@@ -67,16 +67,4 @@ public class CallHierarchy {
   }
 }
 //= expected
-item method bar() : void org.sample.CallHierarchy$Base  /src/org/sample/CallHierarchy.java:27:17-20  public void bar() {
-incoming constructor Child() org.sample.CallHierarchy$Child  /src/org/sample/CallHierarchy.java:46:7-12  bar();
-    called at 46:7-12
-incoming method main(String[]) : void org.sample.CallHierarchy  /src/org/sample/CallHierarchy.java:8:17-22  new Child().bar();
-    called at 8:17-22
-incoming method method_1() : void org.sample.CallHierarchy$Base  /src/org/sample/CallHierarchy.java:36:7-12  bar();
-    called at 36:7-12
-outgoing constructor Child() org.sample.CallHierarchy$Child  /src/org/sample/CallHierarchy.java:43:5-10  Child() {
-    called at 28:7-18
-    called at 29:7-18
-outgoing method currentThread() : Thread java.lang.Thread  <library>/java.base/java/lang/Thread.java
-    called at 30:7-29
-    called at 31:7-29
+{"incomingCalls":[{"from":{"detail":"src.org.sample.CallHierarchy$Base","kind":6,"name":"method_1() : void","range":{"end":{"character":5,"line":36},"start":{"character":4,"line":33}},"selectionRange":{"end":{"character":11,"line":35},"start":{"character":6,"line":35}},"uri":"file:///src/org/sample/CallHierarchy.java"},"fromRanges":[{"end":{"character":11,"line":35},"start":{"character":6,"line":35}}]},{"from":{"detail":"src.org.sample.CallHierarchy","kind":6,"name":"main(String[]) : void","range":{"end":{"character":3,"line":9},"start":{"character":2,"line":4}},"selectionRange":{"end":{"character":21,"line":7},"start":{"character":16,"line":7}},"tags":[1],"uri":"file:///src/org/sample/CallHierarchy.java"},"fromRanges":[{"end":{"character":21,"line":7},"start":{"character":16,"line":7}}]},{"from":{"detail":"src.org.sample.CallHierarchy$Child","kind":9,"name":"Child()","range":{"end":{"character":5,"line":49},"start":{"character":4,"line":42}},"selectionRange":{"end":{"character":11,"line":45},"start":{"character":6,"line":45}},"uri":"file:///src/org/sample/CallHierarchy.java"},"fromRanges":[{"end":{"character":11,"line":45},"start":{"character":6,"line":45}}]}],"items":[{"detail":"src.org.sample.CallHierarchy$Base","kind":6,"name":"bar() : void","range":{"end":{"character":5,"line":31},"start":{"character":4,"line":26}},"selectionRange":{"end":{"character":19,"line":26},"start":{"character":16,"line":26}},"uri":"file:///src/org/sample/CallHierarchy.java"}],"outgoingCalls":[{"fromRanges":[{"end":{"character":17,"line":27},"start":{"character":6,"line":27}},{"end":{"character":17,"line":28},"start":{"character":6,"line":28}}],"to":{"detail":"src.org.sample.CallHierarchy$Child","kind":9,"name":"Child()","range":{"end":{"character":5,"line":49},"start":{"character":4,"line":42}},"selectionRange":{"end":{"character":9,"line":42},"start":{"character":4,"line":42}},"uri":"file:///src/org/sample/CallHierarchy.java"}},{"fromRanges":[{"end":{"character":28,"line":29},"start":{"character":6,"line":29}},{"end":{"character":28,"line":30},"start":{"character":6,"line":30}}],"to":{"detail":"java.lang.Thread","kind":6,"name":"currentThread() : Thread","range":{"end":{"character":48,"line":422},"start":{"character":4,"line":417}},"selectionRange":{"end":{"character":45,"line":422},"start":{"character":32,"line":422}},"uri":"<library>/java.base/java/lang/Thread.java"}}]}

@@ -15,4 +15,4 @@ class Main {
     User user = new User();
 }
 //= expected
-/com/demo/User.java:3:7-11  class User {
+[{"range":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/User.java"}]

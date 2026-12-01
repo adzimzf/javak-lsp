@@ -33,13 +33,4 @@ public class NestedSwitchFoldingRange$0 {
     }
 }
 //= expected
-3..33
-5..10
-8..9
-12..32
-17..31
-18..26
-20..25
-21..22
-23..24
-27..30
+[{"endLine":32,"startLine":2},{"endLine":9,"startLine":4},{"endLine":8,"startLine":7},{"endLine":31,"startLine":11},{"endLine":30,"startLine":16},{"endLine":25,"startLine":17},{"endLine":24,"startLine":19},{"endLine":21,"startLine":20},{"endLine":23,"startLine":22},{"endLine":29,"startLine":26}]

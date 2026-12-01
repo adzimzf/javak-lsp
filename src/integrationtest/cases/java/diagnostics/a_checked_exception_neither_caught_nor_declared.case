@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:9-41  error [16777384] Unhandled exception type IOException
+[{"code":"16777384","message":"Unhandled exception type IOException","range":{"end":{"character":40,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

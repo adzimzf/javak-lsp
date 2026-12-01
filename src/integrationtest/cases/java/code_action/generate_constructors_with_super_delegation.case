@@ -13,6 +13,4 @@ package p;
 public $0class B$1 extends A {
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate toString()  (quickassist)
-Generate toString()  (source.generate.toString)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n * B\n */\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"textDocument":{"uri":"file:///p/B.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/B.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"B []\";\n\t}","range":{"end":{"character":26,"line":2},"start":{"character":26,"line":2}}}]}},"kind":"quickassist","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{"file:///p/B.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"B []\";\n\t}","range":{"end":{"character":26,"line":2},"start":{"character":26,"line":2}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

@@ -5,7 +5,4 @@ public class Test {
 		a.fori$0	}
 }
 //= expected
-fori · Creates a for statement which iterates over an array  snippet
-  inserts for (int ${1:a2} = 0; ${1:a2} < a.length; ${1:a2}++) {\n\t${0}\n} over "a.fori"
-  detail Creates a for statement which iterates over an array
-  doc for (int a2 = 0; a2 < a.length; a2++) {
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["14003","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"14003"},"filterText":"a.fori","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"fori","labelDetails":{"description":"Creates a for statement which iterates over an array"},"sortText":"999999999","textEdit":{"newText":"for (int ${1:a2} = 0; ${1:a2} < a.length; ${1:a2}++) {\n\t${0}\n}","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}

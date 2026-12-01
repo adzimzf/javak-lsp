@@ -6,6 +6,4 @@ $0public class Foo {
 	}
 }
 //= expected
-4:11  param1:␣
-4:20  param2:␣
-4:30  param3:␣
+[{"label":"param1:","paddingRight":true,"position":{"character":10,"line":3}},{"label":"param2:","paddingRight":true,"position":{"character":19,"line":3}},{"label":"param3:","paddingRight":true,"position":{"character":29,"line":3}}]

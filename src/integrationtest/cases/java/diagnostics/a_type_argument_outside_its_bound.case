@@ -8,4 +8,4 @@ class Main {
     Box<String> box;
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:9-15  error [16777742] Bound mismatch: The type String is not a valid substitute for the bounded parameter <T extends Number> of the type Box<T>
+[{"code":"16777742","message":"Bound mismatch: The type String is not a valid substitute for the bounded parameter <T extends Number> of the type Box<T>","range":{"end":{"character":14,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

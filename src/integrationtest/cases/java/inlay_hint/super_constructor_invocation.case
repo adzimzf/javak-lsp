@@ -8,5 +8,4 @@ class Bar extends Foo {
 	}
 }
 //= expected
-6:9  a:␣
-6:12  b:␣
+[{"label":"a:","paddingRight":true,"position":{"character":8,"line":5}},{"label":"b:","paddingRight":true,"position":{"character":11,"line":5}}]

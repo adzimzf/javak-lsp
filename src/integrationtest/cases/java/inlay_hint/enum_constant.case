@@ -6,5 +6,4 @@ $0public enum Foo {
 		this.id = id;	}
 }
 //= expected
-2:4  id:␣
-2:12  id:␣
+[{"label":"id:","paddingRight":true,"position":{"character":3,"line":1}},{"label":"id:","paddingRight":true,"position":{"character":11,"line":1}}]

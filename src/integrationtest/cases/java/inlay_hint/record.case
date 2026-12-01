@@ -29,9 +29,4 @@ permits Bar {
 }
 record Bar(String name) implements Foo { }
 //= expected
-12:12  fromNodeId:␣
-12:15  toNodeId:␣
-12:18  fromPoint:␣
-12:21  toPoint:␣
-12:24  length:␣
-12:27  profile:␣
+[{"label":"fromNodeId:","paddingRight":true,"position":{"character":11,"line":11}},{"label":"toNodeId:","paddingRight":true,"position":{"character":14,"line":11}},{"label":"fromPoint:","paddingRight":true,"position":{"character":17,"line":11}},{"label":"toPoint:","paddingRight":true,"position":{"character":20,"line":11}},{"label":"length:","paddingRight":true,"position":{"character":23,"line":11}},{"label":"profile:","paddingRight":true,"position":{"character":26,"line":11}}]

@@ -21,6 +21,4 @@ public interface NodeFilter {
     }
 }
 //= expected
-/com/demo/Node.java:3:16-20  abstract class Node {
-/com/demo/NodeFilter.java:11:23-27  FilterResult head(Node node, int depth);
-/com/demo/NodeFilter.java:13:31-35  default FilterResult tail(Node node, int depth) {
+[{"range":{"end":{"character":19,"line":2},"start":{"character":15,"line":2}},"uri":"file:///com/demo/Node.java"},{"range":{"end":{"character":26,"line":10},"start":{"character":22,"line":10}},"uri":"file:///com/demo/NodeFilter.java"},{"range":{"end":{"character":34,"line":12},"start":{"character":30,"line":12}},"uri":"file:///com/demo/NodeFilter.java"}]

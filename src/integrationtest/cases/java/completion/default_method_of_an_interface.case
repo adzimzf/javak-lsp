@@ -17,6 +17,4 @@ public class Main {
     }
 }
 //= expected
-greet() · String  method
-  inserts greet() over "gre"
-  detail Greeter.greet() : String
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":19,"line":4},"start":{"character":16,"line":4}},"replace":{"end":{"character":19,"line":4},"start":{"character":16,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2685","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2685"},"detail":"Greeter.greet() : String","filterText":"greet() : String","insertText":"greet","kind":2,"label":"greet","labelDetails":{"description":"String","detail":"()"},"sortText":"999999035","textEditText":"greet()"}]}

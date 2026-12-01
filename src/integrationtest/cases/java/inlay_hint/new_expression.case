@@ -6,4 +6,4 @@ $0public class Foo {
 	}
 }
 //= expected
-4:21  foo:␣
+[{"label":"foo:","paddingRight":true,"position":{"character":20,"line":3}}]

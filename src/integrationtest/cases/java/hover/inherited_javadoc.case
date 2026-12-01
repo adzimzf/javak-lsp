@@ -26,4 +26,4 @@ public class Bar extends Foo {
     }
 }
 //= expected
-void foo(String input)
+{"contents":[{"language":"java","value":"void src.java.Bar.foo(String input)"},"Source: *[compat](file:///src/java/Bar.java#23)*"]}

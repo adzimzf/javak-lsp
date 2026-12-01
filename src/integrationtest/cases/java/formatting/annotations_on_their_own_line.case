@@ -6,20 +6,4 @@ $0package com.demo;
   @SuppressWarnings(value = {"a","b"}) void n() { @SuppressWarnings("x") int b = 1; final @Deprecated int c = 2; }
 }
 //= expected
-package com.demo;
-
-@SuppressWarnings("all")
-public final class Annotated {
-	@Deprecated
-	int a;
-
-	public @Deprecated void m(@SuppressWarnings("x") final int p) {
-	}
-
-	@SuppressWarnings(value = { "a", "b" })
-	void n() {
-		@SuppressWarnings("x")
-		int b = 1;
-		final @Deprecated int c = 2;
-	}
-}
+[{"newText":"\n\n","range":{"end":{"character":0,"line":1},"start":{"character":17,"line":0}}},{"newText":"\n","range":{"end":{"character":25,"line":1},"start":{"character":24,"line":1}}},{"newText":"\n\t","range":{"end":{"character":2,"line":2},"start":{"character":55,"line":1}}},{"newText":"\n\t","range":{"end":{"character":14,"line":2},"start":{"character":13,"line":2}}},{"newText":"\n\n\t","range":{"end":{"character":2,"line":3},"start":{"character":20,"line":2}}},{"newText":"\n\t","range":{"end":{"character":65,"line":3},"start":{"character":65,"line":3}}},{"newText":"\n\n\t","range":{"end":{"character":2,"line":4},"start":{"character":66,"line":3}}},{"newText":" ","range":{"end":{"character":29,"line":4},"start":{"character":29,"line":4}}},{"newText":" ","range":{"end":{"character":33,"line":4},"start":{"character":33,"line":4}}},{"newText":" ","range":{"end":{"character":36,"line":4},"start":{"character":36,"line":4}}},{"newText":"\n\t","range":{"end":{"character":39,"line":4},"start":{"character":38,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":50,"line":4},"start":{"character":49,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":73,"line":4},"start":{"character":72,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":84,"line":4},"start":{"character":83,"line":4}}},{"newText":"\n\t","range":{"end":{"character":113,"line":4},"start":{"character":112,"line":4}}}]

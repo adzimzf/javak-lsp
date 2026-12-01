@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:16-21  error [33554506] Cannot make a static reference to the non-static field count
+[{"code":"33554506","message":"Cannot make a static reference to the non-static field count","range":{"end":{"character":20,"line":6},"start":{"character":15,"line":6}},"severity":1,"source":"Java"}]

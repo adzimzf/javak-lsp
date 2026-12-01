@@ -9,4 +9,4 @@ class Ma$0in {
   void run() {}
 }
 //= expected
-(nothing)
+[]

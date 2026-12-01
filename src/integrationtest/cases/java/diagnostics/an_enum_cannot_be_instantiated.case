@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:20-26  error [16777373] Cannot instantiate the type Colour
+[{"code":"16777373","message":"Cannot instantiate the type Colour","range":{"end":{"character":25,"line":6},"start":{"character":19,"line":6}},"severity":1,"source":"Java"}]

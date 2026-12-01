@@ -18,4 +18,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Box.java:3:7-10  class Box<T> {
+[{"range":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Box.java"}]

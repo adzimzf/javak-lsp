@@ -19,6 +19,4 @@ public class Derived extends Base {
     }
 }
 //= expected
-counter · int  field
-  inserts counter over "cou"
-  detail Base.counter : int
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6]},"editRange":{"insert":{"end":{"character":23,"line":6},"start":{"character":20,"line":6}},"replace":{"end":{"character":23,"line":6},"start":{"character":20,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["16767","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16767"},"detail":"Base.counter : int","filterText":"counter","insertText":"counter","kind":5,"label":"counter","labelDetails":{"description":"int"},"sortText":"999998554","textEditText":"counter"}]}

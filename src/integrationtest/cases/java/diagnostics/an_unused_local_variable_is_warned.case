@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:13-19  warning [536870973] The value of the local variable unused is not used
+[{"code":"536870973","message":"The value of the local variable unused is not used","range":{"end":{"character":18,"line":4},"start":{"character":12,"line":4}},"severity":2,"source":"Java"}]

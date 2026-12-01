@@ -5,6 +5,4 @@ public class Arr {
 	}
 }
 //= expected
-Arr[]  class
-  inserts Arr[$1]$0 over ""
-  detail Arr[]
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[9,26]},"editRange":{"insert":{"end":{"character":19,"line":2},"start":{"character":19,"line":2}},"replace":{"end":{"character":20,"line":2},"start":{"character":19,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2722","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2722"},"detail":"Arr[]","filterText":"Arr[$1]$0","insertText":"Arr[]","kind":7,"label":"Arr[]","labelDetails":{},"sortText":"999998684","textEditText":"Arr[$1]$0"}]}

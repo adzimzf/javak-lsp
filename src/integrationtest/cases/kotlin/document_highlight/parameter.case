@@ -8,6 +8,4 @@ class Scale {
     }
 }
 //= expected
-/com/demo/Scale.kt:4:15-21  fun apply(factor: Double, value: Double): Double {
-/com/demo/Scale.kt:5:30-36  val scaled = value * factor
-/com/demo/Scale.kt:6:25-31  return scaled + factor
+[{"kind":3,"range":{"end":{"character":20,"line":3},"start":{"character":14,"line":3}}},{"kind":2,"range":{"end":{"character":35,"line":4},"start":{"character":29,"line":4}}},{"kind":2,"range":{"end":{"character":30,"line":5},"start":{"character":24,"line":5}}}]

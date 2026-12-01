@@ -14,7 +14,4 @@ public class Test {
     }
 }
 //= expected
-pathSeparatorChar · char  constant
-  inserts pathSeparatorChar over "pathSeparatorC"
-  detail Paths.pathSeparatorChar : char
-  doc Value: ':'
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6,9]},"editRange":{"insert":{"end":{"character":45,"line":4},"start":{"character":31,"line":4}},"replace":{"end":{"character":45,"line":4},"start":{"character":31,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2672","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2672"},"detail":"Paths.pathSeparatorChar : char","filterText":"pathSeparatorChar","insertText":"pathSeparatorChar","kind":21,"label":"pathSeparatorChar","labelDetails":{"description":"char"},"sortText":"999998698","textEditText":"pathSeparatorChar"}]}

@@ -15,4 +15,4 @@ class Loops {
     }
 }
 //= expected
-/com/demo/Loops.java:5:9-14 read  outer:
+[{"kind":2,"range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}}}]

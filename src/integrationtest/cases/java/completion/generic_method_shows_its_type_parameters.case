@@ -17,6 +17,4 @@ class Main {
     }
 }
 //= expected
-largest(List<E> items) · E  method
-  inserts largest(${1:items}) over "lar"
-  detail Lists.largest(List<E> items) : E
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6,9]},"editRange":{"insert":{"end":{"character":17,"line":4},"start":{"character":14,"line":4}},"replace":{"end":{"character":17,"line":4},"start":{"character":14,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2724","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2724"},"detail":"Lists.largest(List<E> items) : E","filterText":"largest(List<E> items) : E","insertText":"largest","kind":2,"label":"largest","labelDetails":{"description":"E","detail":"(List<E> items)"},"sortText":"999999179","textEditText":"largest(${1:items})"}]}

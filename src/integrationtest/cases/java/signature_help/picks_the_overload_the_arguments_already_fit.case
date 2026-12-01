@@ -16,6 +16,4 @@ class E {
     }
 }
 //= expected
-  foo() : void
-  foo(String s) : void
-> foo([String s], String b) : void
+{"activeParameter":0,"activeSignature":2,"signatures":[{"label":"foo() : void","parameters":[]},{"label":"foo(String s) : void","parameters":[{"label":"String s"}]},{"label":"foo(String s, String b) : void","parameters":[{"label":"String s"},{"label":"String b"}]}]}

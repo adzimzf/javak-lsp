@@ -4,6 +4,4 @@ package com.dem$0
 public class Baz {
 }
 //= expected
-com.demo · (package)  module
-  inserts com.demo over "com.dem"
-  detail (package) com.demo
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[8]},"editRange":{"insert":{"end":{"character":15,"line":0},"start":{"character":8,"line":0}},"replace":{"end":{"character":15,"line":0},"start":{"character":8,"line":0}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["13971","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"13971"},"detail":"(package) com.demo","filterText":"com.demo","kind":9,"label":"com.demo","labelDetails":{"description":"(package)"},"sortText":"999999199","textEditText":"com.demo"}]}

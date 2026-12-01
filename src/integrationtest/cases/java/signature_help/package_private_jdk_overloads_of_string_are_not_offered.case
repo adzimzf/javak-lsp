@@ -7,7 +7,4 @@ class Encrypt {
     }
 }
 //= expected
-> getBytes() : byte[]
-  getBytes(Charset charset) : byte[]
-  getBytes(String charsetName) : byte[]
-  getBytes(int srcBegin, int srcEnd, byte[] dst, int dstBegin) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"getBytes() : byte[]","parameters":[]},{"label":"getBytes(Charset charset) : byte[]","parameters":[{"label":"Charset charset"}]},{"label":"getBytes(String charsetName) : byte[]","parameters":[{"label":"String charsetName"}]},{"label":"getBytes(int srcBegin, int srcEnd, byte[] dst, int dstBegin) : void","parameters":[{"label":"int srcBegin"},{"label":"int srcEnd"},{"label":"byte[] dst"},{"label":"int dstBegin"}]}]}

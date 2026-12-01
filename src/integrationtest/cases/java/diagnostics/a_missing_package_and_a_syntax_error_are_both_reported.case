@@ -3,5 +3,4 @@ class Ma$0in {
   void run() { int x = 1 }
 }
 //= expected
-/src/main/java/com/demo/Main.java:1:1-2  error [536871240] The declared package "" does not match the expected package "com.demo"
-/src/main/java/com/demo/Main.java:2:24-25  error [1610612976] Syntax error, insert ";" to complete BlockStatements
+[{"code":"1610612976","message":"Syntax error, insert \";\" to complete BlockStatements","range":{"end":{"character":24,"line":1},"start":{"character":23,"line":1}},"severity":1,"source":"Java"},{"code":"536871240","message":"The declared package \"\" does not match the expected package \"com.demo\"","range":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"severity":1,"source":"Java"}]

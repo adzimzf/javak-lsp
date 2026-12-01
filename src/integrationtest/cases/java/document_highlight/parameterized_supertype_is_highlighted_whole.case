@@ -22,4 +22,4 @@ import com.demo.data.JpaSpecificationExecutor;
 public interface UserRepository extends JpaRepo$0sitory<User, Long>, JpaSpecificationExecutor<User> {
 }
 //= expected
-/com/demo/UserRepository.java:6:41-66 read  public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
+[{"kind":2,"range":{"end":{"character":65,"line":5},"start":{"character":40,"line":5}}}]

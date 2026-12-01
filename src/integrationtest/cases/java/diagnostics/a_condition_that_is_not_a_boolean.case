@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:13-14  error [16777233] Type mismatch: cannot convert from int to boolean
+[{"code":"16777233","message":"Type mismatch: cannot convert from int to boolean","range":{"end":{"character":13,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"}]

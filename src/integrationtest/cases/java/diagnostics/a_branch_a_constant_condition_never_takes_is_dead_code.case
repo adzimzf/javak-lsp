@@ -13,9 +13,4 @@ public class Branches {
     }
 }
 //= expected
-/src/main/java/p/Branches.java:4:20-22  warning [536871061] Dead code
-/src/main/java/p/Branches.java:5:22-38  warning [536871061] Dead code
-/src/main/java/p/Branches.java:6:20-36  warning [536871061] Dead code
-/src/main/java/p/Branches.java:7:36-47  warning [536871061] Dead code
-/src/main/java/p/Branches.java:8:49-66  warning [536871061] Dead code
-/src/main/java/p/Branches.java:9:32-38  warning [536871061] Dead code
+[{"code":"536871061","message":"Dead code","range":{"end":{"character":21,"line":3},"start":{"character":19,"line":3}},"severity":2,"source":"Java"},{"code":"536871061","message":"Dead code","range":{"end":{"character":37,"line":4},"start":{"character":21,"line":4}},"severity":2,"source":"Java"},{"code":"536871061","message":"Dead code","range":{"end":{"character":35,"line":5},"start":{"character":19,"line":5}},"severity":2,"source":"Java"},{"code":"536871061","message":"Dead code","range":{"end":{"character":46,"line":6},"start":{"character":35,"line":6}},"severity":2,"source":"Java"},{"code":"536871061","message":"Dead code","range":{"end":{"character":65,"line":7},"start":{"character":48,"line":7}},"severity":2,"source":"Java"},{"code":"536871061","message":"Dead code","range":{"end":{"character":37,"line":8},"start":{"character":31,"line":8}},"severity":2,"source":"Java"}]

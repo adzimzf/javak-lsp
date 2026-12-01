@@ -6,6 +6,4 @@ public class B {
     private void consume() {}
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate toString()  (source.generate.toString)
-Inline Method  (refactor.inline)
+[{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"","range":{"end":{"character":31,"line":3},"start":{"character":20,"line":3}}}],"textDocument":{"uri":"file:///p/B.java","version":null}}]},"kind":"refactor.inline","title":"Inline Method"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n     * \n     */\n    ","range":{"end":{"character":4,"line":3},"start":{"character":4,"line":3}}}],"textDocument":{"uri":"file:///p/B.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/B.java":[{"newText":"@Override\n\tpublic String toString() {\n\t\treturn \"B []\";\n\t}\n\t","range":{"end":{"character":4,"line":4},"start":{"character":4,"line":4}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

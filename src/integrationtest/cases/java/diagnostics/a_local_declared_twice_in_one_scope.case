@@ -9,4 +9,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:13-14  error [536870967] Duplicate local variable n
+[{"code":"536870967","message":"Duplicate local variable n","range":{"end":{"character":13,"line":5},"start":{"character":12,"line":5}},"severity":1,"source":"Java"}]

@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:9-18  error [536871085] continue cannot be used outside of a loop
+[{"code":"536871085","message":"continue cannot be used outside of a loop","range":{"end":{"character":17,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

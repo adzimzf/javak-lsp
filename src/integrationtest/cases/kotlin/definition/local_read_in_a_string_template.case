@@ -8,4 +8,4 @@ class Main {
     }
 }
 //= expected (pending)
-/com/demo/Main.kt:5:13-17  val name = first
+[{"range":{"end":{"character":16,"line":4},"start":{"character":12,"line":4}},"uri":"file:///com/demo/Main.kt"}]

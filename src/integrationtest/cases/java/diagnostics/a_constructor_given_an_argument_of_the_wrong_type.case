@@ -12,4 +12,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:10:16-33  error [134217858] The constructor Point(int, String) is undefined
+[{"code":"134217858","message":"The constructor Point(int, String) is undefined","range":{"end":{"character":32,"line":9},"start":{"character":15,"line":9}},"severity":1,"source":"Java"}]

@@ -19,6 +19,4 @@ class E {
     }
 }
 //= expected
-  foo(int s) : int
-  foo(String s) : int
-> foo(int s, [String t]) : int
+{"activeParameter":1,"activeSignature":2,"signatures":[{"label":"foo(int s) : int","parameters":[{"label":"int s"}]},{"label":"foo(String s) : int","parameters":[{"label":"String s"}]},{"label":"foo(int s, String t) : int","parameters":[{"label":"int s"},{"label":"String t"}]}]}

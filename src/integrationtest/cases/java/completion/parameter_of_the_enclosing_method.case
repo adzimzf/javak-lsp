@@ -7,5 +7,4 @@ public class Test {
     }
 }
 //= expected
-width · int  variable
-  inserts width over "widt"
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":24,"line":4},"start":{"character":20,"line":4}},"replace":{"end":{"character":24,"line":4},"start":{"character":20,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["13975","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"13975"},"filterText":"width","insertText":"width","kind":6,"label":"width","labelDetails":{"description":"int"},"sortText":"999998681","textEditText":"width"}]}

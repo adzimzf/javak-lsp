@@ -790,7 +790,4 @@ public class Test{
     }
 }
 //= expected
-/src/java/Bar.java:6:14-17  public class Bar extends Foo {
-/src/java/Bar.java:8:12-15  public Bar () {
-/src/java/Bar.java:17:17-41  public void somethingFromJPAModelGen(){}
-/src/java/Bar.java:23:17-20  public void foo(String input) {
+[{"data":["file:///src/java/Bar.java",{"character":11,"line":7},"references"],"range":{"end":{"character":14,"line":7},"start":{"character":11,"line":7}}},{"data":["file:///src/java/Bar.java",{"character":16,"line":16},"references"],"range":{"end":{"character":40,"line":16},"start":{"character":16,"line":16}}},{"data":["file:///src/java/Bar.java",{"character":16,"line":22},"references"],"range":{"end":{"character":19,"line":22},"start":{"character":16,"line":22}}},{"data":["file:///src/java/Bar.java",{"character":13,"line":5},"references"],"range":{"end":{"character":16,"line":5},"start":{"character":13,"line":5}}}]

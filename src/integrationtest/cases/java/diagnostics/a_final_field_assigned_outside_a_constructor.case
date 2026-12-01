@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:7:9-13  error [33554512] The final field Main.size cannot be assigned
+[{"code":"33554512","message":"The final field Main.size cannot be assigned","range":{"end":{"character":12,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

@@ -9,12 +9,4 @@ public class Baz {
     }
 }
 //= expected
-package org.sample;
-
-public class Baz {
-	public String print() {
-		int a = 1;
-		return String.format("Value: {}",
-				a);
-	}
-}
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":18,"line":2}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":4},"start":{"character":27,"line":3}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":5},"start":{"character":18,"line":4}}},{"newText":"\n\t\t\t\t","range":{"end":{"character":8,"line":6},"start":{"character":41,"line":5}}},{"newText":"\n\t","range":{"end":{"character":4,"line":7},"start":{"character":11,"line":6}}}]

@@ -13,5 +13,4 @@ class B implements A {
     }
 }
 //= expected
-/com/demo/A.java:4  void renamed();
-/com/demo/B.java:5  public void renamed() {
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed","range":{"end":{"character":12,"line":3},"start":{"character":9,"line":3}}}],"textDocument":{"uri":"file:///com/demo/A.java","version":null}},{"edits":[{"newText":"renamed","range":{"end":{"character":19,"line":4},"start":{"character":16,"line":4}}}],"textDocument":{"uri":"file:///com/demo/B.java","version":null}}]}

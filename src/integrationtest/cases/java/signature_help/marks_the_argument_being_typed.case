@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-> print(String text, [int copies]) : void
+{"activeParameter":1,"activeSignature":0,"signatures":[{"label":"print(String text, int copies) : void","parameters":[{"label":"String text"},{"label":"int copies"}]}]}

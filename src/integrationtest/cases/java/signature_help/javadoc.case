@@ -7,5 +7,4 @@ public class E {
    public int test() {}
 }
 //= expected
-> substring([int beginIndex]) : String
-  substring(int beginIndex, int endIndex) : String
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"substring(int beginIndex) : String","parameters":[{"label":"int beginIndex"}]},{"label":"substring(int beginIndex, int endIndex) : String","parameters":[{"label":"int beginIndex"},{"label":"int endIndex"}]}]}

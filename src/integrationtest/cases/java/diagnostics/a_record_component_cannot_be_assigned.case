@@ -7,4 +7,4 @@ record Main(int x) {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:9-10  error [33554512] The final field Main.x cannot be assigned
+[{"code":"33554512","message":"The final field Main.x cannot be assigned","range":{"end":{"character":9,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

@@ -113,6 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-/com/demo/Person.java:3:8-19  import lombok.Data;
-/com/demo/Person.java:5:2-6  @Data
-/lombok/Data.java:3:19-23  public @interface Data {
+[{"range":{"end":{"character":18,"line":2},"start":{"character":7,"line":2}},"uri":"file:///com/demo/Person.java"},{"range":{"end":{"character":5,"line":4},"start":{"character":1,"line":4}},"uri":"file:///com/demo/Person.java"},{"range":{"end":{"character":22,"line":2},"start":{"character":18,"line":2}},"uri":"file:///lombok/Data.java"}]

@@ -11,4 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:20-25  error [16777373] Cannot instantiate the type Shape
+[{"code":"16777373","message":"Cannot instantiate the type Shape","range":{"end":{"character":24,"line":8},"start":{"character":19,"line":8}},"severity":1,"source":"Java"}]

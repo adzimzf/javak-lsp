@@ -9,4 +9,4 @@ class B<T> {
     }
 }
 //= expected
-/com/demo/B.java:6  <Renamed extends Number> Renamed inspect(Renamed u) {
+{"changes":{},"documentChanges":[{"edits":[{"newText":"Renamed extends Number> Renamed inspect(Renamed","range":{"end":{"character":34,"line":5},"start":{"character":5,"line":5}}}],"textDocument":{"uri":"file:///com/demo/B.java","version":null}}]}

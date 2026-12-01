@@ -11,4 +11,4 @@ class Main extends Base {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:10-15  error [67109273] Cannot reduce the visibility of the inherited method from Base
+[{"code":"67109273","message":"Cannot reduce the visibility of the inherited method from Base","range":{"end":{"character":14,"line":8},"start":{"character":9,"line":8}},"severity":1,"source":"Java"}]

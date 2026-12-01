@@ -16,6 +16,4 @@ class Point {
     }
 }
 //= expected
-/com/demo/Point.java:4:31-36 read  static Point origin = new Point(0, 0);
-/com/demo/Point.java:6:5-10 read  Point(int x, int y) {
-/com/demo/Point.java:14:20-25 read  return new Point(1, 2);
+[{"kind":2,"range":{"end":{"character":35,"line":3},"start":{"character":30,"line":3}}},{"kind":2,"range":{"end":{"character":9,"line":5},"start":{"character":4,"line":5}}},{"kind":2,"range":{"end":{"character":24,"line":13},"start":{"character":19,"line":13}}}]

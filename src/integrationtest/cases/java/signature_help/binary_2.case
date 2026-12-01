@@ -4,13 +4,4 @@ public class E {
    public int bar(String s) { System.out.println($0  }
 }
 //= expected
-> println() : void
-  println(Object x) : void
-  println(String x) : void
-  println(char[] x) : void
-  println(double x) : void
-  println(float x) : void
-  println(long x) : void
-  println(int x) : void
-  println(char x) : void
-  println(boolean x) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"println() : void","parameters":[]},{"label":"println(Object x) : void","parameters":[{"label":"Object x"}]},{"label":"println(String x) : void","parameters":[{"label":"String x"}]},{"label":"println(char[] x) : void","parameters":[{"label":"char[] x"}]},{"label":"println(double x) : void","parameters":[{"label":"double x"}]},{"label":"println(float x) : void","parameters":[{"label":"float x"}]},{"label":"println(long x) : void","parameters":[{"label":"long x"}]},{"label":"println(int x) : void","parameters":[{"label":"int x"}]},{"label":"println(char x) : void","parameters":[{"label":"char x"}]},{"label":"println(boolean x) : void","parameters":[{"label":"boolean x"}]}]}

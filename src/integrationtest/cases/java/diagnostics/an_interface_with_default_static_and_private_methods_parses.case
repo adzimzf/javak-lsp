@@ -16,4 +16,4 @@ interface Ma$0in {
   }
 }
 //= expected
-(nothing)
+[]

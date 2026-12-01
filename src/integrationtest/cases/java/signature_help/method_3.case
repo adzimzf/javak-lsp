@@ -48,6 +48,4 @@ class Result {
     }
 }
 //= expected
-  fail(Object data) : Boolean
-> fail([String msg], Object data) : Boolean
-  fail(int code, String msg, Object data) : Boolean
+{"activeParameter":0,"activeSignature":1,"signatures":[{"label":"fail(Object data) : Boolean","parameters":[{"label":"Object data"}]},{"label":"fail(String msg, Object data) : Boolean","parameters":[{"label":"String msg"},{"label":"Object data"}]},{"label":"fail(int code, String msg, Object data) : Boolean","parameters":[{"label":"int code"},{"label":"String msg"},{"label":"Object data"}]}]}

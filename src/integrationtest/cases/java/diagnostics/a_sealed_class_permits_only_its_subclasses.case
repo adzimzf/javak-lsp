@@ -10,4 +10,4 @@ final class Circle extends Shape {
 final class Main extends Shape {
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:26-31  error [16779068] The class Main cannot extend the class Shape as it is not a permitted subtype of Shape
+[{"code":"16779068","message":"The class Main cannot extend the class Shape as it is not a permitted subtype of Shape","range":{"end":{"character":30,"line":8},"start":{"character":25,"line":8}},"severity":1,"source":"Java"}]

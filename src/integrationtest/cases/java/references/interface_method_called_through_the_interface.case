@@ -16,6 +16,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:6:22-28  return first.area() + second.area();
-/com/demo/Main.java:6:38-44  return first.area() + second.area();
-/com/demo/Shape.java:4:12-16  double area();
+[{"range":{"end":{"character":27,"line":5},"start":{"character":21,"line":5}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":43,"line":5},"start":{"character":37,"line":5}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Shape.java"}]

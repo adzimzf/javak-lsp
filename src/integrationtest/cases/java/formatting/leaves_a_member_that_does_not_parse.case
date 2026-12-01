@@ -6,14 +6,4 @@ public class Broken {
   void ok(){int y=2;}
 }
 //= expected
-package com.demo;
-
-public class Broken {
-	int a = 1;
-
-	void bad(){ int x = ; foo(  ); }
-
-	void ok() {
-		int y = 2;
-	}
-}
+[{"newText":"\n\n","range":{"end":{"character":0,"line":1},"start":{"character":17,"line":0}}},{"newText":"\n\t","range":{"end":{"character":2,"line":2},"start":{"character":21,"line":1}}},{"newText":" ","range":{"end":{"character":7,"line":2},"start":{"character":5,"line":2}}},{"newText":" ","range":{"end":{"character":8,"line":2},"start":{"character":8,"line":2}}},{"newText":" ","range":{"end":{"character":9,"line":2},"start":{"character":9,"line":2}}},{"newText":"\n\n\t","range":{"end":{"character":2,"line":3},"start":{"character":11,"line":2}}},{"newText":"\n\n\t","range":{"end":{"character":2,"line":4},"start":{"character":34,"line":3}}},{"newText":" ","range":{"end":{"character":11,"line":4},"start":{"character":11,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":12,"line":4},"start":{"character":12,"line":4}}},{"newText":" ","range":{"end":{"character":17,"line":4},"start":{"character":17,"line":4}}},{"newText":" ","range":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}},{"newText":"\n\t","range":{"end":{"character":20,"line":4},"start":{"character":20,"line":4}}}]

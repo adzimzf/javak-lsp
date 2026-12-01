@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:9-15  error [536871084] break cannot be used outside of a loop or a switch
+[{"code":"536871084","message":"break cannot be used outside of a loop or a switch","range":{"end":{"character":14,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

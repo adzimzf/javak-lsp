@@ -28,6 +28,4 @@ class Named implements NodeFilter {
     }
 }
 //= expected
-item interface NodeFilter com.demo  /com/demo/NodeFilter.java:3:18-28  public interface NodeFilter {
-subtype class Named com.demo  /com/demo/Named.java:3:7-12  class Named implements NodeFilter {
-subtype class new NodeFilter() {...} com.demo  /com/demo/Element.java:5:33-43  NodeFilter filter = new NodeFilter() {
+{"items":[{"data":{"element":"=compat/src\\/main\\/java=/optional=/true=/=/maven.pomderived=/true=/<com.demo{NodeFilter.java[NodeFilter"},"detail":"com.demo","kind":11,"name":"NodeFilter","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":27,"line":2},"start":{"character":17,"line":2}},"tags":[],"uri":"file:///com/demo/NodeFilter.java"}],"subtypes":[{"data":{"element":"=compat/src\\/main\\/java=/optional=/true=/=/maven.pomderived=/true=/<com.demo{Element.java[Element~find["},"detail":"com.demo","kind":5,"name":"new NodeFilter() {...}","range":{"end":{"character":9,"line":9},"start":{"character":28,"line":4}},"selectionRange":{"end":{"character":42,"line":4},"start":{"character":32,"line":4}},"tags":[],"uri":"file:///com/demo/Element.java"},{"data":{"element":"=compat/src\\/main\\/java=/optional=/true=/=/maven.pomderived=/true=/<com.demo{Named.java[Named"},"detail":"com.demo","kind":5,"name":"Named","range":{"end":{"character":1,"line":7},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}},"tags":[],"uri":"file:///com/demo/Named.java"}],"supertypes":[]}

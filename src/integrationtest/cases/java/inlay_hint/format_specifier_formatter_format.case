@@ -8,4 +8,4 @@ public class Foo {
 	}
 }
 //= expected
-6:14  format:␣
+[{"label":"format:","paddingRight":true,"position":{"character":13,"line":5}}]

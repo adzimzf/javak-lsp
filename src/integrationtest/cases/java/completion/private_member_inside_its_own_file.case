@@ -12,6 +12,4 @@ class Circle {
     }
 }
 //= expected
-cache · double  field
-  inserts cache over "ca"
-  detail Circle.cache : double
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6]},"editRange":{"insert":{"end":{"character":22,"line":9},"start":{"character":20,"line":9}},"replace":{"end":{"character":22,"line":9},"start":{"character":20,"line":9}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["16761","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16761"},"detail":"Circle.cache : double","filterText":"cache","insertText":"cache","kind":5,"label":"cache","labelDetails":{"description":"double"},"sortText":"999998554","textEditText":"cache"}]}

@@ -10,4 +10,4 @@ class E {
     }
 }
 //= expected
-> show([String text], int copies) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"show(String text, int copies) : void","parameters":[{"label":"String text"},{"label":"int copies"}]}]}

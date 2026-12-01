@@ -9,4 +9,4 @@ class Printer {
     }
 }
 //= expected
-/com/demo/Printer.java:5:20-27 read  System.out.println(text);
+[{"kind":2,"range":{"end":{"character":26,"line":4},"start":{"character":19,"line":4}}}]

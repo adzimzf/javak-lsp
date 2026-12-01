@@ -9,16 +9,4 @@ class Mime {
     }
 }
 //= expected
-> append([double d]) : StringBuilder
-  append(float f) : StringBuilder
-  append(long lng) : StringBuilder
-  append(int i) : StringBuilder
-  append(char c) : StringBuilder
-  append(boolean b) : StringBuilder
-  append(char[] str) : StringBuilder
-  append(CharSequence s) : StringBuilder
-  append(StringBuffer sb) : StringBuilder
-  append(String str) : StringBuilder
-  append(Object obj) : StringBuilder
-  append(char[] str, int offset, int len) : StringBuilder
-  append(CharSequence s, int start, int end) : StringBuilder
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"append(double d) : StringBuilder","parameters":[{"label":"double d"}]},{"label":"append(float f) : StringBuilder","parameters":[{"label":"float f"}]},{"label":"append(long lng) : StringBuilder","parameters":[{"label":"long lng"}]},{"label":"append(int i) : StringBuilder","parameters":[{"label":"int i"}]},{"label":"append(char c) : StringBuilder","parameters":[{"label":"char c"}]},{"label":"append(boolean b) : StringBuilder","parameters":[{"label":"boolean b"}]},{"label":"append(char[] str) : StringBuilder","parameters":[{"label":"char[] str"}]},{"label":"append(CharSequence s) : StringBuilder","parameters":[{"label":"CharSequence s"}]},{"label":"append(StringBuffer sb) : StringBuilder","parameters":[{"label":"StringBuffer sb"}]},{"label":"append(String str) : StringBuilder","parameters":[{"label":"String str"}]},{"label":"append(Object obj) : StringBuilder","parameters":[{"label":"Object obj"}]},{"label":"append(char[] str, int offset, int len) : StringBuilder","parameters":[{"label":"char[] str"},{"label":"int offset"},{"label":"int len"}]},{"label":"append(CharSequence s, int start, int end) : StringBuilder","parameters":[{"label":"CharSequence s"},{"label":"int start"},{"label":"int end"}]}]}

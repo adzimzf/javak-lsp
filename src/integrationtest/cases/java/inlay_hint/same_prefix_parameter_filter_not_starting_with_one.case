@@ -8,9 +8,4 @@ $0public class Foo {
 	}
 }
 //= expected
-5:20  s0:␣
-5:29  s1:␣
-5:39  s2:␣
-6:19  s2:␣
-6:28  s3:␣
-6:38  s4:␣
+[{"label":"s0:","paddingRight":true,"position":{"character":19,"line":4}},{"label":"s1:","paddingRight":true,"position":{"character":28,"line":4}},{"label":"s2:","paddingRight":true,"position":{"character":38,"line":4}},{"label":"s2:","paddingRight":true,"position":{"character":18,"line":5}},{"label":"s3:","paddingRight":true,"position":{"character":27,"line":5}},{"label":"s4:","paddingRight":true,"position":{"character":37,"line":5}}]

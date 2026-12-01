@@ -4,5 +4,4 @@ class Ma$0in {
   String broken() { return "unterminated; }
 }
 //= expected
-/src/main/java/com/demo/Main.java:3:28-4:1  error [1610612995] String literal is not properly closed by a double-quote
-/src/main/java/com/demo/Main.java:4:1-2  error [1610612976] Syntax error, insert "}" to complete ClassBody
+[{"code":"1610612995","message":"String literal is not properly closed by a double-quote","range":{"end":{"character":44,"line":2},"start":{"character":27,"line":2}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \"}\" to complete ClassBody","range":{"end":{"character":45,"line":2},"start":{"character":44,"line":2}},"severity":1,"source":"Java"}]

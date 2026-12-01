@@ -6,7 +6,4 @@ package test1;
   */
 public class H$0over {}
 //= expected
-Hover
-Some javadoc and then ...
-* **@jls**
-* 9.6.4.1 @Target
+{"contents":[{"language":"java","value":"test1.Hover"},"Some javadoc and then ...\n\n* **@jls**\n  * 9.6.4.1 @Target","Source: *[compat](file:///test1/Hover.java#6)*"]}

@@ -17,5 +17,4 @@ record Point(int x, int y) {
     }
 }
 //= expected
-/com/demo/Point.java:11:16-17 read  return x + y + x();
-/com/demo/Point.java:15:16-17 read  return x * 2;
+[{"kind":2,"range":{"end":{"character":16,"line":10},"start":{"character":15,"line":10}}},{"kind":2,"range":{"end":{"character":16,"line":14},"start":{"character":15,"line":14}}}]

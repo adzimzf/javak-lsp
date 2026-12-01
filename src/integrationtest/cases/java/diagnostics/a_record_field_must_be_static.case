@@ -5,4 +5,4 @@ record Main(int x) {
     int y;
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:9-10  error [16778949] Instance fields may not be declared in a record class
+[{"code":"16778949","message":"Instance fields may not be declared in a record class","range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}},"severity":1,"source":"Java"}]

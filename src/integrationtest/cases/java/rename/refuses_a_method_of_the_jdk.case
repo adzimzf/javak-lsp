@@ -8,4 +8,4 @@ class E {
     }
 }
 //= expected
-(nothing)
+null

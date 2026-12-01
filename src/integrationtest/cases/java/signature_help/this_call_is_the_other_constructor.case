@@ -10,5 +10,4 @@ class E {
     }
 }
 //= expected
-  E(int a)
-> E([int a], int b)
+{"activeParameter":0,"activeSignature":1,"signatures":[{"label":"E(int a)","parameters":[{"label":"int a"}]},{"label":"E(int a, int b)","parameters":[{"label":"int a"},{"label":"int b"}]}]}

@@ -11,4 +11,4 @@ class Ma$0in {
   String escaped = "a \"quoted\" \\ backslash";
 }
 //= expected
-(nothing)
+[]

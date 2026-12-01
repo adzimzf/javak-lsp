@@ -15,4 +15,4 @@ class E {
     }
 }
 //= expected
-> setBar() : E
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"setBar() : E","parameters":[]}]}

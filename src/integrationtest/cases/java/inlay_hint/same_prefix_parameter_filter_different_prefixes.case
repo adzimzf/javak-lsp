@@ -6,6 +6,4 @@ $0public class Foo {
 	}
 }
 //= expected
-4:21  s1:␣
-4:30  t1:␣
-4:40  u1:␣
+[{"label":"s1:","paddingRight":true,"position":{"character":20,"line":3}},{"label":"t1:","paddingRight":true,"position":{"character":29,"line":3}},{"label":"u1:","paddingRight":true,"position":{"character":39,"line":3}}]

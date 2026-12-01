@@ -9,6 +9,4 @@ public class Foo {
 
 }
 //= expected
-test(String name, int i) · void  method
-  inserts test(${1:name}, ${2:i}); over "tes"
-  detail Foo.test(String name, int i) : void
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":5,"line":5},"start":{"character":2,"line":5}},"replace":{"end":{"character":5,"line":5},"start":{"character":2,"line":5}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12874","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12874"},"detail":"Foo.test(String name, int i) : void","filterText":"test(String name, int i) : void","insertText":"test","kind":2,"label":"test","labelDetails":{"description":"void","detail":"(String name, int i)"},"sortText":"999999163","textEditText":"test(${1:name}, ${2:i});"},{"command":{"arguments":["12874","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"12874"},"detail":"com.sun.org.apache.xalan.internal.xsltc.compiler.util.TestGenerator","filterText":"TestGenerator","insertText":"TestGenerator","kind":7,"label":"TestGenerator","labelDetails":{"description":"com.sun.org.apache.xalan.internal.xsltc.compiler.util"},"sortText":"999999372","textEditText":"TestGenerator"}]}

@@ -15,10 +15,4 @@ class Notes$0 {
     List<String> lines;
 }
 //= expected
-2..3 comment
-2..3 comment
-6..6 imports
-8..8 comment
-9..15
-10..10 comment
-12..13 comment
+[{"endLine":7,"kind":"comment","startLine":7},{"endLine":9,"kind":"comment","startLine":9},{"endLine":2,"kind":"comment","startLine":1},{"endLine":2,"kind":"comment","startLine":1},{"endLine":12,"kind":"comment","startLine":11},{"endLine":5,"kind":"imports","startLine":5},{"endLine":14,"startLine":8}]

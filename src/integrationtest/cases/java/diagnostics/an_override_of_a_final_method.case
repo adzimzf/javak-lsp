@@ -11,4 +11,4 @@ class Main extends Base {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:10-15  error [67109265] Cannot override the final method from Base
+[{"code":"67109265","message":"Cannot override the final method from Base","range":{"end":{"character":14,"line":8},"start":{"character":9,"line":8}},"severity":1,"source":"Java"}]

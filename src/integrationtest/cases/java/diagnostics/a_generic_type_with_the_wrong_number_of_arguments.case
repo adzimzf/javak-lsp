@@ -7,4 +7,4 @@ class Main {
     Map<String> map;
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:5-8  error [16777741] Incorrect number of arguments for type Map<K,V>; it cannot be parameterized with arguments <String>
+[{"code":"16777741","message":"Incorrect number of arguments for type Map<K,V>; it cannot be parameterized with arguments <String>","range":{"end":{"character":7,"line":5},"start":{"character":4,"line":5}},"severity":1,"source":"Java"}]

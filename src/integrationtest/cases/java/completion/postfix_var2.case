@@ -6,9 +6,4 @@ public class Test {
 		Collections.emptyList().var$0	}
 }
 //= expected
-var · Creates a new variable  snippet
-  inserts List<Object> ${1:emptyList} = Collections.emptyList();${0} over "Collections.emptyList().var"
-  detail Creates a new variable
-  doc List<Object> emptyList = Collections.emptyList();
-  adds import java.util.List;
-  adds import java.util.List;
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6]}},"items":[{"command":{"arguments":["16736","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16736"},"filterText":"Collections.emptyList().var","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"var","labelDetails":{"description":"Creates a new variable"},"sortText":"999999999","textEdit":{"newText":"List<Object> ${1:emptyList} = Collections.emptyList();${0}","range":{"end":{"character":29,"line":4},"start":{"character":2,"line":4}}}}]}

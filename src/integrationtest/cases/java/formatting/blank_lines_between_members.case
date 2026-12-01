@@ -25,37 +25,4 @@ public class Members {
 }
 class Other {}
 //= expected
-/*
- * Header
- */
-package com.demo;
-
-import java.util.List;
-
-import java.util.Map;
-
-public class Members {
-
-	int a;
-	int b;
-
-	void m() {
-	}
-
-	int c;
-	static {
-	}
-	{
-	}
-
-	class Nested {
-	}
-
-	void n() {
-
-		int x = 1;
-	}
-}
-
-class Other {
-}
+[{"newText":"\n\n","range":{"end":{"character":0,"line":4},"start":{"character":17,"line":3}}},{"newText":"\n\n","range":{"end":{"character":0,"line":7},"start":{"character":22,"line":4}}},{"newText":"\n\n","range":{"end":{"character":0,"line":8},"start":{"character":21,"line":7}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":11},"start":{"character":22,"line":8}}},{"newText":"\n\t","range":{"end":{"character":4,"line":12},"start":{"character":10,"line":11}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":13},"start":{"character":10,"line":12}}},{"newText":"\n\t","range":{"end":{"character":14,"line":13},"start":{"character":14,"line":13}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":14},"start":{"character":15,"line":13}}},{"newText":"\n\t","range":{"end":{"character":4,"line":15},"start":{"character":10,"line":14}}},{"newText":"\n\t","range":{"end":{"character":12,"line":15},"start":{"character":12,"line":15}}},{"newText":"\n\t","range":{"end":{"character":4,"line":16},"start":{"character":13,"line":15}}},{"newText":"\n\t","range":{"end":{"character":5,"line":16},"start":{"character":5,"line":16}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":17},"start":{"character":6,"line":16}}},{"newText":"\n\t","range":{"end":{"character":18,"line":17},"start":{"character":18,"line":17}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":18},"start":{"character":19,"line":17}}},{"newText":"\n\n\t\t","range":{"end":{"character":8,"line":21},"start":{"character":14,"line":18}}},{"newText":"\n\t","range":{"end":{"character":4,"line":22},"start":{"character":18,"line":21}}},{"newText":"\n\n","range":{"end":{"character":0,"line":24},"start":{"character":1,"line":23}}},{"newText":"\n","range":{"end":{"character":13,"line":24},"start":{"character":13,"line":24}}}]

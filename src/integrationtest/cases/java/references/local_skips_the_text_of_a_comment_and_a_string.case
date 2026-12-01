@@ -9,5 +9,4 @@ class Quoted {
     }
 }
 //= expected
-/com/demo/Quoted.java:5:16-21  String label = "label";
-/com/demo/Quoted.java:7:16-21  return label;
+[{"range":{"end":{"character":20,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Quoted.java"},{"range":{"end":{"character":20,"line":6},"start":{"character":15,"line":6}},"uri":"file:///com/demo/Quoted.java"}]

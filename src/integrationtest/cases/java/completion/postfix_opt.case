@@ -5,7 +5,4 @@ public class Test {
 		identifier.opt$0	}
 }
 //= expected
-opt · Creates an Optional.ofNullable(..) call  snippet
-  inserts Optional.ofNullable(identifier) over "identifier.opt"
-  detail Creates an Optional.ofNullable(..) call
-  doc Optional.ofNullable(identifier)
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["15596","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"15596"},"filterText":"identifier.opt","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"opt","labelDetails":{"description":"Creates an Optional.ofNullable(..) call"},"sortText":"999999999","textEdit":{"newText":"Optional.ofNullable(identifier)","range":{"end":{"character":16,"line":3},"start":{"character":2,"line":3}}}}]}

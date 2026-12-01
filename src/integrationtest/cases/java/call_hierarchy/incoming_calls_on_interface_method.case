@@ -11,4 +11,4 @@ public interface CallHierarchyGH2771 {
     }
 }
 //= expected
-item method name() : Opt<String> org.sample.CallHierarchyGH2771  /src/org/sample/CallHierarchyGH2771.java:4:17-21  Opt<String> name();
+{"incomingCalls":[],"items":[{"detail":"src.org.sample.CallHierarchyGH2771","kind":6,"name":"name() : Opt<String>","range":{"end":{"character":23,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":20,"line":3},"start":{"character":16,"line":3}},"uri":"file:///src/org/sample/CallHierarchyGH2771.java"}],"outgoingCalls":[]}

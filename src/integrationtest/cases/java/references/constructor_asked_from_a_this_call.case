@@ -36,7 +36,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/CharacterReader.java:5:9-21  this(input);
-/com/demo/CharacterReader.java:8:12-27  public CharacterReader(Reader input) {
-/com/demo/CharacterReader.java:12:9-39  this(new StringReader(input));
-/com/demo/Main.java:5:31-54  CharacterReader one = new CharacterReader(in);
+[{"range":{"end":{"character":20,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/CharacterReader.java"},{"range":{"end":{"character":26,"line":7},"start":{"character":11,"line":7}},"uri":"file:///com/demo/CharacterReader.java"},{"range":{"end":{"character":38,"line":11},"start":{"character":8,"line":11}},"uri":"file:///com/demo/CharacterReader.java"},{"range":{"end":{"character":53,"line":4},"start":{"character":30,"line":4}},"uri":"file:///com/demo/Main.java"}]

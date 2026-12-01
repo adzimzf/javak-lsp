@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-/com/demo/Person.java:8:21-27  private boolean active;
+[{"range":{"end":{"character":26,"line":7},"start":{"character":20,"line":7}},"uri":"file:///com/demo/Person.java"}]

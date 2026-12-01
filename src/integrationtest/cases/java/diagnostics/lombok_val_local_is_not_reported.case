@@ -26,4 +26,4 @@ package lombok;
 public @interface val {
 }
 //= expected
-(nothing)
+null

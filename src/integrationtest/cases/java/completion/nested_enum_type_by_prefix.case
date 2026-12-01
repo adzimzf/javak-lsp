@@ -9,6 +9,4 @@ public class Test {
     }
 }
 //= expected
-Zenum · com.demo.Test  enum
-  inserts Zenum over "Zenu"
-  detail com.demo.Test.Zenum
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":12,"line":6},"start":{"character":8,"line":6}},"replace":{"end":{"character":12,"line":6},"start":{"character":8,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["13948","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"13948"},"detail":"com.demo.Test.Zenum","filterText":"Zenum","insertText":"Zenum","kind":13,"label":"Zenum","labelDetails":{"description":"com.demo.Test"},"sortText":"999999164","textEditText":"Zenum"}]}

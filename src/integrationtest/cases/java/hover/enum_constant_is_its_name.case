@@ -12,4 +12,4 @@ class Main {
     private Unit unit = Unit.MET$0RE;
 }
 //= expected
-METRE
+{"contents":[{"language":"java","value":"METRE"},"Source: *[compat](file:///com/demo/Unit.java#4)*"]}

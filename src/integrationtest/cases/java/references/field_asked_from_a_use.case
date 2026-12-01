@@ -17,7 +17,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Circle.java:4:12-18  double radius;
-/com/demo/Circle.java:7:23-29  return 3.14 * radius * radius;
-/com/demo/Circle.java:7:32-38  return 3.14 * radius * radius;
-/com/demo/Main.java:5:23-29  return circle.radius;
+[{"range":{"end":{"character":17,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":28,"line":6},"start":{"character":22,"line":6}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":37,"line":6},"start":{"character":31,"line":6}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}},"uri":"file:///com/demo/Main.java"}]

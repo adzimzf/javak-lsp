@@ -11,5 +11,4 @@ class E {
     }
 }
 //= expected
-/com/demo/E.java:4  int renamed() {
-/com/demo/E.java:9  return this.renamed();
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed() {\n        return 1;\n    }\n\n    int foo() {\n        return this.renamed","range":{"end":{"character":23,"line":8},"start":{"character":8,"line":3}}}],"textDocument":{"uri":"file:///com/demo/E.java","version":null}}]}

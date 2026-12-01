@@ -9,4 +9,4 @@ class Config {
     }
 }
 //= expected
-String NAME = "demo"
+{"contents":[{"language":"java","value":"String NAME = \"demo\""},"Source: *[compat](file:///com/demo/Config.java#4)*"]}

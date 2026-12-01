@@ -11,6 +11,4 @@ class Outer {
     }
 }
 //= expected
-radius · double  field
-  inserts radius over "rad"
-  detail Outer.radius : double
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":22,"line":7},"start":{"character":19,"line":7}},"replace":{"end":{"character":22,"line":7},"start":{"character":19,"line":7}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2703","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2703"},"detail":"Outer.radius : double","filterText":"radius","insertText":"radius","kind":5,"label":"radius","labelDetails":{"description":"double"},"sortText":"999998682","textEditText":"radius"},{"command":{"arguments":["2703","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"2703"},"detail":"java.awt.RadialGradientPaint","filterText":"RadialGradientPaint","insertText":"RadialGradientPaint","kind":7,"label":"RadialGradientPaint","labelDetails":{"description":"java.awt"},"sortText":"999999340","textEditText":"RadialGradientPaint"},{"command":{"arguments":["2703","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"2703"},"detail":"javax.swing.plaf.basic.BasicBorders.RadioButtonBorder","filterText":"RadioButtonBorder","insertText":"RadioButtonBorder","kind":7,"label":"RadioButtonBorder","labelDetails":{"description":"javax.swing.plaf.basic.BasicBorders"},"sortText":"999999372","textEditText":"RadioButtonBorder"}]}

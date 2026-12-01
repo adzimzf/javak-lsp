@@ -6,4 +6,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:18-26  warning [603979894] The method helper() from the type Main is never used locally
+[{"code":"603979894","message":"The method helper() from the type Main is never used locally","range":{"end":{"character":25,"line":3},"start":{"character":17,"line":3}},"severity":2,"source":"Java"}]

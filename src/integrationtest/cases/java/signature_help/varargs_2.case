@@ -10,4 +10,4 @@ public class E {
 	}
 }
 //= expected
-> demo(String s, [String... s2]) : void
+{"activeParameter":1,"activeSignature":0,"signatures":[{"label":"demo(String s, String... s2) : void","parameters":[{"label":"String s"},{"label":"String... s2"}]}]}

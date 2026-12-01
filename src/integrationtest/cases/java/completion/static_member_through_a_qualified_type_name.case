@@ -15,7 +15,4 @@ public class Main {
     }
 }
 //= expected
-DAYS · int  constant
-  inserts DAYS over "DA"
-  detail Units.DAYS : int
-  doc Value: 1
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6,9]},"editRange":{"insert":{"end":{"character":32,"line":4},"start":{"character":30,"line":4}},"replace":{"end":{"character":32,"line":4},"start":{"character":30,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["21175","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"21175"},"detail":"Units.DAYS : int","filterText":"DAYS","insertText":"DAYS","kind":21,"label":"DAYS","labelDetails":{"description":"int"},"sortText":"999998698","textEditText":"DAYS"}]}

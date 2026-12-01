@@ -11,4 +11,4 @@ class E {
     }
 }
 //= expected
-/com/demo/E.java:7:17-18  int foo(int i) {
+{"end":{"character":17,"line":6},"start":{"character":16,"line":6}}

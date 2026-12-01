@@ -42,4 +42,4 @@ public @interface Singular {
     String value() default "";
 }
 //= expected
-Order build()
+{"contents":[{"language":"java","value":"Order com.demo.Order.OrderBuilder.build()"},"Source: *[compat](file:///com/demo/Order.java#7)*"]}

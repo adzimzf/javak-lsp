@@ -4,8 +4,4 @@ public class E {
     }
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change signature for 'hello'  (refactor.change.signature)
-Generate toString()  (source.generate.toString)
-Inline Method  (refactor.inline)
-Make Static  (refactor.inline)
+[{"command":{"arguments":["changeSignature",{"context":{"diagnostics":[]},"range":{"end":{"character":22,"line":1},"start":{"character":17,"line":1}},"textDocument":{"uri":"file:///E.java"}}],"command":"java.action.applyRefactoringCommand","title":"Change signature for 'hello'"},"diagnostics":[],"kind":"refactor.change.signature","title":"Change signature for 'hello'"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":" static","range":{"end":{"character":11,"line":1},"start":{"character":11,"line":1}}}],"textDocument":{"uri":"file:///E.java","version":null}}]},"kind":"refactor.inline","title":"Make Static"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"","range":{"end":{"character":5,"line":2},"start":{"character":16,"line":0}}}],"textDocument":{"uri":"file:///E.java","version":null}}]},"kind":"refactor.inline","title":"Inline Method"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n     * \n     */\n    ","range":{"end":{"character":4,"line":1},"start":{"character":4,"line":1}}}],"textDocument":{"uri":"file:///E.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///E.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"E []\";\n\t}","range":{"end":{"character":5,"line":2},"start":{"character":5,"line":2}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

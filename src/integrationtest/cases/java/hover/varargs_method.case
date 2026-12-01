@@ -10,4 +10,4 @@ class Journal {
     }
 }
 //= expected
-void write(String... parts)
+{"contents":[{"language":"java","value":"void com.demo.Journal.write(String... parts)"},"Source: *[compat](file:///com/demo/Journal.java#4)*"]}

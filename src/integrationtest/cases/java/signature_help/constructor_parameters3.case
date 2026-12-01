@@ -7,6 +7,4 @@ public class E {
    }
 }
 //= expected
-  StringCharacterIterator(String text)
-  StringCharacterIterator(String text, int pos)
-> StringCharacterIterator(String text, int begin, [int end], int pos)
+{"activeParameter":2,"activeSignature":2,"signatures":[{"label":"StringCharacterIterator(String text)","parameters":[{"label":"String text"}]},{"label":"StringCharacterIterator(String text, int pos)","parameters":[{"label":"String text"},{"label":"int pos"}]},{"label":"StringCharacterIterator(String text, int begin, int end, int pos)","parameters":[{"label":"String text"},{"label":"int begin"},{"label":"int end"},{"label":"int pos"}]}]}

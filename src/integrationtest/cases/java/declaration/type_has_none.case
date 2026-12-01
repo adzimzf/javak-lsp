@@ -10,4 +10,4 @@ class Main {
     Gree$0ter greeter;
 }
 //= expected
-(nothing)
+null

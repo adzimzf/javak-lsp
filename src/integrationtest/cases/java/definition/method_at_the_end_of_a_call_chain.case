@@ -27,4 +27,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Builder.java:8:13-18  Product build() {
+[{"range":{"end":{"character":17,"line":7},"start":{"character":12,"line":7}},"uri":"file:///com/demo/Builder.java"}]

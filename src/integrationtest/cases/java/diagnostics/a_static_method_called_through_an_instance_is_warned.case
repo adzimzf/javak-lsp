@@ -10,4 +10,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:8:9-20  warning [603979893] The static method run() from the type Main should be accessed in a static way
+[{"code":"603979893","message":"The static method run() from the type Main should be accessed in a static way","range":{"end":{"character":19,"line":7},"start":{"character":8,"line":7}},"severity":2,"source":"Java"}]

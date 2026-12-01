@@ -6,4 +6,4 @@ class Ma$0in {
   }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:13-14  error [1610612976] Syntax error, insert ";" to complete BlockStatements
+[{"code":"1610612976","message":"Syntax error, insert \";\" to complete BlockStatements","range":{"end":{"character":13,"line":3},"start":{"character":12,"line":3}},"severity":1,"source":"Java"}]

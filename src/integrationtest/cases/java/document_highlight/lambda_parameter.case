@@ -9,7 +9,4 @@ interface Op {
     int apply(int value);
 }
 //= expected (pending)
-/com/demo/Lambdas.java:4:16-21 read  Op twice = value -> value + value;
-/com/demo/Lambdas.java:4:25-30 read  Op twice = value -> value + value;
-/com/demo/Lambdas.java:4:33-38 read  Op twice = value -> value + value;
-/com/demo/Lambdas.java:8:19-24 write  int apply(int value);
+[{"kind":2,"range":{"end":{"character":20,"line":3},"start":{"character":15,"line":3}}},{"kind":2,"range":{"end":{"character":29,"line":3},"start":{"character":24,"line":3}}},{"kind":2,"range":{"end":{"character":37,"line":3},"start":{"character":32,"line":3}}},{"kind":3,"range":{"end":{"character":23,"line":7},"start":{"character":18,"line":7}}}]

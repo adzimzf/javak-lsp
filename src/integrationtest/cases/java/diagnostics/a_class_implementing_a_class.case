@@ -7,4 +7,4 @@ class Shape {
 class Main implements Shape {
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:23-28  error [16777531] The type Shape cannot be a superinterface of Main; a superinterface must be an interface
+[{"code":"16777531","message":"The type Shape cannot be a superinterface of Main; a superinterface must be an interface","range":{"end":{"character":27,"line":5},"start":{"character":22,"line":5}},"severity":1,"source":"Java"}]

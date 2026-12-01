@@ -24,5 +24,4 @@ class Main {
     Measure byPerimeter = Circle::perimeter;
 }
 //= expected
-/com/demo/Circle.java:4:12-16  double area() {
-/com/demo/Main.java:4:30-34  Measure byArea = Circle::area;
+[{"range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Circle.java"},{"range":{"end":{"character":33,"line":3},"start":{"character":29,"line":3}},"uri":"file:///com/demo/Main.java"}]

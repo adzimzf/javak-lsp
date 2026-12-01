@@ -7,5 +7,4 @@ class Main extends Other {
 class Other extends Main {
 }
 //= expected
-/src/main/java/com/demo/Main.java:3:7-11  error [16777543] The hierarchy of the type Main is inconsistent
-/src/main/java/com/demo/Main.java:6:21-25  error [16777533] Cycle detected: a cycle exists in the type hierarchy between Other and Main
+[{"code":"16777543","message":"The hierarchy of the type Main is inconsistent","range":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}},"severity":1,"source":"Java"},{"code":"16777533","message":"Cycle detected: a cycle exists in the type hierarchy between Other and Main","range":{"end":{"character":24,"line":5},"start":{"character":20,"line":5}},"severity":1,"source":"Java"}]

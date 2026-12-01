@@ -27,4 +27,4 @@ class Main {
     }
 }
 //= expected (pending)
-/com/demo/Shapes.kt:4:9-13  fun area(): Double {
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Shapes.kt"}]

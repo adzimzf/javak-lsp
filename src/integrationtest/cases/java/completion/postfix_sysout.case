@@ -5,7 +5,4 @@ public class Test {
 		a.sysout$0	}
 }
 //= expected
-sysout · Sends the affected object to a System.out.println(..) call  snippet
-  inserts System.out.println(a);${0} over "a.sysout"
-  detail Sends the affected object to a System.out.println(..) call
-  doc System.out.println(a);
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["16718","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16718"},"filterText":"a.sysout","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"sysout","labelDetails":{"description":"Sends the affected object to a System.out.println(..) call"},"sortText":"999999999","textEdit":{"newText":"System.out.println(a);${0}","range":{"end":{"character":10,"line":3},"start":{"character":2,"line":3}}}},{"command":{"arguments":["16718","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"16718"},"filterText":"a.sysoutv","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"sysoutv","labelDetails":{"description":"Sends the affected object to a System.out.println(..) call"},"sortText":"999999999","textEdit":{"newText":"System.out.println(\"a = \" + a);${0}","range":{"end":{"character":10,"line":3},"start":{"character":2,"line":3}}}}]}

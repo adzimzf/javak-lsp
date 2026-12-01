@@ -30,5 +30,4 @@ class G extends F {
     }
 }
 //= expected
-> foo() : String
-  foo(String a) : String
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"foo() : String","parameters":[]},{"label":"foo(String a) : String","parameters":[{"label":"String a"}]}]}

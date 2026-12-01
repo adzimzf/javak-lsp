@@ -13,5 +13,4 @@ package com.demo
 
 class Square
 //= expected
-Circle  class in com.demo  /com/demo/Circle.kt:3
-CircleTest  class in com.demo  /com/demo/CircleTest.kt:3
+[{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"},"name":"Circle","owner":{"kind":"module","name":"compat","tests":false}},{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":16,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/CircleTest.kt"},"name":"CircleTest","owner":{"kind":"module","name":"compat","tests":false}},{"containerName":"com.demo.CircleTest","kind":7,"location":{"range":{"end":{"character":14,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/CircleTest.kt"},"name":"circle","owner":{"kind":"module","name":"compat","tests":false}}]

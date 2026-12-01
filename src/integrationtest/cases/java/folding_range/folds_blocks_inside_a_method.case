@@ -30,14 +30,4 @@ class Flow$0 {
     }
 }
 //= expected
-3..30
-4..29
-6..7
-8..9
-10..12
-13..15
-16..18
-19..28
-20..20
-21..24
-25..26
+[{"endLine":29,"startLine":2},{"endLine":28,"startLine":3},{"endLine":27,"startLine":18},{"endLine":19,"startLine":19},{"endLine":23,"startLine":20},{"endLine":6,"startLine":5},{"endLine":8,"startLine":7},{"endLine":25,"startLine":24},{"endLine":11,"startLine":9},{"endLine":14,"startLine":12},{"endLine":17,"startLine":15}]

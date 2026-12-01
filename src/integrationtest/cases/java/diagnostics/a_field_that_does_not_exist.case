@@ -11,4 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:20-26  error [33554502] length cannot be resolved or is not a field
+[{"code":"33554502","message":"length cannot be resolved or is not a field","range":{"end":{"character":25,"line":8},"start":{"character":19,"line":8}},"severity":1,"source":"Java"}]

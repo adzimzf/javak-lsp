@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected
-double area()
+{"contents":[{"language":"java","value":"double com.demo.Shape.area()"},"Source: *[compat](file:///com/demo/Shape.java#4)*"]}

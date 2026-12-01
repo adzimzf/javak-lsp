@@ -8,11 +8,4 @@ public class Foo {
     }
 }
 //= expected
-Foo.IFoo() · Anonymous Inner Type  constructor
-  inserts IFoo() {\n\t${0}\n}; over ""
-Foo()  constructor
-  inserts Foo() over ""
-  detail Foo.Foo()
-Foo  class
-  inserts Foo over ""
-  detail Foo
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[9,26,27]},"editRange":{"insert":{"end":{"character":23,"line":2},"start":{"character":23,"line":2}},"replace":{"end":{"character":23,"line":2},"start":{"character":23,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["576","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"576"},"filterText":"IFoo() {\n\t${0}\n};()","insertText":"Foo.IFoo","kind":4,"label":"Foo.IFoo","labelDetails":{"description":"Anonymous Inner Type","detail":"()"},"sortText":"999998684","textEditText":"IFoo() {\n\t${0}\n};"},{"command":{"arguments":["576","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"576"},"detail":"Foo.Foo()","filterText":"Foo()()","insertText":"Foo","kind":4,"label":"Foo","labelDetails":{"detail":"()"},"sortText":"999999115","textEditText":"Foo()"},{"command":{"arguments":["576","2"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"2","rid":"576"},"detail":"Foo","filterText":"Foo","insertText":"Foo","kind":7,"label":"Foo","labelDetails":{},"sortText":"999999164","textEditText":"Foo"}]}

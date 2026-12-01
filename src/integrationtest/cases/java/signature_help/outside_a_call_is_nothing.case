@@ -9,4 +9,4 @@ class E {
     }
 }
 //= expected
-(nothing)
+{"signatures":[]}

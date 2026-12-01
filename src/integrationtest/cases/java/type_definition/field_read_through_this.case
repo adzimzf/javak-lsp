@@ -17,4 +17,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Circle.java:3:7-13  class Circle {
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.java"}]

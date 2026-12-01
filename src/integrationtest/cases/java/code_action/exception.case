@@ -790,7 +790,4 @@ public clas Test{
 	private x x;
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change modifiers to final where possible  (source.generate.finalModifiers)
-Generate toString()  (quickassist)
-Generate toString()  (source.generate.toString)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n * Test\n */\n","range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}}}],"textDocument":{"uri":"file:///nopackage/Test.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///nopackage/Test.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"Test []\";\n\t}","range":{"end":{"character":5,"line":3},"start":{"character":5,"line":3}}}]}},"kind":"quickassist","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{"file:///nopackage/Test.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"Test []\";\n\t}","range":{"end":{"character":5,"line":3},"start":{"character":5,"line":3}}}]}},"kind":"source.generate.toString","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"final ","range":{"end":{"character":28,"line":1},"start":{"character":28,"line":1}}}],"textDocument":{"uri":"file:///nopackage/Test.java","version":null}}]},"kind":"source.generate.finalModifiers","title":"Change modifiers to final where possible"}]

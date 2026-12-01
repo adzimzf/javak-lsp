@@ -13,4 +13,4 @@ public class E {
 	}
 }
 //= expected
-> copy([Object[] src], Object[] dest, int count) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"copy(Object[] src, Object[] dest, int count) : void","parameters":[{"label":"Object[] src"},{"label":"Object[] dest"},{"label":"int count"}]}]}

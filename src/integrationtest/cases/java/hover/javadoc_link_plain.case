@@ -8,7 +8,4 @@ package test1;
 public class Te$0st {
 }
 //= expected
-Test
-#### Special cases
-A simple mention of Special Cases.
-A link to [String]
+{"contents":[{"language":"java","value":"test1.Test"},"#### Special cases\n\nA simple mention of Special Cases.\n\nA link to [String](<library>/java.base/java/lang/String.java)","Source: *[compat](file:///test1/Test.java#7)*"]}

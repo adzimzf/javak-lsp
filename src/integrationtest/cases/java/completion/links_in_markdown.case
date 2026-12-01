@@ -13,7 +13,4 @@ public class Test {
     }
 }
 //= expected
-zzzzzzz() · Baz  method
-  inserts zzzzzzz() over "zz"
-  detail Test.zzzzzzz() : Baz
-  doc * **See Also:**
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6]},"editRange":{"insert":{"end":{"character":13,"line":3},"start":{"character":11,"line":3}},"replace":{"end":{"character":13,"line":3},"start":{"character":11,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12815","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12815"},"detail":"Test.zzzzzzz() : Baz","filterText":"zzzzzzz() : Baz","insertText":"zzzzzzz","kind":2,"label":"zzzzzzz","labelDetails":{"description":"Baz","detail":"()"},"sortText":"999999035","textEditText":"zzzzzzz()"}]}

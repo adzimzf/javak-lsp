@@ -11,5 +11,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:17-21  warning [570425421] The value of the field Box.size is not used
-/src/main/java/com/demo/Main.java:9:20-24  error [33554503] The field Box.size is not visible
+[{"code":"570425421","message":"The value of the field Box.size is not used","range":{"end":{"character":20,"line":3},"start":{"character":16,"line":3}},"severity":2,"source":"Java"},{"code":"33554503","message":"The field Box.size is not visible","range":{"end":{"character":23,"line":8},"start":{"character":19,"line":8}},"severity":1,"source":"Java"}]

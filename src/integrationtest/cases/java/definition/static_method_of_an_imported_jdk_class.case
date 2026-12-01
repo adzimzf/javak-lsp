@@ -17,4 +17,4 @@ class Main {
     }
 }
 //= expected
-<library>/java.base/java/lang/reflect/Array.java
+[{"range":{"end":{"character":36,"line":73},"start":{"character":25,"line":73}},"uri":"<library>/java.base/java/lang/reflect/Array.java"}]

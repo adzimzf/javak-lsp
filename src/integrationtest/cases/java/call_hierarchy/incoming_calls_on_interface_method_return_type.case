@@ -11,6 +11,4 @@ public interface CallHierarchyGH2771 {
     }
 }
 //= expected
-item class Opt<T> org.sample.CallHierarchyGH2771  /src/org/sample/CallHierarchyGH2771.java:6:25-28  public static class Opt<T> {
-incoming method of(T) <T> : Opt<T> org.sample.CallHierarchyGH2771$Opt  /src/org/sample/CallHierarchyGH2771.java:8:20-29  return new Opt();
-    called at 8:20-29
+{"incomingCalls":[{"from":{"detail":"src.org.sample.CallHierarchyGH2771$Opt","kind":6,"name":"of(T) <T> : Opt<T>","range":{"end":{"character":9,"line":8},"start":{"character":8,"line":6}},"selectionRange":{"end":{"character":28,"line":7},"start":{"character":19,"line":7}},"uri":"file:///src/org/sample/CallHierarchyGH2771.java"},"fromRanges":[{"end":{"character":28,"line":7},"start":{"character":19,"line":7}}]}],"items":[{"detail":"src.org.sample.CallHierarchyGH2771","kind":5,"name":"Opt<T>","range":{"end":{"character":5,"line":9},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":27,"line":5},"start":{"character":24,"line":5}},"uri":"file:///src/org/sample/CallHierarchyGH2771.java"}],"outgoingCalls":null}

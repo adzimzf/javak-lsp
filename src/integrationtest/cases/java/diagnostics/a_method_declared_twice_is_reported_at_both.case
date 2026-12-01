@@ -16,11 +16,4 @@ public class Outer {
     }
 }
 //= expected
-/src/main/java/p/Outer.java:4:5-12  error [67109219] Duplicate method Outer() in type Outer
-/src/main/java/p/Outer.java:5:5-12  error [67109219] Duplicate method Outer() in type Outer
-/src/main/java/p/Outer.java:7:14-34  error [67109219] Duplicate method m(String, int[]) in type Outer.Inner
-/src/main/java/p/Outer.java:8:14-34  error [67109219] Duplicate method m(String, int[]) in type Outer.Inner
-/src/main/java/p/Outer.java:9:14-28  error [67109219] Duplicate method v(String...) in type Outer.Inner
-/src/main/java/p/Outer.java:10:14-27  error [67109219] Duplicate method v(String[]) in type Outer.Inner
-/src/main/java/p/Outer.java:11:14-31  error [67109219] Duplicate method g(List<String>) in type Outer.Inner
-/src/main/java/p/Outer.java:12:14-31  error [67109219] Duplicate method g(List<String>) in type Outer.Inner
+[{"code":"67109219","message":"Duplicate method Outer() in type Outer","range":{"end":{"character":11,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method Outer() in type Outer","range":{"end":{"character":11,"line":4},"start":{"character":4,"line":4}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method m(String, int[]) in type Outer.Inner","range":{"end":{"character":33,"line":6},"start":{"character":13,"line":6}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method m(String, int[]) in type Outer.Inner","range":{"end":{"character":33,"line":7},"start":{"character":13,"line":7}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method v(String...) in type Outer.Inner","range":{"end":{"character":27,"line":8},"start":{"character":13,"line":8}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method v(String[]) in type Outer.Inner","range":{"end":{"character":26,"line":9},"start":{"character":13,"line":9}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method g(List<String>) in type Outer.Inner","range":{"end":{"character":30,"line":10},"start":{"character":13,"line":10}},"severity":1,"source":"Java"},{"code":"67109219","message":"Duplicate method g(List<String>) in type Outer.Inner","range":{"end":{"character":30,"line":11},"start":{"character":13,"line":11}},"severity":1,"source":"Java"}]

@@ -14,6 +14,4 @@ public class Shelter {
     }
 }
 //= expected
-eat() · void  method
-  inserts eat(); over "ea"
-  detail Animal.eat() : void
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":19,"line":4},"start":{"character":17,"line":4}},"replace":{"end":{"character":19,"line":4},"start":{"character":17,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12878","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12878"},"detail":"Animal.eat() : void","filterText":"eat() : void","insertText":"eat","kind":2,"label":"eat","labelDetails":{"description":"void","detail":"()"},"sortText":"999999035","textEditText":"eat();"}]}

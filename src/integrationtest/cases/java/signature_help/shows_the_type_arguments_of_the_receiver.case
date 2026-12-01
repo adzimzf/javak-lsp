@@ -20,4 +20,4 @@ class Main {
     }
 }
 //= expected
-> put(String key, [Circle value]) : Circle
+{"activeParameter":1,"activeSignature":0,"signatures":[{"label":"put(String key, Circle value) : Circle","parameters":[{"label":"String key"},{"label":"Circle value"}]}]}

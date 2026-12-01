@@ -15,6 +15,4 @@ class Circle$0 {
     }
 }
 //= expected
-3..15
-6..9
-11..14
+[{"collapsedText":"{...}","endCharacter":1,"endLine":14,"kind":"region","startCharacter":13,"startLine":2},{"collapsedText":"{...}","endCharacter":5,"endLine":8,"kind":"region","startCharacter":23,"startLine":5},{"collapsedText":"{...}","endCharacter":5,"endLine":13,"kind":"region","startCharacter":28,"startLine":10}]

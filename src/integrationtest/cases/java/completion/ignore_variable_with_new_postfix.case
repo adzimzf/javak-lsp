@@ -6,7 +6,4 @@ public class Test {
 	}
 }
 //= expected
-String(String original) · void  method
-  inserts  over ""
-  detail String.String(String original)
-  doc Initializes a newly created `String` object so that it represents the same sequence of characters as the argument; in other words, the newly created string is a copy of the argument string. Unless an explicit copy of `original` is needed, use of this constructor is unnecessary since Strings are immutable.
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[1,2,5,6,30]},"editRange":{"insert":{"end":{"character":21,"line":3},"start":{"character":21,"line":3}},"replace":{"end":{"character":21,"line":3},"start":{"character":21,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["3848","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"3848"},"detail":"String.String(String original)","filterText":"String(String original)","insertText":"String","kind":2,"label":"String","labelDetails":{"description":"void","detail":"(String original)"},"sortText":"999999371","textEditText":""}]}

@@ -11,4 +11,4 @@ class Test {
     Transform f = i$0 -> "" + i;
 }
 //= expected
-/com/demo/Test.java:4:19-20  Transform f = i -> "" + i;
+{"end":{"character":19,"line":3},"start":{"character":18,"line":3}}

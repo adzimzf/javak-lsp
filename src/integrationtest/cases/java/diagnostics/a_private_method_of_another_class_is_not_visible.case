@@ -12,4 +12,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:10:13-17  error [67108965] The method open() from the type Box is not visible
+[{"code":"67108965","message":"The method open() from the type Box is not visible","range":{"end":{"character":16,"line":9},"start":{"character":12,"line":9}},"severity":1,"source":"Java"}]

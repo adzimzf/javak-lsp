@@ -6,4 +6,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:26-32  warning [553648135] The type Main.Helper is never used locally
+[{"code":"553648135","message":"The type Main.Helper is never used locally","range":{"end":{"character":31,"line":3},"start":{"character":25,"line":3}},"severity":2,"source":"Java"}]

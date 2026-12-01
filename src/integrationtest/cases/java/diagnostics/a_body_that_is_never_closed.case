@@ -4,4 +4,4 @@ class Ma$0in {
   void run() {
 }
 //= expected
-/src/main/java/com/demo/Main.java:4:1-2  error [1610612976] Syntax error, insert "}" to complete ClassBody
+[{"code":"1610612976","message":"Syntax error, insert \"}\" to complete ClassBody","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":3}},"severity":1,"source":"Java"}]

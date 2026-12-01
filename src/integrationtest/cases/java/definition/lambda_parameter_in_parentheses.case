@@ -7,4 +7,4 @@ class Main {
     BiFunction<Integer, Integer, Integer> sum = (left, right) -> left + rig$0ht;
 }
 //= expected
-/com/demo/Main.java:6:56-61  BiFunction<Integer, Integer, Integer> sum = (left, right) -> left + right;
+[{"range":{"end":{"character":60,"line":5},"start":{"character":55,"line":5}},"uri":"file:///com/demo/Main.java"}]

@@ -6,6 +6,4 @@ public class Foo extends UnknownType {
 	}
 }
 //= expected (pending)
-/src/main/java/java/Foo.java:2:26-37  error [16777218] UnknownType cannot be resolved to a type
-/src/main/java/java/Foo.java:4:3-8  error [16777218] UnknownType cannot be resolved to a type
-/src/main/java/java/Foo.java:4:18-19  error [1610612976] Syntax error, insert ";" to complete BlockStatements
+[{"code":"16777218","message":"UnknownType cannot be resolved to a type","range":{"end":{"character":36,"line":1},"start":{"character":25,"line":1}},"severity":1,"source":"Java"},{"code":"16777218","message":"UnknownType cannot be resolved to a type","range":{"end":{"character":7,"line":3},"start":{"character":2,"line":3}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \";\" to complete BlockStatements","range":{"end":{"character":18,"line":3},"start":{"character":17,"line":3}},"severity":1,"source":"Java"}]

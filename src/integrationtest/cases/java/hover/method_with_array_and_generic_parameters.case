@@ -16,4 +16,4 @@ class Main {
     }
 }
 //= expected
-int[] pick(Box<String> names, int[] indexes)
+{"contents":[{"language":"java","value":"int[] com.demo.Main.pick(Box<String> names, int[] indexes)"},"Source: *[compat](file:///com/demo/Main.java#4)*"]}

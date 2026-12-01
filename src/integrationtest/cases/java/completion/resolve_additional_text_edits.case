@@ -5,4 +5,4 @@ public class Foo {
 	}
 }
 //= expected
-(nothing)
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]},"editRange":{"insert":{"end":{"character":8,"line":2},"start":{"character":2,"line":2}},"replace":{"end":{"character":8,"line":2},"start":{"character":2,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["16777","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16777"},"detail":"java.util.HashMap","filterText":"HashMap","insertText":"HashMap","kind":7,"label":"HashMap","labelDetails":{"description":"java.util"},"sortText":"999999180","textEditText":"HashMap"}]}

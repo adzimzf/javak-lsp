@@ -5,7 +5,4 @@ public class Test {
 		ifelse$0	}
 }
 //= expected
-ifelse · if-else statement  snippet
-  inserts if (${1:con}) {\n\t${2}\n} else {\n\t${0}\n} over "ifelse"
-  detail if-else statement
-  doc if (con) {
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]}},"items":[{"command":{"arguments":["12784","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12784"},"detail":"if-else statement","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"ifelse","labelDetails":{"description":"if-else statement"},"sortText":"999999999","textEdit":{"newText":"if (${1:con}) {\n\t${2}\n} else {\n\t${0}\n}","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}

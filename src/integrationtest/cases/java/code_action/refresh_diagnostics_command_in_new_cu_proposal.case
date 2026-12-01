@@ -6,6 +6,4 @@ public class Foo {
 	}
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate toString()  (source.generate.toString)
-Surround with try/catch  (refactor)
+[{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"package org.sample;\npublic class Foo {\n\tpublic static void main(String[] args) {\n\t\ttry {\n\t\t\tCU obj;\n\t\t} catch (Exception e) {\n\t\t}","range":{"end":{"character":9,"line":3},"start":{"character":0,"line":0}}}],"textDocument":{"uri":"file:///org/sample/Foo.java","version":null}}]},"kind":"refactor","title":"Surround with try/catch"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n\t * @param args\n\t */\n\t","range":{"end":{"character":1,"line":2},"start":{"character":1,"line":2}}}],"textDocument":{"uri":"file:///org/sample/Foo.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///org/sample/Foo.java":[{"newText":"\n\n\t@Override\n\tpublic String toString() {\n\t\treturn \"Foo []\";\n\t}","range":{"end":{"character":2,"line":4},"start":{"character":2,"line":4}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

@@ -11,4 +11,4 @@ class Main extends Base {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:10-32  error [67109266] Exception Exception is not compatible with throws clause in Base.run()
+[{"code":"67109266","message":"Exception Exception is not compatible with throws clause in Base.run()","range":{"end":{"character":31,"line":8},"start":{"character":9,"line":8}},"severity":1,"source":"Java"}]

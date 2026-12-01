@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:24-32  error [67108979] The method parseInt(String) in the type Integer is not applicable for the arguments (int)
+[{"code":"67108979","message":"The method parseInt(String) in the type Integer is not applicable for the arguments (int)","range":{"end":{"character":31,"line":4},"start":{"character":23,"line":4}},"severity":1,"source":"Java"}]

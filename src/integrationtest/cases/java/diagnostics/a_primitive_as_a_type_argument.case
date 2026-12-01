@@ -7,4 +7,4 @@ class Main {
     List<int> numbers;
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:10-13  error [1610612976] Syntax error, insert "Dimensions" to complete ReferenceType
+[{"code":"1610612976","message":"Syntax error, insert \"Dimensions\" to complete ReferenceType","range":{"end":{"character":12,"line":5},"start":{"character":9,"line":5}},"severity":1,"source":"Java"}]

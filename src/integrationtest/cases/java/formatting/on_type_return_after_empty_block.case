@@ -3,7 +3,4 @@ package org.sample;
 
     public      class     Baz {}  $0
 //= expected
-package org.sample;
-
-public class Baz {
-}
+[{"newText":"\n\n","range":{"end":{"character":4,"line":2},"start":{"character":19,"line":0}}},{"newText":" ","range":{"end":{"character":16,"line":2},"start":{"character":10,"line":2}}},{"newText":" ","range":{"end":{"character":26,"line":2},"start":{"character":21,"line":2}}},{"newText":"\n","range":{"end":{"character":31,"line":2},"start":{"character":31,"line":2}}},{"newText":"\n","range":{"end":{"character":0,"line":3},"start":{"character":32,"line":2}}}]

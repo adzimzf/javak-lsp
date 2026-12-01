@@ -8,6 +8,4 @@ public class Bar {
 public class Biz {
 }
 //= expected
-/src/main/java/Other.java:1:14-17  error [16777541] The public type Foo must be defined in its own file
-/src/main/java/Other.java:4:14-17  error [16777541] The public type Bar must be defined in its own file
-/src/main/java/Other.java:7:14-17  error [16777541] The public type Biz must be defined in its own file
+[{"code":"16777541","message":"The public type Foo must be defined in its own file","range":{"end":{"character":16,"line":0},"start":{"character":13,"line":0}},"severity":1,"source":"Java"},{"code":"16777541","message":"The public type Bar must be defined in its own file","range":{"end":{"character":16,"line":3},"start":{"character":13,"line":3}},"severity":1,"source":"Java"},{"code":"16777541","message":"The public type Biz must be defined in its own file","range":{"end":{"character":16,"line":6},"start":{"character":13,"line":6}},"severity":1,"source":"Java"}]

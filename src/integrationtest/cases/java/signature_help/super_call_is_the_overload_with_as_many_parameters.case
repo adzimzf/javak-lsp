@@ -23,6 +23,4 @@ class Limited extends Source {
     }
 }
 //= expected
-  read() : int
-  read(byte[] b) : int
-> read([byte[] b], int off, int len) : int
+{"activeParameter":0,"activeSignature":2,"signatures":[{"label":"read() : int","parameters":[]},{"label":"read(byte[] b) : int","parameters":[{"label":"byte[] b"}]},{"label":"read(byte[] b, int off, int len) : int","parameters":[{"label":"byte[] b"},{"label":"int off"},{"label":"int len"}]}]}

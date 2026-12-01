@@ -15,6 +15,4 @@ class Builder {
     }
 }
 //= expected
-/com/demo/Builder.java:4:20-33 read  private static StringBuilder create(String source) {
-/com/demo/Builder.java:6:13-25 read  return null;
-/com/demo/Builder.java:8:9-42 read  return new StringBuilder(source);
+[{"kind":2,"range":{"end":{"character":24,"line":5},"start":{"character":12,"line":5}}},{"kind":2,"range":{"end":{"character":41,"line":7},"start":{"character":8,"line":7}}},{"kind":2,"range":{"end":{"character":32,"line":3},"start":{"character":19,"line":3}}}]

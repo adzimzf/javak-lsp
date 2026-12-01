@@ -3,4 +3,4 @@ public class Foo {
   boolean getThing(@Deprec$0
 }
 //= expected
-(nothing)
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,8,9]},"editRange":{"insert":{"end":{"character":26,"line":1},"start":{"character":20,"line":1}},"replace":{"end":{"character":26,"line":1},"start":{"character":20,"line":1}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["558","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"558"},"detail":"java.lang.Deprecated","filterText":"Deprecated ","insertText":"Deprecated","kind":8,"label":"Deprecated","labelDetails":{"description":"java.lang"},"sortText":"999998812","textEditText":"Deprecated "}]}

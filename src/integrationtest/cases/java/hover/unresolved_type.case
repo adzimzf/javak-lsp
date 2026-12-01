@@ -5,4 +5,4 @@ public class Foo implements IFo$0o {
 
 }
 //= expected
-(nothing)
+{"contents":""}

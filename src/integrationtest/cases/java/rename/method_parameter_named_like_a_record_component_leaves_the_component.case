@@ -7,5 +7,4 @@ record R(int value) {
     }
 }
 //= expected
-/com/demo/R.java:4  int other(int renamed) {
-/com/demo/R.java:5  return renamed + 1;
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed) {\n        return renamed","range":{"end":{"character":20,"line":4},"start":{"character":18,"line":3}}}],"textDocument":{"uri":"file:///com/demo/R.java","version":null}}]}

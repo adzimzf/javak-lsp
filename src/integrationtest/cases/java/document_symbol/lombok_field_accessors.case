@@ -113,7 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Repo  8:1-16:2 at 10:14-18
-  field url  11:5-12:24 at 12:20-23
-  field size  13:5-15:22 at 15:17-21
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":8,"name":"url","range":{"end":{"character":23,"line":11},"start":{"character":4,"line":10}},"selectionRange":{"end":{"character":22,"line":11},"start":{"character":19,"line":11}}},{"detail":"","kind":8,"name":"size","range":{"end":{"character":21,"line":14},"start":{"character":4,"line":12}},"selectionRange":{"end":{"character":20,"line":14},"start":{"character":16,"line":14}}}],"detail":"","kind":5,"name":"Repo","range":{"end":{"character":1,"line":15},"start":{"character":0,"line":7}},"selectionRange":{"end":{"character":17,"line":9},"start":{"character":13,"line":9}}}]

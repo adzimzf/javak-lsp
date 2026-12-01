@@ -5,6 +5,4 @@ module demo {
 $0package demo;
 class App { One one; }
 //= expected
-Generate Getters  (source.generate.accessors)
-Generate Getters and Setters  (source.generate.accessors)
-Generate Setters  (source.generate.accessors)
+[{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"public One getOne() {\n\t\treturn one;\n\t}\n\n\tpublic void setOne(One one) {\n\t\tthis.one = one;\n\t}\n\n","range":{"end":{"character":12,"line":1},"start":{"character":12,"line":1}}}]}},"kind":"source.generate.accessors","title":"Generate Getters and Setters"},{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"public One getOne() {\n\t\treturn one;\n\t}\n\n","range":{"end":{"character":12,"line":1},"start":{"character":12,"line":1}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"},{"diagnostics":[],"edit":{"changes":{"file:///demo/App.java":[{"newText":"public void setOne(One one) {\n\t\tthis.one = one;\n\t}\n\n","range":{"end":{"character":12,"line":1},"start":{"character":12,"line":1}}}]}},"kind":"source.generate.accessors","title":"Generate Setters"}]

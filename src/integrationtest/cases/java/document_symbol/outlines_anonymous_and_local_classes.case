@@ -32,14 +32,4 @@ class Classes$0 {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Classes  3:1-32:2 at 3:7-14
-  field field  4:5-7:7 at 4:14-19
-    class new Runnable() {...}  4:22-7:6 at 4:26-34
-      method run() : void  5:9-6:10 at 5:21-24
-  method run() : void  9:5-23:6 at 9:10-13
-    class new Runnable() {...}  10:22-13:10 at 10:26-34
-      method run() : void  11:13-12:14 at 11:25-28
-    class Local  17:9-22:10 at 17:15-20
-      field count  18:13-23 at 18:17-22
-      method help() : void  20:13-21:14 at 20:18-22
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"children":[{"children":[{"detail":" : void","kind":6,"name":"run()","range":{"end":{"character":9,"line":5},"start":{"character":8,"line":4}},"selectionRange":{"end":{"character":23,"line":4},"start":{"character":20,"line":4}}}],"detail":"","kind":5,"name":"new Runnable() {...}","range":{"end":{"character":5,"line":6},"start":{"character":21,"line":3}},"selectionRange":{"end":{"character":33,"line":3},"start":{"character":25,"line":3}}}],"detail":"","kind":8,"name":"field","range":{"end":{"character":6,"line":6},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":18,"line":3},"start":{"character":13,"line":3}}},{"children":[{"children":[{"detail":" : void","kind":6,"name":"run()","range":{"end":{"character":13,"line":11},"start":{"character":12,"line":10}},"selectionRange":{"end":{"character":27,"line":10},"start":{"character":24,"line":10}}}],"detail":"","kind":5,"name":"new Runnable() {...}","range":{"end":{"character":9,"line":12},"start":{"character":21,"line":9}},"selectionRange":{"end":{"character":33,"line":9},"start":{"character":25,"line":9}}},{"children":[{"detail":"","kind":8,"name":"count","range":{"end":{"character":22,"line":17},"start":{"character":12,"line":17}},"selectionRange":{"end":{"character":21,"line":17},"start":{"character":16,"line":17}}},{"detail":" : void","kind":6,"name":"help()","range":{"end":{"character":13,"line":20},"start":{"character":12,"line":19}},"selectionRange":{"end":{"character":21,"line":19},"start":{"character":17,"line":19}}}],"detail":"","kind":5,"name":"Local","range":{"end":{"character":9,"line":21},"start":{"character":8,"line":16}},"selectionRange":{"end":{"character":19,"line":16},"start":{"character":14,"line":16}}}],"detail":" : void","kind":6,"name":"run()","range":{"end":{"character":5,"line":22},"start":{"character":4,"line":8}},"selectionRange":{"end":{"character":12,"line":8},"start":{"character":9,"line":8}}}],"detail":"","kind":5,"name":"Classes","range":{"end":{"character":1,"line":31},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}}}]

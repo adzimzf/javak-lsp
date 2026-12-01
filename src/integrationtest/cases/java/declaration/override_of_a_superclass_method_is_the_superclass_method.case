@@ -16,4 +16,4 @@ public class Dog extends Animal {
     }
 }
 //= expected
-/com/demo/Animal.java:4:19-24  public String sound() {
+[{"range":{"end":{"character":23,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Animal.java"}]

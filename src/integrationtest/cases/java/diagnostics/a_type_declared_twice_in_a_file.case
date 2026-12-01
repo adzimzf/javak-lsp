@@ -10,4 +10,4 @@ class Helper {
 class Helper {
 }
 //= expected
-/src/main/java/com/demo/Main.java:9:7-13  error [16777539] The type Helper is already defined
+[{"code":"16777539","message":"The type Helper is already defined","range":{"end":{"character":12,"line":8},"start":{"character":6,"line":8}},"severity":1,"source":"Java"}]

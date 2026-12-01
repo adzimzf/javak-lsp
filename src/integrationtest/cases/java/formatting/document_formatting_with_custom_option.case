@@ -7,13 +7,4 @@ public class Baz {
 }
 }
 //= expected
-@Deprecated
-package org.sample;
-
-public class Baz {
-	/** Java doc @param a some parameter */
-	void foo(int a) {
-		;
-		;
-	}
-}
+[{"newText":"\n","range":{"end":{"character":12,"line":0},"start":{"character":11,"line":0}}},{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":18,"line":2}}},{"newText":" ","range":{"end":{"character":7,"line":3},"start":{"character":7,"line":3}}},{"newText":" ","range":{"end":{"character":39,"line":3},"start":{"character":39,"line":3}}},{"newText":" ","range":{"end":{"character":16,"line":4},"start":{"character":16,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":17,"line":4},"start":{"character":17,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}},{"newText":"\n\t","range":{"end":{"character":0,"line":5},"start":{"character":19,"line":4}}}]

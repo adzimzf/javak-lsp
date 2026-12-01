@@ -5,7 +5,4 @@ public class A {
 	public final $0String name$1 = "test";
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change modifier for 'name'  (quickassist)
-Generate Getter for 'name'  (quickassist)
-Generate Getters  (source.generate.accessors)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n\t *\n\t */\n\t","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n\tpublic String getName() {\n\t\treturn name;\n\t}","range":{"end":{"character":35,"line":3},"start":{"character":35,"line":3}}}]}},"kind":"quickassist","title":"Generate Getter for 'name'"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"public final String name = \"test\";","range":{"end":{"character":35,"line":3},"start":{"character":1,"line":3}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Change modifier for 'name'"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n\tpublic String getName() {\n\t\treturn name;\n\t}","range":{"end":{"character":35,"line":3},"start":{"character":35,"line":3}}}]}},"kind":"source.generate.accessors","title":"Generate Getters"}]

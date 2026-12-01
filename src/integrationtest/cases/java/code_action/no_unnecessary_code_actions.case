@@ -12,6 +12,4 @@ public class Foo {
 	}
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change modifier for 'foo'  (quickassist)
-Change modifiers to final where possible  (source.generate.finalModifiers)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n\t *\n\t */\n\t","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}}],"textDocument":{"uri":"file:///org/sample/Foo.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"private String foo;","range":{"end":{"character":20,"line":3},"start":{"character":1,"line":3}}}],"textDocument":{"uri":"file:///org/sample/Foo.java","version":null}}]},"kind":"quickassist","title":"Change modifier for 'foo'"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"final ","range":{"end":{"character":20,"line":8},"start":{"character":20,"line":8}}}],"textDocument":{"uri":"file:///org/sample/Foo.java","version":null}}]},"kind":"source.generate.finalModifiers","title":"Change modifiers to final where possible"}]

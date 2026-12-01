@@ -10,4 +10,4 @@ class Config {
     }
 }
 //= expected
-int LIMIT = 10
+{"contents":[{"language":"java","value":"int LIMIT = 10"},"Source: *[compat](file:///com/demo/Config.java#4)*"]}

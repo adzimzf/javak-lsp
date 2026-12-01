@@ -19,11 +19,4 @@ class Counter {
     }
 }
 //= expected
-/com/demo/Counter.java:4:17-22 write  private int count;
-/com/demo/Counter.java:8:14-19 write  this.count = count;
-/com/demo/Counter.java:12:9-14 write  count++;
-/com/demo/Counter.java:13:11-16 write  --count;
-/com/demo/Counter.java:14:9-14 write  count += step;
-/com/demo/Counter.java:15:17-22 read  total = count;
-/com/demo/Counter.java:16:23-28 read  int[] seen = {count};
-/com/demo/Counter.java:17:14-19 write  this.count = seen[0];
+[{"kind":3,"range":{"end":{"character":21,"line":3},"start":{"character":16,"line":3}}},{"kind":3,"range":{"end":{"character":18,"line":7},"start":{"character":13,"line":7}}},{"kind":3,"range":{"end":{"character":13,"line":11},"start":{"character":8,"line":11}}},{"kind":3,"range":{"end":{"character":15,"line":12},"start":{"character":10,"line":12}}},{"kind":3,"range":{"end":{"character":13,"line":13},"start":{"character":8,"line":13}}},{"kind":2,"range":{"end":{"character":21,"line":14},"start":{"character":16,"line":14}}},{"kind":2,"range":{"end":{"character":27,"line":15},"start":{"character":22,"line":15}}},{"kind":3,"range":{"end":{"character":18,"line":16},"start":{"character":13,"line":16}}}]

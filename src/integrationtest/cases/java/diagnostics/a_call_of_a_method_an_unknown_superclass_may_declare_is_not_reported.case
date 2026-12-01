@@ -11,4 +11,4 @@ class Ma$0in extends Base {
   }
 }
 //= expected
-(nothing)
+[{"code":"16777218","message":"Base cannot be resolved to a type","range":{"end":{"character":23,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"},{"code":"67108979","message":"The method parse(String, String) in the type Main is not applicable for the arguments (String)","range":{"end":{"character":9,"line":8},"start":{"character":4,"line":8}},"severity":1,"source":"Java"},{"code":"268435846","message":"The import org.library cannot be resolved","range":{"end":{"character":18,"line":2},"start":{"character":7,"line":2}},"severity":1,"source":"Java"}]

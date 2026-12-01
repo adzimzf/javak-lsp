@@ -12,4 +12,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:10:16-25  error [134217859] The constructor Box() is not visible
+[{"code":"134217859","message":"The constructor Box() is not visible","range":{"end":{"character":24,"line":9},"start":{"character":15,"line":9}},"severity":1,"source":"Java"}]

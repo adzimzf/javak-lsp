@@ -7,7 +7,4 @@ public class E {
     void beta() {}
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate toString()  (source.generate.toString)
-Inline Method  (refactor.inline)
-Sort Members for 'E.java'  (source.sortMembers)
+[{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"","range":{"end":{"character":26,"line":3},"start":{"character":17,"line":3}}}],"textDocument":{"uri":"file:///p/E.java","version":null}}]},"kind":"refactor.inline","title":"Inline Method"},{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n     * \n     */\n    ","range":{"end":{"character":4,"line":3},"start":{"character":4,"line":3}}}],"textDocument":{"uri":"file:///p/E.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/E.java":[{"newText":"@Override\n\tpublic String toString() {\n\t\treturn \"E []\";\n\t}\n\t","range":{"end":{"character":4,"line":4},"start":{"character":4,"line":4}}}]}},"kind":"source.generate.toString","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{"file:///p/E.java":[{"newText":"void alpha() {}\n    void beta() {}\n    void zeta() { alpha(); }","range":{"end":{"character":18,"line":5},"start":{"character":4,"line":3}}}]}},"kind":"source.sortMembers","title":"Sort Members for 'E.java'"}]

@@ -1,5 +1,4 @@
 //- /com/demo/Circle.java
 p$0
 //= expected
-package  keyword
-  inserts package over "p"
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3]},"editRange":{"insert":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"replace":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2693","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"2693"},"filterText":"package","kind":14,"label":"package","sortText":"999999213","textEditText":"package"},{"command":{"arguments":["2693","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"2693"},"filterText":"public ","kind":14,"label":"public","sortText":"999999213","textEditText":"public "}]}

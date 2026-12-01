@@ -8,4 +8,4 @@ public class E {
 	}
 }
 //= expected
-(nothing)
+{"signatures":[]}

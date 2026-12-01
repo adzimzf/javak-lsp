@@ -15,5 +15,4 @@ class Ma$0in {
   }
 }
 //= expected
-/src/main/java/com/demo/Main.java:6:10-22  error [67108964] The method checkMissing(boolean) is undefined for the type Util
-/src/main/java/com/demo/Main.java:8:10-20  error [67108964] The method addMissing(String[], int) is undefined for the type ArrayList<String>
+[{"code":"67108964","message":"The method checkMissing(boolean) is undefined for the type Util","range":{"end":{"character":21,"line":5},"start":{"character":9,"line":5}},"severity":1,"source":"Java"},{"code":"67108964","message":"The method addMissing(String[], int) is undefined for the type ArrayList<String>","range":{"end":{"character":19,"line":7},"start":{"character":9,"line":7}},"severity":1,"source":"Java"}]

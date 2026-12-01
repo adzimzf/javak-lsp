@@ -15,4 +15,4 @@ class Store {
     }
 }
 //= expected
-void save(String name) throws Failure
+{"contents":[{"language":"java","value":"void com.demo.Store.save(String name) throws Failure"},"Source: *[compat](file:///com/demo/Store.java#4)*"]}

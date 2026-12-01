@@ -5,5 +5,4 @@ public interface A {
 	final $0String name$1 = "test";
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Change modifier for 'name'  (quickassist)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n\t *\n\t */\n\t","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"final String name = \"test\";","range":{"end":{"character":28,"line":3},"start":{"character":1,"line":3}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Change modifier for 'name'"}]

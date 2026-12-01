@@ -12,4 +12,4 @@ class Main {
     Parser parser;
 }
 //= expected
-(nothing)
+null

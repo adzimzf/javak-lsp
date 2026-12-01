@@ -9,4 +9,4 @@ interface Shape {
     }
 }
 //= expected
-(nothing)
+null

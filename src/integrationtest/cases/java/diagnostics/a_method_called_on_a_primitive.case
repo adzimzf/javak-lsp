@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:16-28  error [67108978] Cannot invoke toString() on the primitive type int
+[{"code":"67108978","message":"Cannot invoke toString() on the primitive type int","range":{"end":{"character":27,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

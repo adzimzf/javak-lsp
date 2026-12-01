@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-/com/demo/Service.java:8:1-25  @RequiredArgsConstructor
+[{"range":{"end":{"character":24,"line":7},"start":{"character":0,"line":7}},"uri":"file:///com/demo/Service.java"}]

@@ -7,4 +7,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:16-22  warning [536871123] Comparing identical expressions
+[{"code":"536871123","message":"Comparing identical expressions","range":{"end":{"character":21,"line":4},"start":{"character":15,"line":4}},"severity":2,"source":"Java"}]

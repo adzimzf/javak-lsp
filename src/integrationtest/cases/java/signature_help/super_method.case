@@ -7,4 +7,4 @@ public class E extends F {
 }
 class F {}
 //= expected
-> equals([Object obj]) : boolean
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"equals(Object obj) : boolean","parameters":[{"label":"Object obj"}]}]}

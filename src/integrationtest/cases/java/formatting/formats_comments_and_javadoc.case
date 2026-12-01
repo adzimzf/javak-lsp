@@ -23,36 +23,4 @@ public class Docs {
     int m(int value, int index) { return value; }
 }
 //= expected
-package com.demo;
-
-/**
- * A class doc that is fairly long and goes past the eighty column limit of the
- * comment formatter.
- * <p>
- * Another paragraph.
- * 
- * @author me
- */
-public class Docs {
-	/** One line doc */
-	int a;
-	/*
-	 * a very long block comment on one line that goes well past eighty columns,
-	 * does it wrap
-	 */
-	int b;
-	// no space
-	int c; // trailing spaced
-
-	/**
-	 * Does things.
-	 * 
-	 * @param value the value
-	 * @param index the index
-	 * @return the result
-	 * @throws IllegalStateException when bad
-	 */
-	int m(int value, int index) {
-		return value;
-	}
-}
+[{"newText":"\n * ","range":{"end":{"character":80,"line":3},"start":{"character":79,"line":3}}},{"newText":"\n * ","range":{"end":{"character":6,"line":4},"start":{"character":6,"line":4}}},{"newText":" \n * ","range":{"end":{"character":3,"line":5},"start":{"character":2,"line":5}}},{"newText":"\n\t","range":{"end":{"character":4,"line":8},"start":{"character":19,"line":7}}},{"newText":" ","range":{"end":{"character":7,"line":8},"start":{"character":7,"line":8}}},{"newText":" ","range":{"end":{"character":19,"line":8},"start":{"character":19,"line":8}}},{"newText":"\n\t","range":{"end":{"character":4,"line":9},"start":{"character":21,"line":8}}},{"newText":"\n\t","range":{"end":{"character":4,"line":10},"start":{"character":10,"line":9}}},{"newText":"\n\t * ","range":{"end":{"character":7,"line":10},"start":{"character":6,"line":10}}},{"newText":"\n\t * ","range":{"end":{"character":81,"line":10},"start":{"character":80,"line":10}}},{"newText":"\n\t ","range":{"end":{"character":94,"line":10},"start":{"character":93,"line":10}}},{"newText":"\n\t","range":{"end":{"character":4,"line":11},"start":{"character":96,"line":10}}},{"newText":"\n\t","range":{"end":{"character":4,"line":12},"start":{"character":10,"line":11}}},{"newText":" ","range":{"end":{"character":6,"line":12},"start":{"character":6,"line":12}}},{"newText":"\n\t","range":{"end":{"character":4,"line":13},"start":{"character":14,"line":12}}},{"newText":" ","range":{"end":{"character":12,"line":13},"start":{"character":10,"line":13}}},{"newText":" ","range":{"end":{"character":25,"line":13},"start":{"character":23,"line":13}}},{"newText":"\n\n\t","range":{"end":{"character":4,"line":14},"start":{"character":31,"line":13}}},{"newText":"\n\t ","range":{"end":{"character":5,"line":15},"start":{"character":7,"line":14}}},{"newText":"\n\t ","range":{"end":{"character":5,"line":16},"start":{"character":19,"line":15}}},{"newText":" \n\t * ","range":{"end":{"character":7,"line":16},"start":{"character":6,"line":16}}},{"newText":"\n\t ","range":{"end":{"character":5,"line":17},"start":{"character":29,"line":16}}},{"newText":" ","range":{"end":{"character":22,"line":17},"start":{"character":19,"line":17}}},{"newText":"\n\t ","range":{"end":{"character":5,"line":18},"start":{"character":31,"line":17}}},{"newText":" ","range":{"end":{"character":16,"line":18},"start":{"character":14,"line":18}}},{"newText":"\n\t ","range":{"end":{"character":5,"line":19},"start":{"character":26,"line":18}}},{"newText":"\n\t ","range":{"end":{"character":5,"line":20},"start":{"character":45,"line":19}}},{"newText":"\n\t","range":{"end":{"character":4,"line":21},"start":{"character":7,"line":20}}},{"newText":"\n\t\t","range":{"end":{"character":34,"line":21},"start":{"character":33,"line":21}}},{"newText":"\n\t","range":{"end":{"character":48,"line":21},"start":{"character":47,"line":21}}}]

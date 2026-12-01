@@ -17,4 +17,4 @@ class Main {
     Outer.In$0ner inner;
 }
 //= expected
-/com/demo/Outer.java:4:18-23  static class Inner {
+[{"range":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}},"uri":"file:///com/demo/Outer.java"}]

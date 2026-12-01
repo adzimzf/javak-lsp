@@ -13,6 +13,4 @@ public class Test {
     }
 }
 //= expected
-accept(String value) · void  method
-  inserts accept(${1:value}); over "acce"
-  detail Consumer.accept(String value) : void
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":21,"line":4},"start":{"character":17,"line":4}},"replace":{"end":{"character":21,"line":4},"start":{"character":17,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12898","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12898"},"detail":"Consumer.accept(String value) : void","filterText":"accept(String value) : void","insertText":"accept","kind":2,"label":"accept","labelDetails":{"description":"void","detail":"(String value)"},"sortText":"999999035","textEditText":"accept(${1:value});"}]}

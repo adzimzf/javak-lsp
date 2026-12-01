@@ -13,5 +13,4 @@ class Shapes {
 record Point(int x, int y) {
 }
 //= expected
-/com/demo/Shapes.java:5:40-41 write  if (shape instanceof Point(int a, int b)) {
-/com/demo/Shapes.java:6:20-21 read  return a + b;
+[{"kind":3,"range":{"end":{"character":40,"line":4},"start":{"character":39,"line":4}}},{"kind":2,"range":{"end":{"character":20,"line":5},"start":{"character":19,"line":5}}}]

@@ -790,4 +790,4 @@ public class Test{
     }
 }
 //= expected (pending)
-/Foo.java:1:1-2:1  warning [32] Foo.java is not on the classpath of project compat, only syntax errors are reported
+[{"code":"32","message":"Foo.java is not on the classpath of project compat, only syntax errors are reported","range":{"end":{"character":0,"line":1},"start":{"character":0,"line":0}},"severity":2,"source":"Java"}]

@@ -19,9 +19,4 @@ class Main {
     }
 }
 //= expected
-current() · int  method
-  inserts current() over "c"
-  detail Counter.current() : int
-create() · int  method
-  inserts create() over "c"
-  detail Counter.create() : int
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":17,"line":4},"start":{"character":16,"line":4}},"replace":{"end":{"character":17,"line":4},"start":{"character":16,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["16758","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16758"},"detail":"Counter.current() : int","filterText":"current() : int","insertText":"current","kind":2,"label":"current","labelDetails":{"description":"int","detail":"()"},"sortText":"999999035","textEditText":"current()"},{"command":{"arguments":["16758","1"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"1","rid":"16758"},"detail":"Counter.create() : int","filterText":"create() : int","insertText":"create","kind":2,"label":"create","labelDetails":{"description":"int","detail":"()"},"sortText":"999999211","textEditText":"create()"},{"command":{"arguments":["16760","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16760"},"filterText":"counter.cast","kind":15,"label":"cast","labelDetails":{"description":"Casts the expression to a new type"},"sortText":"999999999","textEdit":{"newText":"((${1})counter)${0}","range":{"end":{"character":17,"line":4},"start":{"character":8,"line":4}}}}]}

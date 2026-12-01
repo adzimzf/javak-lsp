@@ -6,5 +6,4 @@ $0public class Foo {
 	}
 }
 //= expected
-4:26  pattern:␣
-4:38  ...args:␣
+[{"label":"pattern:","paddingRight":true,"position":{"character":25,"line":3}},{"label":"...args:","paddingRight":true,"position":{"character":37,"line":3}}]

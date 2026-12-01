@@ -113,9 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-class Person  5:1-11:2 at 6:14-20
-  field name  7:5-25 at 7:20-24
-  field active  8:5-28 at 8:21-27
-  field id  9:5-27 at 9:24-26
-  field created  10:5-32 at 10:24-31
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":"","kind":8,"name":"name","range":{"end":{"character":24,"line":6},"start":{"character":4,"line":6}},"selectionRange":{"end":{"character":23,"line":6},"start":{"character":19,"line":6}}},{"detail":"","kind":8,"name":"active","range":{"end":{"character":27,"line":7},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":26,"line":7},"start":{"character":20,"line":7}}},{"detail":"","kind":8,"name":"id","range":{"end":{"character":26,"line":8},"start":{"character":4,"line":8}},"selectionRange":{"end":{"character":25,"line":8},"start":{"character":23,"line":8}}},{"detail":"","kind":8,"name":"created","range":{"end":{"character":31,"line":9},"start":{"character":4,"line":9}},"selectionRange":{"end":{"character":30,"line":9},"start":{"character":23,"line":9}}}],"detail":"","kind":5,"name":"Person","range":{"end":{"character":1,"line":10},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":19,"line":5},"start":{"character":13,"line":5}}}]

@@ -6,4 +6,4 @@ public class Foo {
 	}
 }
 //= expected
-{"isIncomplete":false,"items":[{"command":{"arguments":["1","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"1"},"detail":"Object.toString() : String","filterText":"toString","insertText":"toString","insertTextFormat":1,"insertTextMode":2,"kind":2,"label":"toString() : String","sortText":"999999035","textEdit":{"newText":"toString","range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}}}}]}
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]},"editRange":{"insert":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"replace":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["0","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"0"},"detail":"Object.toString() : String","filterText":"toString() : String","insertText":"toString","kind":2,"label":"toString","labelDetails":{"description":"String","detail":"()"},"sortText":"999999035","textEditText":"toString()"}]}

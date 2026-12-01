@@ -8,4 +8,4 @@ public class Single {
     }
 }
 //= expected
-/com/demo/Single.java:5:16-24  String greeting = "1";
+[{"range":{"end":{"character":23,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Single.java"}]

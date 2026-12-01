@@ -14,5 +14,4 @@ package com.demo;
 class Foo4 {
 }
 //= expected
-/com/demo/Foo2.java:3:7-11  class Foo2 {
-/com/demo/Foo3.java:3:20-24  class Foo3 extends Foo2 {
+[{"range":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Foo2.java"},{"range":{"end":{"character":23,"line":2},"start":{"character":19,"line":2}},"uri":"file:///com/demo/Foo3.java"}]

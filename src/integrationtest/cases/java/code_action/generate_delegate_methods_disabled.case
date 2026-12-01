@@ -4,6 +4,4 @@ package p;
 public $0class A$1 {
 }
 //= expected
-Add Javadoc comment  (quickassist)
-Generate toString()  (quickassist)
-Generate toString()  (source.generate.toString)
+[{"edit":{"changes":{},"documentChanges":[{"edits":[{"newText":"/**\n * A\n */\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"textDocument":{"uri":"file:///p/A.java","version":null}}]},"kind":"quickassist","title":"Add Javadoc comment"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n    @Override\n    public String toString() {\n        return \"A []\";\n    }","range":{"end":{"character":16,"line":2},"start":{"character":16,"line":2}}}]}},"kind":"quickassist","title":"Generate toString()"},{"diagnostics":[],"edit":{"changes":{"file:///p/A.java":[{"newText":"\n\n    @Override\n    public String toString() {\n        return \"A []\";\n    }","range":{"end":{"character":16,"line":2},"start":{"character":16,"line":2}}}]}},"kind":"source.generate.toString","title":"Generate toString()"}]

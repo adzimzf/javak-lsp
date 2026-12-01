@@ -11,4 +11,4 @@ import java.lang.annotation.RetentionPolicy;
   Class<?>[] types() default {};
 }
 //= expected
-(nothing)
+[]

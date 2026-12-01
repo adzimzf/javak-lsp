@@ -22,6 +22,4 @@ class E {
     }
 }
 //= expected
-> show([Object value]) : void
-  show(String text) : void
-  show(int number) : void
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"show(Object value) : void","parameters":[{"label":"Object value"}]},{"label":"show(String text) : void","parameters":[{"label":"String text"}]},{"label":"show(int number) : void","parameters":[{"label":"int number"}]}]}

@@ -13,5 +13,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Main.java:6  return instance.renamed();
-/com/demo/Test.java:3  record Test(int renamed) {
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed","range":{"end":{"character":29,"line":5},"start":{"character":24,"line":5}}}],"textDocument":{"uri":"file:///com/demo/Main.java","version":null}},{"edits":[{"newText":"renamed","range":{"end":{"character":21,"line":2},"start":{"character":16,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Test.java","version":null}}]}

@@ -12,5 +12,4 @@ class Main {
     }
 }
 //= expected
-  Edge()
-> Edge(int fromNodeId, [int toNodeId], double length)
+{"activeParameter":1,"activeSignature":1,"signatures":[{"label":"Edge()","parameters":[]},{"label":"Edge(int fromNodeId, int toNodeId, double length)","parameters":[{"label":"int fromNodeId"},{"label":"int toNodeId"},{"label":"double length"}]}]}

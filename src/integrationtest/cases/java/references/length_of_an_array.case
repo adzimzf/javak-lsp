@@ -13,4 +13,4 @@ class Mime {
     }
 }
 //= expected
-/com/demo/Mime.java:6:19-27  static String boundary(int seed) {
+[{"range":{"end":{"character":26,"line":5},"start":{"character":18,"line":5}},"uri":"file:///com/demo/Mime.java"}]

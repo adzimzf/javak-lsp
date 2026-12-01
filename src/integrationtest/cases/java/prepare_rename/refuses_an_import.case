@@ -6,4 +6,4 @@ import java.ne$0t.URI;
 class A {
 }
 //= expected
-(nothing)
+null

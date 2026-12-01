@@ -250,5 +250,4 @@ public class TestJavadoc {
 	}
 }
 //= expected
-item class CallHierarchy org.sample  /org/sample/CallHierarchy.java:6:14-27  public class CallHierarchy {
-supertype class Object java.lang  <library>/java.base/java/lang/Object.java
+{"items":[{"data":{"element":"=compat/src\\/main\\/java=/optional=/true=/=/maven.pomderived=/true=/<org.sample{CallHierarchy.java[CallHierarchy"},"detail":"org.sample","kind":5,"name":"CallHierarchy","range":{"end":{"character":1,"line":22},"start":{"character":0,"line":5}},"selectionRange":{"end":{"character":26,"line":5},"start":{"character":13,"line":5}},"tags":[],"uri":"file:///org/sample/CallHierarchy.java"}],"subtypes":[],"supertypes":[{"data":{"element":"=compat/\\/usr\\/lib\\/jvm\\/java-25-openjdk-amd64\\/lib\\/jrt-fs.jar`java.base=/javadoc_location=/https:\\/\\/docs.oracle.com\\/en\\/java\\/javase\\/25\\/docs\\/api\\/=/=/maven.pomderived=/true=/<java.lang(Object.class[Object"},"detail":"java.lang","kind":5,"name":"Object","range":{"end":{"character":1,"line":609},"start":{"character":0,"line":29}},"selectionRange":{"end":{"character":19,"line":37},"start":{"character":13,"line":37}},"tags":[],"uri":"<library>/java.base/java/lang/Object.java"}]}

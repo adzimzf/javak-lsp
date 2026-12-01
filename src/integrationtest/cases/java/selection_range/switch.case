@@ -32,13 +32,4 @@ class Foo4 {
 	}
 }
 //= expected
-23:25..23:31
-23:6..23:32
-23:6..23:33
-21:4..27:5
-20:7..28:4
-20:3..30:4
-19:86..31:3
-19:2..31:3
-3:1..32:2
-1:1..33:1
+[{"parent":{"parent":{"parent":{"parent":{"parent":{"parent":{"parent":{"parent":{"parent":{"range":{"end":{"character":0,"line":32},"start":{"character":0,"line":0}}},"range":{"end":{"character":1,"line":31},"start":{"character":0,"line":2}}},"range":{"end":{"character":2,"line":30},"start":{"character":1,"line":18}}},"range":{"end":{"character":2,"line":30},"start":{"character":85,"line":18}}},"range":{"end":{"character":3,"line":29},"start":{"character":2,"line":19}}},"range":{"end":{"character":3,"line":27},"start":{"character":6,"line":19}}},"range":{"end":{"character":4,"line":26},"start":{"character":3,"line":20}}},"range":{"end":{"character":32,"line":22},"start":{"character":5,"line":22}}},"range":{"end":{"character":31,"line":22},"start":{"character":5,"line":22}}},"range":{"end":{"character":30,"line":22},"start":{"character":24,"line":22}}}]

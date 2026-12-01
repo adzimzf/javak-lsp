@@ -67,8 +67,4 @@ $0/*should resolve to enclosing "method/constructor/initializer"*/
   }
 }
 //= expected
-item constructor Base() org.sample.CallHierarchy$Base  /src/org/sample/CallHierarchy.java:19:12-16  public Base() {
-incoming constructor Child() org.sample.CallHierarchy$Child  /src/org/sample/CallHierarchy.java:44:7-15  super();
-    called at 44:7-15
-incoming method main(String[]) : void org.sample.CallHierarchy  /src/org/sample/CallHierarchy.java:7:5-15  new Base();
-    called at 7:5-15
+{"incomingCalls":[{"from":{"detail":"src.org.sample.CallHierarchy","kind":6,"name":"main(String[]) : void","range":{"end":{"character":3,"line":9},"start":{"character":2,"line":4}},"selectionRange":{"end":{"character":14,"line":6},"start":{"character":4,"line":6}},"tags":[1],"uri":"file:///src/org/sample/CallHierarchy.java"},"fromRanges":[{"end":{"character":14,"line":6},"start":{"character":4,"line":6}}]},{"from":{"detail":"src.org.sample.CallHierarchy$Child","kind":9,"name":"Child()","range":{"end":{"character":5,"line":49},"start":{"character":4,"line":42}},"selectionRange":{"end":{"character":14,"line":43},"start":{"character":6,"line":43}},"uri":"file:///src/org/sample/CallHierarchy.java"},"fromRanges":[{"end":{"character":14,"line":43},"start":{"character":6,"line":43}}]}],"items":[{"detail":"src.org.sample.CallHierarchy$Base","kind":9,"name":"Base()","range":{"end":{"character":5,"line":20},"start":{"character":0,"line":16}},"selectionRange":{"end":{"character":15,"line":18},"start":{"character":11,"line":18}},"uri":"file:///src/org/sample/CallHierarchy.java"}],"outgoingCalls":[]}

@@ -25,6 +25,4 @@ public class Main {
     }
 }
 //= expected
-start() · void  method
-  inserts start(); over "sta"
-  detail Engine.start() : void
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,6]},"editRange":{"insert":{"end":{"character":24,"line":4},"start":{"character":21,"line":4}},"replace":{"end":{"character":24,"line":4},"start":{"character":21,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12884","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12884"},"detail":"Engine.start() : void","filterText":"start() : void","insertText":"start","kind":2,"label":"start","labelDetails":{"description":"void","detail":"()"},"sortText":"999999035","textEditText":"start();"}]}

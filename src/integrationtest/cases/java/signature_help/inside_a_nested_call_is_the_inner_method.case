@@ -14,4 +14,4 @@ class E {
     }
 }
 //= expected
-> foo() : String
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"foo() : String","parameters":[]}]}

@@ -5,7 +5,4 @@ public class Test {
 		sysout$0	}
 }
 //= expected
-sysout · print to standard out  snippet
-  inserts System.out.println(${0}); over "sysout"
-  detail print to standard out
-  doc System.out.println();
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]}},"items":[{"command":{"arguments":["21148","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"21148"},"detail":"print to standard out","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"sysout","labelDetails":{"description":"print to standard out"},"sortText":"999999999","textEdit":{"newText":"System.out.println(${0});","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}

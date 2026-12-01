@@ -13,6 +13,4 @@ class Shapes {
 record Point(int x, int y) {
 }
 //= expected
-/com/demo/Shapes.java:5:36-37 write  if (shape instanceof Point p && p.x() > 0) {
-/com/demo/Shapes.java:5:41-42 read  if (shape instanceof Point p && p.x() > 0) {
-/com/demo/Shapes.java:6:20-21 read  return p.y();
+[{"kind":3,"range":{"end":{"character":36,"line":4},"start":{"character":35,"line":4}}},{"kind":2,"range":{"end":{"character":41,"line":4},"start":{"character":40,"line":4}}},{"kind":2,"range":{"end":{"character":20,"line":5},"start":{"character":19,"line":5}}}]

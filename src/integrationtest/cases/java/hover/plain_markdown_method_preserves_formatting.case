@@ -10,4 +10,4 @@ public class Test {
     void c$0alculate() {}
 }
 //= expected
-void calculate()
+{"contents":[{"language":"java","value":"void test.Test.calculate()"},"Source: *[compat](file:///test/Test.java#9)*"]}

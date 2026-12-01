@@ -4,4 +4,4 @@ class Ma$0in {
   int count = 1
 }
 //= expected
-/src/main/java/com/demo/Main.java:3:15-16  error [1610612976] Syntax error, insert ";" to complete ClassBodyDeclarations
+[{"code":"1610612976","message":"Syntax error, insert \";\" to complete ClassBodyDeclarations","range":{"end":{"character":15,"line":2},"start":{"character":14,"line":2}},"severity":1,"source":"Java"}]

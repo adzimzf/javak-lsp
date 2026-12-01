@@ -13,8 +13,4 @@ interface Shape$0 {
     }
 }
 //= expected
-package com.demo  1:1-18 at 1:1-18
-interface Shape  3:1-13:2 at 3:11-16
-  method area() : double  4:5-19 at 4:12-16
-  method describe() : String  6:5-8:6 at 6:20-28
-  method empty() : Shape  10:5-12:6 at 10:18-23
+[{"detail":"","kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":" : double","kind":6,"name":"area()","range":{"end":{"character":18,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}}},{"detail":" : String","kind":6,"name":"describe()","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":27,"line":5},"start":{"character":19,"line":5}}},{"detail":" : Shape","kind":6,"name":"empty()","range":{"end":{"character":5,"line":11},"start":{"character":4,"line":9}},"selectionRange":{"end":{"character":22,"line":9},"start":{"character":17,"line":9}}}],"detail":"","kind":11,"name":"Shape","range":{"end":{"character":1,"line":12},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}}}]

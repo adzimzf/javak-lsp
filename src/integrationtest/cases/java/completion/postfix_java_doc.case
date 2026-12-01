@@ -8,4 +8,4 @@ public enum Test {
 	FIRSTLETTER;
 }
 //= expected
-(nothing)
+null

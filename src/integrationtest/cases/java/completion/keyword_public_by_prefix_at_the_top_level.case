@@ -3,5 +3,4 @@ package com.demo;
 
 pu$0
 //= expected (pending)
-public  keyword
-  inserts public  over "pu"
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3]},"editRange":{"insert":{"end":{"character":2,"line":2},"start":{"character":0,"line":2}},"replace":{"end":{"character":2,"line":2},"start":{"character":0,"line":2}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12741","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12741"},"filterText":"public ","kind":14,"label":"public","sortText":"999999213","textEditText":"public "}]}

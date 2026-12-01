@@ -20,4 +20,4 @@ class Main {
     }
 }
 //= expected
-/com/demo/Order.java:5:14-22  Customer customer;
+[{"range":{"end":{"character":21,"line":4},"start":{"character":13,"line":4}},"uri":"file:///com/demo/Order.java"}]

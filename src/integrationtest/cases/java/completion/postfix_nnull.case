@@ -5,7 +5,4 @@ public class Test {
 		a.nnull$0	}
 }
 //= expected
-nnull · Creates an if statement and checks if the expression does not resolve to null  snippet
-  inserts if (a != null) {\n\t${0}\n} over "a.nnull"
-  detail Creates an if statement and checks if the expression does not resolve to null
-  doc if (a != null) {
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["15587","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"15587"},"filterText":"a.nnull","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"nnull","labelDetails":{"description":"Creates an if statement and checks if the expression does not resolve to null"},"sortText":"999999999","textEdit":{"newText":"if (a != null) {\n\t${0}\n}","range":{"end":{"character":9,"line":3},"start":{"character":2,"line":3}}}}]}

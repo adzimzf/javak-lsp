@@ -9,4 +9,4 @@ class E {
     }
 }
 //= expected
-/com/demo/E.java:7:9-16  myValue = 3;
+{"end":{"character":15,"line":6},"start":{"character":8,"line":6}}

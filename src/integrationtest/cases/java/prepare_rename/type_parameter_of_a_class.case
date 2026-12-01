@@ -9,4 +9,4 @@ class A<T$0> {
     }
 }
 //= expected
-/com/demo/A.java:3:9-10  class A<T> {
+{"end":{"character":9,"line":2},"start":{"character":8,"line":2}}

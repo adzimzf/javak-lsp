@@ -10,4 +10,4 @@ class Main {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:8:9-12  error [603979977] Cannot make a static reference to the non-static method run() from the type Main
+[{"code":"603979977","message":"Cannot make a static reference to the non-static method run() from the type Main","range":{"end":{"character":11,"line":7},"start":{"character":8,"line":7}},"severity":1,"source":"Java"}]
