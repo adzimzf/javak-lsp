@@ -6,9 +6,17 @@ benchmark_test := "integrationtest::benchmark::javak_answers_what_jdtls_answers_
 test:
     cargo test
 
-# Every integration case under src/integrationtest/cases.
-integration:
-    INTEGRATION=1 cargo test --lib integrationtest
+#   just integration                                          run all test cases
+#   just integration java                                     run all java test cases
+#   just integration java::completion                         run all java completion test cases
+#   just integration java::completion::additional_text_edit   run one case
+# run integration test
+integration cases="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    suite="{{cases}}"; only=""
+    if [[ "$suite" == *::*::* ]]; then only="${suite##*::}"; suite="${suite%::*}"; fi
+    INTEGRATION=1 CASE_ONLY="$only" cargo test --lib "integrationtest::cases::$suite"
 
 #   just benchmark                  every project, evenly spaced questions
 #   just benchmark jsoup,javapoet   only those projects

@@ -60,6 +60,10 @@ const INTEGRATION_VARIABLE: &str = "INTEGRATION";
 /// `//= javak` line, beside what [`super::compat`] records of jdtls, so the
 /// two can be read side by side.
 const RECORD_VARIABLE: &str = "CASE_RECORD";
+/// `CASE_ONLY=<name>` runs only the case file `<name>.case` of a suite
+/// (comma-separated for several), so one case can be asked on its own:
+/// `cargo test` filters by test name, and a test is a whole directory.
+const ONLY_VARIABLE: &str = "CASE_ONLY";
 /// How many cases of one suite are in flight; what runs is capped by the
 /// budget they share with every other suite.
 const CASES_IN_FLIGHT: usize = 64;
@@ -195,6 +199,11 @@ fn suite(language: &str, kind_directory: &str, kind: Kind) {
         "{} holds no .{EXTENSION} file",
         directory.display()
     );
+    let files = only_requested(files);
+    if files.is_empty() {
+        eprintln!("{language}/{kind_directory}: no case named in {ONLY_VARIABLE}");
+        return;
+    }
     let (runtime, at_once) = shared();
     let disagreements: Vec<String> = runtime.block_on(
         stream::iter(files)
@@ -239,6 +248,30 @@ async fn run_case(file: &Path, kind: Kind) -> Option<String> {
         indented(&case.expected),
         indented(&actual)
     ))
+}
+
+/// `files` narrowed to the names `CASE_ONLY` lists, or all of them when
+/// it is unset.
+fn only_requested(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let Ok(only) = std::env::var(ONLY_VARIABLE) else {
+        return files;
+    };
+    let names: Vec<&str> = only
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    if names.is_empty() {
+        return files;
+    }
+    files
+        .into_iter()
+        .filter(|file| {
+            file.file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| names.contains(&stem))
+        })
+        .collect()
 }
 
 /// Whether the cases were asked for: a suite starts a server per case, so

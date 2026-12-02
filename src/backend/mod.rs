@@ -3,6 +3,7 @@
 //! language is behind [`LanguageProtocol`], implemented in `java` and
 //! `kotlin`; dependency sync runs from [`dependencies`].
 
+mod completion_list;
 mod dependencies;
 pub mod service;
 pub mod java;
@@ -54,6 +55,8 @@ pub fn backend_over(indexer: Arc<Indexer>, client: Client) -> Backend {
         diagnostic_tags: AtomicBool::new(false),
         renames_files: AtomicBool::new(false),
         work_done_progress: AtomicBool::new(false),
+        completion_defaults: AtomicBool::new(false),
+        completion_lists: Arc::default(),
     }
 }
 
@@ -75,9 +78,19 @@ pub struct Backend {
     renames_files: AtomicBool,
     /// Whether the client shows `$/progress` (`window.workDoneProgress`).
     work_done_progress: AtomicBool,
+    /// Whether the client reads a completion list's defaults and resolves
+    /// its items, as VS Code does: jdtls then writes the list for it.
+    completion_defaults: AtomicBool,
+    /// The completion lists sent that way, the latest kept for resolve.
+    completion_lists: Arc<completion_list::Lists>,
 }
 
 impl Backend {
+    /// The Java completion lists sent, which [`service`] shapes on their way out.
+    pub(super) fn completion_lists(&self) -> Arc<completion_list::Lists> {
+        Arc::clone(&self.completion_lists)
+    }
+
     /// Decompile the class whose stub is at `uri`, telling the user while
     /// it runs (a second or a few: a JVM starts). Whether it was.
     async fn decompile_class_at(&self, uri: &Url) -> bool {
@@ -659,14 +672,21 @@ fn highlighted(place: highlight::Highlight) -> DocumentHighlight {
 /// beside it and the type or package as their description, the kind, what
 /// it inserts (a snippet where it writes arguments), its detail and
 /// documentation, and the import it adds.
+///
+/// With `listed`, the ranges a list replaces by default, the item is
+/// written as jdtls writes it for a client that reads list defaults
+/// ([`completion_list`]): its edit always an insert-and-replace edit, and
+/// its filter and insert texts as jdtls fills them for its kind.
 fn java_completion_item(
     proposal: crate::feature::completion::Proposal,
     imports_at: (tower_lsp::lsp_types::Position, bool),
     cursor_at: tower_lsp::lsp_types::Position,
+    listed: Option<(Range, Range)>,
 ) -> CompletionItem {
     use crate::feature::completion::ItemKind;
     let shown = proposal.shown;
-    let kind = match shown.kind.unwrap_or_default() {
+    let item_kind = shown.kind.unwrap_or_default();
+    let kind = match item_kind {
         ItemKind::Text => CompletionItemKind::TEXT,
         ItemKind::Method => CompletionItemKind::METHOD,
         ItemKind::Constructor => CompletionItemKind::CONSTRUCTOR,
@@ -685,8 +705,8 @@ fn java_completion_item(
     let label = shown.label.unwrap_or(proposal.label);
     let label_details = (proposal.label_detail.is_some() || shown.description.is_some()).then_some(
         CompletionItemLabelDetails {
-            detail: proposal.label_detail,
-            description: shown.description,
+            detail: proposal.label_detail.clone(),
+            description: shown.description.clone(),
         },
     );
     let additional_text_edits = shown.import.map(|import| {
@@ -701,28 +721,83 @@ fn java_completion_item(
         line: cursor_at.line,
         column: cursor_at.character,
     }));
-    let text_edit = replaces.map(|from| {
-        CompletionTextEdit::Edit(TextEdit {
-            range: Range {
-                start: lsp_position(from),
-                end: shown.replaces_to.map_or(cursor_at, lsp_position),
-            },
-            new_text: inserted.clone(),
-        })
+    let Some((insert, replace)) = listed else {
+        let text_edit = replaces.map(|from| {
+            CompletionTextEdit::Edit(TextEdit {
+                range: Range {
+                    start: lsp_position(from),
+                    end: shown.replaces_to.map_or(cursor_at, lsp_position),
+                },
+                new_text: inserted.clone(),
+            })
+        });
+        return CompletionItem {
+            filter_text: Some(proposal.name.clone()),
+            insert_text: Some(inserted),
+            text_edit,
+            insert_text_format: shown.snippet.then_some(InsertTextFormat::SNIPPET),
+            label,
+            label_details,
+            kind: Some(kind),
+            detail: shown.detail,
+            documentation: shown.documentation.map(|text| {
+                Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: text })
+            }),
+            deprecated: shown.deprecated.then_some(true),
+            tags: shown.deprecated.then(|| vec![CompletionItemTag::DEPRECATED]),
+            sort_text: Some(proposal.sort),
+            additional_text_edits,
+            ..CompletionItem::default()
+        };
+    };
+    // An item replacing more than the name typed replaces it all, either way.
+    let (insert, replace) = match replaces {
+        Some(from) => {
+            let from = lsp_position(from);
+            let to = shown.replaces_to.map_or(cursor_at, lsp_position);
+            (Range { start: from, end: insert.end.max(to) }, Range { start: from, end: replace.end.max(to) })
+        }
+        None => (insert, replace),
+    };
+    // What jdtls filters an item by, and the text it says it inserts: the
+    // name of what is named, the whole text of what is only written.
+    let (filter_text, insert_text) = match item_kind {
+        ItemKind::Keyword | ItemKind::Module => (Some(inserted.clone()), None),
+        ItemKind::Snippet if shown.listed_whole => (Some(label.clone()), Some(inserted.clone())),
+        ItemKind::Snippet => (None, None),
+        ItemKind::Method => {
+            let mut filter = format!("{}{}", proposal.name, proposal.label_detail.as_deref().unwrap_or_default());
+            if let Some(returns) = &shown.description {
+                filter.push_str(" : ");
+                filter.push_str(returns);
+            }
+            (Some(filter), Some(proposal.name.clone()))
+        }
+        ItemKind::Constructor => (
+            Some(format!("{inserted}{}", proposal.label_detail.as_deref().unwrap_or_default())),
+            Some(proposal.name.clone()),
+        ),
+        _ => (Some(label.clone()), Some(proposal.name.clone())),
+    };
+    let documentation = shown.documentation.map(|text| {
+        Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: text })
     });
     CompletionItem {
-        filter_text: Some(proposal.name.clone()),
-        insert_text: Some(inserted),
-        text_edit,
-        insert_text_format: shown.snippet.then_some(InsertTextFormat::SNIPPET),
+        filter_text,
+        insert_text,
+        text_edit: Some(CompletionTextEdit::InsertAndReplace(InsertReplaceEdit {
+            new_text: inserted,
+            insert,
+            replace,
+        })),
+        insert_text_format: Some(if shown.snippet { InsertTextFormat::SNIPPET } else { InsertTextFormat::PLAIN_TEXT }),
         label,
         label_details,
         kind: Some(kind),
         detail: shown.detail,
-        documentation: shown.documentation.map(|text| {
-            Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: text })
-        }),
-        deprecated: shown.deprecated.then_some(true),
+        // Sent with the list where jdtls sends it there; otherwise on
+        // resolve ([`completion_list::Lists::defer`]).
+        documentation,
         tags: shown.deprecated.then(|| vec![CompletionItemTag::DEPRECATED]),
         sort_text: Some(proposal.sort),
         additional_text_edits,
@@ -744,6 +819,23 @@ fn import_position(file: &crate::feature::semantic::FileView) -> (tower_lsp::lsp
         Some(declaration) => (lsp_position(declaration.end), true),
         None => (tower_lsp::lsp_types::Position { line: 0, character: 0 }, false),
     }
+}
+
+/// The ranges a Java list replaces by default, as jdtls says them: the
+/// name typed up to the cursor, and, where the client replaces, the whole
+/// name the cursor is in.
+fn default_ranges(text: &str, cursor: tower_lsp::lsp_types::Position) -> (Range, Range) {
+    let line = text.lines().nth(cursor.line as usize).unwrap_or_default();
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let at = (cursor.character as usize).min(units.len());
+    let is_name = |unit: u16| char::from_u32(u32::from(unit)).is_some_and(|character| character.is_alphanumeric() || character == '_' || character == '$');
+    let start = at - units[..at].iter().rev().take_while(|unit| is_name(**unit)).count();
+    let end = at + units[at..].iter().take_while(|unit| is_name(**unit)).count();
+    let position = |character: usize| tower_lsp::lsp_types::Position { line: cursor.line, character: character as u32 };
+    (
+        Range { start: position(start), end: position(at) },
+        Range { start: position(start), end: position(end) },
+    )
 }
 
 /// Where a declaration's name is, start to end, as a location shows it.
@@ -791,6 +883,8 @@ impl LanguageServer for Backend {
             .and_then(|symbols| symbols.tag_support.as_ref())
             .is_some_and(|support| support.value_set.contains(&SymbolTag::DEPRECATED));
         self.symbol_tags.store(tags, Ordering::Relaxed);
+        let completion_defaults = completion_list::client_reads_defaults(&params.capabilities);
+        self.completion_defaults.store(completion_defaults, Ordering::Relaxed);
         let diagnostic_tags = params
             .capabilities
             .text_document
@@ -867,6 +961,7 @@ impl LanguageServer for Backend {
                 })),
                 completion_provider: Some(CompletionOptions {
                     trigger_characters: Some(vec![".".to_owned()]),
+                    resolve_provider: completion_defaults.then_some(true),
                     ..CompletionOptions::default()
                 }),
                 folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
@@ -897,7 +992,12 @@ impl LanguageServer for Backend {
                 document_range_formatting_provider: Some(OneOf::Left(true)),
                 call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
                 execute_command_provider: Some(ExecuteCommandOptions {
-                    commands: debug_commands::COMMANDS.iter().map(|command| (*command).to_owned()).collect(),
+                    commands: debug_commands::COMMANDS
+                        .iter()
+                        .copied()
+                        .chain(completion_defaults.then_some(completion_list::ON_DID_SELECT))
+                        .map(str::to_owned)
+                        .collect(),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
                 }),
                 diagnostic_provider: Some(DiagnosticServerCapabilities::Options(
@@ -968,6 +1068,11 @@ impl LanguageServer for Backend {
     /// jdtls' debug plugin's delegate commands, which nvim-jdtls, Zed and
     /// vscode-java-debug drive a debug session with.
     async fn execute_command(&self, params: ExecuteCommandParams) -> Result<Option<Value>> {
+        // A completion item was chosen: jdtls learns from it, there is
+        // nothing here to learn.
+        if params.command == completion_list::ON_DID_SELECT {
+            return Ok(None);
+        }
         match self.debug.execute(&params.command, &params.arguments).await {
             CommandOutcome::Answered(value) => Ok(Some(value)),
             CommandOutcome::Failed(reason) => Err(tower_lsp::jsonrpc::Error {
@@ -1074,13 +1179,13 @@ impl LanguageServer for Backend {
         if self.decompile_class_at(&target).await {
             let snapshot = self.indexer.snapshot();
             if let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position)) {
-                return Ok(Some(GotoDefinitionResponse::Scalar(Location {
+                return Ok(Some(GotoDefinitionResponse::Array(vec![ Location {
                     uri: found.file.uri.clone(),
                     range: name_range(found.name),
-                })));
+                }])));
             }
         }
-        Ok(Some(GotoDefinitionResponse::Scalar(location)))
+        Ok(Some(GotoDefinitionResponse::Array(vec![location])))
     }
 
     /// The method the one at the cursor overrides, as jdtls answers: a
@@ -1098,10 +1203,10 @@ impl LanguageServer for Backend {
         let Some(overridden) = snapshot.overridden(&found) else {
             return Ok(None);
         };
-        Ok(Some(request::GotoDeclarationResponse::Scalar(Location {
+        Ok(Some(request::GotoDeclarationResponse::Array(vec![ Location {
             uri: overridden.file.uri.clone(),
             range: name_range(overridden.name),
-        })))
+        }])))
     }
 
     async fn goto_type_definition(
@@ -1136,17 +1241,17 @@ impl LanguageServer for Backend {
                     else {
                         return Ok(None);
                     };
-                    return Ok(Some(request::GotoTypeDefinitionResponse::Scalar(Location {
+                    return Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![Location {
                         uri: found.file.uri.clone(),
                         range: name_range(class),
-                    })));
+                    }])));
                 }
                 // A type variable is a type: its own declaration.
                 "type_parameter" => {
-                    return Ok(Some(request::GotoTypeDefinitionResponse::Scalar(Location {
+                    return Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![ Location {
                         uri: found.file.uri.clone(),
                         range: name_range(found.name),
-                    })));
+                    }])));
                 }
                 _ => {}
             }
@@ -1157,10 +1262,10 @@ impl LanguageServer for Backend {
         let Some(declaration) = snapshot.of_type(&written, found.file) else {
             return Ok(None);
         };
-        Ok(Some(request::GotoTypeDefinitionResponse::Scalar(Location {
+        Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![ Location {
             uri: declaration.file.uri.clone(),
             range: name_range(declaration.name),
-        })))
+        }])))
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
@@ -1462,6 +1567,10 @@ impl LanguageServer for Backend {
         }))
     }
 
+    async fn completion_resolve(&self, item: CompletionItem) -> Result<CompletionItem> {
+        Ok(self.completion_lists.resolve(item))
+    }
+
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
         let at = params.text_document_position;
         let snapshot = self.indexer.snapshot();
@@ -1479,10 +1588,18 @@ impl LanguageServer for Backend {
                 implied.as_deref(),
             );
             let imports_at = import_position(file);
-            let items = proposals
+            let listed = self
+                .completion_defaults
+                .load(Ordering::Relaxed)
+                .then(|| default_ranges(&file.text, at.position));
+            let eager: Vec<bool> = proposals.iter().map(|proposal| proposal.shown.listed_whole).collect();
+            let mut items: Vec<CompletionItem> = proposals
                 .into_iter()
-                .map(|proposal| java_completion_item(proposal, imports_at, at.position))
+                .map(|proposal| java_completion_item(proposal, imports_at, at.position, listed))
                 .collect();
+            if let Some((insert, replace)) = listed {
+                self.completion_lists.defer(&mut items, &eager, insert, replace);
+            }
             return Ok(Some(CompletionResponse::List(CompletionList {
                 is_incomplete: incomplete,
                 items,

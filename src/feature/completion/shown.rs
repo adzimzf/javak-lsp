@@ -66,6 +66,10 @@ pub struct Shown {
     /// Where the text it replaces ends, where that is past the cursor
     /// (the `)` of `new Runnable(|)`).
     pub replaces_to: Option<Position>,
+    /// A template jdtls sends whole in the list, documentation, filter and
+    /// insert text and all, rather than filling it in on resolve (a type's
+    /// template).
+    pub listed_whole: bool,
 }
 
 /// A type as jdtls's labels write it: the name of its declaration, nested

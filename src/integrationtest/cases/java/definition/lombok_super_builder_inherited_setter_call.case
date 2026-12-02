@@ -52,4 +52,4 @@ public @interface SuperBuilder {
     boolean toBuilder() default false;
 }
 //= expected
-null
+[{"range":{"end":{"character":0,"line":4},"start":{"character":0,"line":4}},"uri":"file:///src/main/java/com/demo/Person.java"}]

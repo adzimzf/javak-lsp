@@ -54,6 +54,11 @@ pub struct Offer {
     /// Another name the offer is found by (`main` of the `public static
     /// void main(String[] args)` template).
     pub alias: Option<String>,
+    /// JDT's relevance of the proposal (`CompletionProposal.getRelevance`),
+    /// where it is known. Where every offer of a list but its templates
+    /// has one, the list is ordered and its `sortText` written as jdtls
+    /// does ([`proposals`]).
+    pub relevance: Option<i32>,
 }
 
 /// One declaration a name offers.
@@ -79,7 +84,7 @@ pub struct Proposed {
 }
 
 /// JDT's relevance points (`RelevanceConstants`) a completion weighs.
-mod relevance {
+pub(super) mod relevance {
     /// The name is spelled with the prefix's case.
     pub const CASE: i32 = 10;
     /// The name is the prefix.
@@ -88,6 +93,52 @@ mod relevance {
     pub const NON_STATIC: i32 = 11;
     /// Of exactly the type the place wants (`int x = Units.|`).
     pub const EXACT_EXPECTED_TYPE: i32 = 30;
+    /// What any proposal starts from: JDT's default, interesting, not
+    /// restricted, resolved (`R_DEFAULT + R_INTERESTING + R_NON_RESTRICTED +
+    /// R_RESOLVED`).
+    pub const BASE: i32 = 39;
+    /// A method declaration overriding an inherited one.
+    pub const OVERRIDE: i32 = 3;
+
+    /// What JDT adds for how `name` is spelled against `prefix`: the case
+    /// (nothing typed matches any), and the whole name.
+    pub fn case(name: &str, prefix: &str) -> i32 {
+        if name == prefix && !prefix.is_empty() {
+            CASE + EXACT_NAME
+        } else if name.starts_with(prefix) {
+            CASE
+        } else {
+            0
+        }
+    }
+}
+
+/// What jdtls's sort text is made of (JDT UI's `computeRelevance`): the
+/// proposal's relevance, sixteen times, and a little more by its kind.
+fn jdt_sort_value(relevance: i32, shown: Option<ItemKind>, kind: OfferKind) -> i32 {
+    let bonus = match shown {
+        Some(ItemKind::Keyword) => 2,
+        Some(ItemKind::Class | ItemKind::Interface | ItemKind::Enum | ItemKind::Struct) => 3,
+        Some(ItemKind::Method | ItemKind::Constructor) => 4,
+        Some(ItemKind::Field | ItemKind::Constant | ItemKind::EnumMember) => 5,
+        Some(ItemKind::Variable) => 6,
+        Some(ItemKind::Module) => 0,
+        Some(ItemKind::Snippet | ItemKind::Text) => 3,
+        None => match kind {
+            OfferKind::Keyword => 2,
+            OfferKind::Type => 3,
+            OfferKind::Method => 4,
+            OfferKind::Field => 5,
+            OfferKind::Local => 6,
+            OfferKind::Package => 0,
+        },
+    };
+    relevance * 16 + bonus
+}
+
+/// jdtls's sort text of a sort value: the higher, the earlier.
+fn jdt_sort_text(value: i32) -> String {
+    format!("{:09}", 999_999_999 - i64::from(value.max(0)))
 }
 
 /// How many proposals jdtls answers at most
@@ -129,6 +180,10 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
         /// Listed in the order it is offered ([`Offer::in_order`]).
         in_order: bool,
         postfix: bool,
+        /// jdtls's sort value, where the offer's relevance is known.
+        jdt: Option<i32>,
+        /// A template: jdtls lists them after the rest, uncounted.
+        template: bool,
     }
     // How overloads of one name stand: jdtls ranks them alike, and they are
     // read in the order of what their labels write (`abs(double a)` before
@@ -177,6 +232,7 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 qualified: offer.qualified.clone(),
                 shown,
             };
+            let shown_kind = proposal.shown.kind;
             ranked.push(Ranked {
                 completion: completion_of(&proposal),
                 proposal,
@@ -187,8 +243,15 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 order,
                 in_order: offer.in_order,
                 postfix: offer.postfix,
+                jdt: offer.relevance.map(|relevance| jdt_sort_value(relevance, shown_kind, offer.kind)),
+                template: shown_kind == Some(ItemKind::Snippet),
             });
         }
+    }
+    if !ranked.is_empty() && ranked.iter().all(|ranked| ranked.template || ranked.jdt.is_some()) {
+        return jdt_ordered(ranked, |ranked| {
+            (ranked.template, ranked.jdt, ranked.order, ranked.proposal, ranked.completion)
+        });
     }
     // A postfix template goes after the receiver's members, which keep
     // jdtls's order.
@@ -237,6 +300,47 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
     (proposals, incomplete)
 }
 
+/// Proposals in jdtls's order, where JDT's relevance of each is known: by
+/// sort value, then by qualified name as JDT compares names; the first
+/// [`MAX_PROPOSALS`] of them, then the templates in the order offered,
+/// which jdtls lists after the rest and does not count. Each says its
+/// sort value as jdtls writes it.
+fn jdt_ordered<R>(
+    ranked: Vec<R>,
+    parts: impl Fn(R) -> (bool, Option<i32>, usize, Proposal, String),
+) -> (Vec<Proposal>, bool) {
+    // Each with the name it is compared by: its qualified name, else what
+    // it inserts.
+    let parts: Vec<_> = ranked
+        .into_iter()
+        .map(parts)
+        .map(|(template, value, order, proposal, completion)| {
+            let name = proposal.qualified.clone().unwrap_or(completion);
+            (template, value, order, proposal, name)
+        })
+        .collect();
+    let (mut templates, mut rest): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| part.0);
+    rest.sort_by(|left, right| {
+        right
+            .1
+            .cmp(&left.1)
+            .then_with(|| jdt_name_order(&left.4, &right.4))
+            .then(left.2.cmp(&right.2))
+    });
+    templates.sort_by_key(|part| part.2);
+    let incomplete = rest.len() > MAX_PROPOSALS;
+    let proposals = rest
+        .into_iter()
+        .take(MAX_PROPOSALS)
+        .chain(templates)
+        .map(|(_, value, _, proposal, _)| Proposal {
+            sort: jdt_sort_text(value.unwrap_or(0)),
+            ..proposal
+        })
+        .collect();
+    (proposals, incomplete)
+}
+
 /// What JDT compares a proposal by: what it inserts, a method's
 /// parentheses included (`item()` before `items()`).
 fn completion_of(proposal: &Proposal) -> String {
@@ -251,18 +355,22 @@ fn completion_of(proposal: &Proposal) -> String {
 /// character, a name that runs on past the other's end first
 /// (`compareUnsigned` before `compare`).
 fn jdt_name_order(left: &str, right: &str) -> std::cmp::Ordering {
-    let left: Vec<char> = left.chars().collect();
-    let right: Vec<char> = right.chars().collect();
-    for (index, character) in left.iter().enumerate() {
-        let Some(other) = right.get(index) else {
+    let mut right_characters = right.chars();
+    for character in left.chars() {
+        let Some(other) = right_characters.next() else {
             return std::cmp::Ordering::Less;
         };
-        match character.cmp(other) {
+        match character.cmp(&other) {
             std::cmp::Ordering::Equal => {}
             unequal => return unequal,
         }
     }
-    right.len().cmp(&left.len())
+    // `left` ended: equal if `right` did too, else `right` runs on, first.
+    if right_characters.next().is_some() {
+        std::cmp::Ordering::Greater
+    } else {
+        std::cmp::Ordering::Equal
+    }
 }
 
 /// What a name offered is, in the order jdtls ranks kinds that are
@@ -1329,3 +1437,7 @@ fn in_block_comment(text: &str, at: Position) -> bool {
     let closed = above.matches("*/").count();
     opened > closed
 }
+
+#[cfg(test)]
+#[path = "completion_tests.rs"]
+mod tests;
