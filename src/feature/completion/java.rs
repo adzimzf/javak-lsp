@@ -345,8 +345,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             offers.extend(keywords(EXPRESSION_KEYWORDS));
         }
     }
-    if starts_a_statement(context) && super::templates::in_a_block(path) {
-        offers.extend(super::templates::statements(context));
+    if super::templates::in_a_block(path) {
+        if starts_a_statement(context) {
+            offers.extend(super::templates::statements(context));
+        }
+        // jdtls offers a class wherever a block's line ends, in an
+        // expression too (`Consumer c = |`).
         offers.extend(super::templates::local_class(context));
     }
     offers
@@ -1255,9 +1259,27 @@ fn in_scope<'a>(context: &Context<'a>) -> Vec<Value<'a>> {
         .filter(|node| is_type_declaration(node))
         .filter_map(|node| snapshot.type_named(&node.child("name")?.text, file))
         .collect::<Vec<_>>();
-    for owner in enclosing {
+    // In a static method, the innermost type's instance members are not
+    // there to name.
+    let in_static = path_to(&file.tree, at)
+        .into_iter()
+        .rev()
+        .take_while(|node| !is_type_declaration(node))
+        .any(|node| {
+            // A static method written without its return type is read as
+            // a constructor (`public static boo(…)`).
+            matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "static_initializer")
+                && (node.kind == "static_initializer"
+                    || node
+                        .first("modifiers")
+                        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static")))
+        });
+    for (depth, owner) in enclosing.into_iter().enumerate() {
         for (member, named, owner) in own_members(context, &owner, Wanted::Everything) {
             if seen.contains(&named.text) {
+                continue;
+            }
+            if depth == 0 && in_static && !is_static_member(member) {
                 continue;
             }
             seen.push(named.text.clone());
@@ -1451,13 +1473,51 @@ fn written_type(written: &str) -> Type {
 
 /// The members a type and its supertypes declare that the file may name,
 /// without those of the types nested in them, nearest first.
+/// Whether a member belongs to its type, not to an instance of it.
+fn is_static_member(member: &Syn) -> bool {
+    member.kind == "enum_constant"
+        || matches!(member.kind.as_str(), "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration")
+        || member
+            .first("modifiers")
+            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static"))
+}
+
+/// `of` and its supertypes, those no `extends` names included: a class
+/// extending nothing extends `Object`, a record `Record`, an enum `Enum`.
+fn with_implicit_supertypes<'a>(context: &Context<'a>, of: &Found<'a>) -> Vec<Found<'a>> {
+    let snapshot = context.snapshot;
+    let mut family = snapshot.with_supertypes(of);
+    if !matches!(of.node.kind.as_str(), "class_declaration" | "record_declaration" | "enum_declaration") {
+        return family;
+    }
+    let reaches = |family: &[Found<'_>], name: &str| {
+        family.iter().any(|found| snapshot.qualified_type_name(found.file, found.node) == name)
+    };
+    if reaches(&family, "java.lang.Object") {
+        return family;
+    }
+    let root = match of.node.kind.as_str() {
+        "record_declaration" => Some("java.lang.Record"),
+        "enum_declaration" => Some("java.lang.Enum"),
+        _ => None,
+    };
+    for name in root.into_iter().chain(["java.lang.Object"]) {
+        if !reaches(&family, name)
+            && let Some(found) = snapshot.type_named(name, context.file)
+        {
+            family.push(found);
+        }
+    }
+    family
+}
+
 fn own_members<'a>(
     context: &Context<'a>,
     of: &Found<'a>,
     wanted: Wanted,
 ) -> Vec<(&'a Syn, &'a Syn, Found<'a>)> {
     let mut found = Vec::new();
-    for owner in context.snapshot.with_supertypes(of) {
+    for owner in with_implicit_supertypes(context, of) {
         let nested: Vec<(Position, Position)> = body_of(owner.node)
             .map(|body| {
                 body.walk()
@@ -1492,7 +1552,13 @@ fn own_members<'a>(
                 Wanted::Instance => member.kind != "enum_constant",
                 Wanted::Everything => true,
             };
-            if offered && super::reachable(context.snapshot, context.file, &owner, member) {
+            // Named without a receiver, a member is the type's own, its
+            // supertypes' protected ones (`Object`'s `clone`) included.
+            let inherited = matches!(wanted, Wanted::Everything)
+                && member
+                    .first("modifiers")
+                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "protected"));
+            if offered && (inherited || super::reachable(context.snapshot, context.file, &owner, member)) {
                 found.push((member, named, owner.clone()));
             }
         }
@@ -1945,28 +2011,7 @@ fn overridable(context: &Context<'_>) -> Vec<Offer> {
         .collect();
     let mut offers: Vec<Offer> = Vec::new();
     let mut signatures: Vec<(String, Vec<String>)> = Vec::new();
-    let snapshot = context.snapshot;
-    let mut family: Vec<Found<'_>> = snapshot.with_supertypes(&owner).into_iter().skip(1).collect();
-    // A class extending nothing extends `Object` (a record `Record`, an
-    // enum `Enum`), though no `extends` says so.
-    let reaches = |family: &[Found<'_>], name: &str| {
-        family.iter().any(|found| snapshot.qualified_type_name(found.file, found.node) == name)
-    };
-    if owner.node.kind != "interface_declaration" && !reaches(&family, "java.lang.Object") {
-        let root = match owner.node.kind.as_str() {
-            "record_declaration" => Some("java.lang.Record"),
-            "enum_declaration" => Some("java.lang.Enum"),
-            _ => None,
-        };
-        for name in root.into_iter().chain(["java.lang.Object"]) {
-            if !reaches(&family, name)
-                && let Some(found) = snapshot.type_named(name, context.file)
-            {
-                family.push(found);
-            }
-        }
-    }
-    for above in family {
+    for above in with_implicit_supertypes(context, &owner).into_iter().skip(1) {
         for (member, named) in members_of(above.node) {
             if member.kind != "method_declaration" || declared.contains(&named.text.as_str()) {
                 continue;
@@ -2034,7 +2079,7 @@ fn accessors(context: &Context<'_>) -> Vec<Offer> {
         let Some(written) = member.child("type").map(|written| written.text.clone()) else {
             continue;
         };
-        let modifiers = member.child("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let modifiers = member.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
         let has = |word: &str| modifiers.split_whitespace().any(|written| written == word);
         let field = named.text.as_str();
         let capitalized: String = field.chars().take(1).flat_map(char::to_uppercase).chain(field.chars().skip(1)).collect();

@@ -79,9 +79,12 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
 }
 
 /// Whether a template's key holds what is typed, whatever the case: jdtls
-/// finds a template by any part of its key (`serr` finds `syserr`, `while`
-/// finds `dowhile`).
+/// finds a code template by any part of its key (`serr` finds `syserr`,
+/// `while` finds `dowhile`), a type's template only by its start.
 pub(super) fn contains(key: &str, typed: &str) -> bool {
+    if matches!(key, "class" | "interface" | "enum" | "record") {
+        return starts_with(key, typed);
+    }
     key.to_lowercase().contains(&typed.to_lowercase())
 }
 
@@ -177,11 +180,13 @@ pub(super) fn unit(context: &Context<'_>) -> Vec<Offer> {
 }
 
 /// A class declared in a block: no Javadoc, no modifier; jdtls offers it
-/// only where nothing follows the cursor on its line.
+/// only where nothing but a comment or the block's end follows the cursor
+/// on its line.
 pub(super) fn local_class(context: &Context<'_>) -> Vec<Offer> {
     let line = context.written.text.lines().nth(context.name.start.line as usize).unwrap_or_default();
     let rest: String = line.chars().skip(context.name.start.column as usize + context.prefix.chars().count()).collect();
-    if !rest.trim().is_empty() {
+    let code = rest.split("//").next().unwrap_or_default();
+    if !code.trim().trim_start_matches('}').trim().is_empty() {
         return Vec::new();
     }
     plain_class(context)
