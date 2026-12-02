@@ -410,6 +410,11 @@ pub fn items(
     implied_package: Option<&str>,
 ) -> (Vec<Proposal>, bool) {
     let prefix = typed_prefix(&file.text, at);
+    if file.language == Language::Java
+        && let Some(stub) = javadoc_stub(file, at)
+    {
+        return (vec![stub], false);
+    }
     let Some((world, offers)) = gather(snapshot, file, at, implied_package) else {
         return (Vec::new(), false);
     };
@@ -1497,6 +1502,82 @@ fn in_comment_or_string(text: &str, at: Position) -> bool {
     }
     let quotes = before.matches('"').count();
     quotes % 2 == 1 || in_block_comment(text, at)
+}
+
+/// Right after the `/**` of an empty Javadoc comment above a declaration,
+/// what jdtls offers there: the comment written out, a tag for each of
+/// the declaration's type parameters, parameters, result and exceptions.
+fn javadoc_stub(file: &FileView, at: Position) -> Option<Proposal> {
+    let line = file.text.lines().nth(at.line as usize)?;
+    let before: String = line.chars().take(at.column as usize).collect();
+    let after: String = line.chars().skip(at.column as usize).collect();
+    if !before.trim_end().ends_with("/**") || !matches!(after.trim(), "" | "*/") {
+        return None;
+    }
+    // Only an empty comment is written out.
+    let comment = file
+        .tree
+        .walk()
+        .into_iter()
+        .find(|node| node.kind == "block_comment" && node.start < at && at <= node.end)?;
+    let inside = comment.text.trim_start_matches("/**").trim_end_matches("*/");
+    if !inside.chars().all(|character| character.is_whitespace() || character == '*') {
+        return None;
+    }
+    let declaration = file
+        .tree
+        .walk()
+        .into_iter()
+        .filter(|node| node.start > at)
+        .filter(|node| {
+            is_type_declaration(node)
+                || matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "field_declaration")
+        })
+        .min_by_key(|node| node.start)?;
+    let mut tags = Vec::new();
+    if let Some(parameters) = declaration.child("type_parameters") {
+        for parameter in parameters.all("type_parameter") {
+            if let Some(name) = parameter.children.iter().find(|child| child.kind == "type_identifier" || child.kind == "identifier") {
+                tags.push(format!("@param <{}>", name.text));
+            }
+        }
+    }
+    if matches!(declaration.kind.as_str(), "method_declaration" | "constructor_declaration") {
+        for parameter in crate::feature::semantic::parameters(declaration, &Bindings::new()) {
+            tags.push(format!("@param {}", parameter.name));
+        }
+        if declaration.child("type").is_some_and(|returns| returns.kind != "void_type") {
+            tags.push("@return".to_owned());
+        }
+        if let Some(throws) = declaration.first("throws") {
+            for thrown in throws.children.iter().filter(|child| child.kind != "throws" && child.kind != ",") {
+                tags.push(format!("@throws {}", thrown.text));
+            }
+        }
+    }
+    // With no tag to write, jdtls offers nothing.
+    if tags.is_empty() {
+        return None;
+    }
+    let lines: String = tags.iter().map(|tag| format!(" * {tag}\n")).collect();
+    let name = "Javadoc comment".to_owned();
+    Some(Proposal {
+        name: name.clone(),
+        label: name,
+        label_detail: None,
+        kind: OfferKind::Keyword,
+        sort: "0000".to_owned(),
+        names: Vec::new(),
+        qualified: None,
+        shown: Shown {
+            kind: Some(ItemKind::Snippet),
+            insert: Some(format!("\n * ${{0}}\n{lines}")),
+            documentation: Some(lines),
+            snippet: true,
+            no_import: true,
+            ..Shown::default()
+        },
+    })
 }
 
 /// Whether more block comments were opened above the cursor than closed.
