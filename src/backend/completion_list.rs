@@ -10,14 +10,19 @@
 //! the default range becomes `textEditText`.
 //!
 //! What resolve fills in is kept for the latest list only, as jdtls keeps
-//! its own: an item of an older list resolves to itself.
+//! its own: an item of an older list resolves to itself. Resolve also
+//! gives the item its edit back whole, as jdtls answers it: the client
+//! sends the item as it got it, and its `textEditText` is a field
+//! lsp-types drops on the way in, which would leave only the bare
+//! `insertText` to write.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 use tower_lsp::lsp_types::{
-    ClientCapabilities, Command, CompletionItem, Documentation, Range, TextEdit,
+    ClientCapabilities, Command, CompletionItem, CompletionTextEdit, Documentation,
+    InsertTextFormat, InsertTextMode, Range, TextEdit,
 };
 
 /// The command jdtls attaches to every item: a client runs it once the
@@ -29,6 +34,8 @@ pub const ON_DID_SELECT: &str = "java.completion.onDidSelect";
 struct Deferred {
     documentation: Option<Documentation>,
     additional_text_edits: Option<Vec<TextEdit>>,
+    /// The item's edit, its text a snippet as the list defaults read it.
+    text_edit: Option<CompletionTextEdit>,
 }
 
 /// The latest list: its id, the range its items replace by default, and
@@ -87,6 +94,16 @@ impl Lists {
             deferred.push(Deferred {
                 documentation: if eager { None } else { item.documentation.take() },
                 additional_text_edits: item.additional_text_edits.take(),
+                text_edit: item.text_edit.clone().map(|mut edit| {
+                    if item.insert_text_format != Some(InsertTextFormat::SNIPPET) {
+                        let text = match &mut edit {
+                            CompletionTextEdit::Edit(edit) => &mut edit.new_text,
+                            CompletionTextEdit::InsertAndReplace(edit) => &mut edit.new_text,
+                        };
+                        *text = escaped(text);
+                    }
+                    edit
+                }),
             });
             let (rid, pid) = (rid.to_string(), pid.to_string());
             item.data = Some(json!({"rid": rid, "pid": pid}));
@@ -123,6 +140,11 @@ impl Lists {
         }
         if item.additional_text_edits.is_none() {
             item.additional_text_edits.clone_from(&deferred.additional_text_edits);
+        }
+        if item.text_edit.is_none() && deferred.text_edit.is_some() {
+            item.text_edit.clone_from(&deferred.text_edit);
+            item.insert_text_format = Some(InsertTextFormat::SNIPPET);
+            item.insert_text_mode = Some(InsertTextMode::ADJUST_INDENTATION);
         }
         item
     }

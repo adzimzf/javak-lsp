@@ -97,6 +97,12 @@ pub(super) mod relevance {
     /// restricted, resolved (`R_DEFAULT + R_INTERESTING + R_NON_RESTRICTED +
     /// R_RESOLVED`).
     pub const BASE: i32 = 39;
+    /// Declared by the receiver's own type, not inherited.
+    pub const NON_INHERITED: i32 = 2;
+    /// A method returning nothing where a value is wanted.
+    pub const VOID: i32 = -5;
+    /// A method declaration implementing an abstract one.
+    pub const ABSTRACT_METHOD: i32 = 20;
     /// A method declaration overriding an inherited one.
     pub const OVERRIDE: i32 = 3;
 
@@ -319,7 +325,9 @@ fn jdt_ordered<R>(
             (template, value, order, proposal, name)
         })
         .collect();
-    let (mut templates, mut rest): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| part.0);
+    // A template JDT ranks (a statement's, its key begun) goes among the
+    // rest.
+    let (mut templates, mut rest): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| part.0 && part.1.is_none());
     rest.sort_by(|left, right| {
         right
             .1
@@ -406,6 +414,11 @@ pub fn items(
     implied_package: Option<&str>,
 ) -> (Vec<Proposal>, bool) {
     let prefix = typed_prefix(&file.text, at);
+    if file.language == Language::Java
+        && let Some(stub) = javadoc_stub(file, at)
+    {
+        return (vec![stub], false);
+    }
     let Some((world, offers)) = gather(snapshot, file, at, implied_package) else {
         return (Vec::new(), false);
     };
@@ -440,7 +453,7 @@ impl Site {
 
 /// Whether `text` starts with `Type name =` or `Type name;`: a type,
 /// with its type arguments and dimensions, then a name.
-fn starts_a_declaration(text: &str) -> bool {
+pub(super) fn starts_a_declaration(text: &str) -> bool {
     let mut rest = text;
     let name_length = |text: &str| text.find(|character: char| !(is_name_character(character) || character == '.')).unwrap_or(text.len());
     let length = name_length(rest);
@@ -592,6 +605,33 @@ fn gather(
     if in_comment_or_string(&file.text, at) {
         return None;
     }
+    // `import module java.|`, which the parser does not read: jdtls offers
+    // the packages there, written as an import's.
+    if file.language == Language::Java
+        && let Some(dotted) = module_import_written(&file.text, at)
+    {
+        let start = Position { line: at.line, column: at.column - dotted.encode_utf16().count() as u32 };
+        let offers = packages(snapshot, &dotted)
+            .into_iter()
+            .map(|offer| Offer {
+                shown: Shown {
+                    insert: Some(format!("{}.${{0:*}};", offer.name)),
+                    snippet: true,
+                    replaces: Some(start),
+                    ..shown::package(&offer.name)
+                },
+                ..offer
+            })
+            .collect();
+        let world = snapshot.with_file(FileView {
+            uri: file.uri.clone(),
+            language: file.language,
+            text: Arc::clone(&file.text),
+            tree: Arc::clone(&file.tree),
+            library: file.library,
+        });
+        return Some((world, offers));
+    }
     let probed = probe(&file.text, at, &prefix);
     let tree = syntax(file.language).tree(&probed);
     let world = snapshot.with_file(
@@ -607,6 +647,15 @@ fn gather(
     let name = probe_node(&probe_file.tree)?;
     let path = path_to(&probe_file.tree, name.start);
     let dotted = dotted_prefix(&path, &prefix);
+    // At the start of a package's name already written (`package
+    // |org.sample;`), jdtls offers nothing.
+    let before_a_name = || {
+        let line = file.text.lines().nth(at.line as usize).unwrap_or_default();
+        prefix.is_empty() && line.chars().nth(at.column as usize).is_some_and(is_name_character)
+    };
+    if enclosing_kind(&path, "package_declaration").is_some() && before_a_name() {
+        return None;
+    }
     let mut offers = if enclosing_kind(&path, "package_declaration").is_some() {
         let mut offers = packages(&world, dotted.as_deref().unwrap_or(&prefix));
         let implied = implied_package
@@ -641,6 +690,12 @@ fn gather(
         offers.retain(|offer| {
             prefix.is_empty()
                 || java::matches(offer, &prefix)
+                // A package written whole over its receiver was matched
+                // by its whole name.
+                || (offer.kind == OfferKind::Package && offer.shown.replaces.is_some())
+                || (offer.shown.kind == Some(ItemKind::Snippet)
+                    && offer.shown.replaces.is_none()
+                    && templates::contains(&offer.name, &prefix))
                 || offer.alias.as_deref().is_some_and(|alias| java::starts_with(alias, &prefix))
                 || dotted.as_deref().is_some_and(|dotted| java::starts_with(&offer.name, dotted))
         });
@@ -878,6 +933,27 @@ fn members(
         .filter(|_| !is_value);
     if let Some(declaration) = as_a_type {
         let mut offers = visible(snapshot, file, &declaration, Wanted::Static, None, calling, expected);
+        // Its member types (`Order.OrderBuilder`), after its members.
+        if file.language == Language::Java && !calling {
+            let body = declaration.node.children.iter().find(|child| {
+                matches!(child.kind.as_str(), "class_body" | "interface_body" | "enum_body" | "annotation_type_body")
+            });
+            let nested = body.into_iter().flat_map(|body| body.children.iter()).filter(|member| is_type_declaration(member));
+            for member in nested {
+                let Some(named) = member.child("name") else { continue };
+                if !reachable(snapshot, file, &declaration, member) {
+                    continue;
+                }
+                offers.push(Offer {
+                    name: named.text.clone(),
+                    rank: format!("2{}", named.text),
+                    kind: OfferKind::Type,
+                    qualified: Some(snapshot.qualified_type_name(declaration.file, member)),
+                    member: true,
+                    ..Offer::default()
+                });
+            }
+        }
         // `Suit.class`: a class literal, after the members.
         if file.language == Language::Java {
             let literal = format!(
@@ -889,6 +965,9 @@ fn members(
                 rank: "9class".to_owned(),
                 kind: OfferKind::Keyword,
                 member: true,
+                // The type's own, as JDT ranks it: beside what the type
+                // declares, before what it inherits.
+                declarations: vec![Proposed { relevance: relevance::NON_INHERITED, ..Proposed::default() }],
                 shown: Shown {
                     kind: Some(ItemKind::Field),
                     detail: Some(format!("class : {literal}")),
@@ -902,7 +981,23 @@ fn members(
     }
     // A package as a receiver offers the types it holds.
     if !is_value && is_package(snapshot, receiver.text.trim()) {
-        return types_in_package(snapshot, receiver.text.trim(), prefix);
+        let package = receiver.text.trim();
+        let mut offers = types_in_package(snapshot, package, prefix);
+        // Its packages begun (`java.util|`), each written whole over the
+        // receiver, ranked as JDT ranks a package: the one named exactly
+        // first.
+        if file.language == Language::Java && !prefix.is_empty() {
+            let dotted = format!("{package}.{prefix}");
+            offers.extend(packages(snapshot, &dotted).into_iter().map(|mut offer| {
+                offer.relevance = Some(
+                    relevance::BASE + relevance::CASE + relevance::NON_INHERITED
+                        + if offer.name == dotted { relevance::EXACT_NAME } else { 0 },
+                );
+                offer.shown = Shown { replaces: Some(receiver.start), ..shown::package(&offer.name) };
+                offer
+            }));
+        }
+        return offers;
     }
     let Some(written) = type_of_receiver(snapshot, file, receiver) else {
         return Vec::new();
@@ -951,10 +1046,8 @@ fn bound_of<'a>(
 
 /// Whether some file of the workspace declares `name` as its package.
 fn is_package(snapshot: &Snapshot, name: &str) -> bool {
-    snapshot
-        .files
-        .iter()
-        .any(|file| package_of(snapshot, file).as_deref() == Some(name))
+    // `java` is one, though it holds only packages.
+    snapshot.package_exists(name)
 }
 
 /// The types a package declares, by name.
@@ -1040,6 +1133,15 @@ fn visible(
     {
         owners.push(object);
     }
+    // An enum's type is `Enum`'s subtype, though no `extends` says so: its
+    // static `valueOf(Class, String)` is the enum's too.
+    let an_enum = from.language == Language::Java && of.node.kind == "enum_declaration";
+    if an_enum
+        && wanted == Wanted::Static
+        && let Some(base) = snapshot.type_named("java.lang.Enum", from)
+    {
+        owners.insert(1, base);
+    }
     for (depth, type_of) in owners.into_iter().enumerate() {
         let members = members_of(type_of.node);
         for (index, (member, named)) in members.iter().enumerate() {
@@ -1116,6 +1218,11 @@ fn visible(
             if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected)) {
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
             }
+            // Where a value is wanted, JDT ranks a method returning none
+            // lower.
+            if java && expected.is_some() && is_method && proposed.returns.as_deref() == Some("void") {
+                proposed.relevance += relevance::VOID;
+            }
             if let Some(at) = seen.iter().position(|known| *known == named.text) {
                 let offer: &mut Offer = &mut offers[at];
                 // An override of a generic method (`setValue(String)` of
@@ -1146,7 +1253,61 @@ fn visible(
             });
         }
     }
+    if an_enum && wanted == Wanted::Static && !calling {
+        implicit_enum_methods(snapshot, of, expected, &mut offers);
+    }
     offers
+}
+
+/// The static methods every enum has without declaring them, as JDT reads
+/// them from the class file: `values()` and `valueOf(String arg0)`.
+fn implicit_enum_methods(snapshot: &Snapshot, of: &Found<'_>, expected: Option<&str>, offers: &mut Vec<Offer>) {
+    let name = of.name.text.as_str();
+    let methods = [
+        ("valueOf", vec!["String arg0".to_owned()], vec!["arg0".to_owned()], name.to_owned()),
+        ("values", Vec::new(), Vec::new(), format!("{name}[]")),
+    ];
+    let declared = members_of(of.node).into_iter().map(|(_, named)| named.text.clone()).collect::<Vec<_>>();
+    for (method, written, names, returns) in methods {
+        let proposed = Proposed {
+            shown: Shown {
+                kind: Some(ItemKind::Method),
+                description: Some(returns.clone()),
+                detail: Some(format!("{name}.{method}({}) : {returns}", written.join(", "))),
+                ..Shown::default()
+            },
+            parameters: Some(written),
+            names,
+            // Of the enum itself, before what `Enum` declares.
+            relevance: if expected == Some(snapshot.qualified_type_name(of.file, of.node).as_str())
+                || expected == Some(returns.as_str())
+            {
+                relevance::EXACT_EXPECTED_TYPE
+            } else {
+                relevance::NON_INHERITED
+            },
+            returns: Some(returns),
+            own: true,
+            is_static: true,
+            index: usize::MAX,
+            ..Proposed::default()
+        };
+        if declared.iter().any(|known| known == method) {
+            continue;
+        }
+        // Beside `Enum`'s `valueOf(Class, String)`, an overload of it.
+        match offers.iter_mut().find(|offer| offer.name == method && offer.kind == OfferKind::Method) {
+            Some(offer) => offer.declarations.insert(0, proposed),
+            None => offers.push(Offer {
+                name: method.to_owned(),
+                rank: format!("1{method}"),
+                kind: OfferKind::Method,
+                declarations: vec![proposed],
+                member: true,
+                ..Offer::default()
+            }),
+        }
+    }
 }
 
 /// Whether `from` may name a member: a private one only inside the file
@@ -1269,6 +1430,13 @@ fn packages(snapshot: &Snapshot, prefix: &str) -> Vec<Offer> {
         for depth in 1..=segments.len() {
             let name = segments[..depth].join(".");
             if name.starts_with(prefix) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    if let Some(libraries) = snapshot.libraries() {
+        for name in libraries.packages_starting(prefix) {
+            if !names.contains(&name) {
                 names.push(name);
             }
         }
@@ -1424,6 +1592,96 @@ fn in_comment_or_string(text: &str, at: Position) -> bool {
     }
     let quotes = before.matches('"').count();
     quotes % 2 == 1 || in_block_comment(text, at)
+}
+
+/// The dotted name written so far after `import module`, where the
+/// cursor is in one.
+fn module_import_written(text: &str, at: Position) -> Option<String> {
+    let line = text.lines().nth(at.line as usize)?;
+    let before: String = line.chars().take(at.column as usize).collect();
+    let rest = before.trim_start().strip_prefix("import")?;
+    let rest = rest.strip_prefix(char::is_whitespace)?.trim_start().strip_prefix("module")?;
+    let dotted = rest.strip_prefix(char::is_whitespace)?.trim_start();
+    dotted
+        .chars()
+        .all(|character| character.is_alphanumeric() || character == '_' || character == '.')
+        .then(|| dotted.to_owned())
+}
+
+/// Right after the `/**` of an empty Javadoc comment above a declaration,
+/// what jdtls offers there: the comment written out, a tag for each of
+/// the declaration's type parameters, parameters, result and exceptions.
+fn javadoc_stub(file: &FileView, at: Position) -> Option<Proposal> {
+    let line = file.text.lines().nth(at.line as usize)?;
+    let before: String = line.chars().take(at.column as usize).collect();
+    let after: String = line.chars().skip(at.column as usize).collect();
+    if !before.trim_end().ends_with("/**") || !matches!(after.trim(), "" | "*/") {
+        return None;
+    }
+    // Only an empty comment is written out.
+    let comment = file
+        .tree
+        .walk()
+        .into_iter()
+        .find(|node| node.kind == "block_comment" && node.start < at && at <= node.end)?;
+    let inside = comment.text.trim_start_matches("/**").trim_end_matches("*/");
+    if !inside.chars().all(|character| character.is_whitespace() || character == '*') {
+        return None;
+    }
+    let declaration = file
+        .tree
+        .walk()
+        .into_iter()
+        .filter(|node| node.start > at)
+        .filter(|node| {
+            is_type_declaration(node)
+                || matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "field_declaration")
+        })
+        .min_by_key(|node| node.start)?;
+    let mut tags = Vec::new();
+    if let Some(parameters) = declaration.child("type_parameters") {
+        for parameter in parameters.all("type_parameter") {
+            if let Some(name) = parameter.children.iter().find(|child| child.kind == "type_identifier" || child.kind == "identifier") {
+                tags.push(format!("@param <{}>", name.text));
+            }
+        }
+    }
+    if matches!(declaration.kind.as_str(), "method_declaration" | "constructor_declaration") {
+        for parameter in crate::feature::semantic::parameters(declaration, &Bindings::new()) {
+            tags.push(format!("@param {}", parameter.name));
+        }
+        if declaration.child("type").is_some_and(|returns| returns.kind != "void_type") {
+            tags.push("@return".to_owned());
+        }
+        if let Some(throws) = declaration.first("throws") {
+            for thrown in throws.children.iter().filter(|child| child.kind != "throws" && child.kind != ",") {
+                tags.push(format!("@throws {}", thrown.text));
+            }
+        }
+    }
+    // With no tag to write, jdtls offers nothing.
+    if tags.is_empty() {
+        return None;
+    }
+    let lines: String = tags.iter().map(|tag| format!(" * {tag}\n")).collect();
+    let name = "Javadoc comment".to_owned();
+    Some(Proposal {
+        name: name.clone(),
+        label: name,
+        label_detail: None,
+        kind: OfferKind::Keyword,
+        sort: "0000".to_owned(),
+        names: Vec::new(),
+        qualified: None,
+        shown: Shown {
+            kind: Some(ItemKind::Snippet),
+            insert: Some(format!("\n * ${{0}}\n{lines}")),
+            documentation: Some(lines),
+            snippet: true,
+            no_import: true,
+            ..Shown::default()
+        },
+    })
 }
 
 /// Whether more block comments were opened above the cursor than closed.

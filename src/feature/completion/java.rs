@@ -33,6 +33,7 @@ const EXPECTED: char = '0';
 const LOCAL: char = '1';
 const FIELD: char = '2';
 const METHOD: char = '3';
+pub(super) const KEYWORD_BEFORE_TYPES: char = '4';
 const TYPE: char = '5';
 const PACKAGE: char = '6';
 const KEYWORD: char = '9';
@@ -52,8 +53,16 @@ const UNIT_KEYWORDS: &[&str] = &[
     "sealed",
 ];
 
-/// What declares another type once one is declared.
-const TYPE_KEYWORDS: &[&str] = &["class", "enum", "interface", "record"];
+/// What may start a type once one is declared, or once a modifier is
+/// written.
+const TYPE_KEYWORDS: &[&str] = &["abstract", "class", "enum", "final", "interface", "non-sealed", "record", "sealed"];
+
+/// The keywords jdtls writes with a space after them; any other it writes
+/// bare.
+const SPACED_KEYWORDS: &[&str] = &["class", "import", "interface", "private", "protected", "public", "static"];
+
+/// The modifiers a type declared at the top of a file may be written with.
+const TYPE_MODIFIERS: &[&str] = &["abstract", "final", "non-sealed", "public", "sealed", "strictfp"];
 
 /// What may start a member of a type.
 const MEMBER_KEYWORDS: &[&str] = &[
@@ -68,9 +77,9 @@ const MEMBER_KEYWORDS: &[&str] = &[
     "protected",
     "public",
     "static",
+    "strictfp",
     "synchronized",
     "transient",
-    "void",
     "volatile",
 ];
 
@@ -85,15 +94,14 @@ const STATEMENT_KEYWORDS: &[&str] = &[
     "continue",
     "do",
     "double",
-    "false",
     "final",
     "float",
     "for",
     "if",
     "int",
+    "interface",
     "long",
     "new",
-    "null",
     "return",
     "short",
     "super",
@@ -101,7 +109,6 @@ const STATEMENT_KEYWORDS: &[&str] = &[
     "synchronized",
     "this",
     "throw",
-    "true",
     "try",
     "var",
     "while",
@@ -216,7 +223,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             offers.extend(super::templates::postfix(context, receiver, written.as_ref(), start));
         }
         for offer in &mut offers {
+            // A member type (`Order.OrderBuilder`) is written by its name.
             if offer.kind == super::OfferKind::Type
+                && !offer.member
                 && let Some(qualified) = &offer.qualified
                 && enclosing_kind(path, "import_declaration").is_none()
             {
@@ -225,6 +234,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             }
         }
         return offers;
+    }
+    if names_an_annotation(path, name) {
+        return annotation_types(context);
     }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
@@ -283,12 +295,19 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         use super::relevance;
         let mut offers = ranked_types(context, true);
         offers.extend(overridable(context).into_iter().map(|mut offer| {
-            offer.relevance = Some(relevance::BASE + relevance::OVERRIDE + relevance::case(&offer.name, prefix));
+            offer.relevance =
+                Some(relevance::BASE + relevance::OVERRIDE + relevance::case(&offer.name, prefix) + offer.relevance.unwrap_or(0));
             offer
         }));
-        // In a type's body jdtls writes a keyword with the space after it.
-        offers.extend(keywords(MEMBER_KEYWORDS).into_iter().map(|mut offer| {
-            offer.shown.insert = Some(format!("{} ", offer.name));
+        offers.extend(accessors(context));
+        // In a type's body jdtls writes some keywords with the space after
+        // them.
+        // `default` only in an interface's body.
+        let in_interface = body_kind(context) == "interface";
+        offers.extend(keywords(MEMBER_KEYWORDS).into_iter().filter(|offer| in_interface || offer.name != "default").map(|mut offer| {
+            if SPACED_KEYWORDS.contains(&offer.name.as_str()) {
+                offer.shown.insert = Some(format!("{} ", offer.name));
+            }
             offer.relevance = Some(relevance::BASE + relevance::case(&offer.name, prefix));
             offer
         }));
@@ -327,14 +346,26 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         }));
     }
     if !prefix.is_empty() {
-        if starts_a_statement(context) {
-            offers.extend(keywords(STATEMENT_KEYWORDS));
-        } else {
-            offers.extend(keywords(EXPRESSION_KEYWORDS));
-        }
+        let words = if starts_a_statement(context) { STATEMENT_KEYWORDS } else { EXPRESSION_KEYWORDS };
+        // Ranked by JDT's relevance, as jdtls ranks them: before the types
+        // of the same prefix.
+        offers.extend(keywords(words).into_iter().map(|mut offer| {
+            let case = super::relevance::case(&offer.name, prefix);
+            offer.relevance = Some(super::relevance::BASE + case);
+            // Spelled as typed, it outranks every type, though not what is
+            // in scope.
+            if case > 0 {
+                offer.rank = format!("{KEYWORD_BEFORE_TYPES}{}", offer.name);
+            }
+            offer
+        }));
     }
-    if starts_a_statement(context) && super::templates::in_a_block(path) {
-        offers.extend(super::templates::statements(context));
+    if super::templates::in_a_block(path) {
+        if starts_a_statement(context) {
+            offers.extend(super::templates::statements(context));
+        }
+        // jdtls offers a class wherever a block's line ends, in an
+        // expression too (`Consumer c = |`).
         offers.extend(super::templates::local_class(context));
     }
     offers
@@ -351,7 +382,8 @@ fn element_values(context: &Context<'_>) -> Vec<Offer> {
         .is_some_and(|wanted| wanted.name == "String" && wanted.dimensions == 0);
     let mut offers: Vec<Offer> = in_scope(context)
         .into_iter()
-        .filter(|value| !value.is_void)
+        // A value is a constant: no method is called for one.
+        .filter(|value| !value.is_void && value.offer.kind != super::OfferKind::Method)
         .filter(|value| match &wanted {
             Some(wanted) if is_text => value.converts_to(
                 context,
@@ -365,13 +397,28 @@ fn element_values(context: &Context<'_>) -> Vec<Offer> {
         .map(|value| value.offer)
         .collect();
     if !is_text {
-        offers.extend(types(context));
-        // jdtls offers a class template where the element is of a
-        // reference type, not a primitive one.
-        let reference = wanted.as_ref().is_some_and(|wanted| wanted.name.starts_with(char::is_uppercase));
-        if reference {
-            offers.extend(super::templates::plain_class(context));
+        // The literals of a boolean element, first of all.
+        if wanted.as_ref().is_some_and(|wanted| wanted.dimensions == 0 && matches!(wanted.name.as_str(), "boolean" | "Boolean")) {
+            for (index, word) in ["true", "false"].into_iter().enumerate() {
+                offers.push(Offer {
+                    name: word.to_owned(),
+                    rank: format!("{EXPECTED}{index}"),
+                    kind: super::OfferKind::Keyword,
+                    ..Offer::default()
+                });
+            }
         }
+        // The type of a reference element (of an array's elements), first
+        // of the types.
+        if let Some(element) = wanted
+            .as_ref()
+            .map(|wanted| Type { dimensions: 0, ..wanted.clone() })
+            .filter(|element| element.name.starts_with(char::is_uppercase))
+        {
+            offers.push(expected_offer(context, &element));
+        }
+        offers.extend(types(context));
+        offers.extend(super::templates::plain_class(context));
     }
     offers
 }
@@ -401,6 +448,29 @@ fn element_type(context: &Context<'_>) -> Option<Type> {
 
 /// Where only a type can be written: after `extends`, `implements` or
 /// `throws`.
+/// Whether the name is an annotation's (`@Deprec|`).
+fn names_an_annotation(path: &[&Syn], name: &Syn) -> bool {
+    parent_of(path, name).is_some_and(|parent| {
+        matches!(parent.kind.as_str(), "annotation" | "marker_annotation")
+            && parent.child("name").is_some_and(|named| named.start == name.start)
+    })
+}
+
+/// The annotation types an annotation may name, ranked as types are.
+fn annotation_types(context: &Context<'_>) -> Vec<Offer> {
+    let snapshot = context.snapshot;
+    ranked_types(context, true)
+        .into_iter()
+        .filter(|offer| {
+            offer
+                .qualified
+                .as_deref()
+                .and_then(|qualified| snapshot.type_named(qualified, context.file))
+                .is_some_and(|found| found.node.kind == "annotation_type_declaration")
+        })
+        .collect()
+}
+
 fn wants_a_type(context: &Context<'_>) -> bool {
     let in_a_clause = context.path.iter().any(|node| {
         matches!(
@@ -437,7 +507,11 @@ fn text_before(context: &Context<'_>) -> String {
 /// written, rather than being inside an expression.
 fn starts_a_statement(context: &Context<'_>) -> bool {
     let before = text_before(context);
-    let before = before.trim_end();
+    let mut before = before.trim_end();
+    // A block comment before it (`/* */fo|`) is no code.
+    while let Some(open) = before.strip_suffix("*/").and_then(|inside| inside.rfind("/*")) {
+        before = before[..open].trim_end();
+    }
     before.is_empty() || before.ends_with([';', '{', '}', ':'])
 }
 
@@ -583,34 +657,48 @@ fn unit_keywords(context: &Context<'_>) -> Vec<Offer> {
         .children
         .iter()
         .any(|child| is_type_declaration(child) && child.end <= at);
-    let past = |word: &&str| match *word {
-        "package" => has_package || has_import || has_type,
-        "import" => has_type,
-        _ => false,
-    };
-    let starts = !has_package && !has_import && !has_type;
-    if starts || !context.prefix.is_empty() {
-        let words: Vec<&str> = UNIT_KEYWORDS
+    // Once a type is declared, or a modifier written, only a type may
+    // follow; once a package or an import is, anything but a package.
+    let words: Vec<&str> = if has_type || after_a_type_modifier(context) {
+        TYPE_KEYWORDS.to_vec()
+    } else {
+        UNIT_KEYWORDS
             .iter()
             .copied()
-            .filter(|word| !past(word))
-            .collect();
-        return keywords(&words);
-    }
-    let mut words: Vec<&str> = TYPE_KEYWORDS.to_vec();
-    if !has_type {
-        words.push("import");
-    }
-    // After a type, jdtls writes the next one's keyword with its space.
+            .filter(|word| *word != "package" || !(has_package || has_import))
+            .collect()
+    };
+    // Where text follows the cursor at once, jdtls writes no space.
+    let followed = text_after(context).starts_with(|character: char| !character.is_whitespace());
     keywords(&words)
         .into_iter()
         .map(|mut offer| {
-            if has_type && TYPE_KEYWORDS.contains(&offer.name.as_str()) {
+            if !followed && SPACED_KEYWORDS.contains(&offer.name.as_str()) {
                 offer.shown.insert = Some(format!("{} ", offer.name));
             }
             offer
         })
         .collect()
+}
+
+/// Whether the name being typed at the top of a file follows a type's
+/// modifier (`public |`).
+pub(super) fn after_a_type_modifier(context: &Context<'_>) -> bool {
+    let before = text_before(context);
+    let last = before
+        .trim_end()
+        .rsplit(|character: char| character.is_whitespace() || matches!(character, ';' | '}' | '{'))
+        .next()
+        .unwrap_or_default();
+    TYPE_MODIFIERS.contains(&last)
+}
+
+/// The text after what is typed of the name, to the end of the file.
+fn text_after<'a>(context: &'a Context<'_>) -> &'a str {
+    let text = &context.written.text;
+    offset_of(text, context.name.start)
+        .and_then(|offset| text.get(offset + context.prefix.len()..))
+        .unwrap_or_default()
 }
 
 /// Whether the placeholder is the name a declaration declares: a variable
@@ -747,9 +835,17 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
     let snapshot = context.snapshot;
     let file = context.file;
     let mut created = Vec::new();
-    let expected = expected_type(context)
-        .and_then(|expected| snapshot.of_type(&expected, file))
+    let wanted = expected_type(context);
+    let expected = wanted
+        .as_ref()
+        .and_then(|expected| snapshot.of_type(expected, file))
         .map(|found| snapshot.qualified_type_name(found.file, found.node));
+    // The supertypes of the type the place wants, where it is written with
+    // type arguments: only what is one of them is created with `<>`.
+    let parameterized = wanted
+        .as_ref()
+        .filter(|wanted| !wanted.arguments.is_empty() && wanted.dimensions == 0)
+        .and_then(|wanted| snapshot.of_type(wanted, file));
     for offer in offers {
         let Some(found) = offer
             .qualified
@@ -780,6 +876,16 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
         } else {
             found.name.text.clone()
         };
+        // A generic class is created with `<>`, where its type arguments
+        // can be inferred: nothing parameterized is wanted, or it is one.
+        let generic = found.node.child("type_parameters").is_some()
+            && parameterized.as_ref().is_none_or(|wanted| {
+                snapshot
+                    .with_supertypes(&found)
+                    .iter()
+                    .any(|above| above.file.uri == wanted.file.uri && above.name.start == wanted.name.start)
+            });
+        let created_name = if generic { format!("{written_name}<>") } else { written_name.clone() };
         if abstract_type {
             let package = snapshot.package(found.file).filter(|package| !package.is_empty());
             let nested = package
@@ -817,17 +923,17 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
             let declarations: Vec<super::Proposed> = if constructors.is_empty() {
                 vec![super::Proposed {
                     parameters: Some(Vec::new()),
-                    shown: constructor_shown(&qualified, &found.name.text, &[], &written_name, &[], qualified_from),
+                    shown: constructor_shown(&qualified, &found.name.text, &[], &created_name, &[], qualified_from),
                     ..super::Proposed::default()
                 }]
             } else {
-                // jdtls documents the constructors of a type the place does
-                // not want each with what the type's first one says.
-                let first_documented = (expected.as_deref() != Some(qualified.as_str()))
-                    .then(|| snapshot.javadoc_summary_of(&constructors[0]));
                 let mut constructors = constructors;
                 // jdtls lists them by what their label writes.
                 constructors.sort_by_cached_key(|constructor| snapshot.parameters_written(constructor).join(", "));
+                // jdtls documents the constructors of a type the place does
+                // not want each with what the first one listed says.
+                let first_documented = (expected.as_deref() != Some(qualified.as_str()))
+                    .then(|| snapshot.javadoc_summary_of(&constructors[0]));
                 constructors
                     .iter()
                     .enumerate()
@@ -839,7 +945,7 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                             .collect();
                         let shown = super::Shown {
                             documentation: first_documented.clone().unwrap_or_else(|| snapshot.javadoc_summary_of(constructor)),
-                            ..constructor_shown(&qualified, &found.name.text, &written, &written_name, &names, qualified_from)
+                            ..constructor_shown(&qualified, &found.name.text, &written, &created_name, &names, qualified_from)
                         };
                         super::Proposed {
                             shown,
@@ -1229,9 +1335,27 @@ fn in_scope<'a>(context: &Context<'a>) -> Vec<Value<'a>> {
         .filter(|node| is_type_declaration(node))
         .filter_map(|node| snapshot.type_named(&node.child("name")?.text, file))
         .collect::<Vec<_>>();
-    for owner in enclosing {
+    // In a static method, the innermost type's instance members are not
+    // there to name.
+    let in_static = path_to(&file.tree, at)
+        .into_iter()
+        .rev()
+        .take_while(|node| !is_type_declaration(node))
+        .any(|node| {
+            // A static method written without its return type is read as
+            // a constructor (`public static boo(…)`).
+            matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "static_initializer")
+                && (node.kind == "static_initializer"
+                    || node
+                        .first("modifiers")
+                        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static")))
+        });
+    for (depth, owner) in enclosing.into_iter().enumerate() {
         for (member, named, owner) in own_members(context, &owner, Wanted::Everything) {
             if seen.contains(&named.text) {
+                continue;
+            }
+            if depth == 0 && in_static && !is_static_member(member) {
                 continue;
             }
             seen.push(named.text.clone());
@@ -1345,6 +1469,46 @@ fn recovered_locals(context: &Context<'_>) -> Vec<(String, String)> {
     names
 }
 
+/// The variables in scope, nearest first: the one being declared, the
+/// locals and parameters, then the fields of the types around; with
+/// `references_only`, those of a reference type alone.
+pub(super) fn variables_in_scope(context: &Context<'_>, references_only: bool) -> Vec<String> {
+    let snapshot = context.snapshot;
+    let primitive = |written: &str| is_primitive(written.trim());
+    let mut names: Vec<String> = Vec::new();
+    if let Some(name) = declaring(context) {
+        let written = written_declaration(context).map(|(written, _)| written.written());
+        if !references_only || written.as_deref().is_none_or(|written| !primitive(written)) {
+            names.push(name);
+        }
+    }
+    names.extend(
+        recovered_locals(context)
+            .into_iter()
+            .rev()
+            .filter(|(_, written)| !references_only || !primitive(written))
+            .map(|(name, _)| name),
+    );
+    names.extend(in_scope(context).into_iter().filter_map(|value| {
+        let is_variable = matches!(value.offer.kind, super::OfferKind::Local | super::OfferKind::Field);
+        let reference = || {
+            value
+                .found
+                .as_ref()
+                .and_then(|found| snapshot.type_of_declaration(found))
+                .is_none_or(|written| written.dimensions > 0 || !primitive(&written.name))
+        };
+        (is_variable && (!references_only || reference())).then_some(value.offer.name)
+    }));
+    let mut seen = Vec::new();
+    names.retain(|name| {
+        let new = !seen.contains(name);
+        seen.push(name.clone());
+        new
+    });
+    names
+}
+
 /// The variable whose initializer the placeholder is in.
 fn declaring(context: &Context<'_>) -> Option<String> {
     context
@@ -1425,13 +1589,51 @@ fn written_type(written: &str) -> Type {
 
 /// The members a type and its supertypes declare that the file may name,
 /// without those of the types nested in them, nearest first.
+/// Whether a member belongs to its type, not to an instance of it.
+fn is_static_member(member: &Syn) -> bool {
+    member.kind == "enum_constant"
+        || matches!(member.kind.as_str(), "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration")
+        || member
+            .first("modifiers")
+            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static"))
+}
+
+/// `of` and its supertypes, those no `extends` names included: a class
+/// extending nothing extends `Object`, a record `Record`, an enum `Enum`.
+fn with_implicit_supertypes<'a>(context: &Context<'a>, of: &Found<'a>) -> Vec<Found<'a>> {
+    let snapshot = context.snapshot;
+    let mut family = snapshot.with_supertypes(of);
+    if !matches!(of.node.kind.as_str(), "class_declaration" | "record_declaration" | "enum_declaration") {
+        return family;
+    }
+    let reaches = |family: &[Found<'_>], name: &str| {
+        family.iter().any(|found| snapshot.qualified_type_name(found.file, found.node) == name)
+    };
+    if reaches(&family, "java.lang.Object") {
+        return family;
+    }
+    let root = match of.node.kind.as_str() {
+        "record_declaration" => Some("java.lang.Record"),
+        "enum_declaration" => Some("java.lang.Enum"),
+        _ => None,
+    };
+    for name in root.into_iter().chain(["java.lang.Object"]) {
+        if !reaches(&family, name)
+            && let Some(found) = snapshot.type_named(name, context.file)
+        {
+            family.push(found);
+        }
+    }
+    family
+}
+
 fn own_members<'a>(
     context: &Context<'a>,
     of: &Found<'a>,
     wanted: Wanted,
 ) -> Vec<(&'a Syn, &'a Syn, Found<'a>)> {
     let mut found = Vec::new();
-    for owner in context.snapshot.with_supertypes(of) {
+    for owner in with_implicit_supertypes(context, of) {
         let nested: Vec<(Position, Position)> = body_of(owner.node)
             .map(|body| {
                 body.walk()
@@ -1466,7 +1668,13 @@ fn own_members<'a>(
                 Wanted::Instance => member.kind != "enum_constant",
                 Wanted::Everything => true,
             };
-            if offered && super::reachable(context.snapshot, context.file, &owner, member) {
+            // Named without a receiver, a member is the type's own, its
+            // supertypes' protected ones (`Object`'s `clone`) included.
+            let inherited = matches!(wanted, Wanted::Everything)
+                && member
+                    .first("modifiers")
+                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "protected"));
+            if offered && (inherited || super::reachable(context.snapshot, context.file, &owner, member)) {
                 found.push((member, named, owner.clone()));
             }
         }
@@ -1909,17 +2117,70 @@ fn call_overloads<'a>(context: &Context<'a>, call: &OpenCall) -> Vec<(Found<'a>,
 
 /// The methods of the supertypes a member written here may override,
 /// those the class does not declare already.
+/// The kind of the type whose body the name is in: `class`, `interface`,
+/// `record` or `enum`. A body left open is read with the parser's
+/// recovery, which may not keep the declaration: the text says what it is.
+pub(super) fn body_kind(context: &Context<'_>) -> &'static str {
+    let text = context.written.text.as_str();
+    let unclosed = text.matches('{').count() > text.matches('}').count();
+    let declaration = context.path.iter().rev().find(|node| is_type_declaration(node));
+    if let Some(declaration) = declaration.filter(|_| !unclosed) {
+        return match declaration.kind.as_str() {
+            "interface_declaration" | "annotation_type_declaration" => "interface",
+            "record_declaration" => "record",
+            "enum_declaration" => "enum",
+            _ => "class",
+        };
+    }
+    let before = text_before(context);
+    let words: Vec<&str> = before.split(|character: char| !character.is_alphanumeric() && character != '_').collect();
+    words
+        .iter()
+        .rev()
+        .find_map(|word| match *word {
+            "interface" => Some("interface"),
+            "record" => Some("record"),
+            "enum" => Some("enum"),
+            "class" => Some("class"),
+            _ => None,
+        })
+        .unwrap_or("class")
+}
+
 fn overridable(context: &Context<'_>) -> Vec<Offer> {
-    let Some(owner) = context.snapshot.enclosing(context.file, context.name.start) else {
-        return Vec::new();
+    let snapshot = context.snapshot;
+    let kind = body_kind(context);
+    let owner = snapshot.enclosing(context.file, context.name.start);
+    let declared: Vec<&str> = owner
+        .as_ref()
+        .map(|owner| members_of(owner.node).into_iter().map(|(_, named)| named.text.as_str()).collect())
+        .unwrap_or_default();
+    // What is above the type: its supertypes, those no `extends` names
+    // included; for a body the parser could not read, those alone.
+    let mut family: Vec<Found<'_>> = match &owner {
+        Some(owner) => with_implicit_supertypes(context, owner).into_iter().skip(1).collect(),
+        None => {
+            let root = match kind {
+                "record" => Some("java.lang.Record"),
+                "enum" => Some("java.lang.Enum"),
+                _ => None,
+            };
+            root.into_iter()
+                .chain(["java.lang.Object"])
+                .filter_map(|name| snapshot.type_named(name, context.file))
+                .collect()
+        }
     };
-    let declared: Vec<&str> = members_of(owner.node)
-        .into_iter()
-        .map(|(_, named)| named.text.as_str())
-        .collect();
+    // An interface redeclares `Object`'s methods too.
+    if kind == "interface"
+        && !family.iter().any(|found| found.name.text == "Object")
+        && let Some(object) = snapshot.type_named("java.lang.Object", context.file)
+    {
+        family.push(object);
+    }
     let mut offers: Vec<Offer> = Vec::new();
     let mut signatures: Vec<(String, Vec<String>)> = Vec::new();
-    for above in context.snapshot.with_supertypes(&owner).into_iter().skip(1) {
+    for above in family {
         for (member, named) in members_of(above.node) {
             if member.kind != "method_declaration" || declared.contains(&named.text.as_str()) {
                 continue;
@@ -1946,12 +2207,16 @@ fn overridable(context: &Context<'_>) -> Vec<Offer> {
                 continue;
             }
             signatures.push(signature);
-            let proposed = overriding(context, &above, &method);
+            let proposed = overriding(context, kind, &above, &method);
+            // JDT ranks implementing an abstract method higher.
+            let implements = modifiers.split_whitespace().any(|word| word == "abstract");
             match offers.iter_mut().find(|offer| offer.name == named.text) {
                 Some(offer) => offer.declarations.push(proposed),
                 None => offers.push(Offer {
+                    relevance: implements.then_some(super::relevance::ABSTRACT_METHOD),
                     name: named.text.clone(),
-                    rank: format!("{METHOD}{}", named.text),
+                    // Where offers are ordered by rank, first of the methods too.
+                    rank: format!("{METHOD}{}{}", if implements { "!" } else { "" }, named.text),
                     kind: super::OfferKind::Method,
                     declarations: vec![proposed],
                     in_order: true,
@@ -1963,44 +2228,155 @@ fn overridable(context: &Context<'_>) -> Vec<Offer> {
     offers
 }
 
+/// The getters and setters the type being written lacks for its fields,
+/// each written whole, as jdtls proposes them in a type's body (last of
+/// all: JDT ranks them at a relevance of one).
+fn accessors(context: &Context<'_>) -> Vec<Offer> {
+    let Some(owner) = context.snapshot.enclosing(context.file, context.name.start) else {
+        return Vec::new();
+    };
+    if !matches!(owner.node.kind.as_str(), "class_declaration" | "enum_declaration") {
+        return Vec::new();
+    }
+    let members = members_of(owner.node);
+    let declared: Vec<&str> = members
+        .iter()
+        .filter(|(member, _)| member.kind == "method_declaration")
+        .map(|(_, named)| named.text.as_str())
+        .collect();
+    let mut offers = Vec::new();
+    for (member, named) in &members {
+        if member.kind != "field_declaration" {
+            continue;
+        }
+        let Some(written) = member.child("type").map(|written| written.text.clone()) else {
+            continue;
+        };
+        let modifiers = member.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let has = |word: &str| modifiers.split_whitespace().any(|written| written == word);
+        let field = named.text.as_str();
+        let capitalized: String = field.chars().take(1).flat_map(char::to_uppercase).chain(field.chars().skip(1)).collect();
+        let (is_static, is_final) = (has("static"), has("final"));
+        let static_word = if is_static { "static " } else { "" };
+        let getter = format!("{}{capitalized}", if written == "boolean" { "is" } else { "get" });
+        let setter = format!("set{capitalized}");
+        let mut proposals = vec![(
+            getter.clone(),
+            Vec::new(),
+            written.clone(),
+            format!("public {static_word}{written} {getter}() {{\n    return {field};\n}}"),
+        )];
+        if !is_final {
+            let assigned = if is_static { owner.name.text.clone() } else { "this".to_owned() };
+            proposals.push((
+                setter.clone(),
+                vec![format!("{written} {field}")],
+                "void".to_owned(),
+                format!("public {static_word}void {setter}({written} {field}) {{\n    {assigned}.{field} = {field};\n}}"),
+            ));
+        }
+        for (name, parameters, returns, text) in proposals {
+            if declared.contains(&name.as_str()) {
+                continue;
+            }
+            // jdtls describes an accessor as declared by the field's type.
+            let detail = format!("{written}.{name}({}) : {returns}", parameters.join(", "));
+            offers.push(Offer {
+                name: name.clone(),
+                rank: format!("{METHOD}{name}"),
+                kind: super::OfferKind::Method,
+                relevance: Some(1),
+                declarations: vec![super::Proposed {
+                    returns: Some(returns.clone()),
+                    names: parameters.iter().map(|_| field.to_owned()).collect(),
+                    parameters: Some(parameters),
+                    shown: super::Shown {
+                        kind: Some(super::ItemKind::Method),
+                        description: Some(returns),
+                        detail: Some(detail),
+                        insert: Some(text),
+                        // Sent unescaped, as jdtls sends it: it holds no `$`.
+                        snippet: true,
+                        no_import: true,
+                        ..super::Shown::default()
+                    },
+                    ..super::Proposed::default()
+                }],
+                in_order: true,
+                ..Offer::default()
+            });
+        }
+    }
+    offers
+}
+
 /// `method`, overridden where it is being written: `@Override`, its
 /// visibility, return type and parameters, and a body calling `super`.
-fn overriding(context: &Context<'_>, owner: &Found<'_>, method: &Found<'_>) -> super::Proposed {
+fn overriding(context: &Context<'_>, kind: &str, owner: &Found<'_>, method: &Found<'_>) -> super::Proposed {
     let snapshot = context.snapshot;
     let written = snapshot.parameters_written(method);
-    let names: Vec<String> = crate::feature::semantic::parameters(method.node, &method.bindings)
+    let mut names: Vec<String> = crate::feature::semantic::parameters(method.node, &method.bindings)
         .into_iter()
         .map(|parameter| parameter.name)
         .collect();
     let returns = snapshot.return_written(method).unwrap_or_else(|| "void".to_owned());
-    let visibility = ["public", "protected"]
-        .into_iter()
-        .find(|word| {
-            method
-                .node
-                .first("modifiers")
-                .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == *word))
-        })
-        .map(|word| format!("{word} "))
-        .unwrap_or_default();
-    let call = format!("super.{}({});", method.name.text, names.join(", "));
-    let body = if returns == "void" { call } else { format!("return {call}") };
+    let says = |word: &str| {
+        method
+            .node
+            .first("modifiers")
+            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == word))
+    };
+    let visibility = ["public", "protected"].into_iter().find(|word| says(word));
+    let throws = method.node.first("throws").map(|throws| format!(" {}", throws.text)).unwrap_or_default();
+    // A record's `equals`, `hashCode` and `toString` are generated final,
+    // their parameters unnamed (`arg0`), as JDT reads them.
+    let from_record = kind == "record" && owner.name.text == "Record";
+    if from_record {
+        names = (0..names.len()).map(|index| format!("arg{index}")).collect();
+    }
+    let parameters: Vec<String> = if from_record {
+        written
+            .iter()
+            .zip(&names)
+            .map(|(parameter, name)| {
+                let written_type = parameter.rsplit_once(' ').map_or(parameter.as_str(), |(written_type, _)| written_type);
+                format!("{written_type} {name}")
+            })
+            .collect()
+    } else {
+        written.clone()
+    };
+    let signature = format!("{returns} {}({}){throws}", method.name.text, parameters.join(", "));
+    let insert = if kind == "interface" {
+        // An interface redeclares it abstract: `@Override` only where it
+        // is public, then no visibility.
+        let annotation = if visibility == Some("public") { "@Override\n" } else { "" };
+        format!("{annotation}{signature};")
+    } else {
+        let modifiers = format!(
+            "{}{}",
+            visibility.map(|word| format!("{word} ")).unwrap_or_default(),
+            if from_record { "final " } else { "" }
+        );
+        let call = format!("super.{}({});", method.name.text, names.join(", "));
+        let body = if returns == "void" { call } else { format!("return {call}") };
+        format!("@Override\n{modifiers}{signature} {{\n    ${{0:{body}}}\n}}")
+    };
     super::Proposed {
         returns: Some(returns.clone()),
         shown: super::Shown {
             kind: Some(super::ItemKind::Method),
             description: Some(returns.clone()),
             detail: Some(format!("Override method in '{}'", owner.name.text)),
-            insert: Some(format!(
-                "@Override\n{visibility}{returns} {}({}) {{\n    ${{0:{body}}}\n}}",
-                method.name.text,
-                written.join(", ")
-            )),
+            // Documented with the method it overrides, as jdtls resolves it.
+            documentation: snapshot.javadoc_summary_of(method),
+            insert: Some(insert),
             snippet: true,
             ..super::Shown::default()
         },
         parameters: Some(written),
         names,
+        deprecated: super::shown::deprecated(method.node),
         ..super::Proposed::default()
     }
 }
@@ -2089,10 +2465,12 @@ fn import_offers(context: &Context<'_>) -> Vec<Offer> {
         }
         return offers;
     }
+    // A package's packages after its types, as jdtls ranks them.
     offers.extend(
         super::packages(snapshot, &format!("{qualifier}.{}", context.prefix))
             .into_iter()
-            .filter(|offer| offer.name != qualifier),
+            .filter(|offer| offer.name != qualifier)
+            .map(|offer| Offer { rank: format!("{TYPE}~{}", offer.name), ..offer }),
     );
     let imported: Vec<String> = imported_already(context);
     for name in package_types(snapshot, &qualifier) {
