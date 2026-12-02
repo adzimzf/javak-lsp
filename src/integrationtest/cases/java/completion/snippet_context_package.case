@@ -1,4 +1,4 @@
 //- /org/sample/Test.java
 package $0org.sample;
 //= expected
-null
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[8]}},"items":[]}

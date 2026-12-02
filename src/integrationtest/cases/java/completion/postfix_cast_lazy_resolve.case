@@ -5,4 +5,4 @@ public class Test {
 		a.cast$0	}
 }
 //= expected
-{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["13991","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"13991"},"filterText":"a.cast","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"cast","labelDetails":{"description":"Casts the expression to a new type"},"sortText":"999999999","textEdit":{"newText":"((${1})a)${0}","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["486","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Casts the expression to a new type","documentation":{"kind":"markdown","value":"```java\n(()a)\n```"},"filterText":"a.cast","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"cast","labelDetails":{"description":"Casts the expression to a new type"},"sortText":"999999999","textEdit":{"newText":"((${1})a)${0}","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}

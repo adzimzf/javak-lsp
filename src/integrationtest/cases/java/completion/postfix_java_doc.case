@@ -8,4 +8,4 @@ public enum Test {
 	FIRSTLETTER;
 }
 //= expected
-null
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[9,29]}},"items":[]}

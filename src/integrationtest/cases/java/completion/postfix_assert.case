@@ -5,4 +5,4 @@ public class Test {
 		identifier.assert$0	}
 }
 //= expected
-{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["13979","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"13979"},"filterText":"identifier.assert","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"assert","labelDetails":{"description":"Creates an assert statement"},"sortText":"999999999","textEdit":{"newText":"assert identifier;","range":{"end":{"character":19,"line":3},"start":{"character":2,"line":3}}}}]}
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["474","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates an assert statement","documentation":{"kind":"markdown","value":"```java\nassert identifier;\n```"},"filterText":"identifier.assert","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"assert","labelDetails":{"description":"Creates an assert statement"},"sortText":"999999999","textEdit":{"newText":"assert identifier;","range":{"end":{"character":19,"line":3},"start":{"character":2,"line":3}}}}]}
