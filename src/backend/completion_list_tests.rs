@@ -85,3 +85,24 @@ fn documentation_said_eagerly_stays_in_the_list() {
     lists.defer(&mut items, &[true], range(4, 5), range(4, 5));
     assert!(items[0].documentation.is_some());
 }
+
+#[test]
+fn resolve_gives_back_the_edit_the_client_cannot_send() {
+    let lists = Lists::default();
+    let mut plain = item("Outer$Inner", "Outer$Inner();", range(4, 5), range(4, 6));
+    plain.insert_text_format = Some(tower_lsp::lsp_types::InsertTextFormat::PLAIN_TEXT);
+    let mut items = vec![plain];
+    lists.defer(&mut items, &[false], range(4, 5), range(4, 6));
+    // What the client sends back: the shaped item, its `textEditText` lost.
+    let mut sent = items[0].clone();
+    sent.text_edit = None;
+    sent.insert_text_format = None;
+    let resolved = lists.resolve(sent);
+    let Some(CompletionTextEdit::InsertAndReplace(edit)) = resolved.text_edit else {
+        panic!("resolve gives the edit back");
+    };
+    assert_eq!(edit.new_text, "Outer\\$Inner();");
+    assert_eq!(edit.insert, range(4, 5));
+    assert_eq!(edit.replace, range(4, 6));
+    assert_eq!(resolved.insert_text_format, Some(InsertTextFormat::SNIPPET));
+}

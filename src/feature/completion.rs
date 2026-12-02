@@ -641,6 +641,9 @@ fn gather(
         offers.retain(|offer| {
             prefix.is_empty()
                 || java::matches(offer, &prefix)
+                || (offer.shown.kind == Some(ItemKind::Snippet)
+                    && offer.shown.replaces.is_none()
+                    && templates::contains(&offer.name, &prefix))
                 || offer.alias.as_deref().is_some_and(|alias| java::starts_with(alias, &prefix))
                 || dotted.as_deref().is_some_and(|dotted| java::starts_with(&offer.name, dotted))
         });

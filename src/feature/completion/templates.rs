@@ -74,8 +74,15 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
         format!("for (${{1:int}} ${{2:i}} = ${{3:0}}; ${{2:i}} < ${{4:{array}.length}}; ${{2:i}}++) {{\n\t{SELECTED}${{0}}\n}}"),
         None,
     ));
-    offers.retain(|offer| starts_with(&offer.name, context.prefix));
+    offers.retain(|offer| contains(&offer.name, context.prefix));
     offers
+}
+
+/// Whether a template's key holds what is typed, whatever the case: jdtls
+/// finds a template by any part of its key (`serr` finds `syserr`, `while`
+/// finds `dowhile`).
+pub(super) fn contains(key: &str, typed: &str) -> bool {
+    key.to_lowercase().contains(&typed.to_lowercase())
 }
 
 /// The templates of a type's body: `main` (by its key and by what it
@@ -119,12 +126,20 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     ];
     let class_name = declaration.and_then(|declaration| declaration.child("name")).map(|name| name.text.clone());
     match declaration.map(|declaration| declaration.kind.as_str()) {
-        Some("interface_declaration") => offers.push(template_offer(
-            "method",
-            Some("method"),
-            "${1|public,private|} ${2:void} ${3:name}(${4});".to_owned(),
-            None,
-        )),
+        Some("interface_declaration") => {
+            offers.push(template_offer(
+                "method",
+                Some("method"),
+                "${1|public,private|} ${2:void} ${3:name}(${4});".to_owned(),
+                None,
+            ));
+            offers.push(template_offer(
+                "static_method",
+                Some("static method"),
+                "${1|public,private|} static ${2:void} ${3:name}(${4}) {\n\t${0}\n}".to_owned(),
+                None,
+            ));
+        }
         Some("class_declaration") => {
             if let Some(class_name) = &class_name {
                 offers.push(template_offer(
@@ -139,7 +154,7 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     }
     // A record's body declares no type by template.
     if declaration.is_none_or(|declaration| declaration.kind != "record_declaration") {
-        offers.extend(types(context, &["class", "interface", "enum"], true));
+        offers.extend(types(context, &["class", "interface", "enum"], true, false));
     }
     if after_keywords {
         for offer in &mut offers {
@@ -158,7 +173,7 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
 
 /// The types a file may declare: each with its Javadoc, public.
 pub(super) fn unit(context: &Context<'_>) -> Vec<Offer> {
-    types(context, &["class", "interface", "enum", "record"], true)
+    types(context, &["class", "interface", "enum", "record"], true, true)
 }
 
 /// A class declared in a block: no Javadoc, no modifier; jdtls offers it
@@ -175,12 +190,12 @@ pub(super) fn local_class(context: &Context<'_>) -> Vec<Offer> {
 /// The class template without Javadoc or modifier, wherever it is asked
 /// for (jdtls offers it in an annotation's value too).
 pub(super) fn plain_class(context: &Context<'_>) -> Vec<Offer> {
-    types(context, &["class"], false)
+    types(context, &["class"], false, false)
 }
 
 /// The type templates `kinds`, named `Inner` and the file's name (`_1`
 /// after it where a type is called that already).
-fn types(context: &Context<'_>, kinds: &[&str], documented: bool) -> Vec<Offer> {
+fn types(context: &Context<'_>, kinds: &[&str], documented: bool, at_the_top: bool) -> Vec<Offer> {
     let stem = context
         .written
         .uri
@@ -190,20 +205,28 @@ fn types(context: &Context<'_>, kinds: &[&str], documented: bool) -> Vec<Offer> 
         .unwrap_or("Type")
         .to_owned();
     let declared: Vec<&str> = types_of(context.written).into_iter().map(|(name, _)| name).collect();
-    let mut name = format!("Inner{stem}");
-    if declared.contains(&name.as_str()) {
-        name.push_str("_1");
-    }
+    // The file's first type is named after the file, and not asked for.
+    let name = if declared.is_empty() {
+        stem
+    } else {
+        let mut name = format!("Inner{stem}");
+        if declared.contains(&name.as_str()) {
+            name.push_str("_1");
+        }
+        format!("${{1:{name}}}")
+    };
+    // After a modifier the declaration goes on: no comment, no `public`.
+    let documented = documented && !(at_the_top && super::java::after_a_type_modifier(context));
     kinds
         .iter()
         .map(|kind| {
             let body = if *kind == "record" {
-                format!("{kind} ${{1:{name}}}(${{0}}) {{\n}}")
+                format!("{kind} {name}(${{0}}) {{\n}}")
             } else {
-                format!("{kind} ${{1:{name}}} {{\n\n\t${{0}}\n}}")
+                format!("{kind} {name} {{\n\n\t${{0}}\n}}")
             };
             let text = if documented {
-                format!("/**\n * ${{1:{name}}}\n */\npublic {body}")
+                format!("/**\n * {name}\n */\npublic {body}")
             } else {
                 body
             };
@@ -261,10 +284,10 @@ const POSTFIX: &[Postfix] = &[
     Postfix { key: "var", description: "Creates a new variable", body: "{v} ${1:{n}} = {e};${0}", wants: Wants::Anything },
 ];
 
-/// The postfix templates of `receiver.key|`, for a key begun: what fits
-/// the expression's type, written over the expression and the key.
+/// The postfix templates of `receiver.key|`, the key begun or not: what
+/// fits the expression's type, written over the expression and the key.
 pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Option<&Type>, from: Position) -> Vec<Offer> {
-    if context.prefix.is_empty() || context.path.iter().any(|node| node.kind == "import_declaration") {
+    if context.path.iter().any(|node| node.kind == "import_declaration") {
         return Vec::new();
     }
     let expression = receiver.text.trim();
