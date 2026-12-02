@@ -303,9 +303,14 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
         });
     }
     let package = snapshot.package(found.file).filter(|package| !package.is_empty());
+    // A type Lombok generates is placed at the annotation that asks for
+    // it, so its class starts where it does.
     let enclosing: Vec<&Syn> = path_to(&found.file.tree, found.node.start)
         .into_iter()
-        .filter(|node| node.start < found.node.start && is_type_declaration(node))
+        .filter(|node| {
+            let around = node.start < found.node.start || (found.node.is_generated() && node.start == found.node.start);
+            around && !std::ptr::eq(*node, found.node) && is_type_declaration(node)
+        })
         .collect();
     let inside = |node: &Syn| found.file.uri == from.uri && node.start <= at && at <= node.end;
     let own_parameters = found

@@ -99,6 +99,8 @@ pub(super) mod relevance {
     pub const BASE: i32 = 39;
     /// Declared by the receiver's own type, not inherited.
     pub const NON_INHERITED: i32 = 2;
+    /// A method returning nothing where a value is wanted.
+    pub const VOID: i32 = -5;
     /// A method declaration implementing an abstract one.
     pub const ABSTRACT_METHOD: i32 = 20;
     /// A method declaration overriding an inherited one.
@@ -931,6 +933,27 @@ fn members(
         .filter(|_| !is_value);
     if let Some(declaration) = as_a_type {
         let mut offers = visible(snapshot, file, &declaration, Wanted::Static, None, calling, expected);
+        // Its member types (`Order.OrderBuilder`), after its members.
+        if file.language == Language::Java && !calling {
+            let body = declaration.node.children.iter().find(|child| {
+                matches!(child.kind.as_str(), "class_body" | "interface_body" | "enum_body" | "annotation_type_body")
+            });
+            let nested = body.into_iter().flat_map(|body| body.children.iter()).filter(|member| is_type_declaration(member));
+            for member in nested {
+                let Some(named) = member.child("name") else { continue };
+                if !reachable(snapshot, file, &declaration, member) {
+                    continue;
+                }
+                offers.push(Offer {
+                    name: named.text.clone(),
+                    rank: format!("2{}", named.text),
+                    kind: OfferKind::Type,
+                    qualified: Some(snapshot.qualified_type_name(declaration.file, member)),
+                    member: true,
+                    ..Offer::default()
+                });
+            }
+        }
         // `Suit.class`: a class literal, after the members.
         if file.language == Language::Java {
             let literal = format!(
@@ -1194,6 +1217,11 @@ fn visible(
             let mut proposed = proposed;
             if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected)) {
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
+            }
+            // Where a value is wanted, JDT ranks a method returning none
+            // lower.
+            if java && expected.is_some() && is_method && proposed.returns.as_deref() == Some("void") {
+                proposed.relevance += relevance::VOID;
             }
             if let Some(at) = seen.iter().position(|known| *known == named.text) {
                 let offer: &mut Offer = &mut offers[at];

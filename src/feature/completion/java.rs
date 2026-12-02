@@ -223,7 +223,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             offers.extend(super::templates::postfix(context, receiver, written.as_ref(), start));
         }
         for offer in &mut offers {
+            // A member type (`Order.OrderBuilder`) is written by its name.
             if offer.kind == super::OfferKind::Type
+                && !offer.member
                 && let Some(qualified) = &offer.qualified
                 && enclosing_kind(path, "import_declaration").is_none()
             {
