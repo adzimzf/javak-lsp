@@ -33,7 +33,7 @@ const EXPECTED: char = '0';
 const LOCAL: char = '1';
 const FIELD: char = '2';
 const METHOD: char = '3';
-const KEYWORD_BEFORE_TYPES: char = '4';
+pub(super) const KEYWORD_BEFORE_TYPES: char = '4';
 const TYPE: char = '5';
 const PACKAGE: char = '6';
 const KEYWORD: char = '9';
@@ -2437,10 +2437,12 @@ fn import_offers(context: &Context<'_>) -> Vec<Offer> {
         }
         return offers;
     }
+    // A package's packages after its types, as jdtls ranks them.
     offers.extend(
         super::packages(snapshot, &format!("{qualifier}.{}", context.prefix))
             .into_iter()
-            .filter(|offer| offer.name != qualifier),
+            .filter(|offer| offer.name != qualifier)
+            .map(|offer| Offer { rank: format!("{TYPE}~{}", offer.name), ..offer }),
     );
     let imported: Vec<String> = imported_already(context);
     for name in package_types(snapshot, &qualifier) {

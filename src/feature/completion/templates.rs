@@ -98,20 +98,17 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
         offers.push(template_offer(template.key, Some(description), body, None));
     }
     offers.retain(|offer| contains(&offer.name, context.prefix));
-    // A template of a statement a keyword starts (`while`, `if`,
-    // `switch`), the keyword begun, JDT ranks as it ranks the keyword; any
-    // other it leaves unranked, after the rest.
-    if !context.prefix.is_empty() {
+    // Where what is typed begins `if`, `while` or `switch`, JDT ranks
+    // every template as it ranks that keyword, in their order; otherwise
+    // it leaves them unranked, after the rest.
+    let keyword = ["if", "while", "switch"]
+        .into_iter()
+        .find(|keyword| !context.prefix.is_empty() && keyword.starts_with(context.prefix));
+    if let Some(keyword) = keyword {
         for offer in &mut offers {
-            let keyword = match offer.name.as_str() {
-                "while" | "dowhile" => "while",
-                "if" | "ifelse" | "ifnull" | "ifnotnull" => "if",
-                "switch" => "switch",
-                _ => continue,
-            };
-            if keyword.starts_with(context.prefix) {
-                offer.relevance = Some(super::relevance::BASE + super::relevance::case(keyword, context.prefix));
-            }
+            offer.relevance = Some(super::relevance::BASE + super::relevance::case(keyword, context.prefix));
+            // Where offers are ordered by rank: before the keywords.
+            offer.rank = format!("{}!{}", super::java::KEYWORD_BEFORE_TYPES, offer.name);
         }
     }
     offers
