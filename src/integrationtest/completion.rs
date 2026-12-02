@@ -1,0 +1,730 @@
+//! How a completion answer is recorded and how two of them are compared.
+//!
+//! A case's `//= expected` block is what jdtls answers, as jdtls sent it: its
+//! JSON, with every item as `completionItem/resolve` returns it ([`resolved`]),
+//! since jdtls fills in an item's documentation and its imports only then.
+//! Nobody writes it by hand, so the expectation is jdtls's and no one's
+//! reading of it.
+//!
+//! Two answers agree when an editor would show and do the same with them
+//! ([`shown`]): the same items, in the same order, each with the same label,
+//! kind, deprecation, detail, first line of documentation, text written over
+//! the same source text, imports added and command run. How a server packs
+//! that on the wire is its own business, so these are not compared:
+//!
+//! - `data`, and the request and proposal ids jdtls keeps in it: what a server
+//!   needs to resolve its own item.
+//! - The `java.completion.onDidSelect` command: jdtls's bookkeeping of which
+//!   item was chosen. Any other command is compared.
+//! - `sortText` itself: only the order it puts the items in.
+//! - `itemDefaults` against the same value on every item, `textEditText`
+//!   against a `textEdit`, an `insertText` beside an edit (an editor uses the
+//!   edit), `${0}` against `$0`, a `$0` at the very end against none.
+//! - `filterText`, `commitCharacters`, the `replace` range of an
+//!   insert-or-replace edit (an editor inserts unless told otherwise) and
+//!   `isIncomplete`, but for the cut below.
+//!
+//! jdtls is recorded on a whole JDK; a case's server reads the harness's cut
+//! of one (`jdk/files.txt`). A type or package that is in neither the cut nor
+//! the fixture is one no case can be asked about, so it is left out of both
+//! answers ([`World`]). And where jdtls cut its answer short
+//! (`isIncomplete`, `java.completion.maxResults`), an item it did not list is
+//! no difference if it ranks below everything both answers list.
+
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+use serde_json::{json, Value};
+
+use super::fixture::Fixture;
+use super::server::{OnError, Session};
+
+/// Commands a server runs for itself once an item is chosen, which change
+/// nothing the user sees.
+const BOOKKEEPING_COMMANDS: &[&str] = &["java.completion.onDidSelect"];
+
+const NOTHING: &str = "(nothing)";
+
+/// The completion answer with every item replaced by what
+/// `completionItem/resolve` answers for it, as an editor resolves the item
+/// it shows. An item without `data` is sent with the list's default `data`,
+/// as the protocol says a client does. An item the server does not resolve
+/// stays as it was listed.
+pub(super) async fn resolved(session: &mut Session, answer: Value) -> Value {
+    let Some(items) = items_of(&answer).map(<[Value]>::to_vec) else {
+        return answer;
+    };
+    let default_data = answer["itemDefaults"]["data"].clone();
+    let mut filled = Vec::with_capacity(items.len());
+    for mut item in items {
+        if item.get("data").is_none() && !default_data.is_null() {
+            item["data"] = default_data.clone();
+        }
+        let resolved = session
+            .request_until(
+                "completionItem/resolve",
+                item.clone(),
+                OnError::AnswerNothing,
+                |_| true,
+            )
+            .await;
+        filled.push(if resolved.is_object() { resolved } else { item });
+    }
+    match answer {
+        Value::Array(_) => Value::Array(filled),
+        mut list => {
+            list["items"] = Value::Array(filled);
+            list
+        }
+    }
+}
+
+/// `None` when `expected` and `actual` (two recorded answers) show the same,
+/// otherwise both as an editor shows them, with the lines that differ marked.
+pub(super) fn difference(expected: &str, actual: &str, fixture: &Fixture) -> Option<String> {
+    let world = World::of(fixture);
+    let expected = Shown::of(&parse(expected), fixture, &world);
+    let mut actual = Shown::of(&parse(actual), fixture, &world);
+    if expected.cut_short {
+        actual.drop_unlisted_tail(&expected);
+    }
+    let (expected, actual) = (expected.text(), actual.text());
+    (expected != actual).then(|| line_diff(&expected, &actual))
+}
+
+/// The answer as one editor would show it, one item after another, best
+/// first: what [`difference`] compares, and what a failing case prints.
+pub(super) fn shown(answer: &str, fixture: &Fixture) -> String {
+    Shown::of(&parse(answer), fixture, &World::of(fixture)).text()
+}
+
+fn parse(answer: &str) -> Value {
+    serde_json::from_str(answer.trim()).unwrap_or_else(|_| Value::String(answer.trim().to_owned()))
+}
+
+fn items_of(answer: &Value) -> Option<&[Value]> {
+    match answer {
+        Value::Array(items) => Some(items),
+        Value::Object(list) => list.get("items")?.as_array().map(Vec::as_slice),
+        _ => None,
+    }
+}
+
+struct Shown {
+    /// Each item's first line (its key) and its whole text, best first.
+    items: Vec<(String, String)>,
+    /// The server said there was more than it listed.
+    cut_short: bool,
+}
+
+impl Shown {
+    fn of(answer: &Value, fixture: &Fixture, world: &World) -> Self {
+        if let Value::String(unparsed) = answer {
+            return Self {
+                items: vec![(unparsed.clone(), unparsed.clone())],
+                cut_short: false,
+            };
+        }
+        let defaults = &answer["itemDefaults"];
+        let mut ranked: Vec<(String, String, String, String)> = items_of(answer)
+            .unwrap_or_default()
+            .iter()
+            .filter(|item| world.holds(item))
+            .filter_map(|item| {
+                let label = item["label"].as_str()?;
+                let sort_key = item["sortText"].as_str().unwrap_or(label);
+                let text = shown_item(item, defaults, fixture);
+                let key = text.lines().next().unwrap_or_default().to_owned();
+                Some((sort_key.to_owned(), label.to_owned(), key, text))
+            })
+            .collect();
+        ranked.sort();
+        let mut items: Vec<(String, String)> =
+            ranked.into_iter().map(|(_, _, key, text)| (key, text)).collect();
+        items.dedup();
+        Self {
+            items,
+            cut_short: answer["isIncomplete"].as_bool() == Some(true),
+        }
+    }
+
+    /// Leaves out the items after the last one `reference` lists too that
+    /// `reference` does not list: what it would have shown had it not been
+    /// cut short.
+    fn drop_unlisted_tail(&mut self, reference: &Self) {
+        let listed: HashSet<&str> = reference.items.iter().map(|(key, _)| key.as_str()).collect();
+        let Some(last_shared) = self
+            .items
+            .iter()
+            .rposition(|(key, _)| listed.contains(key.as_str()))
+        else {
+            return;
+        };
+        let mut index = 0;
+        self.items.retain(|(key, _)| {
+            index += 1;
+            index <= last_shared + 1 || listed.contains(key.as_str())
+        });
+    }
+
+    fn text(&self) -> String {
+        if self.items.is_empty() {
+            return format!("{NOTHING}\n");
+        }
+        let mut text = String::new();
+        for (_, item) in &self.items {
+            text.push_str(item);
+            text.push('\n');
+        }
+        text
+    }
+}
+
+/// One item as an editor shows it and what choosing it does:
+///
+/// ```text
+/// test(String x) · void  method  deprecated
+///   inserts test(${1:x}); over "tes"
+///   detail Test.test(String x) : void
+///   doc The first line of its Javadoc.
+///   adds import java.util.List;
+///   runs editor.action.triggerParameterHints
+/// ```
+fn shown_item(item: &Value, defaults: &Value, fixture: &Fixture) -> String {
+    let (label, description) = presented_label(item);
+    let deprecated = item["deprecated"].as_bool() == Some(true)
+        || item["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|tag| tag.as_u64() == Some(1)));
+    let mut lines = vec![format!(
+        "{label}{}  {}{}{}",
+        if description.is_empty() {
+            String::new()
+        } else {
+            format!(" · {description}")
+        },
+        completion_kind(item["kind"].as_u64()),
+        if deprecated { "  deprecated" } else { "" },
+        if item["preselect"].as_bool() == Some(true) {
+            "  preselected"
+        } else {
+            ""
+        },
+    )];
+
+    let (text, range) = inserted(item, defaults);
+    let snippet = item
+        .get("insertTextFormat")
+        .or_else(|| defaults.get("insertTextFormat"))
+        .and_then(Value::as_u64)
+        == Some(2);
+    let text = if snippet {
+        snippet_text(&text)
+    } else {
+        text.replace('$', "\\$")
+    };
+    let as_is = item
+        .get("insertTextMode")
+        .or_else(|| defaults.get("insertTextMode"))
+        .and_then(Value::as_u64)
+        == Some(1);
+    let replaced = range.map_or_else(
+        || word_before_cursor(fixture),
+        |range| cursor_file_text(fixture, range),
+    );
+    lines.push(format!(
+        "  inserts {}{} over {replaced:?}",
+        one_line(&text),
+        if as_is && text.contains('\n') {
+            " (indented as is)"
+        } else {
+            ""
+        }
+    ));
+
+    if let Some(detail) = item["detail"].as_str().map(str::trim).filter(|detail| !detail.is_empty()) {
+        lines.push(format!("  detail {}", one_line(detail)));
+    }
+    let documentation = match &item["documentation"] {
+        Value::String(text) => text.as_str(),
+        other => other["value"].as_str().unwrap_or_default(),
+    };
+    if let Some(first) = documentation
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with("```"))
+    {
+        lines.push(format!("  doc {}", without_link_targets(first)));
+    }
+    let mut added: Vec<String> = item["additionalTextEdits"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|edit| edit["newText"].as_str())
+        .map(|text| one_line(text.trim()))
+        .filter(|text| !text.is_empty())
+        .map(|text| format!("  adds {text}"))
+        .collect();
+    added.sort();
+    lines.extend(added);
+    if let Some(command) = item["command"]["command"].as_str() {
+        if !BOOKKEEPING_COMMANDS.contains(&command) {
+            lines.push(format!("  runs {command}"));
+        }
+    }
+    lines.join("\n")
+}
+
+/// The label an editor shows and the description beside it: the label and
+/// its `labelDetails`, or, for a server that writes them into the label
+/// itself, the label cut where they start — `test(String x) : void` (a
+/// member and its type) or `List - java.util` (a type and its package).
+fn presented_label(item: &Value) -> (String, String) {
+    let label = item["label"].as_str().unwrap_or_default();
+    let details = &item["labelDetails"];
+    if details.is_object() {
+        let detail = details["detail"].as_str().unwrap_or_default();
+        let description = details["description"].as_str().unwrap_or_default();
+        return (format!("{label}{detail}"), description.to_owned());
+    }
+    for separator in [" : ", " - "] {
+        if let Some((shown, description)) = label.rsplit_once(separator) {
+            return (shown.to_owned(), description.to_owned());
+        }
+    }
+    (label.to_owned(), String::new())
+}
+
+/// What choosing `item` writes, and the range it writes over when the
+/// answer names one: its own `textEdit`, or the list's `editRange` with the
+/// item's `textEditText` (or `insertText`, or label) as the text.
+fn inserted<'a>(item: &'a Value, defaults: &'a Value) -> (String, Option<&'a Value>) {
+    let label = item["label"].as_str().unwrap_or_default();
+    let edit = &item["textEdit"];
+    if let Some(text) = edit["newText"].as_str() {
+        let range = edit.get("range").or_else(|| edit.get("insert"));
+        return (text.to_owned(), range);
+    }
+    let default_range = &defaults["editRange"];
+    let default_range = if default_range.get("insert").is_some() {
+        Some(&default_range["insert"])
+    } else if default_range.get("start").is_some() {
+        Some(default_range)
+    } else {
+        None
+    };
+    let text = default_range
+        .and_then(|_| item["textEditText"].as_str())
+        .or_else(|| item["insertText"].as_str())
+        .unwrap_or(label);
+    (text.to_owned(), default_range)
+}
+
+/// A snippet written one way for what an editor does with it: `${0}` is
+/// `$0`, and a final tab stop at the very end is where the cursor ends
+/// without one.
+fn snippet_text(snippet: &str) -> String {
+    let mut text = String::with_capacity(snippet.len());
+    let mut rest = snippet;
+    while let Some(at) = rest.find("${") {
+        text.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let digits = after.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 && after[digits..].starts_with('}') {
+            text.push('$');
+            text.push_str(&after[..digits]);
+            rest = &after[digits + 1..];
+        } else {
+            text.push_str("${");
+            rest = after;
+        }
+    }
+    text.push_str(rest);
+    match text.strip_suffix("$0") {
+        Some(stripped) if !stripped.ends_with('\\') => stripped.to_owned(),
+        _ => text,
+    }
+}
+
+/// `text` on one line: a snippet's newlines and tabs written `\n`, `\t`.
+fn one_line(text: &str) -> String {
+    text.replace('\n', "\\n").replace('\t', "\\t")
+}
+
+/// A Markdown line with its links' targets left out: they point into the
+/// temporary workspace or a server's own scheme (`jdt://`).
+fn without_link_targets(line: &str) -> String {
+    let mut shown = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = rest.find("](") {
+        let Some(close) = rest[at..].find(')') else {
+            break;
+        };
+        shown.push_str(&rest[..=at]);
+        rest = &rest[at + close + 1..];
+    }
+    shown.push_str(rest);
+    shown
+}
+
+/// The identifier in front of the cursor: what an editor replaces with an
+/// item that names no range of its own.
+fn word_before_cursor(fixture: &Fixture) -> String {
+    let cursor = &fixture.cursor;
+    let line = fixture
+        .line(&format!("/{}", cursor.path), cursor.line as usize)
+        .unwrap_or_default();
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let before = String::from_utf16_lossy(&units[..(cursor.character as usize).min(units.len())]);
+    let word: String = before
+        .chars()
+        .rev()
+        .take_while(|character| character.is_alphanumeric() || matches!(character, '_' | '$'))
+        .collect();
+    word.chars().rev().collect()
+}
+
+/// The text of the cursor's file a range covers.
+fn cursor_file_text(fixture: &Fixture, range: &Value) -> String {
+    let text = fixture.text(&fixture.cursor.path).unwrap_or_default();
+    let (start, end) = (
+        byte_offset(text, &range["start"]),
+        byte_offset(text, &range["end"]),
+    );
+    text.get(start..end.max(start)).unwrap_or_default().to_owned()
+}
+
+/// The byte offset in `text` of an LSP position, which counts UTF-16 units.
+fn byte_offset(text: &str, position: &Value) -> usize {
+    let line = position["line"].as_u64().unwrap_or(0) as usize;
+    let Some(start) = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+        .nth(line)
+    else {
+        return text.len();
+    };
+    let mut units = position["character"].as_u64().unwrap_or(0) as usize;
+    let mut end = start;
+    for character in text[start..].chars() {
+        if units == 0 || character == '\n' {
+            break;
+        }
+        units = units.saturating_sub(character.len_utf16());
+        end += character.len_utf8();
+    }
+    end
+}
+
+fn completion_kind(kind: Option<u64>) -> &'static str {
+    match kind {
+        Some(1) => "text",
+        Some(2) => "method",
+        Some(3) => "function",
+        Some(4) => "constructor",
+        Some(5) => "field",
+        Some(6) => "variable",
+        Some(7) => "class",
+        Some(8) => "interface",
+        Some(9) => "module",
+        Some(10) => "property",
+        Some(11) => "unit",
+        Some(12) => "value",
+        Some(13) => "enum",
+        Some(14) => "keyword",
+        Some(15) => "snippet",
+        Some(16) => "color",
+        Some(17) => "file",
+        Some(18) => "reference",
+        Some(19) => "folder",
+        Some(20) => "enum-member",
+        Some(21) => "constant",
+        Some(22) => "struct",
+        Some(23) => "event",
+        Some(24) => "operator",
+        Some(25) => "type-parameter",
+        _ => "(no kind)",
+    }
+}
+
+/// The types and packages a case's server can know of: the fixture's and
+/// the harness JDK's (`jdk/files.txt`). jdtls, reading a whole JDK, offers
+/// thousands more.
+struct World<'a> {
+    fixture: &'a Fixture,
+    /// Each harness JDK file as a path below its module, without `.java`:
+    /// `java/lang/String`.
+    jdk_types: &'static HashSet<String>,
+}
+
+impl<'a> World<'a> {
+    fn of(fixture: &'a Fixture) -> Self {
+        Self {
+            fixture,
+            jdk_types: harness_jdk_types(),
+        }
+    }
+
+    /// Whether `item` names something in this world. Only a type, named by
+    /// its qualified name in `detail`, or a package (`module`) can be from
+    /// outside it; a member is only reached through its type.
+    fn holds(&self, item: &Value) -> bool {
+        let qualified = match item["kind"].as_u64() {
+            Some(7 | 8 | 13 | 22) => item["detail"].as_str().unwrap_or_default(),
+            Some(9) => return self.has_package(item["label"].as_str().unwrap_or_default()),
+            _ => return true,
+        };
+        let is_qualified_name = qualified.contains('.')
+            && qualified
+                .chars()
+                .all(|character| character.is_alphanumeric() || matches!(character, '.' | '_' | '$'));
+        if !is_qualified_name {
+            return true;
+        }
+        let segments: Vec<&str> = qualified.split('.').collect();
+        let simple = segments.last().copied().unwrap_or_default();
+        if self.fixture_spells(simple) {
+            return true;
+        }
+        // `java.util.Map.Entry` is declared in `java/util/Map`.
+        (1..=segments.len()).rev().any(|end| {
+            let path = segments[..end].join("/");
+            self.jdk_types.contains(&path)
+                || self
+                    .fixture
+                    .files
+                    .iter()
+                    .any(|file| file.path.trim_end_matches(".java") == path)
+        })
+    }
+
+    fn has_package(&self, package: &str) -> bool {
+        let directory = format!("{}/", package.replace('.', "/"));
+        self.jdk_types.iter().any(|path| path.starts_with(&directory))
+            || self.fixture.files.iter().any(|file| {
+                file.path.starts_with(&directory)
+                    || file.text.contains(&format!("package {package}"))
+            })
+    }
+
+    fn fixture_spells(&self, name: &str) -> bool {
+        self.fixture.files.iter().any(|file| {
+            file.text
+                .match_indices(name)
+                .any(|(at, _)| is_whole_word(&file.text, at, name.len()))
+        })
+    }
+}
+
+fn is_whole_word(text: &str, at: usize, length: usize) -> bool {
+    let is_part = |character: char| character.is_alphanumeric() || character == '_';
+    let before = text[..at].chars().next_back();
+    let after = text[at + length..].chars().next();
+    !before.is_some_and(is_part) && !after.is_some_and(is_part)
+}
+
+fn harness_jdk_types() -> &'static HashSet<String> {
+    static TYPES: OnceLock<HashSet<String>> = OnceLock::new();
+    TYPES.get_or_init(|| {
+        let listed = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/integrationtest/jdk/files.txt"
+        ))
+        .expect("the harness JDK's file list is readable");
+        listed
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .filter_map(|line| line.split_once('/').map(|(_, path)| path))
+            .map(|path| path.trim_end_matches(".java").to_owned())
+            .collect()
+    })
+}
+
+/// `expected` and `actual` line by line, each line kept (` `), only
+/// expected (`-`) or only answered (`+`).
+fn line_diff(expected: &str, actual: &str) -> String {
+    let (old, new): (Vec<&str>, Vec<&str>) = (expected.lines().collect(), actual.lines().collect());
+    let mut common = vec![vec![0usize; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            common[i][j] = if old[i] == new[j] {
+                common[i + 1][j + 1] + 1
+            } else {
+                common[i + 1][j].max(common[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j, mut diff) = (0, 0, String::new());
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && old[i] == new[j] {
+            diff.push_str(&format!("  {}\n", old[i]));
+            (i, j) = (i + 1, j + 1);
+        } else if j < new.len() && (i == old.len() || common[i][j + 1] >= common[i + 1][j]) {
+            diff.push_str(&format!("+ {}\n", new[j]));
+            j += 1;
+        } else {
+            diff.push_str(&format!("- {}\n", old[i]));
+            i += 1;
+        }
+    }
+    diff
+}
+
+/// A list as jdtls packs it, for the tests below.
+#[cfg(test)]
+fn jdtls_list(items: Value, edit_range: Value) -> String {
+    json!({
+        "isIncomplete": false,
+        "itemDefaults": {
+            "data": {"completionKinds": [3]},
+            "editRange": {"insert": edit_range, "replace": edit_range},
+            "insertTextFormat": 2,
+            "insertTextMode": 2,
+        },
+        "items": items,
+    })
+    .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> Fixture {
+        Fixture::parse("//- /Foo.java\nclass Foo {\n    boolean ready;\n    void m() { is$0 }\n}\n")
+    }
+
+    fn range() -> Value {
+        json!({"start": {"line": 2, "character": 15}, "end": {"line": 2, "character": 17}})
+    }
+
+    fn jdtls_item(label: &str, request: &str, proposal: &str, sort: &str, text: &str) -> Value {
+        json!({
+            "label": label, "kind": 2, "sortText": sort, "filterText": label,
+            "insertText": label, "textEditText": text,
+            "labelDetails": {"detail": "()", "description": "boolean"},
+            "detail": format!("Foo.{label}() : boolean"),
+            "command": {"title": "", "command": "java.completion.onDidSelect",
+                        "arguments": [request, proposal]},
+            "data": {"rid": request, "pid": proposal},
+        })
+    }
+
+    #[test]
+    fn what_only_jdtls_keeps_for_itself_is_no_difference() {
+        let jdtls = jdtls_list(
+            json!([
+                jdtls_item("isReady", "582", "0", "999999979", "isReady()"),
+                jdtls_item("isEmpty", "582", "1", "999999990", "isEmpty()"),
+            ]),
+            range(),
+        );
+        // Another server: its own ids, ranking numbers and no command, each
+        // item carrying its edit instead of the list's defaults.
+        let item = |label: &str, sort: &str| {
+            json!({
+                "label": label, "kind": 2, "sortText": sort,
+                "labelDetails": {"detail": "()", "description": "boolean"},
+                "detail": format!("Foo.{label}() : boolean"),
+                "insertTextFormat": 2,
+                "textEdit": {"newText": format!("{label}()$0"), "insert": range(), "replace": range()},
+                "data": {"index": 7},
+            })
+        };
+        let other = json!({"isIncomplete": true, "items": [item("isEmpty", "b"), item("isReady", "a")]});
+        assert_eq!(difference(&jdtls, &other.to_string(), &fixture()), None);
+    }
+
+    #[test]
+    fn what_the_user_sees_or_gets_is_a_difference() {
+        let jdtls = jdtls_list(
+            json!([
+                jdtls_item("isReady", "1", "0", "1", "isReady()"),
+                jdtls_item("isEmpty", "1", "1", "2", "isEmpty()"),
+            ]),
+            range(),
+        );
+        let wrong_text = jdtls_list(
+            json!([
+                jdtls_item("isReady", "1", "0", "1", "isReady"),
+                jdtls_item("isEmpty", "1", "1", "2", "isEmpty()"),
+            ]),
+            range(),
+        );
+        let wrong_order = jdtls_list(
+            json!([
+                jdtls_item("isReady", "1", "0", "2", "isReady()"),
+                jdtls_item("isEmpty", "1", "1", "1", "isEmpty()"),
+            ]),
+            range(),
+        );
+        let missing = jdtls_list(json!([jdtls_item("isReady", "1", "0", "1", "isReady()")]), range());
+        for other in [wrong_text, wrong_order, missing] {
+            let diff = difference(&jdtls, &other, &fixture()).expect("a difference");
+            assert!(diff.lines().any(|line| line.starts_with('-')), "{diff}");
+        }
+    }
+
+    #[test]
+    fn an_import_or_a_command_is_compared_after_resolve() {
+        let mut with_import = jdtls_item("isReady", "1", "0", "1", "isReady()");
+        with_import["additionalTextEdits"] = json!([{"range": range(), "newText": "import a.B;\n"}]);
+        let mut with_hints = jdtls_item("isReady", "1", "0", "1", "isReady()");
+        with_hints["command"] = json!({"title": "", "command": "editor.action.triggerParameterHints"});
+        let plain = jdtls_list(json!([jdtls_item("isReady", "1", "0", "1", "isReady()")]), range());
+        for other in [with_import, with_hints] {
+            let other = jdtls_list(json!([other]), range());
+            assert!(difference(&plain, &other, &fixture()).is_some());
+        }
+    }
+
+    #[test]
+    fn a_tab_stop_is_written_one_way() {
+        assert_eq!(snippet_text("foo(${1:x})${0}"), "foo(${1:x})");
+        assert_eq!(snippet_text("foo($1)$0"), "foo($1)");
+        assert_eq!(snippet_text("{\n\t${0}\n}"), "{\n\t$0\n}");
+    }
+
+    #[test]
+    fn a_type_outside_the_harness_jdk_and_the_fixture_is_left_out() {
+        let fixture = fixture();
+        let world = World::of(&fixture);
+        let class = |detail: &str| json!({"label": "X", "kind": 7, "detail": detail});
+        assert!(!world.holds(&class("sun.nio.cs.ISO_8859_1")));
+        assert!(world.holds(&class("java.lang.String")));
+        assert!(world.holds(&class("java.util.Map.Entry")) == world.jdk_types.contains("java/util/Map"));
+        assert!(world.holds(&class("Foo")));
+        assert!(world.holds(&json!({"label": "isReady", "kind": 2, "detail": "x.y.Z"})));
+        assert!(!world.holds(&json!({"label": "com.sun.nio", "kind": 9})));
+        assert!(world.holds(&json!({"label": "java.lang", "kind": 9})));
+    }
+
+    #[test]
+    fn a_cut_short_answer_does_not_miss_what_ranks_below_its_end() {
+        let jdtls = json!({
+            "isIncomplete": true,
+            "items": [jdtls_item("isReady", "1", "0", "1", "isReady()")],
+        });
+        let longer = jdtls_list(
+            json!([
+                jdtls_item("isReady", "1", "0", "1", "isReady()"),
+                jdtls_item("isEmpty", "1", "1", "2", "isEmpty()"),
+            ]),
+            range(),
+        );
+        let jdtls = jdtls.to_string().replace(
+            "\"items\"",
+            &format!("\"itemDefaults\":{},\"items\"", json!({"editRange": {"insert": range(), "replace": range()}, "insertTextFormat": 2})),
+        );
+        assert_eq!(difference(&jdtls, &longer, &fixture()), None);
+        let reordered = jdtls_list(
+            json!([
+                jdtls_item("isReady", "1", "0", "2", "isReady()"),
+                jdtls_item("isEmpty", "1", "1", "1", "isEmpty()"),
+            ]),
+            range(),
+        );
+        assert!(difference(&jdtls, &reordered, &fixture()).is_some(), "ranked above its end");
+    }
+}

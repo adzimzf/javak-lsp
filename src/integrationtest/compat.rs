@@ -49,7 +49,7 @@
 use std::path::{Path, PathBuf};
 
 use super::cases::{
-    asked_for, case_files, cases_root, indented, write_answer_block, Case, RUN_DIRECTORIES,
+    asked_for, case_files, cases_root, write_answer_block, Case, RUN_DIRECTORIES,
 };
 use super::fixture::Fixture;
 use super::request::Kind;
@@ -153,12 +153,10 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
             write_project_marks(&project_root, language);
         }
         write_answer_block(file, suffix, &actual);
-        if actual != case.expected {
+        if let Some(difference) = kind.difference(&case.expected, &actual, &fixture) {
             disagreements.push(format!(
-                "{}\n  the case asks:\n{}  {suffix} answers:\n{}",
-                file.display(),
-                indented(&case.expected),
-                indented(&actual)
+                "{}\n  (- the case asks, + {suffix} answers)\n{difference}",
+                file.display()
             ));
         }
         eprintln!("{suffix}: {}/{} {}", number + 1, cases.len(), file.display());

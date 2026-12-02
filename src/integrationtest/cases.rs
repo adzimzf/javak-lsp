@@ -232,22 +232,17 @@ async fn run_case(file: &Path, kind: Kind) -> Option<String> {
     if asked_for(RECORD_VARIABLE) {
         write_answer_block(file, "javak", &actual);
     }
-    let agrees = actual == case.expected;
-    if agrees != case.pending {
+    let difference = kind.difference(&case.expected, &actual, &fixture);
+    if difference.is_none() != case.pending {
         return None;
     }
-    if case.pending {
-        return Some(format!(
+    match difference {
+        None => Some(format!(
             "{}\n  answers what it asks for now; remove the `{PENDING}` marker",
             file.display()
-        ));
+        )),
+        Some(difference) => Some(format!("{}\n{difference}", file.display())),
     }
-    Some(format!(
-        "{}\n  expected:\n{}  answered:\n{}",
-        file.display(),
-        indented(&case.expected),
-        indented(&actual)
-    ))
 }
 
 /// `files` narrowed to the names `CASE_ONLY` lists, or all of them when
