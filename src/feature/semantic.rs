@@ -4913,10 +4913,11 @@ impl Snapshot {
             } else {
                 usize::MAX
             };
-            text.chars()
-                .skip(from)
-                .take(to.saturating_sub(from))
-                .all(char::is_whitespace)
+            // A line comment between them (`// Implicitly …`) leaves the
+            // Javadoc the declaration's, as JDT reads it.
+            let text: String = text.chars().skip(from).take(to.saturating_sub(from)).collect();
+            let code = text.split("//").next().unwrap_or_default();
+            code.chars().all(char::is_whitespace)
         });
         between.then_some(comment)
     }

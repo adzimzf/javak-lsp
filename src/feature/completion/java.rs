@@ -233,6 +233,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         }
         return offers;
     }
+    if names_an_annotation(path, name) {
+        return annotation_types(context);
+    }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
     }
@@ -374,7 +377,8 @@ fn element_values(context: &Context<'_>) -> Vec<Offer> {
         .is_some_and(|wanted| wanted.name == "String" && wanted.dimensions == 0);
     let mut offers: Vec<Offer> = in_scope(context)
         .into_iter()
-        .filter(|value| !value.is_void)
+        // A value is a constant: no method is called for one.
+        .filter(|value| !value.is_void && value.offer.kind != super::OfferKind::Method)
         .filter(|value| match &wanted {
             Some(wanted) if is_text => value.converts_to(
                 context,
@@ -388,13 +392,28 @@ fn element_values(context: &Context<'_>) -> Vec<Offer> {
         .map(|value| value.offer)
         .collect();
     if !is_text {
-        offers.extend(types(context));
-        // jdtls offers a class template where the element is of a
-        // reference type, not a primitive one.
-        let reference = wanted.as_ref().is_some_and(|wanted| wanted.name.starts_with(char::is_uppercase));
-        if reference {
-            offers.extend(super::templates::plain_class(context));
+        // The literals of a boolean element, first of all.
+        if wanted.as_ref().is_some_and(|wanted| wanted.dimensions == 0 && matches!(wanted.name.as_str(), "boolean" | "Boolean")) {
+            for (index, word) in ["true", "false"].into_iter().enumerate() {
+                offers.push(Offer {
+                    name: word.to_owned(),
+                    rank: format!("{EXPECTED}{index}"),
+                    kind: super::OfferKind::Keyword,
+                    ..Offer::default()
+                });
+            }
         }
+        // The type of a reference element (of an array's elements), first
+        // of the types.
+        if let Some(element) = wanted
+            .as_ref()
+            .map(|wanted| Type { dimensions: 0, ..wanted.clone() })
+            .filter(|element| element.name.starts_with(char::is_uppercase))
+        {
+            offers.push(expected_offer(context, &element));
+        }
+        offers.extend(types(context));
+        offers.extend(super::templates::plain_class(context));
     }
     offers
 }
@@ -424,6 +443,29 @@ fn element_type(context: &Context<'_>) -> Option<Type> {
 
 /// Where only a type can be written: after `extends`, `implements` or
 /// `throws`.
+/// Whether the name is an annotation's (`@Deprec|`).
+fn names_an_annotation(path: &[&Syn], name: &Syn) -> bool {
+    parent_of(path, name).is_some_and(|parent| {
+        matches!(parent.kind.as_str(), "annotation" | "marker_annotation")
+            && parent.child("name").is_some_and(|named| named.start == name.start)
+    })
+}
+
+/// The annotation types an annotation may name, ranked as types are.
+fn annotation_types(context: &Context<'_>) -> Vec<Offer> {
+    let snapshot = context.snapshot;
+    ranked_types(context, true)
+        .into_iter()
+        .filter(|offer| {
+            offer
+                .qualified
+                .as_deref()
+                .and_then(|qualified| snapshot.type_named(qualified, context.file))
+                .is_some_and(|found| found.node.kind == "annotation_type_declaration")
+        })
+        .collect()
+}
+
 fn wants_a_type(context: &Context<'_>) -> bool {
     let in_a_clause = context.path.iter().any(|node| {
         matches!(

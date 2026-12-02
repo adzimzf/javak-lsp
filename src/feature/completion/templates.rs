@@ -289,10 +289,6 @@ fn types(context: &Context<'_>, kinds: &[&str], documented: bool, at_the_top: bo
             };
             let mut offer = template_offer(kind, None, text, None);
             offer.shown.listed_whole = documented;
-            // In an annotation's value jdtls documents none.
-            if context.path.iter().any(|node| matches!(node.kind.as_str(), "annotation" | "marker_annotation")) {
-                offer.shown.documentation = None;
-            }
             offer
         })
         .collect()
