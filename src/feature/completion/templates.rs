@@ -340,11 +340,12 @@ const POSTFIX: &[Postfix] = &[
 /// The postfix templates of `receiver.key|`, the key begun or not: what
 /// fits the expression's type, written over the expression and the key.
 pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Option<&Type>, from: Position) -> Vec<Offer> {
-    if context.path.iter().any(|node| node.kind == "import_declaration") {
+    // `this.` and `super.` are no values a template is written around.
+    if context.path.iter().any(|node| node.kind == "import_declaration") || matches!(receiver.kind.as_str(), "this" | "super") {
         return Vec::new();
     }
     let expression = receiver.text.trim();
-    let name = suggested_name(receiver);
+    let name = suggested_name(context, receiver);
     let fits = |wants: Wants| -> bool {
         let Some(written) = written_type else {
             return wants == Wants::Anything || wants == Wants::Reference;
@@ -354,7 +355,8 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Optio
             Wants::Anything => true,
             Wants::Boolean => written.dimensions == 0 && matches!(simple, "boolean" | "Boolean"),
             Wants::Reference => written.dimensions > 0 || !simple.starts_with(char::is_lowercase),
-            Wants::Text => written.dimensions == 0 && simple == "String",
+            // jdtls offers `format` on an array of texts too.
+            Wants::Text => simple == "String",
             Wants::Array => written.dimensions > 0,
             Wants::Iterable => {
                 written.dimensions > 0 || matches!(simple, "Iterable" | "Collection" | "List" | "Set" | "ArrayList" | "LinkedList" | "HashSet" | "TreeSet" | "Queue" | "Deque")
@@ -422,13 +424,20 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
 
 /// The name a variable taking `expression` is given: a call's method
 /// name, a variable's name with `2` after it.
-fn suggested_name(expression: &Syn) -> String {
+fn suggested_name(context: &Context<'_>, expression: &Syn) -> String {
     match expression.kind.as_str() {
         "method_invocation" => expression
             .child("name")
             .map_or_else(|| "value".to_owned(), |name| name.text.clone()),
+        // A local's name is taken, a field's is not: JDT writes `dog2`
+        // for a parameter `dog`, `pet` for a field `pet`.
         _ if expression.text.chars().all(|character| character.is_alphanumeric() || character == '_') => {
-            format!("{}2", expression.text)
+            let local = context
+                .snapshot
+                .names_in_scope(context.file, expression.start)
+                .iter()
+                .any(|name| *name == expression.text);
+            if local { format!("{}2", expression.text) } else { expression.text.clone() }
         }
         "field_access" => expression
             .child("field")
