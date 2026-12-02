@@ -62,13 +62,20 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
     // template's, the value read being the nearest variable.
     let exact = STATEMENTS.iter().any(|template| template.key == context.prefix);
     let condition = if exact { "con" } else { "condition" };
-    let nearest = nearest_variable(context);
+    // A `switch` reads any variable, a null check one of a reference type.
+    let nearest = nearest_variable(context, false);
+    let nearest_reference = nearest_variable(context, true);
     let value = |key: &str| -> String {
         if exact && key == context.prefix && matches!(key, "ifnull" | "ifnotnull") {
             return "obj".to_owned();
         }
-        nearest.clone().unwrap_or_else(|| if key == "switch" { "key" } else { "name" }.to_owned())
+        if key == "switch" {
+            return nearest.clone().unwrap_or_else(|| "key".to_owned());
+        }
+        nearest_reference.clone().unwrap_or_else(|| "name".to_owned())
     };
+    // In a static initializer jdtls offers no `System.out.println()` form.
+    let in_initializer = context.path.iter().any(|node| node.kind == "static_initializer");
     let method = enclosing_method(context);
     // `foreach`, `iter` and `fori` go over the nearest array or Iterable.
     let iterated = iterable_in_scope(context);
@@ -82,6 +89,9 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
     let fori = format!("for (${{1:int}} ${{2:i}} = ${{3:0}}; ${{2:i}} < ${{4:{array}.length}}; ${{2:i}}++) {{\n\t{SELECTED}${{0}}\n}}");
     let mut offers = Vec::new();
     for template in STATEMENTS {
+        if in_initializer && template.key.starts_with("System.") {
+            continue;
+        }
         let (description, body) = match template.key {
             // `soutm` and `systrace`: the method being written, by name.
             "soutm" | "systrace" => match &method {
@@ -118,13 +128,13 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
 /// local or parameter, else a field, as JDT's `var` resolves it. None
 /// where a declaration follows the cursor, which jdtls reads as a type
 /// being written.
-fn nearest_variable(context: &Context<'_>) -> Option<String> {
+fn nearest_variable(context: &Context<'_>, references_only: bool) -> Option<String> {
     let line = context.written.text.lines().nth(context.name.start.line as usize).unwrap_or_default();
     let after: String = line.chars().skip(context.name.start.column as usize + context.prefix.chars().count()).collect();
     if super::starts_a_declaration(&after) {
         return None;
     }
-    super::java::variables_in_scope(context).into_iter().next()
+    super::java::variables_in_scope(context, references_only).into_iter().next()
 }
 
 /// Whether a template's key holds what is typed, whatever the case: jdtls

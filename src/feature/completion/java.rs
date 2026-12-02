@@ -505,7 +505,11 @@ fn text_before(context: &Context<'_>) -> String {
 /// written, rather than being inside an expression.
 fn starts_a_statement(context: &Context<'_>) -> bool {
     let before = text_before(context);
-    let before = before.trim_end();
+    let mut before = before.trim_end();
+    // A block comment before it (`/* */fo|`) is no code.
+    while let Some(open) = before.strip_suffix("*/").and_then(|inside| inside.rfind("/*")) {
+        before = before[..open].trim_end();
+    }
     before.is_empty() || before.ends_with([';', '{', '}', ':'])
 }
 
@@ -1464,13 +1468,35 @@ fn recovered_locals(context: &Context<'_>) -> Vec<(String, String)> {
 }
 
 /// The variables in scope, nearest first: the one being declared, the
-/// locals and parameters, then the fields of the types around.
-pub(super) fn variables_in_scope(context: &Context<'_>) -> Vec<String> {
-    let mut names: Vec<String> = declaring(context).into_iter().collect();
-    names.extend(recovered_locals(context).into_iter().rev().map(|(name, _)| name));
+/// locals and parameters, then the fields of the types around; with
+/// `references_only`, those of a reference type alone.
+pub(super) fn variables_in_scope(context: &Context<'_>, references_only: bool) -> Vec<String> {
+    let snapshot = context.snapshot;
+    let primitive = |written: &str| is_primitive(written.trim());
+    let mut names: Vec<String> = Vec::new();
+    if let Some(name) = declaring(context) {
+        let written = written_declaration(context).map(|(written, _)| written.written());
+        if !references_only || written.as_deref().is_none_or(|written| !primitive(written)) {
+            names.push(name);
+        }
+    }
+    names.extend(
+        recovered_locals(context)
+            .into_iter()
+            .rev()
+            .filter(|(_, written)| !references_only || !primitive(written))
+            .map(|(name, _)| name),
+    );
     names.extend(in_scope(context).into_iter().filter_map(|value| {
         let is_variable = matches!(value.offer.kind, super::OfferKind::Local | super::OfferKind::Field);
-        is_variable.then_some(value.offer.name)
+        let reference = || {
+            value
+                .found
+                .as_ref()
+                .and_then(|found| snapshot.type_of_declaration(found))
+                .is_none_or(|written| written.dimensions > 0 || !primitive(&written.name))
+        };
+        (is_variable && (!references_only || reference())).then_some(value.offer.name)
     }));
     let mut seen = Vec::new();
     names.retain(|name| {
