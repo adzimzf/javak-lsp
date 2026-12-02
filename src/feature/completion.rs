@@ -97,6 +97,8 @@ pub(super) mod relevance {
     /// restricted, resolved (`R_DEFAULT + R_INTERESTING + R_NON_RESTRICTED +
     /// R_RESOLVED`).
     pub const BASE: i32 = 39;
+    /// Declared by the receiver's own type, not inherited.
+    pub const NON_INHERITED: i32 = 2;
     /// A method declaration overriding an inherited one.
     pub const OVERRIDE: i32 = 3;
 
@@ -319,7 +321,9 @@ fn jdt_ordered<R>(
             (template, value, order, proposal, name)
         })
         .collect();
-    let (mut templates, mut rest): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| part.0);
+    // A template JDT ranks (a statement's, its key begun) goes among the
+    // rest.
+    let (mut templates, mut rest): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| part.0 && part.1.is_none());
     rest.sort_by(|left, right| {
         right
             .1
@@ -892,6 +896,9 @@ fn members(
                 rank: "9class".to_owned(),
                 kind: OfferKind::Keyword,
                 member: true,
+                // The type's own, as JDT ranks it: beside what the type
+                // declares, before what it inherits.
+                declarations: vec![Proposed { relevance: relevance::NON_INHERITED, ..Proposed::default() }],
                 shown: Shown {
                     kind: Some(ItemKind::Field),
                     detail: Some(format!("class : {literal}")),
@@ -1043,6 +1050,15 @@ fn visible(
     {
         owners.push(object);
     }
+    // An enum's type is `Enum`'s subtype, though no `extends` says so: its
+    // static `valueOf(Class, String)` is the enum's too.
+    let an_enum = from.language == Language::Java && of.node.kind == "enum_declaration";
+    if an_enum
+        && wanted == Wanted::Static
+        && let Some(base) = snapshot.type_named("java.lang.Enum", from)
+    {
+        owners.insert(1, base);
+    }
     for (depth, type_of) in owners.into_iter().enumerate() {
         let members = members_of(type_of.node);
         for (index, (member, named)) in members.iter().enumerate() {
@@ -1149,7 +1165,61 @@ fn visible(
             });
         }
     }
+    if an_enum && wanted == Wanted::Static && !calling {
+        implicit_enum_methods(snapshot, of, expected, &mut offers);
+    }
     offers
+}
+
+/// The static methods every enum has without declaring them, as JDT reads
+/// them from the class file: `values()` and `valueOf(String arg0)`.
+fn implicit_enum_methods(snapshot: &Snapshot, of: &Found<'_>, expected: Option<&str>, offers: &mut Vec<Offer>) {
+    let name = of.name.text.as_str();
+    let methods = [
+        ("valueOf", vec!["String arg0".to_owned()], vec!["arg0".to_owned()], name.to_owned()),
+        ("values", Vec::new(), Vec::new(), format!("{name}[]")),
+    ];
+    let declared = members_of(of.node).into_iter().map(|(_, named)| named.text.clone()).collect::<Vec<_>>();
+    for (method, written, names, returns) in methods {
+        let proposed = Proposed {
+            shown: Shown {
+                kind: Some(ItemKind::Method),
+                description: Some(returns.clone()),
+                detail: Some(format!("{name}.{method}({}) : {returns}", written.join(", "))),
+                ..Shown::default()
+            },
+            parameters: Some(written),
+            names,
+            // Of the enum itself, before what `Enum` declares.
+            relevance: if expected == Some(snapshot.qualified_type_name(of.file, of.node).as_str())
+                || expected == Some(returns.as_str())
+            {
+                relevance::EXACT_EXPECTED_TYPE
+            } else {
+                relevance::NON_INHERITED
+            },
+            returns: Some(returns),
+            own: true,
+            is_static: true,
+            index: usize::MAX,
+            ..Proposed::default()
+        };
+        if declared.iter().any(|known| known == method) {
+            continue;
+        }
+        // Beside `Enum`'s `valueOf(Class, String)`, an overload of it.
+        match offers.iter_mut().find(|offer| offer.name == method && offer.kind == OfferKind::Method) {
+            Some(offer) => offer.declarations.insert(0, proposed),
+            None => offers.push(Offer {
+                name: method.to_owned(),
+                rank: format!("1{method}"),
+                kind: OfferKind::Method,
+                declarations: vec![proposed],
+                member: true,
+                ..Offer::default()
+            }),
+        }
+    }
 }
 
 /// Whether `from` may name a member: a private one only inside the file

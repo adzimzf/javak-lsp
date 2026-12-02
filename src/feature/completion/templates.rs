@@ -98,6 +98,22 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
         offers.push(template_offer(template.key, Some(description), body, None));
     }
     offers.retain(|offer| contains(&offer.name, context.prefix));
+    // A template of a statement a keyword starts (`while`, `if`,
+    // `switch`), the keyword begun, JDT ranks as it ranks the keyword; any
+    // other it leaves unranked, after the rest.
+    if !context.prefix.is_empty() {
+        for offer in &mut offers {
+            let keyword = match offer.name.as_str() {
+                "while" | "dowhile" => "while",
+                "if" | "ifelse" | "ifnull" | "ifnotnull" => "if",
+                "switch" => "switch",
+                _ => continue,
+            };
+            if keyword.starts_with(context.prefix) {
+                offer.relevance = Some(super::relevance::BASE + super::relevance::case(keyword, context.prefix));
+            }
+        }
+    }
     offers
 }
 

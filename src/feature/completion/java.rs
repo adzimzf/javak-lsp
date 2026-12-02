@@ -33,6 +33,7 @@ const EXPECTED: char = '0';
 const LOCAL: char = '1';
 const FIELD: char = '2';
 const METHOD: char = '3';
+const KEYWORD_BEFORE_TYPES: char = '4';
 const TYPE: char = '5';
 const PACKAGE: char = '6';
 const KEYWORD: char = '9';
@@ -93,15 +94,14 @@ const STATEMENT_KEYWORDS: &[&str] = &[
     "continue",
     "do",
     "double",
-    "false",
     "final",
     "float",
     "for",
     "if",
     "int",
+    "interface",
     "long",
     "new",
-    "null",
     "return",
     "short",
     "super",
@@ -109,7 +109,6 @@ const STATEMENT_KEYWORDS: &[&str] = &[
     "synchronized",
     "this",
     "throw",
-    "true",
     "try",
     "var",
     "while",
@@ -339,11 +338,19 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         }));
     }
     if !prefix.is_empty() {
-        if starts_a_statement(context) {
-            offers.extend(keywords(STATEMENT_KEYWORDS));
-        } else {
-            offers.extend(keywords(EXPRESSION_KEYWORDS));
-        }
+        let words = if starts_a_statement(context) { STATEMENT_KEYWORDS } else { EXPRESSION_KEYWORDS };
+        // Ranked by JDT's relevance, as jdtls ranks them: before the types
+        // of the same prefix.
+        offers.extend(keywords(words).into_iter().map(|mut offer| {
+            let case = super::relevance::case(&offer.name, prefix);
+            offer.relevance = Some(super::relevance::BASE + case);
+            // Spelled as typed, it outranks every type, though not what is
+            // in scope.
+            if case > 0 {
+                offer.rank = format!("{KEYWORD_BEFORE_TYPES}{}", offer.name);
+            }
+            offer
+        }));
     }
     if super::templates::in_a_block(path) {
         if starts_a_statement(context) {
