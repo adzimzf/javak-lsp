@@ -99,6 +99,8 @@ pub(super) mod relevance {
     pub const BASE: i32 = 39;
     /// Declared by the receiver's own type, not inherited.
     pub const NON_INHERITED: i32 = 2;
+    /// A method declaration implementing an abstract one.
+    pub const ABSTRACT_METHOD: i32 = 20;
     /// A method declaration overriding an inherited one.
     pub const OVERRIDE: i32 = 3;
 

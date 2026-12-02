@@ -148,8 +148,6 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     // jdtls ranks these before the modifiers, but after one begun.
     let after_keywords = !context.prefix.is_empty();
     let declaration = context.path.iter().rev().find(|node| is_type_declaration(node)).copied();
-    // What jdtls documents `main` with: nothing in a record's body, and in
-    // a body not closed yet the code of another template it evaluates there.
     // A body left open is read with the parser's recovery, which may not
     // keep the declaration around the cursor: the text says what it is.
     let text = context.written.text.as_str();
@@ -158,59 +156,84 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     let written_kind = before
         .split(|character: char| !character.is_alphanumeric() && character != '_')
         .rfind(|word| matches!(*word, "class" | "interface" | "enum" | "record"));
-    let in_record = match declaration {
-        Some(declaration) if !unclosed => declaration.kind == "record_declaration",
-        _ => written_kind == Some("record"),
+    let kind = match declaration {
+        Some(declaration) if !unclosed => match declaration.kind.as_str() {
+            "interface_declaration" => "interface",
+            "record_declaration" => "record",
+            "enum_declaration" => "enum",
+            _ => "class",
+        },
+        _ => written_kind.unwrap_or("class"),
     };
-    let main_documentation = |offer: Offer| -> Offer {
-        let mut offer = offer;
-        if in_record {
-            offer.shown.documentation = None;
-        } else if unclosed {
-            offer.shown.documentation = Some("```java\nObject foo = new ();\n```".to_owned());
-        }
-        offer
-    };
-    let mut offers = vec![
-        main_documentation(template_offer("main", Some("public static main method"), main.to_owned(), None)),
-        main_documentation(template_offer("psvm", Some("public static main method"), main.to_owned(), None)),
-        main_documentation(Offer {
-            alias: Some("main".to_owned()),
-            ..template_offer("public static void main(String[] args)", Some("public static main method"), main.to_owned(), None)
-        }),
-    ];
-    let class_name = declaration.and_then(|declaration| declaration.child("name")).map(|name| name.text.clone());
-    match declaration.map(|declaration| declaration.kind.as_str()) {
-        Some("interface_declaration") => {
-            offers.push(template_offer(
-                "method",
-                Some("method"),
-                "${1|public,private|} ${2:void} ${3:name}(${4});".to_owned(),
+    let class_name = declaration
+        .and_then(|declaration| declaration.child("name"))
+        .map(|name| name.text.clone())
+        .or_else(|| {
+            // The name written after the kind, where the body is open.
+            let at = before.rfind(kind)?;
+            before[at + kind.len()..]
+                .split(|character: char| !character.is_alphanumeric() && character != '_')
+                .find(|word| !word.is_empty())
+                .map(str::to_owned)
+        });
+    // jdtls's code templates of a body, in its order.
+    let mut code: Vec<Offer> = Vec::new();
+    if kind == "interface" {
+        code.push(template_offer("method", Some("method"), "${1|public,private|} ${2:void} ${3:name}(${4});".to_owned(), None));
+        code.push(template_offer(
+            "static_method",
+            Some("static method"),
+            "${1|public,private|} static ${2:void} ${3:name}(${4}) {\n\t${0}\n}".to_owned(),
+            None,
+        ));
+    } else {
+        if let Some(class_name) = class_name.as_deref().filter(|_| kind != "enum") {
+            code.push(template_offer(
+                "ctor",
+                Some("constructor"),
+                format!("${{1|public,protected,private|}} {class_name}(${{2}}) {{\n\t${{3:super();}}${{0}}\n}}"),
                 None,
             ));
-            offers.push(template_offer(
-                "static_method",
-                Some("static method"),
-                "${1|public,private|} static ${2:void} ${3:name}(${4}) {\n\t${0}\n}".to_owned(),
-                None,
-            ));
         }
-        Some("class_declaration") => {
-            if let Some(class_name) = &class_name {
-                offers.push(template_offer(
-                    "ctor",
-                    Some("constructor"),
-                    format!("${{1|public,protected,private|}} {class_name}(${{2}}) {{\n\t${{3:super();}}${{0}}\n}}"),
-                    None,
-                ));
-            }
-        }
-        _ => {}
+        code.push(template_offer(
+            "method",
+            Some("method"),
+            "${1|public,protected,private|}${2| , static |}${3:void} ${4:name}(${5}) {\n\t${0}\n}".to_owned(),
+            None,
+        ));
     }
-    // A record's body declares no type by template.
-    if declaration.is_none_or(|declaration| declaration.kind != "record_declaration") {
-        offers.extend(types(context, &["class", "interface", "enum"], true, false));
+    code.push(template_offer("field", Some("field"), "${1|public,protected,private|} ${2:String} ${3:name};".to_owned(), None));
+    code.push(template_offer("main", Some("public static main method"), main.to_owned(), None));
+    code.push(template_offer("psvm", Some("public static main method"), main.to_owned(), None));
+    code.push(Offer {
+        alias: Some("main".to_owned()),
+        ..template_offer("public static void main(String[] args)", Some("public static main method"), main.to_owned(), None)
+    });
+    code.push(template_offer("new", Some("create new object"), "${1:Object} ${2:foo} = new ${1}(${3});\n${0}".to_owned(), None));
+    code.retain(|offer| {
+        contains(&offer.name, context.prefix) || offer.alias.as_deref().is_some_and(|alias| starts_with(alias, context.prefix))
+    });
+    // With nothing typed, jdtls documents each by its place in a list that
+    // lacks one of them (`field` in a class's body, `method` in an
+    // interface's): from there on each has the next one's code, and the
+    // last none.
+    let missing = if !context.prefix.is_empty() {
+        ""
+    } else if kind == "interface" {
+        "method"
+    } else {
+        "field"
+    };
+    let documented: Vec<Option<String>> = code
+        .iter()
+        .filter(|offer| offer.name != missing)
+        .map(|offer| offer.shown.documentation.clone())
+        .collect();
+    for (index, offer) in code.iter_mut().enumerate() {
+        offer.shown.documentation = documented.get(index).cloned().flatten();
     }
+    let mut offers = code;
+    offers.extend(types(context, &["class", "interface", "record", "enum"], true, false));
     if after_keywords {
         for offer in &mut offers {
             offer.rank = format!("9~{}", offer.name);

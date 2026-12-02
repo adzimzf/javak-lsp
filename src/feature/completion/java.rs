@@ -77,9 +77,9 @@ const MEMBER_KEYWORDS: &[&str] = &[
     "protected",
     "public",
     "static",
+    "strictfp",
     "synchronized",
     "transient",
-    "void",
     "volatile",
 ];
 
@@ -293,13 +293,16 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         use super::relevance;
         let mut offers = ranked_types(context, true);
         offers.extend(overridable(context).into_iter().map(|mut offer| {
-            offer.relevance = Some(relevance::BASE + relevance::OVERRIDE + relevance::case(&offer.name, prefix));
+            offer.relevance =
+                Some(relevance::BASE + relevance::OVERRIDE + relevance::case(&offer.name, prefix) + offer.relevance.unwrap_or(0));
             offer
         }));
         offers.extend(accessors(context));
         // In a type's body jdtls writes some keywords with the space after
         // them.
-        offers.extend(keywords(MEMBER_KEYWORDS).into_iter().map(|mut offer| {
+        // `default` only in an interface's body.
+        let in_interface = body_kind(context) == "interface";
+        offers.extend(keywords(MEMBER_KEYWORDS).into_iter().filter(|offer| in_interface || offer.name != "default").map(|mut offer| {
             if SPACED_KEYWORDS.contains(&offer.name.as_str()) {
                 offer.shown.insert = Some(format!("{} ", offer.name));
             }
@@ -2086,17 +2089,70 @@ fn call_overloads<'a>(context: &Context<'a>, call: &OpenCall) -> Vec<(Found<'a>,
 
 /// The methods of the supertypes a member written here may override,
 /// those the class does not declare already.
+/// The kind of the type whose body the name is in: `class`, `interface`,
+/// `record` or `enum`. A body left open is read with the parser's
+/// recovery, which may not keep the declaration: the text says what it is.
+pub(super) fn body_kind(context: &Context<'_>) -> &'static str {
+    let text = context.written.text.as_str();
+    let unclosed = text.matches('{').count() > text.matches('}').count();
+    let declaration = context.path.iter().rev().find(|node| is_type_declaration(node));
+    if let Some(declaration) = declaration.filter(|_| !unclosed) {
+        return match declaration.kind.as_str() {
+            "interface_declaration" | "annotation_type_declaration" => "interface",
+            "record_declaration" => "record",
+            "enum_declaration" => "enum",
+            _ => "class",
+        };
+    }
+    let before = text_before(context);
+    let words: Vec<&str> = before.split(|character: char| !character.is_alphanumeric() && character != '_').collect();
+    words
+        .iter()
+        .rev()
+        .find_map(|word| match *word {
+            "interface" => Some("interface"),
+            "record" => Some("record"),
+            "enum" => Some("enum"),
+            "class" => Some("class"),
+            _ => None,
+        })
+        .unwrap_or("class")
+}
+
 fn overridable(context: &Context<'_>) -> Vec<Offer> {
-    let Some(owner) = context.snapshot.enclosing(context.file, context.name.start) else {
-        return Vec::new();
+    let snapshot = context.snapshot;
+    let kind = body_kind(context);
+    let owner = snapshot.enclosing(context.file, context.name.start);
+    let declared: Vec<&str> = owner
+        .as_ref()
+        .map(|owner| members_of(owner.node).into_iter().map(|(_, named)| named.text.as_str()).collect())
+        .unwrap_or_default();
+    // What is above the type: its supertypes, those no `extends` names
+    // included; for a body the parser could not read, those alone.
+    let mut family: Vec<Found<'_>> = match &owner {
+        Some(owner) => with_implicit_supertypes(context, owner).into_iter().skip(1).collect(),
+        None => {
+            let root = match kind {
+                "record" => Some("java.lang.Record"),
+                "enum" => Some("java.lang.Enum"),
+                _ => None,
+            };
+            root.into_iter()
+                .chain(["java.lang.Object"])
+                .filter_map(|name| snapshot.type_named(name, context.file))
+                .collect()
+        }
     };
-    let declared: Vec<&str> = members_of(owner.node)
-        .into_iter()
-        .map(|(_, named)| named.text.as_str())
-        .collect();
+    // An interface redeclares `Object`'s methods too.
+    if kind == "interface"
+        && !family.iter().any(|found| found.name.text == "Object")
+        && let Some(object) = snapshot.type_named("java.lang.Object", context.file)
+    {
+        family.push(object);
+    }
     let mut offers: Vec<Offer> = Vec::new();
     let mut signatures: Vec<(String, Vec<String>)> = Vec::new();
-    for above in with_implicit_supertypes(context, &owner).into_iter().skip(1) {
+    for above in family {
         for (member, named) in members_of(above.node) {
             if member.kind != "method_declaration" || declared.contains(&named.text.as_str()) {
                 continue;
@@ -2123,12 +2179,16 @@ fn overridable(context: &Context<'_>) -> Vec<Offer> {
                 continue;
             }
             signatures.push(signature);
-            let proposed = overriding(context, &above, &method);
+            let proposed = overriding(context, kind, &above, &method);
+            // JDT ranks implementing an abstract method higher.
+            let implements = modifiers.split_whitespace().any(|word| word == "abstract");
             match offers.iter_mut().find(|offer| offer.name == named.text) {
                 Some(offer) => offer.declarations.push(proposed),
                 None => offers.push(Offer {
+                    relevance: implements.then_some(super::relevance::ABSTRACT_METHOD),
                     name: named.text.clone(),
-                    rank: format!("{METHOD}{}", named.text),
+                    // Where offers are ordered by rank, first of the methods too.
+                    rank: format!("{METHOD}{}{}", if implements { "!" } else { "" }, named.text),
                     kind: super::OfferKind::Method,
                     declarations: vec![proposed],
                     in_order: true,
@@ -2224,26 +2284,56 @@ fn accessors(context: &Context<'_>) -> Vec<Offer> {
 
 /// `method`, overridden where it is being written: `@Override`, its
 /// visibility, return type and parameters, and a body calling `super`.
-fn overriding(context: &Context<'_>, owner: &Found<'_>, method: &Found<'_>) -> super::Proposed {
+fn overriding(context: &Context<'_>, kind: &str, owner: &Found<'_>, method: &Found<'_>) -> super::Proposed {
     let snapshot = context.snapshot;
     let written = snapshot.parameters_written(method);
-    let names: Vec<String> = crate::feature::semantic::parameters(method.node, &method.bindings)
+    let mut names: Vec<String> = crate::feature::semantic::parameters(method.node, &method.bindings)
         .into_iter()
         .map(|parameter| parameter.name)
         .collect();
     let returns = snapshot.return_written(method).unwrap_or_else(|| "void".to_owned());
-    let visibility = ["public", "protected"]
-        .into_iter()
-        .find(|word| {
-            method
-                .node
-                .first("modifiers")
-                .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == *word))
-        })
-        .map(|word| format!("{word} "))
-        .unwrap_or_default();
-    let call = format!("super.{}({});", method.name.text, names.join(", "));
-    let body = if returns == "void" { call } else { format!("return {call}") };
+    let says = |word: &str| {
+        method
+            .node
+            .first("modifiers")
+            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == word))
+    };
+    let visibility = ["public", "protected"].into_iter().find(|word| says(word));
+    let throws = method.node.first("throws").map(|throws| format!(" {}", throws.text)).unwrap_or_default();
+    // A record's `equals`, `hashCode` and `toString` are generated final,
+    // their parameters unnamed (`arg0`), as JDT reads them.
+    let from_record = kind == "record" && owner.name.text == "Record";
+    if from_record {
+        names = (0..names.len()).map(|index| format!("arg{index}")).collect();
+    }
+    let parameters: Vec<String> = if from_record {
+        written
+            .iter()
+            .zip(&names)
+            .map(|(parameter, name)| {
+                let written_type = parameter.rsplit_once(' ').map_or(parameter.as_str(), |(written_type, _)| written_type);
+                format!("{written_type} {name}")
+            })
+            .collect()
+    } else {
+        written.clone()
+    };
+    let signature = format!("{returns} {}({}){throws}", method.name.text, parameters.join(", "));
+    let insert = if kind == "interface" {
+        // An interface redeclares it abstract: `@Override` only where it
+        // is public, then no visibility.
+        let annotation = if visibility == Some("public") { "@Override\n" } else { "" };
+        format!("{annotation}{signature};")
+    } else {
+        let modifiers = format!(
+            "{}{}",
+            visibility.map(|word| format!("{word} ")).unwrap_or_default(),
+            if from_record { "final " } else { "" }
+        );
+        let call = format!("super.{}({});", method.name.text, names.join(", "));
+        let body = if returns == "void" { call } else { format!("return {call}") };
+        format!("@Override\n{modifiers}{signature} {{\n    ${{0:{body}}}\n}}")
+    };
     super::Proposed {
         returns: Some(returns.clone()),
         shown: super::Shown {
@@ -2252,16 +2342,13 @@ fn overriding(context: &Context<'_>, owner: &Found<'_>, method: &Found<'_>) -> s
             detail: Some(format!("Override method in '{}'", owner.name.text)),
             // Documented with the method it overrides, as jdtls resolves it.
             documentation: snapshot.javadoc_summary_of(method),
-            insert: Some(format!(
-                "@Override\n{visibility}{returns} {}({}) {{\n    ${{0:{body}}}\n}}",
-                method.name.text,
-                written.join(", ")
-            )),
+            insert: Some(insert),
             snippet: true,
             ..super::Shown::default()
         },
         parameters: Some(written),
         names,
+        deprecated: super::shown::deprecated(method.node),
         ..super::Proposed::default()
     }
 }
