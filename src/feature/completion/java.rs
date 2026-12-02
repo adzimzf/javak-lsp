@@ -777,9 +777,17 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
     let snapshot = context.snapshot;
     let file = context.file;
     let mut created = Vec::new();
-    let expected = expected_type(context)
-        .and_then(|expected| snapshot.of_type(&expected, file))
+    let wanted = expected_type(context);
+    let expected = wanted
+        .as_ref()
+        .and_then(|expected| snapshot.of_type(expected, file))
         .map(|found| snapshot.qualified_type_name(found.file, found.node));
+    // The supertypes of the type the place wants, where it is written with
+    // type arguments: only what is one of them is created with `<>`.
+    let parameterized = wanted
+        .as_ref()
+        .filter(|wanted| !wanted.arguments.is_empty() && wanted.dimensions == 0)
+        .and_then(|wanted| snapshot.of_type(wanted, file));
     for offer in offers {
         let Some(found) = offer
             .qualified
@@ -810,6 +818,16 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
         } else {
             found.name.text.clone()
         };
+        // A generic class is created with `<>`, where its type arguments
+        // can be inferred: nothing parameterized is wanted, or it is one.
+        let generic = found.node.child("type_parameters").is_some()
+            && parameterized.as_ref().is_none_or(|wanted| {
+                snapshot
+                    .with_supertypes(&found)
+                    .iter()
+                    .any(|above| above.file.uri == wanted.file.uri && above.name.start == wanted.name.start)
+            });
+        let created_name = if generic { format!("{written_name}<>") } else { written_name.clone() };
         if abstract_type {
             let package = snapshot.package(found.file).filter(|package| !package.is_empty());
             let nested = package
@@ -847,17 +865,17 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
             let declarations: Vec<super::Proposed> = if constructors.is_empty() {
                 vec![super::Proposed {
                     parameters: Some(Vec::new()),
-                    shown: constructor_shown(&qualified, &found.name.text, &[], &written_name, &[], qualified_from),
+                    shown: constructor_shown(&qualified, &found.name.text, &[], &created_name, &[], qualified_from),
                     ..super::Proposed::default()
                 }]
             } else {
-                // jdtls documents the constructors of a type the place does
-                // not want each with what the type's first one says.
-                let first_documented = (expected.as_deref() != Some(qualified.as_str()))
-                    .then(|| snapshot.javadoc_summary_of(&constructors[0]));
                 let mut constructors = constructors;
                 // jdtls lists them by what their label writes.
                 constructors.sort_by_cached_key(|constructor| snapshot.parameters_written(constructor).join(", "));
+                // jdtls documents the constructors of a type the place does
+                // not want each with what the first one listed says.
+                let first_documented = (expected.as_deref() != Some(qualified.as_str()))
+                    .then(|| snapshot.javadoc_summary_of(&constructors[0]));
                 constructors
                     .iter()
                     .enumerate()
@@ -869,7 +887,7 @@ fn creations(context: &Context<'_>, offers: Vec<Offer>, qualified_from: Option<P
                             .collect();
                         let shown = super::Shown {
                             documentation: first_documented.clone().unwrap_or_else(|| snapshot.javadoc_summary_of(constructor)),
-                            ..constructor_shown(&qualified, &found.name.text, &written, &written_name, &names, qualified_from)
+                            ..constructor_shown(&qualified, &found.name.text, &written, &created_name, &names, qualified_from)
                         };
                         super::Proposed {
                             shown,
