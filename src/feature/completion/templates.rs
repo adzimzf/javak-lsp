@@ -16,7 +16,9 @@ use crate::parser::{Position, Syn};
 /// Where templates rank: before keywords, as jdtls lists them.
 const TEMPLATE: &str = "8";
 
-/// A statement template: its key, its description and its body.
+/// A statement template: its key, its description and its body. In a
+/// body, `{condition}` is the condition a boolean template asks for, and
+/// `{value}` the value a null check or a `switch` reads.
 struct Statement {
     key: &'static str,
     description: &'static str,
@@ -25,37 +27,49 @@ struct Statement {
 
 const SELECTED: &str = "$TM_SELECTED_TEXT";
 
+/// The statement templates in the order jdtls lists them, `soutm`,
+/// `systrace`, `foreach`, `iter` and `fori` (which read the code around
+/// them) aside.
 const STATEMENTS: &[Statement] = &[
     Statement { key: "sysout", description: "print to standard out", body: "System.out.println(${0});" },
-    Statement { key: "sout", description: "print to standard out", body: "System.out.println(${0});" },
     Statement { key: "syserr", description: "print to standard err", body: "System.err.println(${0});" },
+    Statement { key: "systrace", description: "", body: "" },
+    Statement { key: "foreach", description: "", body: "" },
+    Statement { key: "fori", description: "", body: "" },
+    Statement { key: "while", description: "while statement", body: "while (${1:{condition}}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "dowhile", description: "do-while statement", body: "do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:{condition}});" },
+    Statement { key: "if", description: "if statement", body: "if (${1:{condition}}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "ifelse", description: "if-else statement", body: "if (${1:{condition}}) {\n\t${2}\n} else {\n\t${0}\n}" },
+    Statement { key: "ifnull", description: "if statement checking for null", body: "if (${1:{value}} == null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "ifnotnull", description: "if statement checking for not null", body: "if (${1:{value}} != null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
+    Statement { key: "switch", description: "switch statement", body: "switch (${1:{value}}) {\n\tcase ${2:value}:\n\t\t${0}\n\t\tbreak;\n\n\tdefault:\n\t\tbreak;\n}" },
+    Statement { key: "try_catch", description: "try/catch block", body: "try {\n\t$TM_SELECTED_TEXT${1}\n} catch (${2:Exception} ${3:e}) {\n\t${0}// TODO: handle exception\n}" },
+    Statement { key: "try_resources", description: "try/catch block with resources", body: "try (${1}) {\n\t$TM_SELECTED_TEXT${2}\n} catch (${3:Exception} ${4:e}) {\n\t${0}// TODO: handle exception\n}" },
+    Statement { key: "sout", description: "print to standard out", body: "System.out.println(${0});" },
     Statement { key: "serr", description: "print to standard err", body: "System.err.println(${0});" },
-    Statement { key: "if", description: "if statement", body: "if (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "ifelse", description: "if-else statement", body: "if (${1:con}) {\n\t${2}\n} else {\n\t${0}\n}" },
-    Statement { key: "ifnull", description: "if statement checking for null", body: "if (${1:obj} == null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "ifnotnull", description: "if statement checking for not null", body: "if (${1:obj} != null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "while", description: "while statement", body: "while (${1:con}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "dowhile", description: "do-while statement", body: "do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:con});" },
+    Statement { key: "soutm", description: "", body: "" },
+    Statement { key: "iter", description: "", body: "" },
+    Statement { key: "System.out.println()", description: "print to standard out", body: "System.out.println(${0});" },
+    Statement { key: "System.err.println()", description: "print to standard err", body: "System.err.println(${0});" },
+    Statement { key: "new", description: "create new object", body: "${1:Object} ${2:foo} = new ${1}(${3});\n${0}" },
 ];
 
-/// The templates a statement may start with, for a key begun.
+/// The templates a statement may start with, in jdtls's order, whether a
+/// key is begun or not.
 pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
-    if context.prefix.is_empty() {
-        return Vec::new();
-    }
-    let mut offers: Vec<Offer> = STATEMENTS
-        .iter()
-        .map(|template| {
-            template_offer(template.key, Some(template.description), template.body.to_owned(), None)
-        })
-        .collect();
-    // `soutm` and `systrace`: the method being written, by name.
-    if let Some(method) = enclosing_method(context) {
-        let text = format!("System.out.println(\"{method}\");");
-        for key in ["soutm", "systrace"] {
-            offers.push(template_offer(key, Some("print current method to standard out"), text.clone(), None));
+    // A key typed whole has jdtls write its own short placeholders (`con`,
+    // and `obj` for the null check typed); otherwise it writes the
+    // template's, the value read being the nearest variable.
+    let exact = STATEMENTS.iter().any(|template| template.key == context.prefix);
+    let condition = if exact { "con" } else { "condition" };
+    let nearest = nearest_variable(context);
+    let value = |key: &str| -> String {
+        if exact && key == context.prefix && matches!(key, "ifnull" | "ifnotnull") {
+            return "obj".to_owned();
         }
-    }
+        nearest.clone().unwrap_or_else(|| if key == "switch" { "key" } else { "name" }.to_owned())
+    };
+    let method = enclosing_method(context);
     // `foreach`, `iter` and `fori` go over the nearest array or Iterable.
     let iterated = iterable_in_scope(context);
     let (element, name, iterable) = iterated
@@ -64,18 +78,40 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
             (element.clone(), decapitalized(element), name.clone())
         });
     let foreach = format!("for (${{1:{element}}} ${{2:{name}}} : ${{3:{iterable}}}) {{\n\t{SELECTED}${{0}}\n}}");
-    for key in ["foreach", "iter"] {
-        offers.push(template_offer(key, Some("iterate over an array or Iterable"), foreach.clone(), None));
-    }
     let array = iterated.map_or("array".to_owned(), |(_, name)| name);
-    offers.push(template_offer(
-        "fori",
-        Some("iterate over array"),
-        format!("for (${{1:int}} ${{2:i}} = ${{3:0}}; ${{2:i}} < ${{4:{array}.length}}; ${{2:i}}++) {{\n\t{SELECTED}${{0}}\n}}"),
-        None,
-    ));
+    let fori = format!("for (${{1:int}} ${{2:i}} = ${{3:0}}; ${{2:i}} < ${{4:{array}.length}}; ${{2:i}}++) {{\n\t{SELECTED}${{0}}\n}}");
+    let mut offers = Vec::new();
+    for template in STATEMENTS {
+        let (description, body) = match template.key {
+            // `soutm` and `systrace`: the method being written, by name.
+            "soutm" | "systrace" => match &method {
+                Some(method) => ("print current method to standard out", format!("System.out.println(\"{method}\");")),
+                None => continue,
+            },
+            "foreach" | "iter" => ("iterate over an array or Iterable", foreach.clone()),
+            "fori" => ("iterate over array", fori.clone()),
+            key => (
+                template.description,
+                template.body.replace("{condition}", condition).replace("{value}", &value(key)),
+            ),
+        };
+        offers.push(template_offer(template.key, Some(description), body, None));
+    }
     offers.retain(|offer| contains(&offer.name, context.prefix));
     offers
+}
+
+/// The variable a template reads where it asks for a value: the nearest
+/// local or parameter, else a field, as JDT's `var` resolves it. None
+/// where a declaration follows the cursor, which jdtls reads as a type
+/// being written.
+fn nearest_variable(context: &Context<'_>) -> Option<String> {
+    let line = context.written.text.lines().nth(context.name.start.line as usize).unwrap_or_default();
+    let after: String = line.chars().skip(context.name.start.column as usize + context.prefix.chars().count()).collect();
+    if super::starts_a_declaration(&after) {
+        return None;
+    }
+    super::java::variables_in_scope(context).into_iter().next()
 }
 
 /// Whether a template's key holds what is typed, whatever the case: jdtls

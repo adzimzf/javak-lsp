@@ -440,7 +440,7 @@ impl Site {
 
 /// Whether `text` starts with `Type name =` or `Type name;`: a type,
 /// with its type arguments and dimensions, then a name.
-fn starts_a_declaration(text: &str) -> bool {
+pub(super) fn starts_a_declaration(text: &str) -> bool {
     let mut rest = text;
     let name_length = |text: &str| text.find(|character: char| !(is_name_character(character) || character == '.')).unwrap_or(text.len());
     let length = name_length(rest);

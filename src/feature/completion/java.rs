@@ -1393,6 +1393,24 @@ fn recovered_locals(context: &Context<'_>) -> Vec<(String, String)> {
     names
 }
 
+/// The variables in scope, nearest first: the one being declared, the
+/// locals and parameters, then the fields of the types around.
+pub(super) fn variables_in_scope(context: &Context<'_>) -> Vec<String> {
+    let mut names: Vec<String> = declaring(context).into_iter().collect();
+    names.extend(recovered_locals(context).into_iter().rev().map(|(name, _)| name));
+    names.extend(in_scope(context).into_iter().filter_map(|value| {
+        let is_variable = matches!(value.offer.kind, super::OfferKind::Local | super::OfferKind::Field);
+        is_variable.then_some(value.offer.name)
+    }));
+    let mut seen = Vec::new();
+    names.retain(|name| {
+        let new = !seen.contains(name);
+        seen.push(name.clone());
+        new
+    });
+    names
+}
+
 /// The variable whose initializer the placeholder is in.
 fn declaring(context: &Context<'_>) -> Option<String> {
     context
