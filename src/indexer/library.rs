@@ -508,6 +508,36 @@ impl Libraries {
             .map(str::to_owned)
     }
 
+    /// The packages of library files, and the packages above them, whose
+    /// names start with `prefix`.
+    pub fn packages_starting(&self, prefix: &str) -> Vec<String> {
+        let Ok(indexed) = self.by_name.read() else {
+            return Vec::new();
+        };
+        let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for file in indexed.types.values().flatten() {
+            let package = file.package.as_str();
+            if package.is_empty() {
+                continue;
+            }
+            // Each package on the way down to the file's.
+            let mut end = 0;
+            for segment in package.split('.') {
+                end += segment.len();
+                let name = &package[..end];
+                if name.starts_with(prefix) || prefix.starts_with(name) {
+                    if name.starts_with(prefix) && !found.contains(name) {
+                        found.insert(name.to_owned());
+                    }
+                } else {
+                    break;
+                }
+                end += 1;
+            }
+        }
+        found.into_iter().collect()
+    }
+
     /// The simple names of the types the files of `package` declare.
     pub fn types_in_package(&self, package: &str) -> Vec<String> {
         let Ok(indexed) = self.by_name.read() else {

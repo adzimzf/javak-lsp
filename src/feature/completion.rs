@@ -601,6 +601,33 @@ fn gather(
     if in_comment_or_string(&file.text, at) {
         return None;
     }
+    // `import module java.|`, which the parser does not read: jdtls offers
+    // the packages there, written as an import's.
+    if file.language == Language::Java
+        && let Some(dotted) = module_import_written(&file.text, at)
+    {
+        let start = Position { line: at.line, column: at.column - dotted.encode_utf16().count() as u32 };
+        let offers = packages(snapshot, &dotted)
+            .into_iter()
+            .map(|offer| Offer {
+                shown: Shown {
+                    insert: Some(format!("{}.${{0:*}};", offer.name)),
+                    snippet: true,
+                    replaces: Some(start),
+                    ..shown::package(&offer.name)
+                },
+                ..offer
+            })
+            .collect();
+        let world = snapshot.with_file(FileView {
+            uri: file.uri.clone(),
+            language: file.language,
+            text: Arc::clone(&file.text),
+            tree: Arc::clone(&file.tree),
+            library: file.library,
+        });
+        return Some((world, offers));
+    }
     let probed = probe(&file.text, at, &prefix);
     let tree = syntax(file.language).tree(&probed);
     let world = snapshot.with_file(
@@ -616,6 +643,15 @@ fn gather(
     let name = probe_node(&probe_file.tree)?;
     let path = path_to(&probe_file.tree, name.start);
     let dotted = dotted_prefix(&path, &prefix);
+    // At the start of a package's name already written (`package
+    // |org.sample;`), jdtls offers nothing.
+    let before_a_name = || {
+        let line = file.text.lines().nth(at.line as usize).unwrap_or_default();
+        prefix.is_empty() && line.chars().nth(at.column as usize).is_some_and(is_name_character)
+    };
+    if enclosing_kind(&path, "package_declaration").is_some() && before_a_name() {
+        return None;
+    }
     let mut offers = if enclosing_kind(&path, "package_declaration").is_some() {
         let mut offers = packages(&world, dotted.as_deref().unwrap_or(&prefix));
         let implied = implied_package
@@ -650,6 +686,9 @@ fn gather(
         offers.retain(|offer| {
             prefix.is_empty()
                 || java::matches(offer, &prefix)
+                // A package written whole over its receiver was matched
+                // by its whole name.
+                || (offer.kind == OfferKind::Package && offer.shown.replaces.is_some())
                 || (offer.shown.kind == Some(ItemKind::Snippet)
                     && offer.shown.replaces.is_none()
                     && templates::contains(&offer.name, &prefix))
@@ -917,7 +956,23 @@ fn members(
     }
     // A package as a receiver offers the types it holds.
     if !is_value && is_package(snapshot, receiver.text.trim()) {
-        return types_in_package(snapshot, receiver.text.trim(), prefix);
+        let package = receiver.text.trim();
+        let mut offers = types_in_package(snapshot, package, prefix);
+        // Its packages begun (`java.util|`), each written whole over the
+        // receiver, ranked as JDT ranks a package: the one named exactly
+        // first.
+        if file.language == Language::Java && !prefix.is_empty() {
+            let dotted = format!("{package}.{prefix}");
+            offers.extend(packages(snapshot, &dotted).into_iter().map(|mut offer| {
+                offer.relevance = Some(
+                    relevance::BASE + relevance::CASE + relevance::NON_INHERITED
+                        + if offer.name == dotted { relevance::EXACT_NAME } else { 0 },
+                );
+                offer.shown = Shown { replaces: Some(receiver.start), ..shown::package(&offer.name) };
+                offer
+            }));
+        }
+        return offers;
     }
     let Some(written) = type_of_receiver(snapshot, file, receiver) else {
         return Vec::new();
@@ -966,10 +1021,8 @@ fn bound_of<'a>(
 
 /// Whether some file of the workspace declares `name` as its package.
 fn is_package(snapshot: &Snapshot, name: &str) -> bool {
-    snapshot
-        .files
-        .iter()
-        .any(|file| package_of(snapshot, file).as_deref() == Some(name))
+    // `java` is one, though it holds only packages.
+    snapshot.package_exists(name)
 }
 
 /// The types a package declares, by name.
@@ -1351,6 +1404,13 @@ fn packages(snapshot: &Snapshot, prefix: &str) -> Vec<Offer> {
             }
         }
     }
+    if let Some(libraries) = snapshot.libraries() {
+        for name in libraries.packages_starting(prefix) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
     names.sort();
     names
         .into_iter()
@@ -1502,6 +1562,20 @@ fn in_comment_or_string(text: &str, at: Position) -> bool {
     }
     let quotes = before.matches('"').count();
     quotes % 2 == 1 || in_block_comment(text, at)
+}
+
+/// The dotted name written so far after `import module`, where the
+/// cursor is in one.
+fn module_import_written(text: &str, at: Position) -> Option<String> {
+    let line = text.lines().nth(at.line as usize)?;
+    let before: String = line.chars().take(at.column as usize).collect();
+    let rest = before.trim_start().strip_prefix("import")?;
+    let rest = rest.strip_prefix(char::is_whitespace)?.trim_start().strip_prefix("module")?;
+    let dotted = rest.strip_prefix(char::is_whitespace)?.trim_start();
+    dotted
+        .chars()
+        .all(|character| character.is_alphanumeric() || character == '_' || character == '.')
+        .then(|| dotted.to_owned())
 }
 
 /// Right after the `/**` of an empty Javadoc comment above a declaration,
