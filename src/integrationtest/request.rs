@@ -1,8 +1,10 @@
 //! The request kinds a case can ask, and how each answer is written down.
 //!
 //! An answer is written down as the server's own JSON response, on one
-//! line, keys in name order. Only the temporary workspace the fixture was
-//! written to is masked, as `file:///`: it is a new directory every run.
+//! line, keys in name order, a completion's items as resolved. Only the
+//! temporary workspace the fixture was written to is masked, as `file:///`:
+//! it is a new directory every run. A completion is compared as an editor
+//! uses it ([`Kind::difference`]); every other answer as it was sent.
 
 use serde_json::{json, Value};
 
@@ -206,9 +208,26 @@ impl Kind {
                 )
                 .await
             }
+            Self::Completion => super::completion::resolved(session, answer).await,
             _ => answer,
         };
         session.masked(&answer).to_string() + "\n"
+    }
+
+    /// `None` when `actual` answers what `expected` asks, otherwise how the
+    /// two differ. A completion is compared as an editor uses it
+    /// ([`super::completion`]); every other answer as it was sent.
+    pub(super) fn difference(self, expected: &str, actual: &str, fixture: &Fixture) -> Option<String> {
+        match self {
+            Self::Completion => super::completion::difference(expected, actual, fixture),
+            _ => (expected != actual).then(|| {
+                format!(
+                    "  expected:\n{}  answered:\n{}",
+                    super::cases::indented(expected),
+                    super::cases::indented(actual)
+                )
+            }),
+        }
     }
 }
 

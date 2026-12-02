@@ -4,4 +4,4 @@ package org.sample;
 public class Test extends Baz {
     getP$0}
 //= expected
-null
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,7,8,9,11]}},"items":[]}

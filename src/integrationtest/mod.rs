@@ -41,6 +41,7 @@
 
 mod cases;
 mod compat;
+mod completion;
 mod fixture;
 mod benchmark;
 mod request;

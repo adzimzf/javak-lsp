@@ -5,4 +5,4 @@ public class Test {
 		a.while$0	}
 }
 //= expected
-{"isIncomplete":false,"itemDefaults":{},"items":[{"command":{"arguments":["16742","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16742"},"filterText":"a.while","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"while","labelDetails":{"description":"Creates a while loop"},"sortText":"999999999","textEdit":{"newText":"while (a) {\n\t${0}\n}","range":{"end":{"character":9,"line":3},"start":{"character":2,"line":3}}}}]}
+{"isIncomplete":false,"itemDefaults":{},"items":[{"command":{"arguments":["560","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates a while loop","documentation":{"kind":"markdown","value":"```java\nwhile (a) {\n\t\n}\n```"},"filterText":"a.while","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"while","labelDetails":{"description":"Creates a while loop"},"sortText":"999999999","textEdit":{"newText":"while (a) {\n\t${0}\n}","range":{"end":{"character":9,"line":3},"start":{"character":2,"line":3}}}}]}

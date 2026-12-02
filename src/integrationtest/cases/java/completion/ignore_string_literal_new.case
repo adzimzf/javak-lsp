@@ -5,4 +5,4 @@ public class Test {
 	}
 }
 //= expected
-null
+{"isIncomplete":false,"itemDefaults":{},"items":[]}

@@ -82,8 +82,13 @@ Notes on how an answer is written down:
 - **hover** is every line the hover shows, the signature first, with the
   hovered name unqualified, and the Javadoc below it: code fences, blank
   lines and the targets of links are left out.
-- **completion** lists the items an editor would show, best first, each
-  as what the editor shows and does with it:
+- **completion** expects what jdtls answers, as jdtls sent it: its JSON,
+  each item as `completionItem/resolve` returns it (jdtls adds an item's
+  documentation and import only then). The client declares what VS Code
+  declares (snippets, label details, item defaults, resolve). Both answers
+  are compared as an editor uses them (`src/integrationtest/completion.rs`),
+  and a case that fails prints them that way, `-` for jdtls only and `+`
+  for javak-lsp only:
 
   ```text
   test(String x) · void  method  deprecated
@@ -93,16 +98,22 @@ Notes on how an answer is written down:
     adds import java.util.List;
   ```
 
-  The label is shown with its `labelDetails` (jdtls's) or as a label that
-  writes them itself (`test(String x) : void`, `List - java.util`): both
-  read the same. Then the kind, the deprecated tag, the text the item
-  writes (its edit, or the list's `itemDefaults.editRange` with its
+  The items are in the order their `sortText` puts them. The label is
+  shown with its `labelDetails` or as a label that writes them itself
+  (`test(String x) : void`, `List - java.util`): both read the same. Then
+  the kind, the deprecated and preselected tags, the text the item writes
+  (its edit, or the list's `itemDefaults.editRange` with its
   `textEditText`) and the source text that replaces, the detail, the first
-  line of the documentation and the other edits it makes, after
-  `completionItem/resolve` as an editor resolves the item it shows. The
-  client declares what VS Code declares (snippets, label details, item
-  defaults, resolve). Only items whose name the fixture spells, or the
-  case lists, are shown: what the JDK adds depends on the JDK.
+  line of the documentation, the other edits it makes and any command but
+  jdtls's own `java.completion.onDidSelect`. What a server keeps for itself
+  is not compared: `data` (jdtls's `rid` and `pid`), the `sortText`
+  values themselves, whether a value sits in `itemDefaults` or on each
+  item, `filterText`, `commitCharacters` and the `replace` range.
+  jdtls reads a whole JDK and the case's server the harness's cut of one,
+  so a type or package that is in neither the cut nor the fixture is left
+  out of both answers; and where jdtls cut its answer short
+  (`isIncomplete`, at 50 items), an item it did not list is no difference
+  if it ranks below every item both answers list.
 - **signature_help** lists every signature offered, the active one marked
   `>`, each with its whole label (return type included), its active
   parameter in brackets and the first line of its documentation.

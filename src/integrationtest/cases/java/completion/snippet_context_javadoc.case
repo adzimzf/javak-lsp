@@ -3,4 +3,4 @@ package org.sample;
 /**$0
  */
 //= expected
-null
+{"isIncomplete":false,"itemDefaults":{},"items":[]}

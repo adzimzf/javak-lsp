@@ -6,4 +6,4 @@ public class Test {
 		e.throw$0	}
 }
 //= expected
-{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["16730","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"16730"},"filterText":"e.throw","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"throw","labelDetails":{"description":"Throws the given Exception"},"sortText":"999999999","textEdit":{"newText":"throw e;","range":{"end":{"character":9,"line":4},"start":{"character":2,"line":4}}}}]}
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,6]}},"items":[{"command":{"arguments":["548","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Throws the given Exception","documentation":{"kind":"markdown","value":"```java\nthrow e;\n```"},"filterText":"e.throw","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"throw","labelDetails":{"description":"Throws the given Exception"},"sortText":"999999999","textEdit":{"newText":"throw e;","range":{"end":{"character":9,"line":4},"start":{"character":2,"line":4}}}}]}

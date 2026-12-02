@@ -5,4 +5,4 @@ public class Test {
 		a.else$0	}
 }
 //= expected
-{"isIncomplete":false,"itemDefaults":{},"items":[{"command":{"arguments":["13997","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"13997"},"filterText":"a.else","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"else","labelDetails":{"description":"Creates a negated if statement"},"sortText":"999999999","textEdit":{"newText":"if (!a) {\n\t${0}\n}","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}
+{"isIncomplete":false,"itemDefaults":{},"items":[{"command":{"arguments":["492","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates a negated if statement","documentation":{"kind":"markdown","value":"```java\nif (!a) {\n\t\n}\n```"},"filterText":"a.else","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"else","labelDetails":{"description":"Creates a negated if statement"},"sortText":"999999999","textEdit":{"newText":"if (!a) {\n\t${0}\n}","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}

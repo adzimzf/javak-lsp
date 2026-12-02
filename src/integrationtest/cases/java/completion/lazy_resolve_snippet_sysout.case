@@ -5,4 +5,4 @@ public class Test {
 		sysout$0	}
 }
 //= expected
-{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]}},"items":[{"command":{"arguments":["12802","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"12802"},"detail":"print to standard out","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"sysout","labelDetails":{"description":"print to standard out"},"sortText":"999999999","textEdit":{"newText":"System.out.println(${0});","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[2,3,5,6,8,9,30]}},"items":[{"command":{"arguments":["281","0"],"command":"java.completion.onDidSelect","title":""},"detail":"print to standard out","documentation":{"kind":"markdown","value":"```java\nSystem.out.println();\n```"},"insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"sysout","labelDetails":{"description":"print to standard out"},"sortText":"999999999","textEdit":{"newText":"System.out.println(${0});","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}}}]}

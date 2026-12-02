@@ -14,4 +14,4 @@ public class Main {
     }
 }
 //= expected
-null
+{"isIncomplete":false,"itemDefaults":{},"items":[]}

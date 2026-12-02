@@ -5,4 +5,4 @@ public class Test {
 		a.not$0	}
 }
 //= expected
-{"isIncomplete":false,"itemDefaults":{},"items":[{"command":{"arguments":["15590","0"],"command":"java.completion.onDidSelect","title":""},"data":{"pid":"0","rid":"15590"},"filterText":"a.not","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"not","labelDetails":{"description":"Negates the expression"},"sortText":"999999999","textEdit":{"newText":"!a","range":{"end":{"character":7,"line":3},"start":{"character":2,"line":3}}}}]}
+{"isIncomplete":false,"itemDefaults":{},"items":[{"command":{"arguments":["516","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Negates the expression","documentation":{"kind":"markdown","value":"```java\n!a\n```"},"filterText":"a.not","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"not","labelDetails":{"description":"Negates the expression"},"sortText":"999999999","textEdit":{"newText":"!a","range":{"end":{"character":7,"line":3},"start":{"character":2,"line":3}}}}]}

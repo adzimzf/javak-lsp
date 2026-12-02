@@ -4,4 +4,4 @@ public interface Test {
 ctor$0
 }
 //= expected
-null
+{"isIncomplete":false,"itemDefaults":{"data":{"completionKinds":[3,7,8,9,11]}},"items":[]}
