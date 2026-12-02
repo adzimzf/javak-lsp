@@ -3219,6 +3219,10 @@ impl Snapshot {
     /// says, as the hover does.
     pub fn javadoc_summary_of(&self, found: &Found<'_>) -> Option<String> {
         if let Some(comment) = self.javadoc_comment(found) {
+            // `{@inheritDoc}` in its description is the description of the
+            // method it overrides.
+            let inherited = self.description_inherited(found, comment);
+            let comment = inherited.as_deref().unwrap_or(comment);
             let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found });
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
@@ -3229,6 +3233,34 @@ impl Snapshot {
         let comment = self.javadoc_comment(&overridden)?;
         let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden });
         Some(markdown).filter(|markdown| !markdown.is_empty())
+    }
+
+    /// `comment` with the `{@inheritDoc}` of its description replaced by
+    /// the description of the method `found` overrides, where it has one.
+    fn description_inherited(&self, found: &Found<'_>, comment: &str) -> Option<String> {
+        // `{@inheritDoc}`, or `{@inheritDoc CharSequence}` naming the type.
+        const INHERIT: &str = "{@inheritDoc";
+        let body = |line: &str| line.trim_start().trim_start_matches('*').trim_start().to_owned();
+        // The description is what comes before the first block tag.
+        let tags_at = comment.lines().position(|line| body(line).starts_with('@')).unwrap_or(usize::MAX);
+        let in_description = comment.lines().take(tags_at).any(|line| line.contains(INHERIT));
+        if !in_description || found.node.kind != "method_declaration" {
+            return None;
+        }
+        let overridden = self.documenting_overridden(found)?;
+        let above = self.javadoc_comment(&overridden)?;
+        let lines: Vec<&str> = above.lines().collect();
+        let description: Vec<String> = lines
+            .iter()
+            .map(|line| line.trim_start().trim_start_matches("/**").trim_end().trim_end_matches("*/"))
+            .map(body)
+            .take_while(|line| !line.starts_with('@'))
+            .collect();
+        let description: Vec<String> = description.into_iter().skip_while(String::is_empty).collect();
+        let description = description.join("\n * ").trim().to_owned();
+        let start = comment.find(INHERIT)?;
+        let end = start + comment[start..].find('}')? + 1;
+        Some(format!("{}{description}{}", &comment[..start], &comment[end..]))
     }
 
     fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
