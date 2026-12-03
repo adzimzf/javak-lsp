@@ -4183,6 +4183,55 @@ impl Snapshot {
         }
         places
     }
+
+    /// Where the other language reaches a declaration by another name: a
+    /// Kotlin property through its Java `getRadius()` and `setRadius()`,
+    /// a Java getter read from Kotlin as the property `radius`. Only a
+    /// search lists these: a rename has to write each one differently.
+    pub fn accessor_uses_of<'a>(&'a self, declaration: &Found<'_>) -> Vec<(&'a Url, Position)> {
+        let name = declaration.name.text.as_str();
+        let capitalized = |rest: &str| {
+            let mut characters = rest.chars();
+            characters.next().map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
+        };
+        let (other, names): (Language, Vec<String>) = match declaration.file.language {
+            Language::Kotlin if is_kotlin_property(declaration.node) => {
+                let names = match name.strip_prefix("is").filter(|rest| rest.starts_with(char::is_uppercase)) {
+                    Some(rest) => vec![name.to_owned(), format!("set{rest}")],
+                    None => capitalized(name)
+                        .map(|rest| vec![format!("get{rest}"), format!("set{rest}")])
+                        .unwrap_or_default(),
+                };
+                (Language::Java, names)
+            }
+            Language::Java
+                if declaration.node.kind == "method_declaration"
+                    && parameters_of(declaration.node).is_empty() =>
+            {
+                let property = name.strip_prefix("get").and_then(|rest| {
+                    let mut characters = rest.chars();
+                    characters
+                        .next()
+                        .filter(|first| first.is_uppercase())
+                        .map(|first| format!("{}{}", first.to_lowercase(), characters.as_str()))
+                });
+                (Language::Kotlin, property.into_iter().collect())
+            }
+            _ => return Vec::new(),
+        };
+        let wanted = (&declaration.file.uri, declaration.selection());
+        let mut places = Vec::new();
+        for name in &names {
+            for file in self
+                .files
+                .iter()
+                .filter(|file| !file.library && file.language == other && file.text.contains(name.as_str()))
+            {
+                places.extend(self.uses_in_file(file, name, wanted));
+            }
+        }
+        places
+    }
 }
 
 /// Where javadoc comments name a declaration — `{@link Type#member(String)}`,

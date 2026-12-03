@@ -1,7 +1,7 @@
 //! How Kotlin writes and offers things. Where the Kotlin cases record an
 //! answer of the reference server they were taken from, this follows it.
 
-use super::semantic::{members_of, Bindings, Found, Snapshot};
+use super::semantic::{Found, Snapshot};
 use crate::parser::Syn;
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
 
@@ -62,27 +62,10 @@ impl LanguageFeatures for Kotlin {
         false
     }
 
-    /// A local that shares its name with a property of its class: the
-    /// reference server lists the property and its uses too.
-    fn also_referenced<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>> {
-        if found.node.kind != "local_variable_declaration" {
-            return Vec::new();
-        }
-        let Some(class) = snapshot.enclosing(found.file, found.name.start) else {
-            return Vec::new();
-        };
-        members_of(class.node)
-            .into_iter()
-            .filter(|(member, named)| {
-                member.kind == "field_declaration" && named.text == found.name.text
-            })
-            .map(|(member, named)| Found {
-                file: class.file,
-                node: member,
-                name: named,
-                bindings: Bindings::new(),
-            })
-            .collect()
+    /// The Kotlin LSP lists only what a name means: a local that shares
+    /// its name with a property of its class leaves the property out.
+    fn also_referenced<'a>(&self, _snapshot: &'a Snapshot, _found: &Found<'a>) -> Vec<Found<'a>> {
+        Vec::new()
     }
 
     /// Kotlin's default imports on the JVM; `kotlin.String` before
