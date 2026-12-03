@@ -1051,7 +1051,9 @@ impl Snapshot {
                 });
                 let member = match member_type {
                     Some(declaration) => self.declared(owner.file, declaration)?,
-                    None => self.member(&owner, &field.text, None)?,
+                    None => self
+                        .member(&owner, &field.text, None)
+                        .or_else(|| self.java_getter(&owner, &field.text, from))?,
                 };
                 // `Token.TokenType`: a member type, named in full so that it
                 // is not taken for another type of its simple name.
@@ -1630,6 +1632,14 @@ impl Snapshot {
         let passed = arguments.map(|at| (at, file));
         if let Some(object) = call.child("object") {
             let Some(receiver) = self.type_of_expression(object, file) else {
+                // `Circle.Companion.unit()`, `Registry.INSTANCE.register()`:
+                // Java calls a Kotlin companion's or object's function through
+                // the field it is compiled to.
+                if file.language == Language::Java
+                    && let Some(singleton) = self.kotlin_singleton(object, file)
+                {
+                    return self.member(&singleton, &name.text, passed);
+                }
                 // `ShapesKt.unitCircle()`: a Kotlin top-level function,
                 // through the class its file is compiled to.
                 if file.language == Language::Java
@@ -1698,6 +1708,51 @@ impl Snapshot {
         let class = self.type_named(&name.text, file)?;
         let constructor = self.member(&class, &class.name.text, passed);
         constructor.or(Some(class))
+    }
+
+    /// The Kotlin singleton a Java expression reads through the static
+    /// field it is compiled to: `Circle.Companion` (or the companion's own
+    /// name) is the class's companion object, `Registry.INSTANCE` the
+    /// `object Registry` itself.
+    fn kotlin_singleton<'a>(&'a self, access: &Syn, from: &'a FileView) -> Option<Found<'a>> {
+        if access.kind != "field_access" {
+            return None;
+        }
+        let field = access.child("field")?;
+        let written: String = access.child("object")?.text.split_whitespace().collect();
+        let owner = self
+            .type_named(&written, from)
+            .filter(|owner| owner.file.language == Language::Kotlin && is_type_declaration(owner.node))?;
+        if field.text == "INSTANCE" && owner.node.first("object").is_some() {
+            return Some(owner);
+        }
+        let body = owner.node.child("body")?;
+        body.children.iter().filter(|child| child.kind == "companion_object").find_map(|companion| {
+            let named = companion.first("identifier").or_else(|| companion.first("type_identifier"));
+            let name = named.map_or("Companion", |named| named.text.as_str());
+            (name == field.text).then(|| Found {
+                file: owner.file,
+                node: companion,
+                name: named.or_else(|| companion.first("companion")).unwrap_or(companion),
+                bindings: Bindings::new(),
+            })
+        })
+    }
+
+    /// The getter a Kotlin property read of a Java class means: `radius`
+    /// of `getRadius()`. (`isEmpty` reads `isEmpty()` by its own name.)
+    fn java_getter<'a>(&'a self, owner: &Found<'a>, property: &str, from: &FileView) -> Option<Found<'a>> {
+        if from.language != Language::Kotlin || owner.file.language != Language::Java {
+            return None;
+        }
+        let mut characters = property.chars();
+        let first = characters.next().filter(|first| first.is_lowercase())?;
+        let getter = format!("get{}{}", first.to_uppercase(), characters.as_str());
+        let mut found = Vec::new();
+        self.members_named(owner, &getter, &mut found, &mut 0);
+        found
+            .into_iter()
+            .find(|candidate| candidate.node.kind == "method_declaration" && parameters_of(candidate.node).is_empty())
     }
 
     /// The Kotlin top-level function `name` a Java call through a file's
@@ -2969,7 +3024,10 @@ impl Snapshot {
                 let member = self
                     .type_of_expression(object, file)
                     .and_then(|receiver| self.of_type(&receiver, file))
-                    .and_then(|owner| self.member(&owner, &name.text, None));
+                    .and_then(|owner| {
+                        self.member(&owner, &name.text, None)
+                            .or_else(|| self.java_getter(&owner, &name.text, file))
+                    });
                 // `org.demo.Shape.ORIGIN`: a type named in full.
                 member
                     .or_else(|| self.dotted_type(parent, file))
