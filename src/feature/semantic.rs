@@ -770,8 +770,10 @@ impl Snapshot {
             matches!(
                 child.kind.as_str(),
                 "superclass" | "super_interfaces" | "extends_interfaces" | "interface_type_list"
-            )
+            ) || (of.node.kind == "type_parameter" && child.kind == "type_bound")
         }) {
+            // A type variable has the members of every bound:
+            // `E extends Enum<E> & EnumIf<V>` reads `getVal()` of `EnumIf`.
             // Each type listed, whole: `Outer.Base<T>` is one supertype, not
             // `Outer`, `Base` and `T`.
             for named in outermost_types(list) {
@@ -1029,7 +1031,7 @@ impl Snapshot {
                     return Some(type_of_node(object));
                 }
                 let owner = match self.type_of_expression(object, from) {
-                    Some(receiver) => self.of_type(&receiver, from)?,
+                    Some(receiver) => self.members_holder(&receiver, from, object.start)?,
                     // `Token.TokenType.StartTag`: the object names a type.
                     None => {
                         let written: String = object.text.split_whitespace().collect();
@@ -1432,6 +1434,21 @@ impl Snapshot {
     }
 
     /// The declaration of a type, by the type as written.
+    /// What declares the members of an expression's type, read where the
+    /// expression is written: a type, or a type variable in scope there
+    /// (`E e` of `<E extends Enum<E> & EnumIf<V>>`), whose members are
+    /// its bounds'.
+    fn members_holder<'a>(&'a self, receiver: &Type, from: &'a FileView, at: Position) -> Option<Found<'a>> {
+        self.of_type(receiver, from).or_else(|| {
+            let variable = from.language == Language::Java
+                && receiver.qualifier.is_none()
+                && receiver.arguments.is_empty()
+                && receiver.dimensions == 0;
+            variable.then(|| self.name_in_scope(&receiver.name, from, at)).flatten()
+                .filter(|found| found.node.kind == "type_parameter")
+        })
+    }
+
     pub fn of_type<'a>(&'a self, written: &Type, from: &'a FileView) -> Option<Found<'a>> {
         let qualified = written
             .qualifier
@@ -1654,7 +1671,7 @@ impl Snapshot {
                 })?;
                 return self.member(&owner, &name.text, passed);
             };
-            let owner = self.of_type(&receiver, file);
+            let owner = self.members_holder(&receiver, file, object.start);
             let member = owner.as_ref().and_then(|owner| self.member(owner, &name.text, passed));
             // What every enum has from `Enum`, every class from `Object`.
             let inherited = || {
@@ -3023,7 +3040,7 @@ impl Snapshot {
                 let object = parent.child("object")?;
                 let member = self
                     .type_of_expression(object, file)
-                    .and_then(|receiver| self.of_type(&receiver, file))
+                    .and_then(|receiver| self.members_holder(&receiver, file, object.start))
                     .and_then(|owner| {
                         self.member(&owner, &name.text, None)
                             .or_else(|| self.java_getter(&owner, &name.text, file))
