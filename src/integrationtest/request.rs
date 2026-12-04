@@ -220,7 +220,11 @@ impl Kind {
     /// temporary workspace masked, on one line.
     pub(super) async fn written(self, session: &mut Session, answer: Value) -> String {
         let answer = match self {
-            Self::Completion => super::completion::resolved(session, answer).await,
+            Self::Completion => {
+                let mut list = super::completion::resolved(session, answer).await;
+                strip_completion_kinds(&mut list);
+                list
+            }
             // A pulling server answers with a report, `{"kind":"full",
             // "items":[...]}`; a pushing one (jdtls) sends the array. Both
             // are written down as the array.
@@ -287,6 +291,26 @@ impl Kind {
                     super::cases::indented(actual)
                 )
             }),
+        }
+    }
+}
+
+/// A completion list without `itemDefaults.data.completionKinds`: jdtls's own
+/// summary of the kinds in the list, not part of the protocol, so javak-lsp
+/// does not send it. An emptied `data` and `itemDefaults` go with it.
+fn strip_completion_kinds(list: &mut Value) {
+    let Some(defaults) = list.get_mut("itemDefaults").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if let Some(data) = defaults.get_mut("data").and_then(Value::as_object_mut) {
+        data.remove("completionKinds");
+        if data.is_empty() {
+            defaults.remove("data");
+        }
+    }
+    if defaults.is_empty() {
+        if let Some(list) = list.as_object_mut() {
+            list.remove("itemDefaults");
         }
     }
 }
