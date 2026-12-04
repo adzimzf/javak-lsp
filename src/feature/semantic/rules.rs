@@ -123,6 +123,7 @@ impl Snapshot {
         reports.extend(declarations(file));
         reports.extend(duplicate_locals(file));
         reports.extend(returns(file));
+        reports.extend(final_fields_assigned_twice(file));
         reports.extend(unreachable(file));
         reports.extend(duplicate_cases(file));
         reports.extend(no_effect(file));
@@ -398,6 +399,18 @@ fn breaks_out_of(body: &Syn) -> bool {
 fn returns(file: &FileView) -> Vec<Report> {
     let mut reports = Vec::new();
     for method in file.tree.walk() {
+        if method.kind == "constructor_declaration" {
+            // A constructor has no result: any value returned is an error.
+            let Some(body) = method.child("body") else { continue };
+            let mut found = Vec::new();
+            returns_of(body, &mut found);
+            for statement in found {
+                if statement.children.iter().any(|child| !matches!(child.kind.as_str(), "return" | ";")) {
+                    reports.push(on(statement, "Void methods cannot return a value".to_owned()));
+                }
+            }
+            continue;
+        }
         if method.kind != "method_declaration" {
             continue;
         }
@@ -823,6 +836,71 @@ impl Snapshot {
         });
         reports
     }
+}
+
+/// The field a statement of a constructor assigns with `=`: `this.val = v;`
+/// or `val = v;` when no parameter hides the field.
+fn assigned_field<'a>(statement: &'a Syn, parameters: &[&str]) -> Option<(&'a Syn, &'a str)> {
+    if statement.kind != "expression_statement" {
+        return None;
+    }
+    let assignment = statement.children.iter().find(|child| child.kind == "assignment_expression")?;
+    if assignment.child("operator").is_some_and(|operator| operator.text != "=") {
+        return None;
+    }
+    let left = assignment.child("left")?;
+    match left.kind.as_str() {
+        "field_access" if left.child("object").is_some_and(|object| object.kind == "this") => Some((left, left.child("field")?.text.as_str())),
+        "identifier" if !parameters.contains(&left.text.as_str()) => Some((left, left.text.as_str())),
+        _ => None,
+    }
+}
+
+/// A blank final field a constructor assigns again on its own straight
+/// path: `this.val = v; this.val = v;`.
+fn final_fields_assigned_twice(file: &FileView) -> Vec<Report> {
+    let mut reports = Vec::new();
+    for class in file.tree.walk() {
+        if class.kind != "class_declaration" && class.kind != "enum_declaration" {
+            continue;
+        }
+        let (Some(name), Some(body)) = (class.child("name"), class.child("body")) else { continue };
+        let blank: Vec<&str> = body
+            .children
+            .iter()
+            .filter(|member| member.kind == "field_declaration" && modifiers_say(member, "final"))
+            .flat_map(|field| field.all("variable_declarator"))
+            .filter(|declarator| declarator.child("value").is_none())
+            .filter_map(|declarator| declarator.child("name").map(|named| named.text.as_str()))
+            .collect();
+        if blank.is_empty() {
+            continue;
+        }
+        for constructor in body.children.iter().filter(|member| member.kind == "constructor_declaration") {
+            let Some(block) = constructor.child("body") else { continue };
+            // `this(…)` hands the construction over: the rule is another.
+            if block.children.iter().any(|statement| statement.kind == "explicit_constructor_invocation" && statement.child("constructor").is_some_and(|called| called.kind == "this")) {
+                continue;
+            }
+            let parameters: Vec<&str> = constructor
+                .child("parameters")
+                .map(|list| list.children.iter().filter(|parameter| matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")).filter_map(|parameter| parameter.child("name").map(|named| named.text.as_str())).collect())
+                .unwrap_or_default();
+            let mut assigned: Vec<&str> = Vec::new();
+            for statement in &block.children {
+                let Some((left, field)) = assigned_field(statement, &parameters) else { continue };
+                if !blank.contains(&field) {
+                    continue;
+                }
+                if assigned.contains(&field) {
+                    reports.push(on(left, format!("The final field {}.{} may already have been assigned", name.text, field)));
+                } else {
+                    assigned.push(field);
+                }
+            }
+        }
+    }
+    reports
 }
 
 /// `return n;` of a local no path assigns before.
