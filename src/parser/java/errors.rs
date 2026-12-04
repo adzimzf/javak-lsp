@@ -78,9 +78,33 @@ pub(super) fn syntax_errors(text: &str) -> Vec<Finding> {
     // reports it and its parser takes the literal as given.
     let literals: Vec<_> = unclosed.iter().map(|&offset| at(offset, text)).collect();
     findings.retain(|finding| !literals.contains(&finding.at));
-    // Eclipse's range runs to the start of the next line.
+    // jdtls ends the literal one column past the line, as if its line break
+    // were part of the line, and reads what starts the next line there too.
+    let past_line: Vec<(u32, u32)> = unclosed
+        .iter()
+        .map(|&offset| {
+            let start = at(offset, text);
+            let rest = text[offset..].lines().next().map_or(0, |rest| rest.encode_utf16().count() as u32);
+            (start.line, start.column + rest + 1)
+        })
+        .collect();
+    for finding in &mut findings {
+        for &(line, column) in &past_line {
+            if finding.at.line == line + 1 && finding.at.column == 0 {
+                finding.at = Position { line, column };
+                if let Some(end) = finding.end.as_mut() {
+                    if end.line == line + 1 {
+                        *end = Position { line, column: column + end.column };
+                    }
+                }
+            }
+        }
+    }
     findings.extend(unclosed.into_iter().map(|offset| Finding {
-        end: Some(Position { line: at(offset, text).line + 1, column: 0 }),
+        end: Some(Position {
+            line: at(offset, text).line,
+            column: text[offset..].lines().next().map_or(0, |rest| at(offset, text).column + rest.encode_utf16().count() as u32) + 1,
+        }),
         at: at(offset, text),
         message: "String literal is not properly closed by a double-quote".to_owned(),
     }));
@@ -789,7 +813,7 @@ mod tests {
             reported("class A {\n  String f() { return \"x; }\n}\n"),
             [
                 "2:23 String literal is not properly closed by a double-quote",
-                "3:1 Syntax error, insert \"}\" to complete ClassBody",
+                "2:29 Syntax error, insert \"}\" to complete ClassBody",
             ]
         );
     }
