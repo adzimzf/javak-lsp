@@ -382,11 +382,6 @@ impl Session {
         !self.capabilities["diagnosticProvider"].is_null()
     }
 
-    /// The token types and modifiers the server's semantic tokens index.
-    pub(super) fn semantic_legend(&self) -> &Value {
-        &self.capabilities["semanticTokensProvider"]["legend"]
-    }
-
     /// Whether the server runs in another process: one that is not this
     /// crate's, so it may only push diagnostics (jdtls does).
     pub(super) fn is_child(&self) -> bool {
@@ -468,15 +463,6 @@ impl Session {
 
     pub(super) fn uri(&self, path: &str) -> Url {
         self.root.join(path).expect("a fixture path is relative")
-    }
-
-    /// `uri` as the fixture spelled it, or, outside the workspace, as
-    /// [`library_place`] names it.
-    pub(super) fn display(&self, uri: &str) -> String {
-        if let Some(below_root) = uri.strip_prefix(self.root.as_str()) {
-            return format!("/{below_root}");
-        }
-        library_place(uri).unwrap_or_else(|| uri.to_owned())
     }
 
     /// `answer` with the temporary workspace spelled the same on every run

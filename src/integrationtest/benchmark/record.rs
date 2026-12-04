@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 
 use super::prepare::ServerCommand;
 use super::probe::{Method, Probe};
-use super::render::View;
 use crate::integrationtest::server::{failure, OnError, Session, FAILED};
 
 /// How long one request may take on a real project, unless
@@ -45,7 +44,14 @@ pub(super) struct Recording {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Answer {
     pub(super) probe: Probe,
-    pub(super) lines: Vec<String>,
+    /// The answer written down as the cases write it ([`Kind::written`]):
+    /// the server's own JSON on one line, the project's directory masked.
+    /// A question that failed holds what the server said.
+    pub(super) answer: String,
+    /// The text of the line a completion is asked on, as edited: what the
+    /// comparison needs of the file, which is gone by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) cursor_line: Option<String>,
     pub(super) millis: u64,
     /// What the server said where it failed with an internal error
     /// instead of answering: such a question of jdtls's is not compared.
@@ -192,15 +198,12 @@ pub(super) async fn record(
                 }
             };
             let failed = failure(&answer).map(str::to_owned);
-            let lines = match &failed {
-                Some(said) => vec![format!("(failed: {said})")],
-                None => View {
-                    session: &session,
-                    text: current,
-                    word: &probe.word,
-                }
-                .render(probe.method, &answer),
+            let written = match &failed {
+                Some(_) => answer.to_string(),
+                None => probe.method.kind().written(&mut session, answer).await,
             };
+            let cursor_line = (probe.method == Method::Completion)
+                .then(|| current.lines().nth(probe.line as usize).unwrap_or_default().to_owned());
             if edited.is_some() {
                 version += 1;
                 session.change_document(file, version, &text).await;
@@ -212,15 +215,12 @@ pub(super) async fn record(
                 number + 1,
                 took.as_secs_f64(),
                 probe.id,
-                if failed.is_some() {
-                    lines.join(" ")
-                } else {
-                    preview(&lines)
-                }
+                preview(&written)
             );
             answers.push(Answer {
                 probe: probe.clone(),
-                lines,
+                answer: written.trim_end().to_owned(),
+                cursor_line,
                 millis: took.as_millis() as u64,
                 failed,
             });
@@ -245,18 +245,19 @@ pub(super) async fn record(
     }
 }
 
-/// An answer in a few words: its first line, and how many more there are.
-fn preview(lines: &[String]) -> String {
-    let first = lines.first().map(String::as_str).unwrap_or_default();
-    let first: String = first.chars().take(80).collect();
-    match lines.len() {
-        0 | 1 => first,
-        count => format!("{first} (+{} lines)", count - 1),
+/// An answer in a few words: its start.
+fn preview(answer: &str) -> String {
+    let answer = answer.trim_end();
+    let shown: String = answer.chars().take(80).collect();
+    if shown.len() < answer.len() {
+        format!("{shown}…")
+    } else {
+        shown
     }
 }
 
 /// The server's answer to `probe`, as JSON; the two hierarchies already as
-/// the lines they are rendered as, since each takes three requests.
+/// the cases record them, since each takes three requests.
 async fn ask(session: &mut Session, probe: &Probe, text: &str) -> Value {
     if probe.method == Method::Diagnostics {
         // Asked the way an editor asks each server: pulled from one that
@@ -276,10 +277,10 @@ async fn ask(session: &mut Session, probe: &Probe, text: &str) -> Value {
     let answer = request(session, probe.method.lsp(), params).await;
     match probe.method {
         Method::CallHierarchy => {
-            hierarchy(session, &answer, "callHierarchy", "incomingCalls", "outgoingCalls").await
+            hierarchy(session, &answer, "callHierarchy", ["incomingCalls", "outgoingCalls"]).await
         }
         Method::TypeHierarchy => {
-            hierarchy(session, &answer, "typeHierarchy", "supertypes", "subtypes").await
+            hierarchy(session, &answer, "typeHierarchy", ["supertypes", "subtypes"]).await
         }
         _ => answer,
     }
@@ -345,52 +346,32 @@ fn params(session: &Session, probe: &Probe, text: &str) -> Value {
     }
 }
 
-/// The first item a hierarchy is prepared at, and what is above and below
-/// it, as `item`, `<up>` and `<down>` lines.
+/// What the cases record of a hierarchy: `{"items": [...], "<direction>":
+/// [...]}`, the prepared items and, for the first one, what is above and
+/// below it. A request that failed is the answer.
 async fn hierarchy(
     session: &mut Session,
     prepared: &Value,
     prefix: &str,
-    up: &str,
-    down: &str,
+    directions: [&str; 2],
 ) -> Value {
     if failure(prepared).is_some() {
         return prepared.clone();
     }
-    let Some(item) = prepared.as_array().and_then(|items| items.first()).cloned() else {
-        return Value::Null;
+    let mut answer = json!({"items": prepared.clone()});
+    let first = match prepared {
+        Value::Array(items) => items.first().cloned(),
+        Value::Null => None,
+        single => Some(single.clone()),
     };
-    let mut lines = vec![format!("item {}", describe(session, &item))];
-    for (direction, end) in [(up, "from"), (down, "to")] {
-        let answer = request(session, &format!("{prefix}/{direction}"), json!({"item": item})).await;
-        if failure(&answer).is_some() {
-            return answer;
+    if let Some(item) = first {
+        for direction in directions {
+            let found = request(session, &format!("{prefix}/{direction}"), json!({"item": item})).await;
+            if failure(&found).is_some() {
+                return found;
+            }
+            answer[direction] = found;
         }
-        let mut found: Vec<String> = answer
-            .as_array()
-            .into_iter()
-            .flatten()
-            // Calls name the caller or callee under `from`/`to`; a type
-            // hierarchy answers the items themselves.
-            .map(|entry| format!("{direction}: {}", describe(session, entry.get(end).unwrap_or(entry))))
-            .collect();
-        found.sort();
-        found.dedup();
-        lines.extend(found);
     }
-    json!(lines)
-}
-
-fn describe(session: &Session, item: &Value) -> String {
-    let view = View {
-        session,
-        text: "",
-        word: "",
-    };
-    format!(
-        "{} {} at {}",
-        super::render::symbol_kind(&item["kind"]),
-        item["name"].as_str().unwrap_or_default(),
-        view.location(&json!({"uri": item["uri"], "range": item["selectionRange"]}))
-    )
+    answer
 }

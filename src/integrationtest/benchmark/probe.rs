@@ -22,6 +22,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::integrationtest::request::Kind as Request;
+
 /// The requests asked. `Edited*` variants ask after an edit.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Method {
@@ -77,6 +79,36 @@ impl Method {
             Self::Formatting => "textDocument/formatting",
             Self::CodeLens => "textDocument/codeLens",
             Self::InlayHint => "textDocument/inlayHint",
+        }
+    }
+
+    /// The case request this is, so an answer is written down and compared
+    /// the way the cases do ([`crate::integrationtest::request`]).
+    pub(super) fn kind(self) -> Request {
+        match self {
+            Self::Definition => Request::Definition,
+            Self::Declaration => Request::Declaration,
+            Self::TypeDefinition => Request::TypeDefinition,
+            Self::Implementation => Request::Implementation,
+            Self::References => Request::References,
+            Self::DocumentHighlight => Request::DocumentHighlight,
+            Self::Hover => Request::Hover,
+            Self::SignatureHelp => Request::SignatureHelp,
+            Self::PrepareRename => Request::PrepareRename,
+            Self::Rename => Request::Rename,
+            Self::CallHierarchy => Request::CallHierarchy,
+            Self::TypeHierarchy => Request::TypeHierarchy,
+            Self::CodeAction => Request::CodeAction,
+            Self::SelectionRange => Request::SelectionRange,
+            Self::WorkspaceSymbol => Request::WorkspaceSymbol,
+            Self::Completion => Request::Completion,
+            Self::Diagnostics => Request::Diagnostics,
+            Self::DocumentSymbol => Request::DocumentSymbol,
+            Self::FoldingRange => Request::FoldingRange,
+            Self::SemanticTokens => Request::SemanticTokens,
+            Self::Formatting => Request::Formatting,
+            Self::CodeLens => Request::CodeLens,
+            Self::InlayHint => Request::InlayHint,
         }
     }
 

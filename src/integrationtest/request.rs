@@ -209,6 +209,17 @@ impl Kind {
                 )
                 .await
             }
+            _ => answer,
+        };
+        self.written(session, answer).await
+    }
+
+    /// `answer` (a hierarchy already as [`hierarchy`] makes it) written down
+    /// the way every harness does, the cases and the benchmark alike: a
+    /// completion's items resolved, a diagnostic report as its array, the
+    /// temporary workspace masked, on one line.
+    pub(super) async fn written(self, session: &mut Session, answer: Value) -> String {
+        let answer = match self {
             Self::Completion => super::completion::resolved(session, answer).await,
             // A pulling server answers with a report, `{"kind":"full",
             // "items":[...]}`; a pushing one (jdtls) sends the array. Both
@@ -217,8 +228,16 @@ impl Kind {
                 Value::Object(mut report) if report.contains_key("items") => {
                     report.remove("items").unwrap_or(Value::Null)
                 }
+                // None is `[]`, whether a server says `null` or nothing.
+                Value::Null => json!([]),
                 other => other,
             },
+            // An empty `detail` is no `detail` (jdtls sends it).
+            Self::DocumentSymbol => {
+                let mut outline = answer;
+                strip_empty_detail(&mut outline);
+                outline
+            }
             _ => answer,
         };
         session.masked(&answer).to_string() + "\n"
@@ -228,8 +247,28 @@ impl Kind {
     /// two differ. A completion is compared as an editor uses it
     /// ([`super::completion`]); every other answer as it was sent.
     pub(super) fn difference(self, expected: &str, actual: &str, fixture: &Fixture) -> Option<String> {
+        self.difference_in(expected, actual, fixture, false)
+    }
+
+    /// [`Self::difference`], for a fixture that is one file of a real
+    /// project (`whole_jdk`): no type or package is left out of a
+    /// completion because the harness's JDK lacks it.
+    pub(super) fn difference_in(
+        self,
+        expected: &str,
+        actual: &str,
+        fixture: &Fixture,
+        whole_jdk: bool,
+    ) -> Option<String> {
         match self {
-            Self::Completion => super::completion::difference(expected, actual, fixture),
+            Self::Completion => super::completion::difference(expected, actual, fixture, whole_jdk),
+            // jdtls says `"detail":""` where javak-lsp leaves the field out:
+            // the same outline.
+            Self::DocumentSymbol
+                if without_empty_detail(expected) == without_empty_detail(actual) =>
+            {
+                None
+            }
             Self::Diagnostics
                 if diagnostic_set(expected)
                     .is_some_and(|expected| diagnostic_set(actual) == Some(expected)) =>
@@ -244,6 +283,31 @@ impl Kind {
                 )
             }),
         }
+    }
+}
+
+/// A documentSymbol answer with every empty `detail` left out, at any depth;
+/// text that is not JSON is returned as it is.
+pub(super) fn without_empty_detail(answer: &str) -> String {
+    match serde_json::from_str::<Value>(answer) {
+        Ok(mut value) => {
+            strip_empty_detail(&mut value);
+            value.to_string() + "\n"
+        }
+        Err(_) => answer.to_owned(),
+    }
+}
+
+fn strip_empty_detail(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(strip_empty_detail),
+        Value::Object(fields) => {
+            if fields.get("detail").and_then(Value::as_str) == Some("") {
+                fields.remove("detail");
+            }
+            fields.values_mut().for_each(strip_empty_detail);
+        }
+        _ => {}
     }
 }
 
@@ -341,6 +405,18 @@ mod tests {
     }
 
     /// The LSP gives diagnostics no order, and "none" is `null` or `[]`.
+    #[test]
+    fn an_empty_detail_of_a_symbol_is_no_detail() {
+        let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n");
+        let (jdtls, javak) = (
+            r#"[{"children":[{"detail":"","name":"b"}],"detail":"","name":"a"}]"#,
+            r#"[{"children":[{"name":"b"}],"name":"a"}]"#,
+        );
+        assert!(Kind::DocumentSymbol.difference(&format!("{jdtls}\n"), &format!("{javak}\n"), &fixture).is_none());
+        let other = r#"[{"children":[{"detail":" : int","name":"b"}],"name":"a"}]"#;
+        assert!(Kind::DocumentSymbol.difference(&format!("{jdtls}\n"), &format!("{other}\n"), &fixture).is_some());
+    }
+
     #[test]
     fn diagnostics_are_a_set_and_none_is_null_or_empty() {
         let (a, b) = (r#"{"code":"1"}"#, r#"{"code":"2"}"#);

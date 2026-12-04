@@ -140,6 +140,26 @@ fn cursor_at(path: &str, text: &str, offset: usize) -> Cursor {
 }
 
 impl Fixture {
+    /// One file, `line` of it is `text` and the cursor `character` into it:
+    /// what is known of a real project's file once it is gone. The lines
+    /// before it are empty.
+    pub(super) fn one_line_of(path: &str, line: u32, text: &str, character: u32) -> Self {
+        Self {
+            files: vec![FixtureFile {
+                path: path.to_owned(),
+                text: "\n".repeat(line as usize) + text,
+                not_open: false,
+            }],
+            cursor: Cursor {
+                path: path.to_owned(),
+                line,
+                character,
+            },
+            selection_end: None,
+            jdk: DEFAULT_JDK.to_owned(),
+        }
+    }
+
     /// Line `index` (zero-based) of the file at `/path`.
     pub(super) fn line(&self, path: &str, index: usize) -> Option<&str> {
         let file = self

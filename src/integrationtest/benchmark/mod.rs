@@ -13,6 +13,12 @@
 //! 3. jdtls imports a copy of it and answers them; the questions and the
 //!    answers are recorded ([`record`]) in `target/jdtls-compat/<project>`;
 //! 4. javak-lsp answers the same questions about another, clean, copy;
+//!    An answer is written down exactly as the integration cases write
+//!    theirs (`Kind::written`): the server's own JSON on one line, a
+//!    completion's items resolved, the project's directory masked. Nothing
+//!    is summarised, and the answers are compared by the cases' rules
+//!    (`Kind::difference_in`): diagnostics as a set, a completion as an
+//!    editor uses it, everything else as it was sent;
 //! 5. the answers are compared and only the ones that differ are shown
 //!    ([`report`]), in the terminal, in `target/jdtls-compat/report.md`, and
 //!    — asked for in CI — as a comment on the branch's pull request, which
@@ -48,7 +54,6 @@ mod catalog;
 mod prepare;
 mod probe;
 pub(super) mod record;
-mod render;
 mod report;
 
 use std::path::{Path, PathBuf};
