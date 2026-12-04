@@ -115,8 +115,11 @@ impl Snapshot {
     /// What the compiler says of a Java file's statements and declarations
     /// (the module's rules), for a file without syntax errors.
     pub fn rule_reports(&self, file: &FileView) -> Vec<Report> {
-        if file.language != Language::Java || has_syntax_errors(&file.tree) {
+        if file.language != Language::Java {
             return Vec::new();
+        }
+        if has_syntax_errors(&file.tree) {
+            return self.deprecation_reports(file);
         }
         let mut reports = Vec::new();
         reports.extend(jumps_outside(file));

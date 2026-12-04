@@ -119,7 +119,13 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
 fn rule_problem_id(message: &str) -> Option<u32> {
     // Messages that start alike and differ further on.
     let specific = if message.starts_with("The constructor ") {
-        Some(if message.ends_with(" is not visible") { 134_217_859 } else { 134_217_858 })
+        Some(if message.ends_with(" is not visible") {
+            134_217_859
+        } else if message.contains(") is deprecated") {
+            67_110_271
+        } else {
+            134_217_858
+        })
     } else if message.starts_with("The local variable ") {
         Some(if message.ends_with(" may not have been initialized") { 536_870_963 } else { 536_870_973 })
     } else if message.starts_with("The field ") && message.ends_with(" is not visible") {

@@ -466,14 +466,20 @@ impl Snapshot {
             "update_expression" => reports.extend(self.update_rules(file, node)),
             "try_with_resources_statement" => reports.extend(self.resource_rules(file, node, ancestors)),
             "generic_type" => reports.extend(self.generic_rules(file, node)),
-            "type_identifier" => reports.extend(self.type_name_rules(file, node, ancestors)),
+            "type_identifier" => {
+                reports.extend(self.type_name_rules(file, node, ancestors));
+                reports.extend(self.deprecated_type_rules(file, node, ancestors));
+            }
             "throw_statement" => reports.extend(self.unhandled(file, node, ancestors)),
             "try_statement" => reports.extend(self.catch_rules(file, node)),
             "switch_expression" => {
                 reports.extend(self.switch_expression_rules(file, node, ancestors));
                 reports.extend(self.switch_label_rules(file, node));
             }
-            "import_declaration" => reports.extend(self.import_rules(file, node)),
+            "import_declaration" => {
+                reports.extend(self.import_rules(file, node));
+                reports.extend(self.deprecated_import_rules(file, node));
+            }
             _ => {}
         });
         reports.extend(self.null_and_resource_rules(file));
@@ -902,6 +908,50 @@ impl Snapshot {
         }
         let Some(arguments) = creation.child("arguments") else { return reports };
         reports.extend(self.constructor_call(file, &declaration, arguments, creation.start, creation.end));
+        reports.extend(self.deprecated_constructor(file, creation));
+        reports
+    }
+
+    /// A call of a library constructor that says `@Deprecated(since = ..)`.
+    fn deprecated_constructor(&self, file: &FileView, creation: &Syn) -> Vec<Report> {
+        let Some(created) = creation.child("type") else { return Vec::new() };
+        if creation.children.iter().any(|child| child.kind == "class_body") {
+            return Vec::new();
+        }
+        let type_node = if created.kind == "generic_type" { created.children.first().unwrap_or(created) } else { created };
+        let Some(constructor) = self.created(creation, file).filter(|found| found.file.library && found.node.kind == "constructor_declaration") else { return Vec::new() };
+        let Some(since) = deprecated_since(constructor.node) else { return Vec::new() };
+        // A call in the arguments that does not resolve (an undefined method)
+        // leaves the constructor unresolved too: Eclipse then says no more.
+        if creation.child("arguments").is_some_and(|arguments| arguments.walk().into_iter().any(|node| node.kind == "method_invocation" && self.invoked(node, file).is_none())) {
+            return Vec::new();
+        }
+        if self.overloads_throw_differently(&constructor, creation) {
+            return Vec::new();
+        }
+        let parameters = constructor
+            .node
+            .child("parameters")
+            .map(|list| list.children.iter().filter(|child| child.kind.ends_with("parameter")).filter_map(|parameter| parameter.child("type").map(|kind| collapse(&kind.text))).collect::<Vec<_>>().join(", "))
+            .unwrap_or_default();
+        vec![warning(type_node.start, type_node.end, format!("The constructor {}({parameters}) is deprecated since version {since}", constructor.name.text))]
+    }
+
+    /// What Eclipse still says of a file the parser had to recover in:
+    /// the deprecations, which hold wherever the error is.
+    pub fn deprecation_reports(&self, file: &FileView) -> Vec<Report> {
+        let mut reports = Vec::new();
+        each_with_ancestors(&file.tree, &mut Vec::new(), &mut |node, ancestors| {
+            if ancestors.iter().any(|around| around.kind == "ERROR") || node.kind == "ERROR" {
+                return;
+            }
+            match node.kind.as_str() {
+                "object_creation_expression" => reports.extend(self.deprecated_constructor(file, node)),
+                "type_identifier" => reports.extend(self.deprecated_type_rules(file, node, ancestors)),
+                "import_declaration" => reports.extend(self.deprecated_import_rules(file, node)),
+                _ => {}
+            }
+        });
         reports
     }
 
@@ -1667,17 +1717,45 @@ impl Snapshot {
                 if method.node.kind != "method_declaration" {
                     return None;
                 }
+                if self.overloads_throw_differently(&method, node) {
+                    return None;
+                }
                 Some(method.node.first("throws").map_or_else(Vec::new, throws_types))
             }
             "object_creation_expression" => {
                 let constructor = self.created(node, file)?;
                 if constructor.node.kind != "constructor_declaration" {
-                    return Some(Vec::new());
+                    // The class itself stands for a default constructor only
+                    // where it declares none: else the one called is not found.
+                    let declares = members_of(constructor.node).into_iter().any(|(member, _)| member.kind == "constructor_declaration");
+                    return if declares { None } else { Some(Vec::new()) };
+                }
+                if self.overloads_throw_differently(&constructor, node) {
+                    return None;
                 }
                 Some(constructor.node.first("throws").map_or_else(Vec::new, throws_types))
             }
             _ => Some(Vec::new()),
         }
+    }
+
+    /// Whether another declaration of the same name and parameter count in
+    /// the same type throws other than `found` does: the overload a call
+    /// picks is then not known for certain, and so neither is what it throws.
+    fn overloads_throw_differently(&self, found: &Found<'_>, call: &Syn) -> bool {
+        let Some(owner) = path_to(&found.file.tree, found.node.start).into_iter().rev().find(|node| is_type_declaration(node)) else { return false };
+        let throws = |node: &Syn| node.first("throws").map(|clause| collapse(&clause.text)).unwrap_or_default();
+        let count = parameters_of(found.node).len();
+        // One that takes other arguments than the call gives is not the one
+        // it calls (the first is taken where the overloads cannot be told apart).
+        let given = call.child("arguments").map_or(0, |arguments| arguments.children.iter().filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",")).count());
+        let varargs = parameters_of(found.node).iter().any(|parameter| parameter.kind == "spread_parameter");
+        if !varargs && count != given {
+            return true;
+        }
+        members_of(owner).into_iter().any(|(member, name)| {
+            member.kind == found.node.kind && name.text == found.name.text && member.start != found.node.start && parameters_of(member).len() == count && throws(member) != throws(found.node)
+        })
     }
 
     /// Whether a thrown type is handled where `node` is: by a `catch`
@@ -1819,6 +1897,40 @@ impl Snapshot {
         vec![error(inner.start, inner.end, "A Switch expression should cover all possible values".to_owned())]
     }
 
+    /// A use of a type that is deprecated, from another file and outside
+    /// anything deprecated itself.
+    fn deprecated_type_rules(&self, file: &FileView, name: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
+        let Some(parent) = ancestors.last() else { return Vec::new() };
+        if matches!(parent.kind.as_str(), "scoped_type_identifier" | "import_declaration" | "scoped_identifier") || is_type_declaration(parent) && parent.child("name").is_some_and(|declared| declared.start == name.start) {
+            return Vec::new();
+        }
+        // Of the types the file imports by name.
+        let Some(import) = imports(file).into_iter().find(|import| !import.is_static && !import.wildcard && import.name.rsplit('.').next() == Some(name.text.as_str())) else { return Vec::new() };
+        let Some(found) = self.type_named(&import.name, file).filter(|found| is_type_declaration(found.node) && found.name.text == name.text) else { return Vec::new() };
+        if found.file.uri == file.uri || !super::tokens::is_deprecated(found.file, found.node) {
+            return Vec::new();
+        }
+        if ancestors.iter().any(|around| matches!(around.kind.as_str(), "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration" | "method_declaration" | "constructor_declaration" | "field_declaration") && super::tokens::is_deprecated(file, around)) {
+            return Vec::new();
+        }
+        vec![warning(name.start, name.end, format!("The type {} is deprecated", name.text))]
+    }
+
+    /// An import of a deprecated type (which Eclipse reports below Java 9).
+    fn deprecated_import_rules(&self, file: &FileView, import: &Syn) -> Vec<Report> {
+        if import.children.iter().any(|child| matches!(child.kind.as_str(), "static" | "asterisk")) {
+            return Vec::new();
+        }
+        let Some(name) = import.children.iter().find(|child| child.kind == "scoped_identifier") else { return Vec::new() };
+        let written = collapse(&name.text);
+        let Some(found) = self.type_named(&written, file).filter(|found| is_type_declaration(found.node)) else { return Vec::new() };
+        if found.file.uri == file.uri || !super::tokens::is_deprecated(found.file, found.node) {
+            return Vec::new();
+        }
+        let simple = written.rsplit('.').next().unwrap_or(&written);
+        vec![warning(name.start, name.end, format!("The type {simple} is deprecated"))]
+    }
+
     /// An import of a type its package does not have.
     fn import_rules(&self, file: &FileView, import: &Syn) -> Vec<Report> {
         if import.children.iter().any(|child| matches!(child.kind.as_str(), "static" | "asterisk")) {
@@ -1846,6 +1958,22 @@ impl Snapshot {
     /// resource a local holds that it never closes.
     fn null_and_resource_rules(&self, file: &FileView) -> Vec<Report> {
         let mut reports = Vec::new();
+        const RESOURCE_FREE: &[&str] = &["ByteArrayInputStream", "ByteArrayOutputStream", "StringReader", "StringWriter", "CharArrayReader", "CharArrayWriter", "StringBufferInputStream"];
+        // A closeable created and dropped on the spot.
+        for statement in file.tree.walk().into_iter().filter(|node| node.kind == "expression_statement") {
+            let Some(created) = statement.children.iter().find(|child| child.kind == "object_creation_expression") else { continue };
+            if created.children.iter().any(|child| child.kind == "class_body") {
+                continue;
+            }
+            let Some(typed) = self.certain(created, file) else { continue };
+            let Some(class) = self.of_type(&typed, file) else { continue };
+            if !class.file.library || RESOURCE_FREE.contains(&class.name.text.as_str()) {
+                continue;
+            }
+            if self.with_supertypes(&class).iter().any(|above| matches!(above.name.text.as_str(), "AutoCloseable" | "Closeable")) {
+                reports.push(warning(created.start, created.end, "Resource leak: '<unassigned Closeable value>' is never closed".to_string()));
+            }
+        }
         for declaration in file.tree.walk().into_iter().filter(|node| node.kind == "local_variable_declaration") {
             let path = path_to(&file.tree, declaration.start);
             let Some(block) = path.iter().rev().find(|node| matches!(node.kind.as_str(), "block" | "constructor_body")) else { continue };
@@ -1894,7 +2022,6 @@ impl Snapshot {
                 }
                 let Some(created) = self.certain(value, file) else { continue };
                 let Some(class) = self.of_type(&created, file) else { continue };
-                const RESOURCE_FREE: &[&str] = &["ByteArrayInputStream", "ByteArrayOutputStream", "StringReader", "StringWriter", "CharArrayReader", "CharArrayWriter", "StringBufferInputStream"];
                 if !class.file.library || RESOURCE_FREE.contains(&class.name.text.as_str()) {
                     continue;
                 }
@@ -1918,6 +2045,20 @@ impl Snapshot {
         }
         reports
     }
+}
+
+/// The version a library declaration says it is deprecated since:
+/// `@Deprecated(since = "20")`, unless it is also marked for removal (said
+/// otherwise).
+fn deprecated_since(declaration: &Syn) -> Option<String> {
+    let modifiers = declaration.first("modifiers")?;
+    let annotation = modifiers.children.iter().find(|modifier| modifier.kind == "annotation" && modifier.child("name").is_some_and(|name| matches!(name.text.as_str(), "Deprecated" | "java.lang.Deprecated")))?;
+    let text = collapse(&annotation.text);
+    if text.contains("forRemoval=true") {
+        return None;
+    }
+    let after = text.split("since=\"").nth(1)?;
+    Some(after.split('"').next()?.to_string())
 }
 
 /// The types a `throws` clause lists.
@@ -2018,7 +2159,7 @@ mod timing {
         let directory = tempfile::tempdir().unwrap();
         let lib = directory.path().join("jdk").join("lib");
         std::fs::create_dir_all(&lib).unwrap();
-        let zip = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/integrationtest/jdk/25/lib/src.zip");
+        let zip = std::env::var("RULES_JDK_ZIP").map_or_else(|_| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/integrationtest/jdk/25/lib/src.zip"), std::path::PathBuf::from);
         std::fs::copy(&zip, lib.join("src.zip")).unwrap();
         let mut indexer = Indexer::new();
         indexer.libraries = Arc::new(Libraries::extracting_into(directory.path().join("sources")));
@@ -2041,7 +2182,7 @@ mod timing {
         let started = Instant::now();
         for uri in &uris {
             let file = snapshot.file(uri).unwrap();
-            for report in snapshot.rule_reports(file) {
+            for report in snapshot.rule_reports(file).into_iter().chain(snapshot.type_reports(file)) {
                 eprintln!("{}:{}  {:?} {}", uri.path(), report.finding.at.line + 1, report.level, report.finding.message);
             }
         }

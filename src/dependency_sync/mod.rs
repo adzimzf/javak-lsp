@@ -625,9 +625,22 @@ pub(crate) fn is_build_file_name(file_name: &str) -> bool {
 }
 
 pub(crate) fn declared_java_version(root: &Path) -> Option<String> {
-    let text = ["pom.xml", "build.gradle.kts", "build.gradle"]
+    declared_java_versions(root).into_iter().max_by(|left, right| platform::compare_versions(left, right))
+}
+
+/// The lowest level the root build file names: the one its main compilation
+/// uses where profiles compile some sources against a higher one.
+pub(crate) fn declared_lowest_java_version(root: &Path) -> Option<String> {
+    declared_java_versions(root).into_iter().min_by(|left, right| platform::compare_versions(left, right))
+}
+
+fn declared_java_versions(root: &Path) -> Vec<String> {
+    let Some(text) = ["pom.xml", "build.gradle.kts", "build.gradle"]
         .iter()
-        .find_map(|name| std::fs::read_to_string(root.join(name)).ok())?;
+        .find_map(|name| std::fs::read_to_string(root.join(name)).ok())
+    else {
+        return Vec::new();
+    };
     // Maven keeps its levels in `<properties>` *and* inside each
     // `maven-compiler-plugin` execution (jsoup: `<release>8</release>`,
     // `<release>11</release>`); Gradle in a toolchain or compatibility.
@@ -649,10 +662,7 @@ pub(crate) fn declared_java_version(root: &Path) -> Option<String> {
         .iter()
         .flat_map(|tag| xml_values(&text, tag))
         .filter_map(|value| java_level(&value));
-    KEYS.iter()
-        .filter_map(|key| version_after(&text, key).as_deref().and_then(java_level))
-        .chain(tags)
-        .max_by(|left, right| platform::compare_versions(left, right))
+    KEYS.iter().filter_map(|key| version_after(&text, key).as_deref().and_then(java_level)).chain(tags).collect()
 }
 
 /// The text of every `<tag>…</tag>` of `text`.
