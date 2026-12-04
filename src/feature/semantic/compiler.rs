@@ -121,7 +121,7 @@ fn rule_problem_id(message: &str) -> Option<u32> {
     let specific = if message.starts_with("The constructor ") {
         Some(if message.ends_with(" is not visible") {
             134_217_859
-        } else if message.contains(") is deprecated since version ") {
+        } else if message.contains(") is deprecated") {
             67_110_271
         } else {
             134_217_858

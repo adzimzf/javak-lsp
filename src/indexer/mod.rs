@@ -238,6 +238,13 @@ impl Indexer {
         self.projects.read().ok()?.java_level_of(&path)
     }
 
+    /// The Java level the module a file is in compiles with (the lowest
+    /// its build names), as Eclipse takes it.
+    pub fn compiler_level_of(&self, uri: &Url) -> Option<u32> {
+        let path = uri.to_file_path().ok()?;
+        self.projects.read().ok()?.compiler_level_of(&path)
+    }
+
     pub fn change(&self, uri: &Url, text: String) {
         if let Some(mut document) = self.documents.get_mut(uri) {
             *document = Document::parsed(text, document.language);

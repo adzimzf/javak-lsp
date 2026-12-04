@@ -140,8 +140,18 @@ impl Snapshot {
                             tokens.push(keyword(word, MODIFIER));
                         }
                     }
+                    // And the `extends` of a type parameter's bound.
+                    if let Some(parameters) = node.child("type_parameters") {
+                        for parameter in parameters.children.iter().filter(|child| child.kind == "type_parameter") {
+                            for bound in parameter.children.iter().filter(|child| child.kind == "type_bound") {
+                                for word in bound.children.iter().filter(|word| word.kind == "extends") {
+                                    tokens.push(keyword(word, MODIFIER));
+                                }
+                            }
+                        }
+                    }
                     // jdtls shows the `extends`, `implements` and `permits`
-                    // of the supertype clauses, not a type parameter's bound.
+                    // of the supertype clauses.
                     for list in node
                         .children
                         .iter()
@@ -680,13 +690,27 @@ fn declared_parameter<'a>(declaration: &'a Syn, name: &str) -> Option<&'a Syn> {
     })
 }
 
+/// Whether a declaration is deprecated: `@Deprecated`, or a Javadoc
+/// `@deprecated` right before it.
+pub(super) fn is_deprecated(file: &FileView, declaration: &Syn) -> bool {
+    let annotated = declaration.children.iter().find(|child| child.kind == "modifiers").is_some_and(|modifiers| {
+        modifiers.children.iter().any(|modifier| {
+            matches!(modifier.kind.as_str(), "marker_annotation" | "annotation") && modifier.child("name").is_some_and(|name| matches!(name.text.as_str(), "Deprecated" | "java.lang.Deprecated"))
+        })
+    });
+    annotated
+        || doc_comment_before(file, declaration).is_some_and(|comment| {
+            comment.text.lines().any(|line| line.trim_start().trim_start_matches("/**").trim_start_matches('*').trim_start().starts_with("@deprecated"))
+        })
+}
+
 /// The block comment right before a declaration, if one is.
 fn doc_comment_before<'a>(file: &'a FileView, declaration: &Syn) -> Option<&'a Syn> {
     let path = path_to(&file.tree, declaration.start);
     let index = path.iter().position(|node| std::ptr::eq(*node, declaration))?;
     let parent = path.get(index.checked_sub(1)?)?;
     let at = parent.children.iter().position(|child| std::ptr::eq(child, declaration))?;
-    parent.children[..at].last().filter(|before| before.kind == "block_comment")
+    parent.children[..at].iter().rev().find(|before| before.kind != "line_comment").filter(|before| before.kind == "block_comment")
 }
 
 /// Whether a declaration says `final`.

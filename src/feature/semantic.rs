@@ -1915,6 +1915,14 @@ impl Snapshot {
         {
             return Some(chosen);
         }
+        // Where the overloads cannot be told apart, one that takes as many
+        // arguments as are given, else the first.
+        if let Some(arguments) = arguments {
+            let given = arguments.children.iter().filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",")).count();
+            if let Some(at) = candidates.iter().position(|candidate| parameters_of(candidate.node).len() == given) {
+                return Some(candidates.swap_remove(at));
+            }
+        }
         candidates.into_iter().next()
     }
 
@@ -2311,13 +2319,13 @@ pub fn type_of_node(node: &Syn) -> Type {
             let name = node
                 .children
                 .first()
-                .map(|child| last_segment(&child.text).to_owned())
+                .map(|child| last_segment(&written_name(child)).to_owned())
                 .unwrap_or_default();
             let qualifier = node
                 .children
                 .first()
                 .filter(|child| child.kind == "scoped_type_identifier")
-                .and_then(|child| qualifier_of(&child.text));
+                .and_then(|child| qualifier_of(&written_name(child)));
             let arguments = node
                 .first("type_arguments")
                 .map(|arguments| {
@@ -2363,13 +2371,28 @@ pub fn type_of_node(node: &Syn) -> Type {
             }
         }
         _ => {
-            let mut written = Type::named(last_segment(node.text.trim()));
+            let text = written_name(node);
+            let mut written = Type::named(last_segment(&text));
             if node.kind == "scoped_type_identifier" {
-                written.qualifier = qualifier_of(node.text.trim());
+                written.qualifier = qualifier_of(&text);
             }
             written
         }
     }
+}
+
+/// A type's dotted name as written, without the annotations between its
+/// segments (`Connection.@Nullable Response` is `Connection.Response`).
+fn written_name(node: &Syn) -> String {
+    if node.kind != "scoped_type_identifier" {
+        return node.text.trim().to_owned();
+    }
+    node.children
+        .iter()
+        .filter(|child| matches!(child.kind.as_str(), "type_identifier" | "scoped_type_identifier"))
+        .map(written_name)
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 /// `org.demo` of `org.demo.Shape`: what a dotted name is qualified with.

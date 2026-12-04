@@ -346,6 +346,28 @@ impl Backend {
         diagnostics.extend(reports.into_iter().map(|report| reported_by_compiler(report, tags)));
         // Each with the number Eclipse files it under, as jdtls sends it.
         if language == Language::Java {
+            // Eclipse names the version a deprecation is since only from Java 9
+            // on, where `@Deprecated` has one.
+            // Deprecations carry the version they are since only from Java 9
+            // on, and an import of a deprecated type is reported only below.
+            if diagnostics.iter().any(|diagnostic| diagnostic.message.contains(" is deprecated")) {
+                let old = self.indexer.compiler_level_of(uri).is_some_and(|level| level < 9);
+                let lines: Vec<&str> = text.lines().collect();
+                diagnostics.retain(|diagnostic| {
+                    old || !(diagnostic.message.starts_with("The type ")
+                        && diagnostic.message.ends_with(" is deprecated")
+                        && lines.get(diagnostic.range.start.line as usize).is_some_and(|line| line.trim_start().starts_with("import ")))
+                });
+                if old {
+                    for diagnostic in &mut diagnostics {
+                        if diagnostic.message.starts_with("The constructor ") {
+                            if let Some(at) = diagnostic.message.find(" is deprecated since version ") {
+                                diagnostic.message.truncate(at + " is deprecated".len());
+                            }
+                        }
+                    }
+                }
+            }
             for diagnostic in &mut diagnostics {
                 diagnostic.code = compiler::problem_id(&diagnostic.message)
                     .map(|id| NumberOrString::String(id.to_string()));
