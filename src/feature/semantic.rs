@@ -3297,6 +3297,20 @@ impl Snapshot {
     /// A method with none of its own (or only a `///` comment, which jdtls
     /// does not read) shows what the method it overrides says.
     pub fn javadoc_of(&self, found: &Found<'_>) -> Option<String> {
+        // jdtls shows a type parameter the Javadoc of what declares it.
+        if found.file.language == Language::Java && found.node.kind == "type_parameter" {
+            let owner = path_to(&found.file.tree, found.node.start)
+                .into_iter()
+                .rev()
+                .find(|node| is_type_declaration(node) || node.kind == "method_declaration")?;
+            let name = owner.child("name")?;
+            return self.javadoc_of(&Found {
+                file: found.file,
+                node: owner,
+                name,
+                bindings: found.bindings.clone(),
+            });
+        }
         let is_method =
             found.file.language == Language::Java && found.node.kind == "method_declaration";
         // What the method overrides: jdtls says so under the description.
@@ -3308,13 +3322,48 @@ impl Snapshot {
             .javadoc_comment(found)
             .filter(|_| !found.node.is_generated())
         {
-            let markdown = crate::feature::javadoc::javadoc_markdown(
+            // `{@throws X {@inheritDoc}}` says what the method it overrides says.
+            let inherited = is_method
+                .then(|| {
+                    crate::feature::javadoc::with_inherited_tags(comment, &|tag, name| {
+                        self.inherited_tag(found, tag, name)
+                    })
+                })
+                .flatten();
+            let comment = inherited.as_deref().unwrap_or(comment);
+            // What the signature declares jdtls lists too, whatever the
+            // comment says of it.
+            let (names, thrown): (Vec<String>, Vec<String>) = if is_method {
+                (
+                    parameters(found.node, &Bindings::new())
+                        .into_iter()
+                        .map(|parameter| parameter.name)
+                        .collect(),
+                    found
+                        .node
+                        .first("throws")
+                        .map(|throws| {
+                            throws
+                                .children
+                                .iter()
+                                .filter(|child| child.kind != "throws" && child.kind != ",")
+                                .map(|child| child.text.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                )
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            let markdown = crate::feature::javadoc::javadoc_markdown_of_method(
                 comment,
                 &Linker {
                     snapshot: self,
                     from: found,
                 },
                 relation.as_deref(),
+                &names,
+                &thrown,
             );
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
@@ -3346,6 +3395,23 @@ impl Snapshot {
             returns,
         );
         Some(markdown).filter(|markdown| !markdown.is_empty())
+    }
+
+    /// What the `tag` of `name` says in the nearest method `found`
+    /// overrides that says something of it, up its supertypes.
+    fn inherited_tag(&self, found: &Found<'_>, tag: &str, name: &str) -> Option<String> {
+        let mut current = self.documenting_overridden(found)?;
+        for _ in 0..8 {
+            if let Some(text) = self
+                .javadoc_comment(&current)
+                .and_then(|comment| crate::feature::javadoc::tag_text(comment, tag, name))
+                .filter(|text| text != "{@inheritDoc}" && !text.is_empty())
+            {
+                return Some(text);
+            }
+            current = self.documenting_overridden(&current)?;
+        }
+        None
     }
 
     /// The method `method` overrides or implements, the nearest, the

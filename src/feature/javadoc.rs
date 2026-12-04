@@ -39,9 +39,134 @@ impl Resolve for Unresolved {
 /// A javadoc comment as markdown, as jdtls's hover renders one; `overriding`
 /// is what it says under the description of the method it overrides.
 pub fn javadoc_markdown(comment: &str, resolve: &dyn Resolve, overriding: Option<&str>) -> String {
-    let (description, tags) = javadoc_parts(comment);
-    let markdown = with_overriding(prose(&description, resolve), overriding);
-    finished(javadoc_with_tags(markdown, &tags, resolve))
+    javadoc_markdown_of_method(comment, resolve, overriding, &[], &[])
+}
+
+/// [`javadoc_markdown`] of a method, `parameters` and `thrown` being what
+/// its signature declares: jdtls lists those the comment says nothing of
+/// too, under their headings, with nothing after the name.
+pub fn javadoc_markdown_of_method(
+    comment: &str,
+    resolve: &dyn Resolve,
+    overriding: Option<&str>,
+    parameters: &[String],
+    thrown: &[String],
+) -> String {
+    let (description, mut tags) = javadoc_parts(comment);
+    complete_with_signature(&mut tags, parameters, thrown);
+    // A `@deprecated` note comes first, before the description.
+    let deprecated: Vec<String> = tags
+        .iter()
+        .filter(|(name, _)| name == "deprecated")
+        .map(|(_, text)| format!("**Deprecated.** *{}*", prose(&format!("<p>{text}"), resolve)))
+        .collect();
+    tags.retain(|(name, _)| name != "deprecated");
+    // Behind the note the description is a paragraph of its own, its lines kept.
+    let description = if deprecated.is_empty() || description.trim().is_empty() {
+        prose(&description, resolve)
+    } else {
+        prose(&format!("<p>{description}"), resolve)
+    };
+    let markdown = with_overriding(description, overriding);
+    let rest = javadoc_with_tags(markdown, &tags, resolve);
+    let mut parts = deprecated;
+    if !rest.is_empty() {
+        parts.push(rest);
+    }
+    finished(parts.join("\n\n"))
+}
+
+/// What the `tag` (`param`, `throws`, `return`) of `name` says in `comment`:
+/// its text after the name.
+pub fn tag_text(comment: &str, tag: &str, name: &str) -> Option<String> {
+    let (_, tags) = javadoc_parts(comment);
+    tags.into_iter().find_map(|(found, text)| {
+        let same = found == tag || (tag == "throws" && found == "exception");
+        if !same {
+            return None;
+        }
+        if tag == "return" {
+            return Some(text);
+        }
+        let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((&text, ""));
+        let first = first.rsplit('.').next().unwrap_or(first);
+        (first == name.rsplit('.').next().unwrap_or(name)).then(|| rest.trim().to_owned())
+    })
+}
+
+/// `comment` with the `{@inheritDoc}` that is all a `@param`, `@throws` or
+/// `@return` says replaced by what `inherited` (given the tag and the name
+/// it documents) has; `None` where there is none.
+pub fn with_inherited_tags(comment: &str, inherited: &dyn Fn(&str, &str) -> Option<String>) -> Option<String> {
+    const INHERIT: &str = "{@inheritDoc}";
+    if !comment.contains(INHERIT) {
+        return None;
+    }
+    let mut changed = false;
+    let lines: Vec<String> = comment
+        .lines()
+        .map(|line| {
+            let body = line.trim_start().trim_start_matches('*').trim();
+            let Some(rest) = body.strip_prefix('@') else { return line.to_owned() };
+            let mut words = rest.split_whitespace();
+            let tag = words.next().unwrap_or_default();
+            let (name, last) = match tag {
+                "return" => ("", words.next()),
+                "param" | "throws" | "exception" => {
+                    let name = words.next().unwrap_or_default();
+                    (name, words.next())
+                }
+                _ => return line.to_owned(),
+            };
+            if last != Some(INHERIT) || words.next().is_some() {
+                return line.to_owned();
+            }
+            match inherited(if tag == "exception" { "throws" } else { tag }, name) {
+                Some(text) => {
+                    changed = true;
+                    let at = line.rfind(INHERIT).unwrap_or(line.len());
+                    format!("{}{}", &line[..at], text.replace('\n', "\n * "))
+                }
+                None => line.to_owned(),
+            }
+        })
+        .collect();
+    changed.then(|| lines.join("\n"))
+}
+
+/// `tags` with a `@param` for each of `parameters` (in their order) and a
+/// `@throws` for each of `thrown` they have none of.
+fn complete_with_signature(tags: &mut Vec<(String, String)>, parameters: &[String], thrown: &[String]) {
+    if parameters.is_empty() && thrown.is_empty() {
+        return;
+    }
+    let first = |text: &str| text.split_whitespace().next().unwrap_or_default().to_owned();
+    let mut ordered: Vec<(String, String)> = Vec::new();
+    for name in parameters {
+        match tags.iter().find(|(tag, text)| tag == "param" && first(text) == *name) {
+            Some(found) => ordered.push(found.clone()),
+            None => ordered.push(("param".to_owned(), name.clone())),
+        }
+    }
+    // What documents a type parameter, or a name the signature lacks, stays.
+    let mut others: Vec<(String, String)> = tags
+        .iter()
+        .filter(|(tag, text)| tag == "param" && !parameters.contains(&first(text)))
+        .cloned()
+        .collect();
+    others.append(&mut ordered);
+    let mut result: Vec<(String, String)> = tags.iter().filter(|(tag, _)| tag != "param").cloned().collect();
+    result.extend(others);
+    for name in thrown {
+        let simple = name.rsplit('.').next().unwrap_or(name);
+        let documented = result.iter().any(|(tag, text)| {
+            matches!(tag.as_str(), "throws" | "exception") && first(text).rsplit('.').next() == Some(simple)
+        });
+        if !documented {
+            result.push(("throws".to_owned(), name.clone()));
+        }
+    }
+    *tags = result;
 }
 
 /// `description` followed, on a line of its own, by `overriding`.
@@ -144,7 +269,8 @@ fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String 
     };
     let text = marked_broken_anchor_links(&text);
     let mut markdown = escaped_markdown(&inline_tags(&html_to_markdown(&text), resolve))
-        .replace(ESCAPED_STAR, "\\*");
+        .replace(ESCAPED_STAR, "\\*")
+        .replace(KEPT_BACKSLASH, "\\");
     for (index, block) in blocks.iter().enumerate() {
         markdown = markdown.replace(&format!("{SNIPPET_OPEN}{index}{SNIPPET_CLOSE}"), block);
     }
@@ -673,6 +799,13 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
     markdown
 }
 
+/// The HTML elements javadoc is written with.
+const HTML_TAGS: &[&str] = &[
+    "a", "b", "i", "p", "br", "em", "tt", "ul", "ol", "li", "dl", "dt", "dd", "pre", "code",
+    "dfn", "strong", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "td", "th",
+    "hr", "sub", "sup", "span", "div", "small", "var", "kbd", "samp", "cite",
+];
+
 /// `text` with each HTML tag's name in lower case (`<PRE>` is `<pre>`):
 /// HTML does not tell them apart, and older javadoc writes them in capitals.
 fn lowercase_tags(text: &str) -> String {
@@ -687,7 +820,13 @@ fn lowercase_tags(text: &str) -> String {
             .unwrap_or(after.len() - slash);
         out.push('<');
         out.push_str(&after[..slash]);
-        out.push_str(&after[slash..slash + name_length].to_ascii_lowercase());
+        // `<E>` is a type's name, not an element's.
+        let name = &after[slash..slash + name_length];
+        if HTML_TAGS.contains(&name.to_ascii_lowercase().as_str()) {
+            out.push_str(&name.to_ascii_lowercase());
+        } else {
+            out.push_str(name);
+        }
         rest = &after[slash + name_length..];
     }
     out.push_str(rest);
@@ -708,6 +847,9 @@ fn decode_entities(text: &str) -> String {
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&nbsp;", " ")
+        .replace("&mdash;", "\u{2014}")
+        .replace("&ndash;", "\u{2013}")
+        .replace("&quot;", "\"")
         .replace("&amp;", "&")
 }
 
@@ -718,7 +860,10 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
     let text = lines.join("\n");
     let mut out = anchors(&text);
-    for level in 1..=6 {
+    // jdtls underlines a first and a second level heading, the others it
+    // marks with `#`s.
+    out = setext_headings(&out);
+    for level in 3..=6 {
         out = out
             .replace(&format!("<h{level}>"), &format!("\n\n{} ", "#".repeat(level)))
             .replace(&format!("</h{level}>"), "\n\n");
@@ -747,7 +892,7 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         ("<dfn>", "_"),
         ("</dfn>", "_"),
         ("<ul>", "\n"),
-        ("</ul>", "\n"),
+        ("</ul>", "\n\n"),
         ("<li>", "\n\u{e002} "),
         ("</li>", ""),
         ("<dl>", "\n\n"),
@@ -786,7 +931,8 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         let mut joined = String::new();
         for line in lines {
             if !joined.is_empty() {
-                let starts_item = line.starts_with(&format!("{STAR} ")) || line.starts_with('#');
+                let underline = line.len() >= 3 && (line.chars().all(|c| c == '-') || line.chars().all(|c| c == '='));
+                let starts_item = line.starts_with(&format!("{STAR} ")) || line.starts_with('#') || underline;
                 joined.push(if block || starts_item { '\n' } else { ' ' });
             }
             joined.push_str(&line);
@@ -799,6 +945,38 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         });
     }
     paragraphs
+}
+
+/// `<h1>` and `<h2>` headings as a line of text and a line of `=` or `-`
+/// as long under it.
+fn setext_headings(text: &str) -> String {
+    let mut out = text.to_owned();
+    for (level, mark) in [(1, '='), (2, '-')] {
+        let (open, close) = (format!("<h{level}>"), format!("</h{level}>"));
+        let mut result = String::new();
+        let mut rest = out.as_str();
+        while let Some(start) = rest.find(&open) {
+            let Some(end) = rest[start..].find(&close).map(|at| start + at) else { break };
+            result.push_str(&rest[..start]);
+            let inner = rest[start + open.len()..end].trim();
+            let mut plain = String::new();
+            let mut in_tag = false;
+            for character in inner.chars() {
+                match character {
+                    '<' => in_tag = true,
+                    '>' if in_tag => in_tag = false,
+                    _ if !in_tag => plain.push(character),
+                    _ => {}
+                }
+            }
+            let width = decode_entities(&plain).split_whitespace().collect::<Vec<_>>().join(" ").chars().count();
+            result.push_str(&format!("\n\n{inner}\n{}\n\n", mark.to_string().repeat(width.max(3))));
+            rest = &rest[end + close.len()..];
+        }
+        result.push_str(rest);
+        out = result;
+    }
+    out
 }
 
 /// What jdtls's converter writes after the emphasis a closing tag leaves a
@@ -836,6 +1014,8 @@ const STAR: char = '\u{e002}';
 
 /// A line break that stays wherever it is: in the text of a link.
 const KEPT_BREAK: char = '\u{2}';
+/// A `\` the text is to have as it is, not escaped.
+const KEPT_BACKSLASH: char = '\u{e004}';
 /// A `*` written escaped, `\*`, whose backslash is not the text's own.
 const ESCAPED_STAR: char = '\u{3}';
 
@@ -865,6 +1045,8 @@ fn anchors(text: &str) -> String {
             .and_then(|after| after.split_once('"'))
             .map(|(href, _)| href);
         match href {
+            // A link to an anchor of the same page is its text: jdtls drops it.
+            Some(href) if href.starts_with('#') => out.push_str(inner),
             // A link that says where it goes is that address, as jdtls writes it.
             Some(href) if inner.trim() == href => out.push_str(&format!("<{href}>")),
             // A link's text keeps its line breaks, even in loose text.
@@ -898,6 +1080,8 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
         let (name, argument) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
         let argument = argument.trim();
         match name {
+            // jdtls writes a `{@literal ->}` as `-\>`.
+            "literal" if argument == "->" => out.push_str(&format!("-{KEPT_BACKSLASH}>")),
             "code" | "literal" => out.push_str(&format!("`{argument}`")),
             "value" => match resolve.value(argument) {
                 Some((value, at)) => out.push_str(&format!("[{value}]({at})")),
@@ -1230,6 +1414,67 @@ mod tests {
         assert_eq!(
             markdown(comment),
             "For example,\n\nin = new R();  \n  \n\nwill buffer."
+        );
+    }
+}
+
+#[cfg(test)]
+mod inherited_hover_tests {
+    use super::*;
+
+    fn markdown(comment: &str) -> String {
+        javadoc_markdown(comment, &Unresolved, None)
+    }
+
+    #[test]
+    fn a_type_in_a_code_tag_keeps_its_case() {
+        assert_eq!(markdown("/** A {@code Collection<E>}. */"), "A `Collection<E>`.");
+    }
+
+    #[test]
+    fn first_and_second_level_headings_are_underlined() {
+        assert_eq!(
+            markdown("/**\n * One.\n * <h2><a id=\"view\">View Collections</a></h2>\n * Two.\n */"),
+            "One.\n\nView Collections\n----------------\n\nTwo."
+        );
+    }
+
+    #[test]
+    fn an_entity_is_the_character_and_an_anchor_of_the_page_its_text() {
+        assert_eq!(
+            markdown("/** A &mdash; <a href=\"#x\">b</a>. */"),
+            "A \u{2014} b."
+        );
+    }
+
+    #[test]
+    fn a_literal_arrow_is_escaped() {
+        assert_eq!(markdown("/** name {@literal ->} value */"), "name -\\> value");
+    }
+
+    #[test]
+    fn a_list_ends_its_paragraph() {
+        assert_eq!(
+            markdown("/**\n * Until:\n * <ul>\n * <li> One,\n * <li> Two.\n * </ul> Then three.\n */"),
+            "Until:\n\n* One,\n* Two.\n\nThen three."
+        );
+    }
+
+    #[test]
+    fn what_the_signature_declares_is_listed_bare() {
+        let names = vec!["max".to_owned()];
+        let thrown = vec!["IOException".to_owned()];
+        assert_eq!(
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &names, &thrown),
+            "Reads.\n\n* **Parameters:**\n  * **max**\n* **Throws:**\n  * **IOException**"
+        );
+    }
+
+    #[test]
+    fn deprecated_comes_first_and_the_description_keeps_its_lines() {
+        assert_eq!(
+            markdown("/**\n * One\n * two.\n * @deprecated use it\n */"),
+            "**Deprecated.** *use it*\n\nOne\ntwo."
         );
     }
 }
