@@ -350,6 +350,14 @@ impl Backend {
                 diagnostic.code = compiler::problem_id(&diagnostic.message)
                     .map(|id| NumberOrString::String(id.to_string()));
                 diagnostic.source = Some("Java".to_string());
+                // jdtls hands a blank final field's name on for its quick fixes.
+                if let Some(field) = diagnostic
+                    .message
+                    .strip_prefix("The blank final field ")
+                    .and_then(|rest| rest.strip_suffix(" may not have been initialized"))
+                {
+                    diagnostic.data = Some(serde_json::json!({ "arguments": [field] }));
+                }
             }
             // The same problem found by two rules is one problem.
             let mut seen = std::collections::HashSet::new();

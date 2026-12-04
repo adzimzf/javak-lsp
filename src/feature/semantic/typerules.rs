@@ -902,6 +902,16 @@ impl Snapshot {
         }
         let Some(arguments) = creation.child("arguments") else { return reports };
         reports.extend(self.constructor_call(file, &declaration, arguments, creation.start, creation.end));
+        if let Some(constructor) = self.created(creation, file).filter(|found| found.file.library && found.node.kind == "constructor_declaration") {
+            if let Some(since) = deprecated_since(constructor.node) {
+                let parameters = constructor
+                    .node
+                    .child("parameters")
+                    .map(|list| list.children.iter().filter(|child| child.kind.ends_with("parameter")).filter_map(|parameter| parameter.child("type").map(|kind| collapse(&kind.text))).collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default();
+                reports.push(warning(type_node.start, type_node.end, format!("The constructor {}({parameters}) is deprecated since version {since}", declaration.name.text)));
+            }
+        }
         reports
     }
 
@@ -1846,6 +1856,22 @@ impl Snapshot {
     /// resource a local holds that it never closes.
     fn null_and_resource_rules(&self, file: &FileView) -> Vec<Report> {
         let mut reports = Vec::new();
+        const RESOURCE_FREE: &[&str] = &["ByteArrayInputStream", "ByteArrayOutputStream", "StringReader", "StringWriter", "CharArrayReader", "CharArrayWriter", "StringBufferInputStream"];
+        // A closeable created and dropped on the spot.
+        for statement in file.tree.walk().into_iter().filter(|node| node.kind == "expression_statement") {
+            let Some(created) = statement.children.iter().find(|child| child.kind == "object_creation_expression") else { continue };
+            if created.children.iter().any(|child| child.kind == "class_body") {
+                continue;
+            }
+            let Some(typed) = self.certain(created, file) else { continue };
+            let Some(class) = self.of_type(&typed, file) else { continue };
+            if !class.file.library || RESOURCE_FREE.contains(&class.name.text.as_str()) {
+                continue;
+            }
+            if self.with_supertypes(&class).iter().any(|above| matches!(above.name.text.as_str(), "AutoCloseable" | "Closeable")) {
+                reports.push(warning(created.start, created.end, "Resource leak: '<unassigned Closeable value>' is never closed".to_string()));
+            }
+        }
         for declaration in file.tree.walk().into_iter().filter(|node| node.kind == "local_variable_declaration") {
             let path = path_to(&file.tree, declaration.start);
             let Some(block) = path.iter().rev().find(|node| matches!(node.kind.as_str(), "block" | "constructor_body")) else { continue };
@@ -1894,7 +1920,6 @@ impl Snapshot {
                 }
                 let Some(created) = self.certain(value, file) else { continue };
                 let Some(class) = self.of_type(&created, file) else { continue };
-                const RESOURCE_FREE: &[&str] = &["ByteArrayInputStream", "ByteArrayOutputStream", "StringReader", "StringWriter", "CharArrayReader", "CharArrayWriter", "StringBufferInputStream"];
                 if !class.file.library || RESOURCE_FREE.contains(&class.name.text.as_str()) {
                     continue;
                 }
@@ -1918,6 +1943,20 @@ impl Snapshot {
         }
         reports
     }
+}
+
+/// The version a library declaration says it is deprecated since:
+/// `@Deprecated(since = "20")`, unless it is also marked for removal (said
+/// otherwise).
+fn deprecated_since(declaration: &Syn) -> Option<String> {
+    let modifiers = declaration.first("modifiers")?;
+    let annotation = modifiers.children.iter().find(|modifier| modifier.kind == "annotation" && modifier.child("name").is_some_and(|name| matches!(name.text.as_str(), "Deprecated" | "java.lang.Deprecated")))?;
+    let text = collapse(&annotation.text);
+    if text.contains("forRemoval=true") {
+        return None;
+    }
+    let after = text.split("since=\"").nth(1)?;
+    Some(after.split('"').next()?.to_string())
 }
 
 /// The types a `throws` clause lists.
