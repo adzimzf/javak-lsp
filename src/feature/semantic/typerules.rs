@@ -459,12 +459,20 @@ impl Snapshot {
             "field_access" => reports.extend(self.field_rules(file, node)),
             "identifier" => reports.extend(self.static_field_rules(file, node, ancestors)),
             "class_declaration" => reports.extend(self.class_rules(file, node)),
-            "method_declaration" => reports.extend(self.override_rules(file, node)),
+            "method_declaration" => {
+                reports.extend(self.override_rules(file, node));
+                reports.extend(self.missing_override(file, node, ancestors));
+            }
+            "update_expression" => reports.extend(self.update_rules(file, node)),
+            "try_with_resources_statement" => reports.extend(self.resource_rules(file, node, ancestors)),
             "generic_type" => reports.extend(self.generic_rules(file, node)),
             "type_identifier" => reports.extend(self.type_name_rules(file, node, ancestors)),
             "throw_statement" => reports.extend(self.unhandled(file, node, ancestors)),
             "try_statement" => reports.extend(self.catch_rules(file, node)),
-            "switch_expression" => reports.extend(self.switch_expression_rules(file, node, ancestors)),
+            "switch_expression" => {
+                reports.extend(self.switch_expression_rules(file, node, ancestors));
+                reports.extend(self.switch_label_rules(file, node));
+            }
             "import_declaration" => reports.extend(self.import_rules(file, node)),
             _ => {}
         });
@@ -955,6 +963,9 @@ impl Snapshot {
             return None;
         }
         let given = self.certain(value, file)?;
+        if given.name == "void" && given.dimensions == 0 {
+            return Some(error(value.start, value.end, format!("Type mismatch: cannot convert from void to {}", shown(wanted))));
+        }
         // A constant of an integral type narrows to a byte, a short or a
         // char it fits (JLS 5.2): only what cannot be a constant is said.
         let small = matches!(wanted.name.as_str(), "byte" | "short" | "char" | "Byte" | "Short" | "Character") && wanted.dimensions == 0;
@@ -1329,9 +1340,10 @@ impl Snapshot {
     fn override_rules(&self, file: &FileView, method: &Syn) -> Vec<Report> {
         let mut reports = Vec::new();
         let Some(name) = method.child("name") else { return reports };
-        if modifiers_say(method, "static") || modifiers_say(method, "private") {
+        if modifiers_say(method, "private") {
             return reports;
         }
+        let is_static = modifiers_say(method, "static");
         let Some(found) = self.declared_type_of(file, method) else { return reports };
         let Some(owner) = self.owning_type(&found) else { return reports };
         if owner.node.kind != "class_declaration" {
@@ -1349,6 +1361,10 @@ impl Snapshot {
         });
         let Some(overridden) = overridden else { return reports };
         let end = method.child("parameters").map_or(name.end, |parameters| parameters.end);
+        if is_static {
+            reports.push(error(name.start, end, format!("This static method cannot hide the instance method from {}", superclass.name.text)));
+            return reports;
+        }
         let base = format!("{}.{}({})", superclass.name.text, name.text, Self::declared_parameters(&overridden));
         if modifiers_say(overridden.node, "final") {
             reports.push(error(name.start, end, format!("Cannot override the final method from {}", superclass.name.text)));
@@ -1377,6 +1393,126 @@ impl Snapshot {
                 let covered = allowed.iter().any(|allowed| self.fits(&thrown, allowed, file) != Some(false));
                 if !covered {
                     reports.push(error(name.start, throws.end, format!("Exception {} is not compatible with throws clause in {base}", shown(&thrown))));
+                }
+            }
+        }
+        reports
+    }
+
+    /// `@Override` on a method no supertype declares, where every supertype
+    /// is known.
+    fn missing_override(&self, file: &FileView, method: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
+        // A method of a class declared by name, not of an anonymous one.
+        let in_class = ancestors.last().is_some_and(|body| body.kind == "class_body") && ancestors.len() >= 2 && ancestors[ancestors.len() - 2].kind == "class_declaration";
+        if !in_class {
+            return Vec::new();
+        }
+        let Some(modifiers) = method.first("modifiers") else { return Vec::new() };
+        if !modifiers.children.iter().any(|child| child.kind == "marker_annotation" && matches!(child.text.trim_start_matches('@').trim(), "Override" | "java.lang.Override")) {
+            return Vec::new();
+        }
+        let Some(name) = method.child("name") else { return Vec::new() };
+        if modifiers_say(method, "static") || modifiers_say(method, "private") {
+            return Vec::new();
+        }
+        let Some(found) = self.declared_type_of(file, method) else { return Vec::new() };
+        let Some(owner) = self.owning_type(&found) else { return Vec::new() };
+        if owner.node.kind != "class_declaration" {
+            return Vec::new();
+        }
+        let lineage = self.lineage(owner.clone());
+        if !lineage.complete || !self.supertypes_all_known(&lineage) {
+            return Vec::new();
+        }
+        let arity = |declaration: &Syn| {
+            declaration.child("parameters").map_or(0, |list| list.children.iter().filter(|parameter| matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")).count())
+        };
+        let wanted = arity(method);
+        let declared = lineage.classes.iter().chain(lineage.all.iter()).filter(|above| !same(above, &owner)).any(|above| {
+            members_of(above.node).into_iter().any(|(member, named)| member.kind == "method_declaration" && named.text == name.text && arity(member) == wanted)
+        });
+        if declared {
+            return Vec::new();
+        }
+        let end = method.child("parameters").map_or(name.end, |parameters| parameters.end);
+        vec![error(
+            name.start,
+            end,
+            format!("The method {}({}) of type {} must override or implement a supertype method", name.text, Self::declared_parameters(&found), owner.name.text),
+        )]
+    }
+
+    /// `s++` of a `String`.
+    fn update_rules(&self, file: &FileView, update: &Syn) -> Vec<Report> {
+        let Some(operand) = update.children.first().filter(|first| !matches!(first.kind.as_str(), "++" | "--")).or_else(|| update.children.get(1)) else { return Vec::new() };
+        let Some(given) = self.certain(operand, file) else { return Vec::new() };
+        if given.name == "String" && given.dimensions == 0 {
+            return vec![error(update.start, update.end, "Type mismatch: cannot convert from String to int".to_owned())];
+        }
+        Vec::new()
+    }
+
+    /// A resource whose `close()` throws a checked exception nothing handles.
+    fn resource_rules(&self, file: &FileView, statement: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
+        let mut reports = Vec::new();
+        let (Some(specification), Some(body)) = (statement.first("resource_specification"), statement.child("body")) else { return reports };
+        let mut around: Vec<&Syn> = ancestors.to_vec();
+        around.push(statement);
+        for resource in specification.children.iter().filter(|child| child.kind == "resource") {
+            let (Some(name), Some(written)) = (resource.child("name"), resource.child("type")) else { continue };
+            let class = if written.text == "var" { resource.child("value").and_then(|value| self.certain(value, file)) } else { Some(type_of_node(written)) };
+            let Some(found) = class.and_then(|class| self.of_type(&class, file)) else { continue };
+            let lineage = self.lineage(found);
+            let close = lineage.classes.iter().chain(lineage.all.iter()).find_map(|holder| {
+                members_of(holder.node).into_iter().map(|(member, _)| member).find(|member| {
+                    member.kind == "method_declaration"
+                        && member.child("name").is_some_and(|named| named.text == "close")
+                        && member.child("parameters").is_some_and(|list| !list.children.iter().any(|parameter| matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")))
+                })
+            });
+            let Some(close) = close else { continue };
+            for exception in close.first("throws").map_or_else(Vec::new, throws_types) {
+                if self.is_checked(&exception, file) == Some(true) && self.handled(file, body, &around, &exception) == Some(false) {
+                    reports.push(error(name.start, name.end, format!("Unhandled exception type {} thrown by automatic close() invocation on {}", shown(&exception), name.text)));
+                }
+            }
+        }
+        reports
+    }
+
+    /// A `case` constant of a type the selector cannot take: an `int`
+    /// where a `String` is switched on, and the other way round.
+    fn switch_label_rules(&self, file: &FileView, switch: &Syn) -> Vec<Report> {
+        let mut reports = Vec::new();
+        let Some(condition) = switch.child("condition") else { return reports };
+        let Some(inner) = condition.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")")) else { return reports };
+        let Some(body) = switch.child("body") else { return reports };
+        let nodes = body.walk();
+        if nodes.iter().any(|node| matches!(node.kind.as_str(), "switch_expression" | "switch_statement")) {
+            return reports;
+        }
+        let Some(selector) = self.certain(inner, file) else { return reports };
+        if selector.dimensions != 0 {
+            return reports;
+        }
+        let string = selector.name == "String";
+        let integral = matches!(numeric_of(&selector), Some("int" | "short" | "byte" | "char"));
+        if !string && !integral {
+            return reports;
+        }
+        for label in nodes.into_iter().filter(|node| node.kind == "switch_label") {
+            for constant in label.children.iter().filter(|child| !matches!(child.kind.as_str(), "case" | "default" | ":" | "," | "->")) {
+                let Some(given) = self.certain(constant, file) else { continue };
+                if given.name == "null" || given.dimensions != 0 {
+                    continue;
+                }
+                let given_string = given.name == "String";
+                if (string && !given_string) || (integral && given_string) {
+                    reports.push(error(
+                        constant.start,
+                        constant.end,
+                        format!("Case constant of type {} is incompatible with switch selector type {}", shown(&given), shown(&selector)),
+                    ));
                 }
             }
         }
