@@ -15,4 +15,4 @@ class Ma$0in {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:23-29  error [67108979] The method scaled(double) in the type Circle is not applicable for the arguments ()
+[{"code":"67108979","message":"The method scaled(double) in the type Circle is not applicable for the arguments ()","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

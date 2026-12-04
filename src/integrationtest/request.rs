@@ -4,7 +4,8 @@
 //! line, keys in name order, a completion's items as resolved. Only the
 //! temporary workspace the fixture was written to is masked, as `file:///`:
 //! it is a new directory every run. A completion is compared as an editor
-//! uses it ([`Kind::difference`]); every other answer as it was sent.
+//! uses it ([`Kind::difference`]); diagnostics as a set, in any order; every
+//! other answer as it was sent.
 
 use serde_json::{json, Value};
 
@@ -209,6 +210,15 @@ impl Kind {
                 .await
             }
             Self::Completion => super::completion::resolved(session, answer).await,
+            // A pulling server answers with a report, `{"kind":"full",
+            // "items":[...]}`; a pushing one (jdtls) sends the array. Both
+            // are written down as the array.
+            Self::Diagnostics => match answer {
+                Value::Object(mut report) if report.contains_key("items") => {
+                    report.remove("items").unwrap_or(Value::Null)
+                }
+                other => other,
+            },
             _ => answer,
         };
         session.masked(&answer).to_string() + "\n"
@@ -220,6 +230,12 @@ impl Kind {
     pub(super) fn difference(self, expected: &str, actual: &str, fixture: &Fixture) -> Option<String> {
         match self {
             Self::Completion => super::completion::difference(expected, actual, fixture),
+            Self::Diagnostics
+                if diagnostic_set(expected)
+                    .is_some_and(|expected| diagnostic_set(actual) == Some(expected)) =>
+            {
+                None
+            }
             _ => (expected != actual).then(|| {
                 format!(
                     "  expected:\n{}  answered:\n{}",
@@ -229,6 +245,19 @@ impl Kind {
             }),
         }
     }
+}
+
+/// The diagnostics of an answer, in a fixed order: the LSP gives them none,
+/// and a server with nothing to report says `null` or `[]` alike. `None`
+/// when the text is neither.
+fn diagnostic_set(answer: &str) -> Option<Vec<String>> {
+    let mut items: Vec<String> = match serde_json::from_str::<Value>(answer).ok()? {
+        Value::Null => Vec::new(),
+        Value::Array(items) => items.iter().map(Value::to_string).collect(),
+        _ => return None,
+    };
+    items.sort();
+    Some(items)
 }
 
 /// Whether an empty answer is the case's answer or the server still
@@ -298,4 +327,26 @@ async fn hierarchy(
         }
     }
     answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn same(expected: &str, actual: &str) -> bool {
+        let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n");
+        Kind::Diagnostics
+            .difference(expected, actual, &fixture)
+            .is_none()
+    }
+
+    /// The LSP gives diagnostics no order, and "none" is `null` or `[]`.
+    #[test]
+    fn diagnostics_are_a_set_and_none_is_null_or_empty() {
+        let (a, b) = (r#"{"code":"1"}"#, r#"{"code":"2"}"#);
+        assert!(same(&format!("[{a},{b}]\n"), &format!("[{b},{a}]\n")));
+        assert!(same("null\n", "[]\n"));
+        assert!(!same(&format!("[{a}]\n"), &format!("[{a},{b}]\n")));
+        assert!(!same("null\n", &format!("[{a}]\n")));
+    }
 }

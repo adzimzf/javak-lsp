@@ -16,5 +16,5 @@ public class HelloWorld {
         });
     }
 }
-//= expected (pending)
+//= expected
 null

@@ -16,4 +16,4 @@ public class Za$0mzam {
   }
 }
 //= expected
-null
+[{"message":"The Java feature 'Text Blocks' is only available with source level 15 and above","range":{"end":{"character":11,"line":6},"start":{"character":11,"line":4}},"severity":1,"source":"Java"}]

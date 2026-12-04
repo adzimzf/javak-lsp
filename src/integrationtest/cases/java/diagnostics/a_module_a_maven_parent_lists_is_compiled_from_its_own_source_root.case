@@ -29,4 +29,4 @@ public class Main {
     private int unused;
 }
 //= expected
-[{"code":"32","message":"Main.java is not on the classpath of project compat, only syntax errors are reported","range":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"severity":2,"source":"Java"}]
+[{"code":"536871240","message":"The declared package \"com.wrong\" does not match the expected package \"com.demo\"","range":{"end":{"character":17,"line":0},"start":{"character":8,"line":0}},"severity":1,"source":"Java"}]

@@ -15,5 +15,5 @@ package internal;
 public interface IFoo {
 
 }
-//= expected (pending)
+//= expected
 null

@@ -37,4 +37,4 @@ public class Old {
     }
 }
 //= expected
-[{"code":"32","message":"Old.java is not on the classpath of project compat, only syntax errors are reported","range":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"severity":2,"source":"Java"}]
+[{"message":"The Java feature 'Text Blocks' is only available with source level 15 and above","range":{"end":{"character":15,"line":5},"start":{"character":15,"line":3}},"severity":1,"source":"Java"}]

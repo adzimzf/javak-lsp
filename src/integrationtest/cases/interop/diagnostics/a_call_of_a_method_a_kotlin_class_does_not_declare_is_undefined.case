@@ -11,4 +11,4 @@ class Ma$0in {
     }
 }
 //= expected
-/src/main/java/com/demo/Main.java:5:23-34  error [67108964] The method getDiameter() is undefined for the type Circle
+[{"code":"67108964","message":"The method getDiameter() is undefined for the type Circle","range":{"end":{"character":33,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]
