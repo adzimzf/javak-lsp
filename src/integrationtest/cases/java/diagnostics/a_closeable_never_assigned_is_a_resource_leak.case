@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+
+class Main {
+    void open() throws IOException {
+        new FileInputStream("a.txt");
+    }
+}
+//= expected
+[{"code":"536871799","message":"Resource leak: '<unassigned Closeable value>' is never closed","range":{"end":{"character":36,"line":7},"start":{"character":8,"line":7}},"severity":2,"source":"Java"}]
