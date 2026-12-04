@@ -648,6 +648,7 @@ fn link_text(target: &str, label: &str, resolve: &dyn Resolve) -> String {
         target
             .trim_start_matches('#')
             .replace('#', ".")
+            .replace("...", "")
             .replace("[]", " \\[\\]")
     } else {
         label.to_owned()
@@ -749,12 +750,14 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
         Text(String),
         Quoted(String),
         /// The code of a `<pre>` in a `<blockquote>`, written quoted.
-        QuotedCode(String),
+        QuotedCode(String, bool),
         Code(String),
     }
     let mut blocks: Vec<Block> = Vec::new();
     let mut in_pre = false;
     let mut quoted = 0usize;
+    // Whether the text before the quote ended on a blank line.
+    let mut blank_before = false;
     let mut rest = text;
     loop {
         let next = BLOCK_TAGS
@@ -766,17 +769,21 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
             None => (rest, None),
         };
         if in_pre {
-            let code = preformatted(segment);
+            // The links of a `<pre>` are the words they show.
+            let code = preformatted(&plain_links(segment));
             if quoted > 0 {
                 let lines: Vec<String> = code.split('\n').map(|line| format!("> {line}")).collect();
-                blocks.push(Block::QuotedCode(format!(
-                    ">\n> ```\n{}\n> ```",
-                    lines.join("\n")
-                )));
+                blocks.push(Block::QuotedCode(
+                    format!("> ```\n{}\n> ```", lines.join("\n")),
+                    blank_before,
+                ));
             } else if !code.is_empty() {
                 blocks.push(Block::Code(format!("```\n{code}\n```")));
             }
         } else {
+            if !segment.trim().is_empty() {
+                blank_before = segment.trim_end_matches([' ', '\t']).ends_with("\n\n");
+            }
             for paragraph in inline_html_to_markdown(segment) {
                 let paragraph = if quoted > 0 {
                     paragraph.replace(LINE_AFTER_PARAGRAPH, "")
@@ -815,7 +822,8 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
                     .join("\n"),
             ),
             // The line of the text before it, then the quote.
-            Block::QuotedCode(text) => ("\n", text),
+            Block::QuotedCode(text, true) => ("\n\n", text),
+            Block::QuotedCode(text, false) => ("\n", format!(">\n{text}")),
         };
         if !markdown.is_empty() {
             markdown.push_str(separator);
@@ -943,6 +951,27 @@ fn lowercase_tags(text: &str) -> String {
 
 /// The lines of a `<pre>` block as written, but for the line break after
 /// the tag.
+/// `{@link #compile compile}` as `compile`, `{@link Matcher}` as `Matcher`:
+/// what a `<pre>` shows of a link.
+fn plain_links(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{@link") {
+        out.push_str(&rest[..start]);
+        let inside = &rest[start + "{@link".len()..];
+        let Some(end) = inside.find('}') else { break };
+        let body = inside[..end].trim_start_matches("plain").trim();
+        let shown = match body.split_once(char::is_whitespace) {
+            Some((_, label)) => label.trim(),
+            None => body.trim_start_matches('#'),
+        };
+        out.push_str(shown);
+        rest = &inside[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn preformatted(text: &str) -> String {
     let text = text.strip_prefix('\n').unwrap_or(text);
     if text.trim().is_empty() {
@@ -959,6 +988,42 @@ fn decode_entities(text: &str) -> String {
         .replace("&ndash;", "\u{2013}")
         .replace("&quot;", "\"")
         .replace("&amp;", "&")
+        .pipe_numeric_entities()
+}
+
+trait NumericEntities {
+    fn pipe_numeric_entities(self) -> String;
+}
+
+impl NumericEntities for String {
+    /// `&#64;` and `&#x40;` are the character they number.
+    fn pipe_numeric_entities(self) -> String {
+        let mut out = String::with_capacity(self.len());
+        let mut rest = self.as_str();
+        while let Some(at) = rest.find("&#") {
+            out.push_str(&rest[..at]);
+            let after = &rest[at + 2..];
+            let decoded = after.split_once(';').and_then(|(number, tail)| {
+                let value = match number.strip_prefix(['x', 'X']) {
+                    Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                    None => number.parse::<u32>().ok(),
+                }?;
+                Some((char::from_u32(value)?, tail))
+            });
+            match decoded {
+                Some((character, tail)) => {
+                    out.push(character);
+                    rest = tail;
+                }
+                None => {
+                    out.push_str("&#");
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
 }
 
 /// Prose with its inline HTML as markdown, one string a paragraph, its
@@ -1635,5 +1700,14 @@ mod inherited_hover_tests {
     #[test]
     fn a_tag_with_attributes_is_the_tag() {
         assert_eq!(html_to_markdown("<p id=\"x\">One\ntwo <tt>three</tt>"), "One\ntwo `three`");
+    }
+
+    #[test]
+    fn a_quote_after_a_blank_line_has_no_line_of_its_own_and_its_links_are_words() {
+        let comment = "/**\n * Is thus\n *\n * <blockquote><pre>\n * Pattern.{@link #compile compile}(\"a\");</pre></blockquote>\n */";
+        assert_eq!(
+            markdown(comment),
+            "Is thus\n\n> ```\n>  Pattern.compile(\"a\");\n> ```"
+        );
     }
 }
