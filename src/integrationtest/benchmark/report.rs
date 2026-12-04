@@ -10,7 +10,7 @@ use std::process::Command;
 
 use super::record::{Answer, Recording};
 use crate::integrationtest::fixture::Fixture;
-use super::probe::Method;
+use super::probe::{Method, Priority};
 use crate::integrationtest::request::without_empty_detail;
 
 /// Marks the pull request comment this report owns, so a later run
@@ -21,6 +21,32 @@ const COMMENT_LIMIT: usize = 60_000;
 /// How many diff lines one question shows.
 const TERMINAL_LINES: usize = 40;
 const COMMENT_LINES: usize = 20;
+
+const ALL_METHODS: [Method; 23] = [
+    Method::Definition,
+    Method::Declaration,
+    Method::TypeDefinition,
+    Method::Implementation,
+    Method::References,
+    Method::DocumentHighlight,
+    Method::Hover,
+    Method::SignatureHelp,
+    Method::PrepareRename,
+    Method::Rename,
+    Method::CallHierarchy,
+    Method::TypeHierarchy,
+    Method::CodeAction,
+    Method::SelectionRange,
+    Method::WorkspaceSymbol,
+    Method::Completion,
+    Method::Diagnostics,
+    Method::DocumentSymbol,
+    Method::FoldingRange,
+    Method::SemanticTokens,
+    Method::Formatting,
+    Method::CodeLens,
+    Method::InlayHint,
+];
 
 pub(super) struct RepoReport {
     pub(super) repo: String,
@@ -54,6 +80,7 @@ impl From<&Recording> for Timing {
 
 pub(super) struct Difference {
     pub(super) id: String,
+    pub(super) priority: Priority,
     /// `-`, `+` and `@@` lines.
     pub(super) diff: Vec<String>,
 }
@@ -85,6 +112,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         let Some(actual) = theirs.get(expected.probe.id.as_str()) else {
             differences.push(Difference {
                 id: expected.probe.id.clone(),
+                priority: expected.probe.method.priority(),
                 diff: vec!["+ (not asked)".to_owned()],
             });
             continue;
@@ -93,6 +121,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
             None => counts.0 += 1,
             Some(diff) => differences.push(Difference {
                 id: expected.probe.id.clone(),
+                priority: expected.probe.method.priority(),
                 diff,
             }),
         }
@@ -280,7 +309,7 @@ pub(super) fn print(reports: &[RepoReport]) {
             eprintln!("\n{} {} — jdtls failed, not compared: {said}", paint("90", "∅"), id);
         }
         for difference in &report.differences {
-            eprintln!("\n{} {}", paint("33", "✗"), paint("1", &difference.id));
+            eprintln!("\n{} {}", paint("33", "✗"), paint("1", &format!("[{}] {}", difference.priority.label(), difference.id)));
             for line in difference.diff.iter().take(TERMINAL_LINES) {
                 let line = match line.chars().next() {
                     Some('-') => paint("31", line),
@@ -337,11 +366,31 @@ fn summary_table(reports: &[RepoReport]) -> String {
             entry.1 += total;
         }
     }
-    let _ = writeln!(table, "\n| request | agree |");
+    let priority_of = |name: &str| {
+        ALL_METHODS
+            .iter()
+            .find(|method| method.name() == name)
+            .map_or(Priority::P2, |method| method.priority())
+    };
+    let mut by_priority: BTreeMap<Priority, (usize, usize)> = BTreeMap::new();
+    for (method, (agree, total)) in &methods {
+        let entry = by_priority.entry(priority_of(method)).or_default();
+        entry.0 += agree;
+        entry.1 += total;
+    }
+    let _ = writeln!(table, "\n| priority | agree |");
     let _ = writeln!(table, "| --- | --- |");
-    for (method, (agree, total)) in methods {
+    for (priority, (agree, total)) in by_priority {
         let mark = if agree == total { "✅" } else { "❌" };
-        let _ = writeln!(table, "| {method} | {mark} {agree}/{total} |");
+        let _ = writeln!(table, "| {} | {mark} {agree}/{total} |", priority.label());
+    }
+    let mut rows: Vec<_> = methods.into_iter().collect();
+    rows.sort_by_key(|(method, _)| (priority_of(method), *method));
+    let _ = writeln!(table, "\n| priority | request | agree |");
+    let _ = writeln!(table, "| --- | --- | --- |");
+    for (method, (agree, total)) in rows {
+        let mark = if agree == total { "✅" } else { "❌" };
+        let _ = writeln!(table, "| {} | {method} | {mark} {agree}/{total} |", priority_of(method).label());
     }
     table
 }
@@ -391,7 +440,7 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
             report.differences.len()
         );
         for difference in &report.differences {
-            let mut block = format!("`{}`\n```diff\n", difference.id);
+            let mut block = format!("**{}** `{}`\n```diff\n", difference.priority.label(), difference.id);
             for line in difference.diff.iter().take(COMMENT_LINES) {
                 block.push_str(line);
                 block.push('\n');

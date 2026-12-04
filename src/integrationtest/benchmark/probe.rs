@@ -24,6 +24,46 @@ use serde::{Deserialize, Serialize};
 
 use crate::integrationtest::request::Kind as Request;
 
+/// How much a request matters to a user of the server. `P0` is what makes
+/// the language usable at all, `P1` what a professional editor is expected
+/// to have, `P2` the advanced features.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum Priority {
+    P0,
+    P1,
+    P2,
+}
+
+impl Priority {
+    pub(super) const ALL: [Self; 3] = [Self::P0, Self::P1, Self::P2];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::P0 => "P0",
+            Self::P1 => "P1",
+            Self::P2 => "P2",
+        }
+    }
+
+    /// `P0,P1` (any case, spaces allowed); nothing or `all` is every priority.
+    pub(super) fn parse_list(text: &str) -> Result<Vec<Self>, String> {
+        let mut chosen = Vec::new();
+        for word in text.split(',').map(str::trim).filter(|word| !word.is_empty()) {
+            if word.eq_ignore_ascii_case("all") {
+                return Ok(Self::ALL.to_vec());
+            }
+            let found = Self::ALL
+                .into_iter()
+                .find(|priority| priority.label().eq_ignore_ascii_case(word))
+                .ok_or_else(|| format!("`{word}` is not a priority (P0, P1, P2 or all)"))?;
+            if !chosen.contains(&found) {
+                chosen.push(found);
+            }
+        }
+        Ok(if chosen.is_empty() { Self::ALL.to_vec() } else { chosen })
+    }
+}
+
 /// The requests asked. `Edited*` variants ask after an edit.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Method {
@@ -79,6 +119,31 @@ impl Method {
             Self::Formatting => "textDocument/formatting",
             Self::CodeLens => "textDocument/codeLens",
             Self::InlayHint => "textDocument/inlayHint",
+        }
+    }
+
+    pub(super) fn priority(self) -> Priority {
+        match self {
+            Self::Diagnostics | Self::Completion | Self::Hover | Self::Definition => Priority::P0,
+            Self::References
+            | Self::Rename
+            | Self::DocumentSymbol
+            | Self::Formatting
+            | Self::SignatureHelp => Priority::P1,
+            Self::CodeAction
+            | Self::WorkspaceSymbol
+            | Self::SemanticTokens
+            | Self::InlayHint
+            | Self::Declaration
+            | Self::Implementation
+            | Self::TypeDefinition
+            | Self::FoldingRange
+            | Self::SelectionRange
+            | Self::DocumentHighlight
+            | Self::CallHierarchy
+            | Self::TypeHierarchy
+            | Self::PrepareRename
+            | Self::CodeLens => Priority::P2,
         }
     }
 
@@ -613,5 +678,32 @@ mod tests {
         assert!(edited.contains("names.a(\"x\");"));
         assert_eq!((completion.line, completion.character), (5, 7));
         assert!(probes.iter().any(|probe| probe.id.ends_with("after a `;` removed")));
+    }
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::*;
+
+    #[test]
+    fn nothing_or_all_is_every_priority() {
+        assert_eq!(Priority::parse_list("").unwrap(), Priority::ALL.to_vec());
+        assert_eq!(Priority::parse_list("all").unwrap(), Priority::ALL.to_vec());
+    }
+
+    #[test]
+    fn a_list_is_read_in_any_case_without_repeats() {
+        assert_eq!(
+            Priority::parse_list(" p0, P1,p0 ").unwrap(),
+            vec![Priority::P0, Priority::P1]
+        );
+        assert!(Priority::parse_list("P3").is_err());
+    }
+
+    #[test]
+    fn the_p0_requests_are_the_critical_four() {
+        assert_eq!(Method::Hover.priority(), Priority::P0);
+        assert_eq!(Method::References.priority(), Priority::P1);
+        assert_eq!(Method::CodeLens.priority(), Priority::P2);
     }
 }

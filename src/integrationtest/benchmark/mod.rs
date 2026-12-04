@@ -40,6 +40,7 @@
 //! | --- | --- |
 //! | `JDTLS_COMPAT=1` | run at all |
 //! | `JDTLS_COMPAT_REPOS=jsoup,javapoet` | only these projects |
+//! | `JDTLS_COMPAT_PRIORITY=P0,P1` | only the requests of these priorities (`P0` critical: diagnostics, completion, hover, definition; `P1` essential; `P2` advanced); all by default |
 //! | `JDTLS_COMPAT_FILES`, `_PLACES`, `_EDITS` | how many files, places of each kind per file, and edits per file are asked about (4, 3, 2) |
 //! | `JDTLS_COMPAT_SEED` | random questions from this seed, `random` for a new one (printed); the same seed asks the same questions |
 //! | `JDTLS_COMPAT_PATIENCE` | seconds one question waits for an answer (10) |
@@ -61,7 +62,7 @@ use std::time::Duration;
 
 use super::cases::asked_for;
 use catalog::{Repo, REPOS};
-use probe::Budget;
+use probe::{Budget, Priority};
 use record::{Recording, Server};
 use report::RepoReport;
 
@@ -78,6 +79,11 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     }
     let selected = selected_repos();
     assert!(!selected.is_empty(), "JDTLS_COMPAT_REPOS selects no project");
+    let priorities = priorities();
+    eprintln!(
+        "priorities: {}",
+        priorities.iter().map(|priority| priority.label()).collect::<Vec<_>>().join(", ")
+    );
     let out = output_directory();
     std::fs::create_dir_all(&out).expect("the output directory is writable");
     let jdtls = prepare::jdtls();
@@ -111,7 +117,7 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     for repo in selected {
         eprintln!("\n▶ {} ({} {})", repo.name, repo.url, repo.rev);
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compare_repo(&runtime, repo, &jdtls, &javak, budget, &out)
+            compare_repo(&runtime, repo, &jdtls, &javak, budget, &priorities, &out)
         }));
         match outcome {
             Ok(report) => reports.push(report),
@@ -158,6 +164,7 @@ fn compare_repo(
     jdtls: &prepare::ServerCommand,
     javak: &prepare::ServerCommand,
     budget: Budget,
+    priorities: &[Priority],
     out: &Path,
 ) -> RepoReport {
     let work = tempfile::Builder::new()
@@ -168,7 +175,10 @@ fn compare_repo(
     let commit = prepare::clone(repo, &pristine);
     eprintln!("  cloned {commit}");
     prepare::fetch_dependencies(repo, &pristine);
-    let probes = probe::probes(&pristine, budget);
+    // Chosen from the whole set first, so asking for fewer priorities
+    // never moves the places the others are asked about.
+    let mut probes = probe::probes(&pristine, budget);
+    probes.retain(|probe| priorities.contains(&probe.method.priority()));
     eprintln!("  {} questions", probes.len());
     let repo_out = out.join(repo.name);
     std::fs::create_dir_all(&repo_out).expect("the output directory is writable");
@@ -241,6 +251,12 @@ fn compare_repo(
     // Both servers are gone by now: their sessions were dropped.
     std::thread::sleep(Duration::from_millis(100));
     report::compare(&jdtls_recording, &javak_recording)
+}
+
+/// `JDTLS_COMPAT_PRIORITY`: `P0`, `P0,P1`… or nothing for all.
+fn priorities() -> Vec<Priority> {
+    let value = std::env::var("JDTLS_COMPAT_PRIORITY").unwrap_or_default();
+    Priority::parse_list(&value).unwrap_or_else(|error| panic!("JDTLS_COMPAT_PRIORITY: {error}"))
 }
 
 fn selected_repos() -> Vec<&'static Repo> {
