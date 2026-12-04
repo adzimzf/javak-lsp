@@ -8,9 +8,9 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::process::Command;
 
+use super::probe::{Method, Priority};
 use super::record::{Answer, Recording};
 use crate::integrationtest::fixture::Fixture;
-use super::probe::{Method, Priority};
 use crate::integrationtest::request::without_empty_detail;
 
 /// Marks the pull request comment this report owns, so a later run
@@ -200,7 +200,11 @@ fn shown_lines(answer: &str, sorted: bool) -> Vec<String> {
                 match field {
                     serde_json::Value::Array(elements) if !elements.is_empty() => {
                         lines.push(format!("{name}:"));
-                        lines.extend(element_lines(&elements, false).into_iter().map(|line| format!("  {line}")));
+                        lines.extend(
+                            element_lines(&elements, false)
+                                .into_iter()
+                                .map(|line| format!("  {line}")),
+                        );
                     }
                     other => lines.push(format!("{name}: {other}")),
                 }
@@ -218,7 +222,13 @@ fn element_lines(elements: &[serde_json::Value], sorted: bool) -> Vec<String> {
     if elements.iter().all(serde_json::Value::is_number) {
         return elements
             .chunks(5)
-            .map(|chunk| chunk.iter().map(ToString::to_string).collect::<Vec<_>>().join(" "))
+            .map(|chunk| {
+                chunk
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .collect();
     }
     let mut lines: Vec<String> = elements.iter().map(ToString::to_string).collect();
@@ -238,7 +248,11 @@ pub(super) fn diff(old: &[String], new: &[String]) -> Vec<String> {
             .iter()
             .filter(|line| !new.contains(line))
             .map(|line| format!("- {line}"))
-            .chain(new.iter().filter(|line| !old.contains(line)).map(|line| format!("+ {line}")))
+            .chain(
+                new.iter()
+                    .filter(|line| !old.contains(line))
+                    .map(|line| format!("+ {line}")),
+            )
             .collect();
         return lines;
     }
@@ -306,10 +320,21 @@ pub(super) fn print(reports: &[RepoReport]) {
             )
         );
         for (id, said) in &report.jdtls_failed {
-            eprintln!("\n{} {} — jdtls failed, not compared: {said}", paint("90", "∅"), id);
+            eprintln!(
+                "\n{} {} — jdtls failed, not compared: {said}",
+                paint("90", "∅"),
+                id
+            );
         }
         for difference in &report.differences {
-            eprintln!("\n{} {}", paint("33", "✗"), paint("1", &format!("[{}] {}", difference.priority.label(), difference.id)));
+            eprintln!(
+                "\n{} {}",
+                paint("33", "✗"),
+                paint(
+                    "1",
+                    &format!("[{}] {}", difference.priority.label(), difference.id)
+                )
+            );
             for line in difference.diff.iter().take(TERMINAL_LINES) {
                 let line = match line.chars().next() {
                     Some('-') => paint("31", line),
@@ -319,7 +344,10 @@ pub(super) fn print(reports: &[RepoReport]) {
                 eprintln!("    {line}");
             }
             if difference.diff.len() > TERMINAL_LINES {
-                eprintln!("    … {} more lines", difference.diff.len() - TERMINAL_LINES);
+                eprintln!(
+                    "    … {} more lines",
+                    difference.diff.len() - TERMINAL_LINES
+                );
             }
         }
     }
@@ -390,7 +418,11 @@ fn summary_table(reports: &[RepoReport]) -> String {
     let _ = writeln!(table, "| --- | --- | --- |");
     for (method, (agree, total)) in rows {
         let mark = if agree == total { "✅" } else { "❌" };
-        let _ = writeln!(table, "| {} | {method} | {mark} {agree}/{total} |", priority_of(method).label());
+        let _ = writeln!(
+            table,
+            "| {} | {method} | {mark} {agree}/{total} |",
+            priority_of(method).label()
+        );
     }
     table
 }
@@ -440,13 +472,21 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
             report.differences.len()
         );
         for difference in &report.differences {
-            let mut block = format!("**{}** `{}`\n```diff\n", difference.priority.label(), difference.id);
+            let mut block = format!(
+                "**{}** `{}`\n```diff\n",
+                difference.priority.label(),
+                difference.id
+            );
             for line in difference.diff.iter().take(COMMENT_LINES) {
                 block.push_str(line);
                 block.push('\n');
             }
             if difference.diff.len() > COMMENT_LINES {
-                let _ = writeln!(block, "… {} more lines", difference.diff.len() - COMMENT_LINES);
+                let _ = writeln!(
+                    block,
+                    "… {} more lines",
+                    difference.diff.len() - COMMENT_LINES
+                );
             }
             block.push_str("```\n");
             if body.len() + section.len() + block.len() > COMMENT_LIMIT {
@@ -485,8 +525,18 @@ pub(super) fn comment_on_pull_request(body_file: &Path) {
                 .filter(|branch| !branch.is_empty())
                 .or_else(|| std::env::var("GITHUB_REF_NAME").ok())?;
             gh(&[
-                "pr", "list", "--repo", &repository, "--head", &branch, "--state", "open",
-                "--json", "number", "--jq", ".[0].number",
+                "pr",
+                "list",
+                "--repo",
+                &repository,
+                "--head",
+                &branch,
+                "--state",
+                "open",
+                "--json",
+                "number",
+                "--jq",
+                ".[0].number",
             ])
         });
     let Some(pull_request) = pull_request else {
@@ -504,18 +554,34 @@ pub(super) fn comment_on_pull_request(body_file: &Path) {
     let body = format!("body=@{}", body_file.display());
     let outcome = match &existing {
         Some(id) => gh(&[
-            "api", "-X", "PATCH", &format!("repos/{repository}/issues/comments/{id}"), "-F", &body,
-            "--jq", ".html_url",
+            "api",
+            "-X",
+            "PATCH",
+            &format!("repos/{repository}/issues/comments/{id}"),
+            "-F",
+            &body,
+            "--jq",
+            ".html_url",
         ]),
         None => gh(&[
-            "api", "-X", "POST", &format!("repos/{repository}/issues/{pull_request}/comments"),
-            "-F", &body, "--jq", ".html_url",
+            "api",
+            "-X",
+            "POST",
+            &format!("repos/{repository}/issues/{pull_request}/comments"),
+            "-F",
+            &body,
+            "--jq",
+            ".html_url",
         ]),
     };
     match outcome {
         Some(url) => eprintln!(
             "{} the comment on #{pull_request}: {url}",
-            if existing.is_some() { "updated" } else { "added" }
+            if existing.is_some() {
+                "updated"
+            } else {
+                "added"
+            }
         ),
         None => eprintln!("commenting on #{pull_request} failed"),
     }
@@ -525,7 +591,11 @@ pub(super) fn comment_on_pull_request(body_file: &Path) {
 fn gh(arguments: &[&str]) -> Option<String> {
     let output = Command::new("gh").args(arguments).output().ok()?;
     if !output.status.success() {
-        eprintln!("gh {}: {}", arguments[0], String::from_utf8_lossy(&output.stderr).trim());
+        eprintln!(
+            "gh {}: {}",
+            arguments[0],
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -570,19 +640,32 @@ mod tests {
     fn a_question_jdtls_failed_on_is_not_compared() {
         let jdtls = recording(
             "jdtls",
-            vec![("one", "x", None), ("two", r#"{"failed":"NullPointerException"}"#, Some("NullPointerException"))],
+            vec![
+                ("one", "x", None),
+                (
+                    "two",
+                    r#"{"failed":"NullPointerException"}"#,
+                    Some("NullPointerException"),
+                ),
+            ],
         );
         let javak = recording("javak-lsp", vec![("one", "x", None), ("two", "y", None)]);
         let report = compare(&jdtls, &javak);
         assert_eq!((report.agreed(), report.total), (1, 1));
         assert!(report.differences.is_empty());
-        assert_eq!(report.jdtls_failed, [("two".to_owned(), "NullPointerException".to_owned())]);
+        assert_eq!(
+            report.jdtls_failed,
+            [("two".to_owned(), "NullPointerException".to_owned())]
+        );
     }
 
     #[test]
     fn a_question_javak_failed_on_differs() {
         let jdtls = recording("jdtls", vec![("one", "x", None)]);
-        let javak = recording("javak-lsp", vec![("one", r#"{"failed":"boom"}"#, Some("boom"))]);
+        let javak = recording(
+            "javak-lsp",
+            vec![("one", r#"{"failed":"boom"}"#, Some("boom"))],
+        );
         let report = compare(&jdtls, &javak);
         assert_eq!((report.agreed(), report.total), (0, 1));
     }
@@ -608,12 +691,18 @@ mod tests {
         let jdtls = recording("jdtls", vec![("r", r#"[{"range":1}]"#, None)]);
         let javak = recording("javak-lsp", vec![("r", r#"[{"range":2}]"#, None)]);
         let report = compare(&jdtls, &javak);
-        assert_eq!(report.differences[0].diff, [r#"- {"range":1}"#, r#"+ {"range":2}"#]);
+        assert_eq!(
+            report.differences[0].diff,
+            [r#"- {"range":1}"#, r#"+ {"range":2}"#]
+        );
     }
 
     #[test]
     fn an_answer_is_shown_a_line_to_an_element() {
-        assert_eq!(shown_lines(r#"[{"a":1},{"b":2}]"#, false), [r#"{"a":1}"#, r#"{"b":2}"#]);
+        assert_eq!(
+            shown_lines(r#"[{"a":1},{"b":2}]"#, false),
+            [r#"{"a":1}"#, r#"{"b":2}"#]
+        );
         assert_eq!(
             shown_lines(r#"{"items":[1],"up":[]}"#, false),
             ["items:", "  1", "up: []"]

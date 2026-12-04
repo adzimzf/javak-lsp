@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{launch, run_build_tool, BuildToolFailure, Resolved, ResolvedDependency};
+use super::{BuildToolFailure, Resolved, ResolvedDependency, launch, run_build_tool};
 
 /// Pinned so the output format below never shifts under us.
 pub(super) const DEPENDENCY_PLUGIN: &str = "org.apache.maven.plugins:maven-dependency-plugin:3.8.1";

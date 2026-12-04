@@ -7,7 +7,7 @@
 //! uses it ([`Kind::difference`]); diagnostics as a set, in any order; every
 //! other answer as it was sent.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::fixture::Fixture;
 use super::server::{OnError, Session};
@@ -246,7 +246,12 @@ impl Kind {
     /// `None` when `actual` answers what `expected` asks, otherwise how the
     /// two differ. A completion is compared as an editor uses it
     /// ([`super::completion`]); every other answer as it was sent.
-    pub(super) fn difference(self, expected: &str, actual: &str, fixture: &Fixture) -> Option<String> {
+    pub(super) fn difference(
+        self,
+        expected: &str,
+        actual: &str,
+        fixture: &Fixture,
+    ) -> Option<String> {
         self.difference_in(expected, actual, fixture, false)
     }
 
@@ -337,11 +342,7 @@ pub(super) enum Settles {
 /// convention of what it renames.
 fn new_name(old_name: &str) -> &'static str {
     let is_type_name = old_name.chars().next().is_some_and(char::is_uppercase);
-    if is_type_name {
-        "Renamed"
-    } else {
-        "renamed"
-    }
+    if is_type_name { "Renamed" } else { "renamed" }
 }
 
 /// `null`, `[]` and an empty completion list are what a server says while
@@ -412,9 +413,17 @@ mod tests {
             r#"[{"children":[{"detail":"","name":"b"}],"detail":"","name":"a"}]"#,
             r#"[{"children":[{"name":"b"}],"name":"a"}]"#,
         );
-        assert!(Kind::DocumentSymbol.difference(&format!("{jdtls}\n"), &format!("{javak}\n"), &fixture).is_none());
+        assert!(
+            Kind::DocumentSymbol
+                .difference(&format!("{jdtls}\n"), &format!("{javak}\n"), &fixture)
+                .is_none()
+        );
         let other = r#"[{"children":[{"detail":" : int","name":"b"}],"name":"a"}]"#;
-        assert!(Kind::DocumentSymbol.difference(&format!("{jdtls}\n"), &format!("{other}\n"), &fixture).is_some());
+        assert!(
+            Kind::DocumentSymbol
+                .difference(&format!("{jdtls}\n"), &format!("{other}\n"), &fixture)
+                .is_some()
+        );
     }
 
     #[test]

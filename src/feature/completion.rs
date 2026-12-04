@@ -13,13 +13,13 @@ mod templates;
 
 pub use shown::{ItemKind, Shown};
 
-use crate::language::Language;
-use crate::parser::{syntax, Position, Syn};
 use crate::feature::features;
 use crate::feature::semantic::{
-    type_of_node, is_identifier, is_type_declaration, members_of, package_of, path_to,
-    types_of, Bindings, FileView, Found, Snapshot, Type,
+    Bindings, FileView, Found, Snapshot, Type, is_identifier, is_type_declaration, members_of,
+    package_of, path_to, type_of_node, types_of,
 };
+use crate::language::Language;
+use crate::parser::{Position, Syn, syntax};
 
 /// The name the file is read with in place of what is being typed.
 const PROBE: &str = "javakProbe";
@@ -249,19 +249,32 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 order,
                 in_order: offer.in_order,
                 postfix: offer.postfix,
-                jdt: offer.relevance.map(|relevance| jdt_sort_value(relevance, shown_kind, offer.kind)),
+                jdt: offer
+                    .relevance
+                    .map(|relevance| jdt_sort_value(relevance, shown_kind, offer.kind)),
                 template: shown_kind == Some(ItemKind::Snippet),
             });
         }
     }
-    if !ranked.is_empty() && ranked.iter().all(|ranked| ranked.template || ranked.jdt.is_some()) {
+    if !ranked.is_empty()
+        && ranked
+            .iter()
+            .all(|ranked| ranked.template || ranked.jdt.is_some())
+    {
         return jdt_ordered(ranked, |ranked| {
-            (ranked.template, ranked.jdt, ranked.order, ranked.proposal, ranked.completion)
+            (
+                ranked.template,
+                ranked.jdt,
+                ranked.order,
+                ranked.proposal,
+                ranked.completion,
+            )
         });
     }
     // A postfix template goes after the receiver's members, which keep
     // jdtls's order.
-    let (mut postfix, mut ranked): (Vec<Ranked>, Vec<Ranked>) = ranked.into_iter().partition(|ranked| ranked.postfix);
+    let (mut postfix, mut ranked): (Vec<Ranked>, Vec<Ranked>) =
+        ranked.into_iter().partition(|ranked| ranked.postfix);
     let members = !ranked.is_empty() && ranked.iter().all(|ranked| ranked.member);
     if members {
         ranked.sort_by(|left, right| {
@@ -281,9 +294,14 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
             };
             // The constructors of types of one name, ranked alike, mix
             // by their labels, then their types.
-            let constructors = |ranked: &Ranked| ranked.proposal.shown.kind == Some(ItemKind::Constructor);
-            let offered = if constructors(left) && constructors(right) && left.proposal.name == right.proposal.name {
-                overload_order(left, right).then_with(|| left.proposal.shown.detail.cmp(&right.proposal.shown.detail))
+            let constructors =
+                |ranked: &Ranked| ranked.proposal.shown.kind == Some(ItemKind::Constructor);
+            let offered = if constructors(left)
+                && constructors(right)
+                && left.proposal.name == right.proposal.name
+            {
+                overload_order(left, right)
+                    .then_with(|| left.proposal.shown.detail.cmp(&right.proposal.shown.detail))
             } else {
                 left.order.cmp(&right.order).then(overloads)
             };
@@ -327,7 +345,9 @@ fn jdt_ordered<R>(
         .collect();
     // A template JDT ranks (a statement's, its key begun) goes among the
     // rest.
-    let (mut templates, mut rest): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| part.0 && part.1.is_none());
+    let (mut templates, mut rest): (Vec<_>, Vec<_>) = parts
+        .into_iter()
+        .partition(|part| part.0 && part.1.is_none());
     rest.sort_by(|left, right| {
         right
             .1
@@ -401,7 +421,9 @@ pub fn offers(
     at: Position,
     implied_package: Option<&str>,
 ) -> Vec<Offer> {
-    gather(snapshot, file, at, implied_package).map(|(_, offers)| offers).unwrap_or_default()
+    gather(snapshot, file, at, implied_package)
+        .map(|(_, offers)| offers)
+        .unwrap_or_default()
 }
 
 /// A Java file's completion items at `at`, as jdtls answers them: its
@@ -423,7 +445,9 @@ pub fn items(
         return (Vec::new(), false);
     };
     let (mut proposals, incomplete) = proposals(offers, &prefix);
-    let probe_file = world.file(&file.uri).expect("the probed file is in the world");
+    let probe_file = world
+        .file(&file.uri)
+        .expect("the probed file is in the world");
     let site = Site::at(file, at);
     for proposal in &mut proposals {
         describe(&world, probe_file, at, proposal, &site);
@@ -446,8 +470,11 @@ impl Site {
         let split = (at.column as usize).min(units.len());
         let after = String::from_utf16_lossy(&units[split..]);
         // `settings().n|(key)`: the call's parentheses are written already.
-        let rest_of_name = after.trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
-        Self { bare: starts_a_declaration(&after) || rest_of_name.starts_with('(') }
+        let rest_of_name = after
+            .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
+        Self {
+            bare: starts_a_declaration(&after) || rest_of_name.starts_with('('),
+        }
     }
 }
 
@@ -455,9 +482,14 @@ impl Site {
 /// with its type arguments and dimensions, then a name.
 pub(super) fn starts_a_declaration(text: &str) -> bool {
     let mut rest = text;
-    let name_length = |text: &str| text.find(|character: char| !(is_name_character(character) || character == '.')).unwrap_or(text.len());
+    let name_length = |text: &str| {
+        text.find(|character: char| !(is_name_character(character) || character == '.'))
+            .unwrap_or(text.len())
+    };
     let length = name_length(rest);
-    if length == 0 || !rest.starts_with(|character: char| character.is_alphabetic() || character == '_') {
+    if length == 0
+        || !rest.starts_with(|character: char| character.is_alphabetic() || character == '_')
+    {
         return false;
     }
     rest = &rest[length..];
@@ -503,7 +535,11 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
         // a place wants) stands over what the declaration says.
         let offered = std::mem::take(&mut proposal.shown);
         // A name written qualified needs no import.
-        let import = if offered.replaces.is_some() || offered.no_import { None } else { described.import.clone() };
+        let import = if offered.replaces.is_some() || offered.no_import {
+            None
+        } else {
+            described.import.clone()
+        };
         proposal.shown = Shown {
             label: offered.label.or(described.label),
             detail: offered.detail.or(described.detail),
@@ -572,7 +608,9 @@ fn in_declarations(offers: &mut [Offer], path: &[&Syn], at: Position, dotted: Op
     }
     let dotted_start = dotted.map(|dotted| Position {
         line: at.line,
-        column: at.column.saturating_sub(dotted.encode_utf16().count() as u32),
+        column: at
+            .column
+            .saturating_sub(dotted.encode_utf16().count() as u32),
     });
     for offer in offers {
         match offer.kind {
@@ -610,7 +648,10 @@ fn gather(
     if file.language == Language::Java
         && let Some(dotted) = module_import_written(&file.text, at)
     {
-        let start = Position { line: at.line, column: at.column - dotted.encode_utf16().count() as u32 };
+        let start = Position {
+            line: at.line,
+            column: at.column - dotted.encode_utf16().count() as u32,
+        };
         let offers = packages(snapshot, &dotted)
             .into_iter()
             .map(|offer| Offer {
@@ -634,16 +675,16 @@ fn gather(
     }
     let probed = probe(&file.text, at, &prefix);
     let tree = syntax(file.language).tree(&probed);
-    let world = snapshot.with_file(
-        FileView {
-            uri: file.uri.clone(),
-            language: file.language,
-            text: Arc::new(probed),
-            tree: Arc::new(tree),
-            library: file.library,
-        },
-    );
-    let probe_file = world.file(&file.uri).expect("the probed file is in the world");
+    let world = snapshot.with_file(FileView {
+        uri: file.uri.clone(),
+        language: file.language,
+        text: Arc::new(probed),
+        tree: Arc::new(tree),
+        library: file.library,
+    });
+    let probe_file = world
+        .file(&file.uri)
+        .expect("the probed file is in the world");
     let name = probe_node(&probe_file.tree)?;
     let path = path_to(&probe_file.tree, name.start);
     let dotted = dotted_prefix(&path, &prefix);
@@ -651,7 +692,11 @@ fn gather(
     // |org.sample;`), jdtls offers nothing.
     let before_a_name = || {
         let line = file.text.lines().nth(at.line as usize).unwrap_or_default();
-        prefix.is_empty() && line.chars().nth(at.column as usize).is_some_and(is_name_character)
+        prefix.is_empty()
+            && line
+                .chars()
+                .nth(at.column as usize)
+                .is_some_and(is_name_character)
     };
     if enclosing_kind(&path, "package_declaration").is_some() && before_a_name() {
         return None;
@@ -660,7 +705,9 @@ fn gather(
         let mut offers = packages(&world, dotted.as_deref().unwrap_or(&prefix));
         let implied = implied_package
             .filter(|implied| implied.starts_with(dotted.as_deref().unwrap_or(&prefix)));
-        if let Some(implied) = implied.filter(|implied| !offers.iter().any(|offer| offer.name == *implied)) {
+        if let Some(implied) =
+            implied.filter(|implied| !offers.iter().any(|offer| offer.name == *implied))
+        {
             offers.insert(
                 0,
                 Offer {
@@ -706,9 +753,12 @@ fn gather(
             let same = |known: &&mut Offer| {
                 known.name == offer.name
                     && known.constructs == offer.constructs
-                    && (known.shown.kind == Some(ItemKind::Snippet)) == (offer.shown.kind == Some(ItemKind::Snippet))
+                    && (known.shown.kind == Some(ItemKind::Snippet))
+                        == (offer.shown.kind == Some(ItemKind::Snippet))
                     && (known.kind == OfferKind::Package) == (offer.kind == OfferKind::Package)
-                    && (known.qualified.is_none() || offer.qualified.is_none() || known.qualified == offer.qualified)
+                    && (known.qualified.is_none()
+                        || offer.qualified.is_none()
+                        || known.qualified == offer.qualified)
             };
             match kept.iter_mut().find(same) {
                 Some(known) if offer.rank < known.rank => known.rank = offer.rank,
@@ -722,7 +772,9 @@ fn gather(
     offers.retain(|offer| {
         prefix.is_empty()
             || offer.name.starts_with(&prefix)
-            || dotted.as_deref().is_some_and(|dotted| offer.name.starts_with(dotted))
+            || dotted
+                .as_deref()
+                .is_some_and(|dotted| offer.name.starts_with(dotted))
     });
     offers.dedup_by(|left, right| left.name == right.name);
     drop(path);
@@ -787,7 +839,10 @@ fn contextual(
 /// the cursor: `com.dem` of `import com.dem|`.
 fn dotted_prefix(path: &[&Syn], prefix: &str) -> Option<String> {
     let declaration = path.iter().position(|node| {
-        matches!(node.kind.as_str(), "package_declaration" | "import_declaration")
+        matches!(
+            node.kind.as_str(),
+            "package_declaration" | "import_declaration"
+        )
     })?;
     let dotted = path[declaration + 1..]
         .iter()
@@ -823,9 +878,12 @@ fn starts_a_member(path: &[&Syn], name: &Syn) -> bool {
 /// `package` and the rest, where a declaration or a member can start.
 fn keywords(file: &FileView, path: &[&Syn]) -> Vec<Offer> {
     let language = features(file.language);
-    let in_a_body = path
-        .iter()
-        .any(|node| matches!(node.kind.as_str(), "class_body" | "interface_body" | "enum_body"));
+    let in_a_body = path.iter().any(|node| {
+        matches!(
+            node.kind.as_str(),
+            "class_body" | "interface_body" | "enum_body"
+        )
+    });
     let in_a_block = path.iter().any(|node| node.kind == "block");
     let words = if in_a_block {
         &[][..]
@@ -887,7 +945,10 @@ fn type_of_receiver(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> Opt
 
 /// `a.b.c` the parser read as a name rather than as an expression.
 fn is_dotted_name(node: &Syn) -> bool {
-    matches!(node.kind.as_str(), "scoped_type_identifier" | "scoped_identifier")
+    matches!(
+        node.kind.as_str(),
+        "scoped_type_identifier" | "scoped_identifier"
+    )
 }
 
 /// The members of a receiver's type that are visible here.
@@ -905,7 +966,10 @@ fn members(
             let array = shown::jdt_type(snapshot, file, &written);
             // jdtls documents it with what the element type says of a member
             // `length` (`String.length()` for a `String[]`).
-            let element = crate::feature::semantic::Type { dimensions: 0, ..written.clone() };
+            let element = crate::feature::semantic::Type {
+                dimensions: 0,
+                ..written.clone()
+            };
             let documentation = snapshot
                 .of_type(&element, file)
                 .and_then(|declaration| snapshot.member(&declaration, "length", None))
@@ -932,15 +996,31 @@ fn members(
         .type_named(receiver.text.trim(), file)
         .filter(|_| !is_value);
     if let Some(declaration) = as_a_type {
-        let mut offers = visible(snapshot, file, &declaration, Wanted::Static, None, calling, expected);
+        let mut offers = visible(
+            snapshot,
+            file,
+            &declaration,
+            Wanted::Static,
+            None,
+            calling,
+            expected,
+        );
         // Its member types (`Order.OrderBuilder`), after its members.
         if file.language == Language::Java && !calling {
             let body = declaration.node.children.iter().find(|child| {
-                matches!(child.kind.as_str(), "class_body" | "interface_body" | "enum_body" | "annotation_type_body")
+                matches!(
+                    child.kind.as_str(),
+                    "class_body" | "interface_body" | "enum_body" | "annotation_type_body"
+                )
             });
-            let nested = body.into_iter().flat_map(|body| body.children.iter()).filter(|member| is_type_declaration(member));
+            let nested = body
+                .into_iter()
+                .flat_map(|body| body.children.iter())
+                .filter(|member| is_type_declaration(member));
             for member in nested {
-                let Some(named) = member.child("name") else { continue };
+                let Some(named) = member.child("name") else {
+                    continue;
+                };
                 if !reachable(snapshot, file, &declaration, member) {
                     continue;
                 }
@@ -967,7 +1047,10 @@ fn members(
                 member: true,
                 // The type's own, as JDT ranks it: beside what the type
                 // declares, before what it inherits.
-                declarations: vec![Proposed { relevance: relevance::NON_INHERITED, ..Proposed::default() }],
+                declarations: vec![Proposed {
+                    relevance: relevance::NON_INHERITED,
+                    ..Proposed::default()
+                }],
                 shown: Shown {
                     kind: Some(ItemKind::Field),
                     detail: Some(format!("class : {literal}")),
@@ -990,10 +1073,19 @@ fn members(
             let dotted = format!("{package}.{prefix}");
             offers.extend(packages(snapshot, &dotted).into_iter().map(|mut offer| {
                 offer.relevance = Some(
-                    relevance::BASE + relevance::CASE + relevance::NON_INHERITED
-                        + if offer.name == dotted { relevance::EXACT_NAME } else { 0 },
+                    relevance::BASE
+                        + relevance::CASE
+                        + relevance::NON_INHERITED
+                        + if offer.name == dotted {
+                            relevance::EXACT_NAME
+                        } else {
+                            0
+                        },
                 );
-                offer.shown = Shown { replaces: Some(receiver.start), ..shown::package(&offer.name) };
+                offer.shown = Shown {
+                    replaces: Some(receiver.start),
+                    ..shown::package(&offer.name)
+                };
                 offer
             }));
         }
@@ -1006,7 +1098,17 @@ fn members(
         .of_type(&written, file)
         .or_else(|| bound_of(snapshot, file, receiver, &written));
     let mut offers = declaration
-        .map(|declaration| visible(snapshot, file, &declaration, Wanted::Instance, Some(receiver.start), calling, expected))
+        .map(|declaration| {
+            visible(
+                snapshot,
+                file,
+                &declaration,
+                Wanted::Instance,
+                Some(receiver.start),
+                calling,
+                expected,
+            )
+        })
         .unwrap_or_default();
     let depth = offers.len();
     for (index, name) in snapshot
@@ -1015,8 +1117,13 @@ fn members(
         .enumerate()
     {
         if !offers.iter().any(|offer| offer.name == name) {
-            let rank = features(file.language).member_rank(depth + 1, index, &name, "method_declaration");
-            offers.push(Offer { name, rank, ..Offer::default() });
+            let rank =
+                features(file.language).member_rank(depth + 1, index, &name, "method_declaration");
+            offers.push(Offer {
+                name,
+                rank,
+                ..Offer::default()
+            });
         }
     }
     offers
@@ -1122,7 +1229,9 @@ fn visible(
     let java = from.language == Language::Java && at.is_some();
     let inside = |declaration: &Found<'_>| {
         at.is_some_and(|at| {
-            declaration.file.uri == from.uri && declaration.node.start <= at && at <= declaration.node.end
+            declaration.file.uri == from.uri
+                && declaration.node.start <= at
+                && at <= declaration.node.end
         })
     };
     let mut owners = snapshot.with_supertypes(of);
@@ -1147,13 +1256,19 @@ fn visible(
         for (index, (member, named)) in members.iter().enumerate() {
             let is_static = member.text.contains("static") || member.kind == "enum_constant";
             // A constructor is named as its type is, not as a member.
-            if matches!(member.kind.as_str(), "constructor_declaration" | "compact_constructor_declaration") {
+            if matches!(
+                member.kind.as_str(),
+                "constructor_declaration" | "compact_constructor_declaration"
+            ) {
                 continue;
             }
             let says = |word: &str| {
-                member
-                    .first("modifiers")
-                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == word))
+                member.first("modifiers").is_some_and(|modifiers| {
+                    modifiers
+                        .text
+                        .split_whitespace()
+                        .any(|written| written == word)
+                })
             };
             // `Object`'s protected methods (`clone`, `finalize`) are a
             // value's only inside its own type.
@@ -1179,7 +1294,11 @@ fn visible(
                 name: named,
                 bindings: type_of.bindings.clone(),
             };
-            let signature = if is_method { snapshot.erased_parameter_types(&found) } else { Vec::new() };
+            let signature = if is_method {
+                snapshot.erased_parameter_types(&found)
+            } else {
+                Vec::new()
+            };
             let parameters: Option<Vec<String>> = is_method.then(|| {
                 crate::feature::semantic::parameters(member, &type_of.bindings)
                     .iter()
@@ -1187,8 +1306,14 @@ fn visible(
                     .collect()
             });
             // A record's component is offered as its accessor, `x()`.
-            let accessor = java && member.kind == "formal_parameter" && type_of.node.kind == "record_declaration";
-            let parameters = if accessor { Some(Vec::new()) } else { parameters };
+            let accessor = java
+                && member.kind == "formal_parameter"
+                && type_of.node.kind == "record_declaration";
+            let parameters = if accessor {
+                Some(Vec::new())
+            } else {
+                parameters
+            };
             let (shown, names) = match &parameters {
                 Some(_) if accessor => (shown::accessor(snapshot, &type_of, &found), Vec::new()),
                 Some(written) => shown::method(snapshot, &type_of, &found, written),
@@ -1199,16 +1324,28 @@ fn visible(
                 shown,
                 parameters,
                 returns: snapshot.return_written(&found).or_else(|| {
-                    (!is_method).then(|| snapshot.type_of_declaration(&found).map(|written| written.written())).flatten()
+                    (!is_method)
+                        .then(|| {
+                            snapshot
+                                .type_of_declaration(&found)
+                                .map(|written| written.written())
+                        })
+                        .flatten()
                 }),
                 own: depth == 0,
                 is_static: says("static")
-                    || matches!(member.kind.as_str(), "enum_constant" | "constant_declaration"),
+                    || matches!(
+                        member.kind.as_str(),
+                        "enum_constant" | "constant_declaration"
+                    ),
                 deprecated: member
                     .first("modifiers")
                     .is_some_and(|modifiers| modifiers.text.contains("@Deprecated")),
                 index,
-                relevance: if wanted == Wanted::Instance && !says("static") && member.kind != "constant_declaration" {
+                relevance: if wanted == Wanted::Instance
+                    && !says("static")
+                    && member.kind != "constant_declaration"
+                {
                     relevance::NON_STATIC
                 } else {
                     0
@@ -1220,7 +1357,11 @@ fn visible(
             }
             // Where a value is wanted, JDT ranks a method returning none
             // lower.
-            if java && expected.is_some() && is_method && proposed.returns.as_deref() == Some("void") {
+            if java
+                && expected.is_some()
+                && is_method
+                && proposed.returns.as_deref() == Some("void")
+            {
                 proposed.relevance += relevance::VOID;
             }
             if let Some(at) = seen.iter().position(|known| *known == named.text) {
@@ -1229,7 +1370,10 @@ fn visible(
                 // `setValue(V)`) is the same one.
                 let same = |known: &Vec<String>| {
                     known.len() == signature.len()
-                        && known.iter().zip(&signature).all(|(left, right)| left == right || left == "?" || right == "?")
+                        && known
+                            .iter()
+                            .zip(&signature)
+                            .all(|(left, right)| left == right || left == "?" || right == "?")
                 };
                 let overloaded = is_method
                     && offer.kind == OfferKind::Method
@@ -1246,7 +1390,11 @@ fn visible(
             offers.push(Offer {
                 name: named.text.clone(),
                 rank,
-                kind: if is_method || accessor { OfferKind::Method } else { OfferKind::Field },
+                kind: if is_method || accessor {
+                    OfferKind::Method
+                } else {
+                    OfferKind::Field
+                },
                 declarations: vec![proposed],
                 member: wanted != Wanted::Everything,
                 ..Offer::default()
@@ -1261,19 +1409,35 @@ fn visible(
 
 /// The static methods every enum has without declaring them, as JDT reads
 /// them from the class file: `values()` and `valueOf(String arg0)`.
-fn implicit_enum_methods(snapshot: &Snapshot, of: &Found<'_>, expected: Option<&str>, offers: &mut Vec<Offer>) {
+fn implicit_enum_methods(
+    snapshot: &Snapshot,
+    of: &Found<'_>,
+    expected: Option<&str>,
+    offers: &mut Vec<Offer>,
+) {
     let name = of.name.text.as_str();
     let methods = [
-        ("valueOf", vec!["String arg0".to_owned()], vec!["arg0".to_owned()], name.to_owned()),
+        (
+            "valueOf",
+            vec!["String arg0".to_owned()],
+            vec!["arg0".to_owned()],
+            name.to_owned(),
+        ),
         ("values", Vec::new(), Vec::new(), format!("{name}[]")),
     ];
-    let declared = members_of(of.node).into_iter().map(|(_, named)| named.text.clone()).collect::<Vec<_>>();
+    let declared = members_of(of.node)
+        .into_iter()
+        .map(|(_, named)| named.text.clone())
+        .collect::<Vec<_>>();
     for (method, written, names, returns) in methods {
         let proposed = Proposed {
             shown: Shown {
                 kind: Some(ItemKind::Method),
                 description: Some(returns.clone()),
-                detail: Some(format!("{name}.{method}({}) : {returns}", written.join(", "))),
+                detail: Some(format!(
+                    "{name}.{method}({}) : {returns}",
+                    written.join(", ")
+                )),
                 ..Shown::default()
             },
             parameters: Some(written),
@@ -1296,7 +1460,10 @@ fn implicit_enum_methods(snapshot: &Snapshot, of: &Found<'_>, expected: Option<&
             continue;
         }
         // Beside `Enum`'s `valueOf(Class, String)`, an overload of it.
-        match offers.iter_mut().find(|offer| offer.name == method && offer.kind == OfferKind::Method) {
+        match offers
+            .iter_mut()
+            .find(|offer| offer.name == method && offer.kind == OfferKind::Method)
+        {
             Some(offer) => offer.declarations.insert(0, proposed),
             None => offers.push(Offer {
                 name: method.to_owned(),
@@ -1313,12 +1480,7 @@ fn implicit_enum_methods(snapshot: &Snapshot, of: &Found<'_>, expected: Option<&
 /// Whether `from` may name a member: a private one only inside the file
 /// that declares it, a package-private one only in its package, a
 /// protected one there or below it.
-fn reachable(
-    snapshot: &Snapshot,
-    from: &FileView,
-    owner: &Found<'_>,
-    member: &Syn,
-) -> bool {
+fn reachable(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &Syn) -> bool {
     let modifiers: Vec<&str> = member
         .children
         .iter()
@@ -1353,7 +1515,9 @@ fn inherits_from(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>) -> boo
                 .with_supertypes(&declared)
                 .iter()
                 .skip(1)
-                .any(|above| above.file.uri == owner.file.uri && above.name.start == owner.name.start)
+                .any(|above| {
+                    above.file.uri == owner.file.uri && above.name.start == owner.name.start
+                })
         })
     })
 }
@@ -1368,7 +1532,12 @@ fn switch_constants(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<O
         .enumerate()
         .filter(|(_, (member, _))| member.kind == "enum_constant")
         .map(|(index, (member, named))| {
-            let constant = Found { file: declaration.file, node: member, name: named, bindings: Bindings::new() };
+            let constant = Found {
+                file: declaration.file,
+                node: member,
+                name: named,
+                bindings: Bindings::new(),
+            };
             Offer {
                 name: named.text.clone(),
                 rank: format!("0{index:04}"),
@@ -1400,15 +1569,24 @@ fn annotation_elements(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> V
         .iter()
         .enumerate()
         .map(|(index, (member, named))| {
-            let element = Found { file: declaration.file, node: member, name: named, bindings: Bindings::new() };
-            let written = snapshot.return_written(&element).or_else(|| member.child("type").map(|written| written.text.clone()));
+            let element = Found {
+                file: declaration.file,
+                node: member,
+                name: named,
+                bindings: Bindings::new(),
+            };
+            let written = snapshot
+                .return_written(&element)
+                .or_else(|| member.child("type").map(|written| written.text.clone()));
             Offer {
                 name: named.text.clone(),
                 rank: format!("0{index:04}"),
                 kind: OfferKind::Field,
                 shown: Shown {
                     kind: Some(ItemKind::Field),
-                    detail: written.as_ref().map(|written| format!("{}.{} : {written}", declaration.name.text, named.text)),
+                    detail: written.as_ref().map(|written| {
+                        format!("{}.{} : {written}", declaration.name.text, named.text)
+                    }),
                     description: written,
                     insert: Some(format!("{} = ", named.text)),
                     ..Shown::default()
@@ -1459,7 +1637,10 @@ fn types_matching_prefix(snapshot: &Snapshot, prefix: &str) -> Vec<Offer> {
     for file in &snapshot.files {
         for (name, declaration) in types_of(file) {
             if name.starts_with(prefix) && !names.iter().any(|(known, _)| known == name) {
-                names.push((name.to_owned(), snapshot.qualified_type_name(file, declaration)));
+                names.push((
+                    name.to_owned(),
+                    snapshot.qualified_type_name(file, declaration),
+                ));
             }
         }
     }
@@ -1488,7 +1669,15 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
         });
     }
     if let Some(enclosing) = snapshot.enclosing(file, at) {
-        offers.extend(visible(snapshot, file, &enclosing, Wanted::Everything, None, false, None));
+        offers.extend(visible(
+            snapshot,
+            file,
+            &enclosing,
+            Wanted::Everything,
+            None,
+            false,
+            None,
+        ));
     }
     // An inner class reads the members of the classes around it too.
     let outer = path_to(&file.tree, at)
@@ -1499,7 +1688,15 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
         .filter_map(|node| snapshot.type_named(&node.child("name")?.text, file))
         .collect::<Vec<_>>();
     for enclosing in outer {
-        offers.extend(visible(snapshot, file, &enclosing, Wanted::Everything, None, false, None));
+        offers.extend(visible(
+            snapshot,
+            file,
+            &enclosing,
+            Wanted::Everything,
+            None,
+            false,
+            None,
+        ));
     }
     offers
 }
@@ -1560,15 +1757,81 @@ fn probe(text: &str, at: Position, prefix: &str) -> String {
 /// The words a name cannot be, so a cursor right before one is not in a
 /// name.
 const JAVA_KEYWORDS: &[&str] = &[
-    "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class",
-    "const", "continue", "default", "do", "double", "else", "enum", "extends", "final",
-    "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int",
-    "interface", "long", "native", "new", "package", "private", "protected", "public",
-    "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
-    "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false",
-    "null", "var", "record", "sealed", "non", "permits", "yield", "fun", "val", "object",
-    "companion", "data", "when", "is", "in", "as", "typealias", "override", "open",
-    "internal", "lateinit", "suspend", "inline",
+    "abstract",
+    "assert",
+    "boolean",
+    "break",
+    "byte",
+    "case",
+    "catch",
+    "char",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extends",
+    "final",
+    "finally",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "instanceof",
+    "int",
+    "interface",
+    "long",
+    "native",
+    "new",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "short",
+    "static",
+    "strictfp",
+    "super",
+    "switch",
+    "synchronized",
+    "this",
+    "throw",
+    "throws",
+    "transient",
+    "try",
+    "void",
+    "volatile",
+    "while",
+    "true",
+    "false",
+    "null",
+    "var",
+    "record",
+    "sealed",
+    "non",
+    "permits",
+    "yield",
+    "fun",
+    "val",
+    "object",
+    "companion",
+    "data",
+    "when",
+    "is",
+    "in",
+    "as",
+    "typealias",
+    "override",
+    "open",
+    "internal",
+    "lateinit",
+    "suspend",
+    "inline",
 ];
 
 /// Where the placeholder ended up.
@@ -1577,7 +1840,6 @@ fn probe_node(tree: &Syn) -> Option<&Syn> {
         .into_iter()
         .find(|node| is_identifier(node) && node.text == PROBE)
 }
-
 
 /// Whether the cursor is in a comment or in a string: nothing is offered
 /// in text.
@@ -1600,7 +1862,10 @@ fn module_import_written(text: &str, at: Position) -> Option<String> {
     let line = text.lines().nth(at.line as usize)?;
     let before: String = line.chars().take(at.column as usize).collect();
     let rest = before.trim_start().strip_prefix("import")?;
-    let rest = rest.strip_prefix(char::is_whitespace)?.trim_start().strip_prefix("module")?;
+    let rest = rest
+        .strip_prefix(char::is_whitespace)?
+        .trim_start()
+        .strip_prefix("module")?;
     let dotted = rest.strip_prefix(char::is_whitespace)?.trim_start();
     dotted
         .chars()
@@ -1624,8 +1889,14 @@ fn javadoc_stub(file: &FileView, at: Position) -> Option<Proposal> {
         .walk()
         .into_iter()
         .find(|node| node.kind == "block_comment" && node.start < at && at <= node.end)?;
-    let inside = comment.text.trim_start_matches("/**").trim_end_matches("*/");
-    if !inside.chars().all(|character| character.is_whitespace() || character == '*') {
+    let inside = comment
+        .text
+        .trim_start_matches("/**")
+        .trim_end_matches("*/");
+    if !inside
+        .chars()
+        .all(|character| character.is_whitespace() || character == '*')
+    {
         return None;
     }
     let declaration = file
@@ -1635,26 +1906,43 @@ fn javadoc_stub(file: &FileView, at: Position) -> Option<Proposal> {
         .filter(|node| node.start > at)
         .filter(|node| {
             is_type_declaration(node)
-                || matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "field_declaration")
+                || matches!(
+                    node.kind.as_str(),
+                    "method_declaration" | "constructor_declaration" | "field_declaration"
+                )
         })
         .min_by_key(|node| node.start)?;
     let mut tags = Vec::new();
     if let Some(parameters) = declaration.child("type_parameters") {
         for parameter in parameters.all("type_parameter") {
-            if let Some(name) = parameter.children.iter().find(|child| child.kind == "type_identifier" || child.kind == "identifier") {
+            if let Some(name) = parameter
+                .children
+                .iter()
+                .find(|child| child.kind == "type_identifier" || child.kind == "identifier")
+            {
                 tags.push(format!("@param <{}>", name.text));
             }
         }
     }
-    if matches!(declaration.kind.as_str(), "method_declaration" | "constructor_declaration") {
+    if matches!(
+        declaration.kind.as_str(),
+        "method_declaration" | "constructor_declaration"
+    ) {
         for parameter in crate::feature::semantic::parameters(declaration, &Bindings::new()) {
             tags.push(format!("@param {}", parameter.name));
         }
-        if declaration.child("type").is_some_and(|returns| returns.kind != "void_type") {
+        if declaration
+            .child("type")
+            .is_some_and(|returns| returns.kind != "void_type")
+        {
             tags.push("@return".to_owned());
         }
         if let Some(throws) = declaration.first("throws") {
-            for thrown in throws.children.iter().filter(|child| child.kind != "throws" && child.kind != ",") {
+            for thrown in throws
+                .children
+                .iter()
+                .filter(|child| child.kind != "throws" && child.kind != ",")
+            {
                 tags.push(format!("@throws {}", thrown.text));
             }
         }

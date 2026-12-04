@@ -2295,6 +2295,11 @@ fn bound(declaration: &Syn, arguments: &[Type]) -> Bindings {
 pub fn substituted(written: Type, bindings: &Bindings) -> Type {
     if let Some(bound) = bindings.get(&written.name) {
         let mut bound = bound.clone();
+        // What a bare `?` stands for is an `Object`, as far as anything
+        // asked of it goes.
+        if bound.name == "?" && bound.wildcard.is_none() {
+            bound = Type::named("Object");
+        }
         bound.dimensions += written.dimensions;
         bound.wildcard = bound.wildcard.or(written.wildcard);
         return bound;
@@ -3292,24 +3297,65 @@ impl Snapshot {
     /// A method with none of its own (or only a `///` comment, which jdtls
     /// does not read) shows what the method it overrides says.
     pub fn javadoc_of(&self, found: &Found<'_>) -> Option<String> {
+        let is_method =
+            found.file.language == Language::Java && found.node.kind == "method_declaration";
+        // What the method overrides: jdtls says so under the description.
+        let nearest = is_method.then(|| self.overridden_nearest(found)).flatten();
+        let relation = nearest.as_ref().map(overriding_line);
         // What Lombok documents a member with, jdtls's hover does not
         // show: it reads the source, where the member is not.
-        if let Some(comment) = self.javadoc_comment(found).filter(|_| !found.node.is_generated()) {
-            let markdown = crate::feature::javadoc::javadoc_markdown(comment, &Linker { snapshot: self, from: found });
+        if let Some(comment) = self
+            .javadoc_comment(found)
+            .filter(|_| !found.node.is_generated())
+        {
+            let markdown = crate::feature::javadoc::javadoc_markdown(
+                comment,
+                &Linker {
+                    snapshot: self,
+                    from: found,
+                },
+                relation.as_deref(),
+            );
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
-        if found.file.language != Language::Java || found.node.kind != "method_declaration" {
+        if !is_method {
             return None;
         }
+        // A method with no Javadoc of its own (or only a `///` comment,
+        // which jdtls does not read) shows what the method it overrides
+        // says: its description and what it says of the parameters.
         let overridden = self.documenting_overridden(found)?;
         let comment = self.javadoc_comment(&overridden)?;
-        let linker = Linker { snapshot: self, from: &overridden };
-        let markdown = if markdown_commented(found) {
-            crate::feature::javadoc::javadoc_inherited(comment, &linker)
-        } else {
-            crate::feature::javadoc::javadoc_markdown(comment, &linker)
+        let linker = Linker {
+            snapshot: self,
+            from: &overridden,
         };
+        let names: Vec<String> = parameters(overridden.node, &Bindings::new())
+            .into_iter()
+            .map(|parameter| parameter.name)
+            .collect();
+        let returns = overridden
+            .node
+            .child("type")
+            .is_some_and(|written| written.text != "void");
+        let markdown = crate::feature::javadoc::javadoc_inherited(
+            comment,
+            &linker,
+            relation.as_deref(),
+            &names,
+            returns,
+        );
         Some(markdown).filter(|markdown| !markdown.is_empty())
+    }
+
+    /// The method `method` overrides or implements, the nearest, the
+    /// superclass's side first, `Object`'s among them.
+    fn overridden_nearest<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        if method.node.kind != "method_declaration" {
+            return None;
+        }
+        self.overridden_once(method)
+            .or_else(|| self.object_method_overridden(method))
     }
 
     /// A Java declaration's Javadoc as a completion item shows it.
@@ -3388,16 +3434,29 @@ impl Snapshot {
     }
 }
 
-/// Whether the line above a declaration is a Markdown comment (`///`).
-fn markdown_commented(found: &Found<'_>) -> bool {
-    let line = found.node.start.line as usize;
-    line > 0
-        && found
-            .file
-            .text
-            .lines()
-            .nth(line - 1)
-            .is_some_and(|above| above.trim_start().starts_with("///"))
+/// How jdtls says a method overrides another under its description:
+/// `**Overrides:** toString() in Object`, or `**Specified by:**` where the
+/// other is an interface's. The parameters are `...`.
+fn overriding_line(overridden: &Found<'_>) -> String {
+    let path = path_to(&overridden.file.tree, overridden.name.start);
+    let owner = path.iter().rev().find(|node| is_type_declaration(node));
+    let owner_name = owner
+        .and_then(|owner| owner.child("name"))
+        .map(|name| name.text.as_str())
+        .unwrap_or_default();
+    let label = match owner.map(|owner| owner.kind.as_str()) {
+        Some("interface_declaration" | "annotation_type_declaration") => "Specified by",
+        _ => "Overrides",
+    };
+    let takes = if parameters_of(overridden.node).is_empty() {
+        ""
+    } else {
+        "..."
+    };
+    format!(
+        "**{label}:** {}({takes}) in {owner_name}",
+        overridden.name.text
+    )
 }
 
 /// What a declaration's Javadoc names, looked up from the declaration.
@@ -3423,7 +3482,43 @@ impl Linker<'_, '_> {
             return Some(owner);
         }
         let name = member.split('(').next().unwrap_or(member).trim();
-        self.snapshot.member(&owner, name, None)
+        let Some((_, written)) = member.split_once('(') else {
+            return self.snapshot.member(&owner, name, None);
+        };
+        // `padding(int, int)` is a method, the one taking these types.
+        let arguments: Vec<String> = written
+            .trim_end_matches(')')
+            .split(',')
+            .map(|argument| {
+                let argument = argument.split('<').next().unwrap_or_default().trim();
+                let dimensions = argument.matches("[]").count();
+                let raw = argument
+                    .trim_end_matches("[]")
+                    .trim_end_matches("...")
+                    .trim();
+                let spread = if argument.ends_with("...") { "..." } else { "" };
+                format!(
+                    "{}{}{spread}",
+                    raw.rsplit('.').next().unwrap_or(raw),
+                    "[]".repeat(dimensions)
+                )
+            })
+            .filter(|argument| !argument.is_empty())
+            .collect();
+        let mut candidates = Vec::new();
+        self.snapshot
+            .members_named(&owner, name, &mut candidates, &mut 0);
+        candidates.retain(|candidate| is_callable(candidate.node));
+        let by_types = candidates
+            .iter()
+            .position(|candidate| self.snapshot.erased_parameter_types(candidate) == arguments);
+        let by_count = || {
+            candidates
+                .iter()
+                .position(|candidate| parameters_of(candidate.node).len() == arguments.len())
+        };
+        let chosen = by_types.or_else(by_count).unwrap_or(0);
+        (!candidates.is_empty()).then(|| candidates.swap_remove(chosen))
     }
 }
 
@@ -3432,14 +3527,29 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
         let Some(found) = self.named(target) else {
             // The JDK's javadoc names only what the JDK has, all of which a
             // full JDK holds even where these sources leave it out.
-            let in_the_jdk = self.from.file.library
-                && crate::feature::inlay::jdk_module(&self.from.file.uri).is_some()
-                && !target.trim_start_matches('#').is_empty()
-                && !target.starts_with('<')
-                && !target.starts_with('"');
-            return in_the_jdk.then(|| self.from.file.uri.to_string());
+            return self.in_the_jdk(target);
         };
-        Some(format!("{}#{}", found.file.uri, found.name.start.line + 1))
+        // A declaration of a library has no line to go to: jdtls names the
+        // file.
+        Some(if found.file.library {
+            found.file.uri.to_string()
+        } else {
+            format!("{}#{}", found.file.uri, found.name.start.line + 1)
+        })
+    }
+
+    fn doc_root(&self) -> Option<String> {
+        crate::feature::inlay::jdk_module(&self.from.file.uri)?;
+        let version = self.snapshot.libraries()?.jdk_version()?;
+        let mut parts = version.split('.');
+        let major = match parts.next()? {
+            // Java 8 and before are 1.8.
+            "1" => parts.next()?,
+            major => major,
+        };
+        Some(format!(
+            "https://docs.oracle.com/en/java/javase/{major}/docs/api"
+        ))
     }
 
     fn value(&self, target: &str) -> Option<(String, String)> {
@@ -3449,7 +3559,78 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
             .all("variable_declarator")
             .find(|declarator| declarator.child("name").is_some_and(|named| named.text == found.name.text))?;
         let value = declarator.child("value")?;
-        Some((value.text.clone(), format!("{}#{}", found.file.uri, found.name.start.line + 1)))
+        let at = if found.file.library {
+            found.file.uri.to_string()
+        } else {
+            format!("{}#{}", found.file.uri, found.name.start.line + 1)
+        };
+        Some((value.text.clone(), at))
+    }
+}
+
+impl Linker<'_, '_> {
+    /// Where the JDK type `target` names is, for a comment of the JDK: in
+    /// the package it is written with (`java.net.URL`), imported from, or
+    /// else the comment's own, in the module of the comment's file.
+    fn in_the_jdk(&self, target: &str) -> Option<String> {
+        let file = self.from.file;
+        if !file.library
+            || target.trim_start_matches('#').is_empty()
+            || target.starts_with('<')
+            || target.starts_with('"')
+        {
+            return None;
+        }
+        crate::feature::inlay::jdk_module(&file.uri)?;
+        let named = target.split('#').next().unwrap_or_default();
+        let named = named
+            .split(['(', '<', '['])
+            .next()
+            .unwrap_or_default()
+            .trim();
+        // The same file: `#area()`.
+        if named.is_empty() {
+            return Some(file.uri.to_string());
+        }
+        let mut parts = named.split('.');
+        let mut package: Vec<&str> = Vec::new();
+        let mut type_name = None;
+        for part in parts.by_ref() {
+            if part.starts_with(|character: char| character.is_ascii_uppercase()) {
+                type_name = Some(part);
+                break;
+            }
+            package.push(part);
+        }
+        let type_name = type_name?;
+        let package = if package.is_empty() {
+            let imported = file.text.lines().find_map(|line| {
+                let name = line
+                    .trim()
+                    .strip_prefix("import ")?
+                    .strip_suffix(';')?
+                    .trim();
+                name.strip_suffix(&format!(".{type_name}"))
+                    .map(str::to_owned)
+            });
+            imported
+                .or_else(|| self.snapshot.package(file))
+                .or_else(|| Some("java.lang".to_owned()))?
+        } else {
+            package.join(".")
+        };
+        let mut uri = file.uri.clone();
+        let mut path: Vec<String> = Vec::new();
+        for segment in file.uri.path_segments()? {
+            path.push(segment.to_owned());
+            if crate::feature::inlay::jdk_module(&file.uri).as_deref() == Some(segment) {
+                break;
+            }
+        }
+        path.extend(package.split('.').map(str::to_owned));
+        path.push(format!("{type_name}.java"));
+        uri.set_path(&path.join("/"));
+        Some(uri.to_string())
     }
 }
 
@@ -3617,11 +3798,30 @@ impl Snapshot {
             Some(owner) => format!("{owner}.{}", found.name.text),
             None => found.name.text.clone(),
         };
+        // Called on a `Map<String, String>`, a method is shown with `String`
+        // for `K`: and with `Object` for what a `?` stands for.
+        let bindings: Bindings = found
+            .bindings
+            .iter()
+            .map(|(name, bound)| {
+                let any = bound.name == "?" && bound.wildcard.is_none();
+                (
+                    name.clone(),
+                    if any {
+                        Type::named("Object")
+                    } else {
+                        bound.clone()
+                    },
+                )
+            })
+            .collect();
         let shape = MethodShape {
             name,
             type_parameters: type_parameters_of(node),
-            returns: node.child("type").map(|written| type_of_node(written).written()),
-            parameters: parameters(node, &Bindings::new()),
+            returns: node
+                .child("type")
+                .map(|written| substituted(type_of_node(written), &bindings).written()),
+            parameters: parameters(node, &bindings),
             thrown: node
                 .first("throws")
                 .map(|throws| throws.text.split_whitespace().collect::<Vec<_>>().join(" ")),

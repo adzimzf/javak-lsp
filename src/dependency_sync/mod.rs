@@ -19,10 +19,10 @@
 //! watcher (`backend::dependency_watcher`) re-syncs when build files change.
 
 pub(crate) mod decompile;
-pub(crate) mod stubs;
 pub(crate) mod gradle;
 pub(crate) mod maven;
 pub(crate) mod platform;
+pub(crate) mod stubs;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -548,7 +548,11 @@ impl DecompileMode {
     /// `true` the default, `false` off.
     pub(crate) fn parse(value: &serde_json::Value) -> Option<Self> {
         if let Some(on) = value.as_bool() {
-            return Some(if on { DecompileMode::default() } else { DecompileMode::Off });
+            return Some(if on {
+                DecompileMode::default()
+            } else {
+                DecompileMode::Off
+            });
         }
         match value.as_str()?.to_ascii_lowercase().as_str() {
             "ondemand" | "on-demand" | "lazy" => Some(DecompileMode::OnDemand),
@@ -598,7 +602,9 @@ pub(crate) fn build_fingerprint(root: &Path) -> Option<String> {
     collect_build_files(root, 0, &mut build_files);
     build_files.sort();
     let mut hasher = Sha256::new();
-    hasher.update(format!("javak-lsp dependency manifest v{MANIFEST_FORMAT}\n"));
+    hasher.update(format!(
+        "javak-lsp dependency manifest v{MANIFEST_FORMAT}\n"
+    ));
     hasher.update(tool.name());
     for path in &build_files {
         let relative = path.strip_prefix(root).unwrap_or(path);
@@ -625,13 +631,17 @@ pub(crate) fn is_build_file_name(file_name: &str) -> bool {
 }
 
 pub(crate) fn declared_java_version(root: &Path) -> Option<String> {
-    declared_java_versions(root).into_iter().max_by(|left, right| platform::compare_versions(left, right))
+    declared_java_versions(root)
+        .into_iter()
+        .max_by(|left, right| platform::compare_versions(left, right))
 }
 
 /// The lowest level the root build file names: the one its main compilation
 /// uses where profiles compile some sources against a higher one.
 pub(crate) fn declared_lowest_java_version(root: &Path) -> Option<String> {
-    declared_java_versions(root).into_iter().min_by(|left, right| platform::compare_versions(left, right))
+    declared_java_versions(root)
+        .into_iter()
+        .min_by(|left, right| platform::compare_versions(left, right))
 }
 
 fn declared_java_versions(root: &Path) -> Vec<String> {
@@ -662,7 +672,10 @@ fn declared_java_versions(root: &Path) -> Vec<String> {
         .iter()
         .flat_map(|tag| xml_values(&text, tag))
         .filter_map(|value| java_level(&value));
-    KEYS.iter().filter_map(|key| version_after(&text, key).as_deref().and_then(java_level)).chain(tags).collect()
+    KEYS.iter()
+        .filter_map(|key| version_after(&text, key).as_deref().and_then(java_level))
+        .chain(tags)
+        .collect()
 }
 
 /// The text of every `<tag>…</tag>` of `text`.
@@ -827,8 +840,9 @@ pub(crate) fn sync(root: &Path, force: bool, options: SyncOptions) -> SyncOutcom
     let resolved = match &tool {
         BuildTool::Gradle { launcher } => {
             // Resolve the decompiler in the same run, unless it's cached.
-            let decompiler = (options.decompile.is_on() && decompile::cached_decompiler().is_none())
-                .then_some(decompile::DECOMPILER_COORDINATE);
+            let decompiler = (options.decompile.is_on()
+                && decompile::cached_decompiler().is_none())
+            .then_some(decompile::DECOMPILER_COORDINATE);
             gradle::resolve(root, launcher, &work_dir, &output_file, decompiler)
         }
         BuildTool::Maven { launcher } => maven::resolve(root, launcher, &output_file),
@@ -921,7 +935,10 @@ pub(crate) fn decompile_saved(root: &Path, options: SyncOptions) -> Option<(usiz
         ..Resolved::default()
     };
     let count = |dependencies: &[ResolvedDependency]| {
-        dependencies.iter().filter(|dependency| dependency.decompiled.is_some()).count()
+        dependencies
+            .iter()
+            .filter(|dependency| dependency.decompiled.is_some())
+            .count()
     };
     let before = count(&resolved.dependencies);
     decompile_libraries_without_sources(root, &tool, &mut resolved, options.decompile);
@@ -936,16 +953,29 @@ pub(crate) fn decompile_saved(root: &Path, options: SyncOptions) -> Option<(usiz
 /// and leaves those libraries without sources. In
 /// [`DecompileMode::OnDemand`] the decompiler is still fetched (once), as
 /// go to definition into a library uses it.
-fn decompile_libraries_without_sources(root: &Path, tool: &BuildTool, resolved: &mut Resolved, mode: DecompileMode) {
+fn decompile_libraries_without_sources(
+    root: &Path,
+    tool: &BuildTool,
+    resolved: &mut Resolved,
+    mode: DecompileMode,
+) {
     let find_decompiler = || -> Result<PathBuf, String> {
         decompile::cached_decompiler()
-            .or_else(|| resolved.decompiler.as_deref().and_then(decompile::remember_decompiler))
+            .or_else(|| {
+                resolved
+                    .decompiler
+                    .as_deref()
+                    .and_then(decompile::remember_decompiler)
+            })
             .map(Ok)
             .unwrap_or_else(|| match tool {
-                BuildTool::Maven { launcher } => decompile::fetch_decompiler_with_maven(root, launcher),
-                BuildTool::Gradle { .. } => {
-                    Err("Gradle couldn't resolve the decompiler from the project's repositories".to_owned())
+                BuildTool::Maven { launcher } => {
+                    decompile::fetch_decompiler_with_maven(root, launcher)
                 }
+                BuildTool::Gradle { .. } => Err(
+                    "Gradle couldn't resolve the decompiler from the project's repositories"
+                        .to_owned(),
+                ),
             })
     };
     let mut fetched: Option<Result<PathBuf, String>> = None;
@@ -966,7 +996,9 @@ fn decompile_libraries_without_sources(root: &Path, tool: &BuildTool, resolved: 
         && fetched.is_none()
         && let Err(message) = find_decompiler()
     {
-        log::warn!("dependency sync: classes of libraries without sources can't be decompiled: {message}");
+        log::warn!(
+            "dependency sync: classes of libraries without sources can't be decompiled: {message}"
+        );
     }
 }
 
@@ -1066,7 +1098,7 @@ fn run_tool(
             Err(error) => {
                 return Err(BuildToolFailure::Failed(format!(
                     "{description} failed: {error}"
-                )))
+                )));
             }
         }
     };

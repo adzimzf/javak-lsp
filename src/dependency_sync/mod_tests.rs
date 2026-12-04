@@ -426,9 +426,11 @@ fn failure_details_pick_the_error_lines() {
 #[test]
 fn zerobrew_prefix_is_a_known_location() {
     let directories = search_dirs(&MAVEN_INSTALL);
-    assert!(directories
-        .iter()
-        .any(|directory| directory.ends_with("/opt/zerobrew/bin")));
+    assert!(
+        directories
+            .iter()
+            .any(|directory| directory.ends_with("/opt/zerobrew/bin"))
+    );
 }
 
 #[test]
@@ -474,8 +476,20 @@ fn gradle_module_lines_say_where_each_project_keeps_its_sources() {
 fn decompile_option_is_part_of_the_fingerprint() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "pom.xml", "<project/>");
-    let on = sync_fingerprint(dir.path(), SyncOptions { decompile: DecompileMode::OnDemand }).unwrap();
-    let off = sync_fingerprint(dir.path(), SyncOptions { decompile: DecompileMode::Off }).unwrap();
+    let on = sync_fingerprint(
+        dir.path(),
+        SyncOptions {
+            decompile: DecompileMode::OnDemand,
+        },
+    )
+    .unwrap();
+    let off = sync_fingerprint(
+        dir.path(),
+        SyncOptions {
+            decompile: DecompileMode::Off,
+        },
+    )
+    .unwrap();
     assert_ne!(on, off, "toggling decompileLibraries must re-sync");
 }
 
@@ -601,9 +615,11 @@ fn maven_reactor_retry_runs_the_compile_phase_without_compiling() {
         .iter()
         .position(|argument| argument.ends_with(":list"));
     assert!(compile.is_some() && compile < list, "{reactor:?}");
-    assert!(reactor
-        .iter()
-        .any(|argument| argument == "-Dmaven.main.skip=true"));
+    assert!(
+        reactor
+            .iter()
+            .any(|argument| argument == "-Dmaven.main.skip=true")
+    );
     assert!(reactor.iter().any(|argument| argument == "--fail-at-end"));
 }
 
@@ -633,7 +649,11 @@ fn the_declared_java_version_is_read_from_the_root_build_file() {
 
     // A key whose value is on the next line names no version.
     let empty = tempfile::tempdir().unwrap();
-    write(empty.path(), "build.gradle", "sourceCompatibility =\n\n17\n");
+    write(
+        empty.path(),
+        "build.gradle",
+        "sourceCompatibility =\n\n17\n",
+    );
     assert_eq!(declared_java_version(empty.path()), None);
 }
 
@@ -664,7 +684,8 @@ fn zip_of(path: &Path, entries: &[&str]) {
     use std::io::Write;
     let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
     for entry in entries {
-        zip.start_file(*entry, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file(*entry, zip::write::SimpleFileOptions::default())
+            .unwrap();
         zip.write_all(b"x").unwrap();
     }
     zip.finish().unwrap();
@@ -700,14 +721,26 @@ fn the_packages_a_sources_jar_lacks_are_missing() {
     };
     assert_eq!(
         decompile::missing_sources(&dependency),
-        Some(decompile::Missing::Packages(vec!["org/assertj/core/internal/bytebuddy".to_owned()]))
+        Some(decompile::Missing::Packages(vec![
+            "org/assertj/core/internal/bytebuddy".to_owned()
+        ]))
     );
     // A Kotlin file's `FooKt` class is in the package of `Foo.kt`.
     zip_of(&jar, &["demo/UtilKt.class"]);
     zip_of(&sources, &["demo/Util.kt"]);
-    assert_eq!(decompile::missing_sources(&ResolvedDependency { jar: Some(jar), sources: Some(sources), ..dependency.clone() }), None);
     assert_eq!(
-        decompile::missing_sources(&ResolvedDependency { sources: None, ..dependency }),
+        decompile::missing_sources(&ResolvedDependency {
+            jar: Some(jar),
+            sources: Some(sources),
+            ..dependency.clone()
+        }),
+        None
+    );
+    assert_eq!(
+        decompile::missing_sources(&ResolvedDependency {
+            sources: None,
+            ..dependency
+        }),
         Some(decompile::Missing::Everything)
     );
 }
@@ -728,7 +761,11 @@ fn a_jar_with_sources_and_its_decompiled_rest_gives_both() {
         }],
         ..manifest_of("maven", None)
     };
-    let jars: Vec<PathBuf> = manifest.sources_jars_by_artifact().into_iter().map(|(_, _, jar)| jar).collect();
+    let jars: Vec<PathBuf> = manifest
+        .sources_jars_by_artifact()
+        .into_iter()
+        .map(|(_, _, jar)| jar)
+        .collect();
     assert_eq!(jars, vec![sources, rest]);
 }
 
@@ -750,14 +787,21 @@ fn a_kotlin_sources_jar_laid_out_by_source_set_lacks_no_package() {
     );
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&sources).unwrap());
     for (entry, text) in [
-        ("commonMain/Job.kt", "/* licence */\n@file:JvmName(\"JobKt\")\npackage kotlinx.coroutines\n\ninterface Job\n"),
-        ("commonMain/flow/Flow.kt", "package kotlinx.coroutines.flow\n\ninterface Flow<T>\n"),
+        (
+            "commonMain/Job.kt",
+            "/* licence */\n@file:JvmName(\"JobKt\")\npackage kotlinx.coroutines\n\ninterface Job\n",
+        ),
+        (
+            "commonMain/flow/Flow.kt",
+            "package kotlinx.coroutines.flow\n\ninterface Flow<T>\n",
+        ),
         (
             "jvmMain/UJob.kt",
             "@file:kotlin.jvm.JvmPackageName(\"kotlinx.coroutines.unsigned\")\npackage kotlinx.coroutines\n",
         ),
     ] {
-        zip.start_file(entry, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file(entry, zip::write::SimpleFileOptions::default())
+            .unwrap();
         zip.write_all(text.as_bytes()).unwrap();
     }
     zip.finish().unwrap();
@@ -772,11 +816,26 @@ fn a_kotlin_sources_jar_laid_out_by_source_set_lacks_no_package() {
 fn the_decompile_setting_takes_a_mode_or_a_bool() {
     use serde_json::json;
     assert_eq!(DecompileMode::default(), DecompileMode::OnDemand);
-    assert_eq!(DecompileMode::parse(&json!("onDemand")), Some(DecompileMode::OnDemand));
-    assert_eq!(DecompileMode::parse(&json!("EAGER")), Some(DecompileMode::Eager));
-    assert_eq!(DecompileMode::parse(&json!("off")), Some(DecompileMode::Off));
-    assert_eq!(DecompileMode::parse(&json!(true)), Some(DecompileMode::OnDemand));
-    assert_eq!(DecompileMode::parse(&json!(false)), Some(DecompileMode::Off));
+    assert_eq!(
+        DecompileMode::parse(&json!("onDemand")),
+        Some(DecompileMode::OnDemand)
+    );
+    assert_eq!(
+        DecompileMode::parse(&json!("EAGER")),
+        Some(DecompileMode::Eager)
+    );
+    assert_eq!(
+        DecompileMode::parse(&json!("off")),
+        Some(DecompileMode::Off)
+    );
+    assert_eq!(
+        DecompileMode::parse(&json!(true)),
+        Some(DecompileMode::OnDemand)
+    );
+    assert_eq!(
+        DecompileMode::parse(&json!(false)),
+        Some(DecompileMode::Off)
+    );
     assert_eq!(DecompileMode::parse(&json!("sometimes")), None);
 }
 
@@ -785,6 +844,12 @@ fn switching_between_the_modes_that_decompile_needs_no_new_sync() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("pom.xml"), "<project/>").unwrap();
     let fingerprint = |decompile| sync_fingerprint(dir.path(), SyncOptions { decompile }).unwrap();
-    assert_eq!(fingerprint(DecompileMode::OnDemand), fingerprint(DecompileMode::Eager));
-    assert_ne!(fingerprint(DecompileMode::OnDemand), fingerprint(DecompileMode::Off));
+    assert_eq!(
+        fingerprint(DecompileMode::OnDemand),
+        fingerprint(DecompileMode::Eager)
+    );
+    assert_ne!(
+        fingerprint(DecompileMode::OnDemand),
+        fingerprint(DecompileMode::Off)
+    );
 }

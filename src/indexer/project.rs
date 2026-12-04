@@ -58,6 +58,10 @@ pub struct Projects {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
     pub dir: PathBuf,
+    /// What jdtls names the project: a Maven module's `artifactId`, a Gradle
+    /// build's `rootProject.name` (its directory's name for any other
+    /// project), the directory's name for a workspace with no build.
+    pub name: String,
     pub roots: Vec<SourceRoot>,
     /// The Java source level its build names, or the one it inherits.
     pub java_level: Option<u32>,
@@ -97,6 +101,7 @@ impl Projects {
     pub fn single(workspace: &Path) -> Self {
         Self {
             modules: vec![Module {
+                name: directory_name(workspace),
                 dir: workspace.to_path_buf(),
                 roots: default_roots(workspace, None, None),
                 java_level: None,
@@ -175,6 +180,7 @@ impl Projects {
                     module.java_level = level.or(module.java_level);
                 }
                 None => self.modules.push(Module {
+                    name: directory_name(&project.dir),
                     dir: project.dir.clone(),
                     roots,
                     java_level: level,
@@ -197,7 +203,10 @@ impl Projects {
         let main = xml_value(&build, "sourceDirectory").map(|path| maven_path(&dir, &path));
         let test = xml_value(&build, "testSourceDirectory").map(|path| maven_path(&dir, &path));
         let java_level = level_of(&dir).or(parent_level);
+        let name = xml_value(&without_xml_block(&pom, "parent"), "artifactId")
+            .unwrap_or_else(|| directory_name(&dir));
         self.modules.push(Module {
+            name,
             roots: default_roots(&dir, main, test),
             dir: dir.clone(),
             java_level,
@@ -245,7 +254,13 @@ impl Projects {
             if dir != root && !seen.insert(dir.clone()) {
                 continue;
             }
+            let name = if dir == root {
+                root_project_name(&settings).unwrap_or_else(|| directory_name(&dir))
+            } else {
+                directory_name(&dir)
+            };
             self.modules.push(Module {
+                name,
                 roots: default_roots(&dir, None, None),
                 java_level: level_of(&dir).or(root_level),
                 dir,
@@ -340,6 +355,37 @@ fn default_roots(dir: &Path, main: Option<PathBuf>, test: Option<PathBuf>) -> Ve
         }
     }
     roots
+}
+
+/// The name of `dir`, the last part of its path.
+fn directory_name(dir: &Path) -> String {
+    dir.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// `text` without its first `<tag>…</tag>`.
+fn without_xml_block(text: &str, tag: &str) -> String {
+    let text = without_xml_comments(text);
+    let Some((before, rest)) = text.split_once(&format!("<{tag}>")) else {
+        return text;
+    };
+    match rest.split_once(&format!("</{tag}>")) {
+        Some((_, after)) => format!("{before}{after}"),
+        None => before.to_owned(),
+    }
+}
+
+/// The `rootProject.name = "…"` of a Gradle settings file.
+fn root_project_name(settings: &str) -> Option<String> {
+    let (_, after) = settings.split_once("rootProject.name")?;
+    let after = after.trim_start().strip_prefix('=')?.trim_start();
+    let quote = after
+        .chars()
+        .next()
+        .filter(|quote| matches!(quote, '"' | '\''))?;
+    let name = after[1..].split(quote).next()?;
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 fn level_of(dir: &Path) -> Option<u32> {

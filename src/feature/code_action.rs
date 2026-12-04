@@ -33,7 +33,8 @@ use tower_lsp::lsp_types::Url;
 
 use crate::feature::highlight;
 use crate::feature::semantic::{
-    imports, is_type_declaration, members_of, parameters_of, path_to, type_of_node, Bindings, FileView, Found, Snapshot,
+    Bindings, FileView, Found, Snapshot, imports, is_type_declaration, members_of, parameters_of,
+    path_to, type_of_node,
 };
 use crate::parser::{Position, Syn};
 
@@ -83,11 +84,16 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
     let mut actions = Vec::new();
     // A file of a `java` package, which only the JDK may declare, is one
     // JDT has no actions for.
-    let prohibited = !file.library && crate::feature::semantic::package_of(snapshot, file).is_some_and(|package| package == "java" || package.starts_with("java."));
+    let prohibited = !file.library
+        && crate::feature::semantic::package_of(snapshot, file)
+            .is_some_and(|package| package == "java" || package.starts_with("java."));
     if prohibited {
         return actions;
     }
-    let selection = assists::Selection { start: at, end: end.max(at) };
+    let selection = assists::Selection {
+        start: at,
+        end: end.max(at),
+    };
     let path = path_to(&file.tree, at);
     actions.extend(add_javadoc(file, &path));
     // A statement the parser had to repair (an unterminated string) is
@@ -96,14 +102,21 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         .iter()
         .rev()
         .find(|node| is_statement_or_member(&node.kind) && !node.kind.ends_with("_declaration"))
-        .or_else(|| path.iter().rev().find(|node| node.kind == "local_variable_declaration"))
+        .or_else(|| {
+            path.iter()
+                .rev()
+                .find(|node| node.kind == "local_variable_declaration")
+        })
         .is_some_and(|node| node.text != file.text_between(node.start, node.end));
     if !repaired {
         actions.extend(static_import(snapshot, file, &path));
         actions.extend(inline_method(snapshot, file, &path));
         actions.extend(invert_conditions(snapshot, file, &path));
         actions.extend(invert_equals(snapshot, file, &path));
-        actions.extend(assists::final_in_selection(snapshot, file, &selection).or_else(|| add_final_here(snapshot, file, &path)));
+        actions.extend(
+            assists::final_in_selection(snapshot, file, &selection)
+                .or_else(|| add_final_here(snapshot, file, &path)),
+        );
         actions.extend(assists::field_assists(snapshot, file, &selection));
         actions.extend(refactor::actions(snapshot, file, &selection));
         actions.extend(methods::actions(snapshot, file, &selection));
@@ -138,7 +151,12 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
 /// `path` too: the accessors, `toString()` and the member order on a
 /// type's header, the accessors where several fields are selected, the
 /// imports' order in an import.
-fn offered_as_assist_too(file: &FileView, path: &[&Syn], selection: &assists::Selection, kind: &str) -> bool {
+fn offered_as_assist_too(
+    file: &FileView,
+    path: &[&Syn],
+    selection: &assists::Selection,
+    kind: &str,
+) -> bool {
     // A class's header (a record's has none of these); one field's
     // accessors are that field's own assists there instead.
     let header = path
@@ -146,7 +164,11 @@ fn offered_as_assist_too(file: &FileView, path: &[&Syn], selection: &assists::Se
         .rev()
         .find(|node| is_type_declaration(node))
         .filter(|declaration| declaration.kind != "record_declaration")
-        .filter(|declaration| declaration.child("body").is_none_or(|body| selection.end <= body.start));
+        .filter(|declaration| {
+            declaration
+                .child("body")
+                .is_none_or(|body| selection.end <= body.start)
+        });
     let on_header = header.is_some();
     let fields_of_header = header.map_or(0, |declaration| {
         members_of(declaration)
@@ -160,7 +182,11 @@ fn offered_as_assist_too(file: &FileView, path: &[&Syn], selection: &assists::Se
             .tree
             .walk()
             .into_iter()
-            .filter(|node| node.kind == "field_declaration" && node.start < selection.end && selection.start < node.end)
+            .filter(|node| {
+                node.kind == "field_declaration"
+                    && node.start < selection.end
+                    && selection.start < node.end
+            })
             .count()
             > 1;
     let in_import = path.iter().any(|node| node.kind == "import_declaration");
@@ -173,7 +199,12 @@ fn offered_as_assist_too(file: &FileView, path: &[&Syn], selection: &assists::Se
     }
 }
 
-fn single(file: &FileView, title: impl Into<String>, kind: &'static str, edits: Vec<Edit>) -> Action {
+fn single(
+    file: &FileView,
+    title: impl Into<String>,
+    kind: &'static str,
+    edits: Vec<Edit>,
+) -> Action {
     Action {
         title: title.into(),
         kind,
@@ -221,7 +252,10 @@ fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
         ) || is_type_declaration(node)
     })?;
     let parent = index.checked_sub(1).map(|at| path[at])?;
-    let position = parent.children.iter().position(|child| std::ptr::eq(child, *member))?;
+    let position = parent
+        .children
+        .iter()
+        .position(|child| std::ptr::eq(child, *member))?;
     let documented = parent.children[..position]
         .iter()
         .rev()
@@ -232,26 +266,39 @@ fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
     }
     let indent = indentation(file, member.start.line);
     let mut lines = vec![format!("{indent}/**"), format!("{indent} * ")];
-    if matches!(member.kind.as_str(), "method_declaration" | "constructor_declaration") {
-        for parameter in member.child("type_parameters").into_iter().flat_map(|parameters| parameters.all("type_parameter")) {
+    if matches!(
+        member.kind.as_str(),
+        "method_declaration" | "constructor_declaration"
+    ) {
+        for parameter in member
+            .child("type_parameters")
+            .into_iter()
+            .flat_map(|parameters| parameters.all("type_parameter"))
+        {
             if let Some(name) = parameter.first("type_identifier") {
                 lines.push(format!("{indent} * @param <{}>", name.text));
             }
         }
         for parameter in parameters_of(member) {
-            let name = parameter
-                .child("name")
-                .or_else(|| parameter.first("variable_declarator").and_then(|declarator| declarator.child("name")));
+            let name = parameter.child("name").or_else(|| {
+                parameter
+                    .first("variable_declarator")
+                    .and_then(|declarator| declarator.child("name"))
+            });
             if let Some(name) = name {
                 lines.push(format!("{indent} * @param {}", name.text));
             }
         }
-        let returns_void = member.child("type").is_none_or(|written| written.text == "void");
+        let returns_void = member
+            .child("type")
+            .is_none_or(|written| written.text == "void");
         if member.kind == "method_declaration" && !returns_void {
             lines.push(format!("{indent} * @return"));
         }
         if let Some(throws) = member.first("throws") {
-            for thrown in throws.children.iter().filter(|child| child.kind.ends_with("type_identifier") || child.kind == "generic_type") {
+            for thrown in throws.children.iter().filter(|child| {
+                child.kind.ends_with("type_identifier") || child.kind == "generic_type"
+            }) {
                 lines.push(format!("{indent} * @throws {}", thrown.text));
             }
         }
@@ -281,7 +328,11 @@ fn static_import(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Vec<Act
     let Some(access) = path.iter().rev().nth(1).filter(|node| {
         matches!(node.kind.as_str(), "method_invocation" | "field_access")
             && node
-                .child(if node.kind == "method_invocation" { "name" } else { "field" })
+                .child(if node.kind == "method_invocation" {
+                    "name"
+                } else {
+                    "field"
+                })
                 .is_some_and(|named| named.start == name.start)
     }) else {
         return Vec::new();
@@ -295,24 +346,33 @@ fn static_import(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Vec<Act
     let Some(member) = snapshot.declaration_at(&file.uri, name.start) else {
         return Vec::new();
     };
-    let is_static = member
-        .node
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static"))
-        || matches!(member.node.kind.as_str(), "enum_constant" | "constant_declaration");
+    let is_static = member.node.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| word == "static")
+    }) || matches!(
+        member.node.kind.as_str(),
+        "enum_constant" | "constant_declaration"
+    );
     if !is_static {
         return Vec::new();
     }
     let qualified = snapshot.qualified_type_name(owner.file, owner.node);
     let import = format!("{qualified}.{}", name.text);
-    let already = imports(file)
-        .iter()
-        .any(|existing| existing.is_static && (existing.name == import || existing.wildcard && existing.name == qualified));
+    let already = imports(file).iter().any(|existing| {
+        existing.is_static
+            && (existing.name == import || existing.wildcard && existing.name == qualified)
+    });
     let import_edit = (!already).then(|| added_import(file, &format!("import static {import};")));
     // Each `Owner.member` this access names.
     let drop_qualifier = |access: &Syn| -> Option<Edit> {
         let qualifier = access.child("object")?;
-        let named = access.child(if access.kind == "method_invocation" { "name" } else { "field" })?;
+        let named = access.child(if access.kind == "method_invocation" {
+            "name"
+        } else {
+            "field"
+        })?;
         Some(Edit {
             start: qualifier.start,
             end: named.start,
@@ -325,31 +385,50 @@ fn static_import(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Vec<Act
     for node in file.tree.walk() {
         let matches = matches!(node.kind.as_str(), "method_invocation" | "field_access")
             && node
-                .child(if node.kind == "method_invocation" { "name" } else { "field" })
+                .child(if node.kind == "method_invocation" {
+                    "name"
+                } else {
+                    "field"
+                })
                 .is_some_and(|named| {
                     named.text == name.text
                         && snapshot
                             .declaration_at(&file.uri, named.start)
-                            .is_some_and(|found| found.file.uri == member.file.uri && found.selection() == member.selection())
+                            .is_some_and(|found| {
+                                found.file.uri == member.file.uri
+                                    && found.selection() == member.selection()
+                            })
                 })
             && node
                 .child("object")
                 .and_then(|object| qualifier_type(snapshot, file, object))
-                .is_some_and(|other| other.file.uri == owner.file.uri && other.name.start == owner.name.start);
+                .is_some_and(|other| {
+                    other.file.uri == owner.file.uri && other.name.start == owner.name.start
+                });
         if matches {
             everywhere.extend(drop_qualifier(node));
         }
     }
     vec![
         single(file, "Convert to static import", QUICK_ASSIST, here),
-        single(file, "Convert to static import (replace all occurrences)", QUICK_ASSIST, everywhere),
+        single(
+            file,
+            "Convert to static import (replace all occurrences)",
+            QUICK_ASSIST,
+            everywhere,
+        ),
     ]
 }
 
 /// The type a qualifier names, where it names one rather than a value.
-fn qualifier_type<'a>(snapshot: &'a Snapshot, file: &'a FileView, qualifier: &Syn) -> Option<Found<'a>> {
+fn qualifier_type<'a>(
+    snapshot: &'a Snapshot,
+    file: &'a FileView,
+    qualifier: &Syn,
+) -> Option<Found<'a>> {
     let found = snapshot.declaration_at(&file.uri, qualifier.end)?;
-    (is_type_declaration(found.node) && found.name.text == last_name(&qualifier.text)).then_some(found)
+    (is_type_declaration(found.node) && found.name.text == last_name(&qualifier.text))
+        .then_some(found)
 }
 
 fn last_name(dotted: &str) -> &str {
@@ -360,7 +439,9 @@ fn last_name(dotted: &str) -> &str {
 /// package declaration where there are none.
 fn added_import(file: &FileView, line: &str) -> Edit {
     let declarations: Vec<&Syn> = file.tree.all("import_declaration").collect();
-    let before = declarations.iter().find(|existing| import_order_key(&existing.text) > import_order_key(line));
+    let before = declarations
+        .iter()
+        .find(|existing| import_order_key(&existing.text) > import_order_key(line));
     match (before, declarations.last()) {
         (Some(before), _) => Edit {
             start: line_start(before.start.line),
@@ -373,7 +454,10 @@ fn added_import(file: &FileView, line: &str) -> Edit {
             text: format!("\n{line}"),
         },
         (None, None) => {
-            let after = file.tree.first("package_declaration").map_or(Position { line: 0, column: 0 }, |package| package.end);
+            let after = file
+                .tree
+                .first("package_declaration")
+                .map_or(Position { line: 0, column: 0 }, |package| package.end);
             Edit {
                 start: after,
                 end: after,
@@ -389,10 +473,12 @@ fn added_import(file: &FileView, line: &str) -> Edit {
 /// is its last statement: the call replaced by the body.
 fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<Action> {
     let name = path.last().filter(|node| node.kind == "identifier")?;
-    let call = path
-        .iter()
-        .rev()
-        .find(|node| node.kind == "method_invocation" && node.child("name").is_some_and(|named| named.start == name.start))?;
+    let call = path.iter().rev().find(|node| {
+        node.kind == "method_invocation"
+            && node
+                .child("name")
+                .is_some_and(|named| named.start == name.start)
+    })?;
     let method = snapshot.invoked(call, file)?;
     if method.node.kind != "method_declaration" {
         return None;
@@ -401,7 +487,12 @@ fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
     let statements: Vec<&Syn> = body
         .children
         .iter()
-        .filter(|child| !matches!(child.kind.as_str(), "{" | "}" | "line_comment" | "block_comment"))
+        .filter(|child| {
+            !matches!(
+                child.kind.as_str(),
+                "{" | "}" | "line_comment" | "block_comment"
+            )
+        })
         .collect();
     // JDT's conditions on where the call is. A `return` before the last
     // statement interrupts the flow: only a call that is itself returned
@@ -411,7 +502,9 @@ fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
     let interrupted = statements.iter().enumerate().any(|(index, statement)| {
         let last = index + 1 == statements.len();
         statement.walk().into_iter().any(|node| {
-            node.kind == "return_statement" && !(last && std::ptr::eq(node, *statement)) && !inside_lambda_or_class(statement, node)
+            node.kind == "return_statement"
+                && !(last && std::ptr::eq(node, *statement))
+                && !inside_lambda_or_class(statement, node)
         })
     });
     let parent = path
@@ -420,9 +513,12 @@ fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
         .and_then(|index| index.checked_sub(1))
         .map(|index| path[index]);
     let parent_kind = parent.map_or("", |parent| parent.kind.as_str());
-    let simple_function = statements.is_empty() || (statements.len() == 1 && statements[0].kind == "return_statement");
+    let simple_function = statements.is_empty()
+        || (statements.len() == 1 && statements[0].kind == "return_statement");
     // A call through `super` is checked only as a statement of its own.
-    let through_super = call.child("object").is_some_and(|object| object.kind == "super");
+    let through_super = call
+        .child("object")
+        .is_some_and(|object| object.kind == "super");
     match parent_kind {
         "expression_statement" if interrupted => return None,
         _ if through_super => {}
@@ -435,9 +531,15 @@ fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
             let single = path
                 .iter()
                 .rev()
-                .find(|node| matches!(node.kind.as_str(), "local_variable_declaration" | "field_declaration"))
+                .find(|node| {
+                    matches!(
+                        node.kind.as_str(),
+                        "local_variable_declaration" | "field_declaration"
+                    )
+                })
                 .is_some_and(|declaration| {
-                    declaration.kind == "local_variable_declaration" && declaration.all("variable_declarator").count() == 1
+                    declaration.kind == "local_variable_declaration"
+                        && declaration.all("variable_declarator").count() == 1
                 });
             if !single && !simple_function {
                 return None;
@@ -462,8 +564,12 @@ fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
     // Recursion cannot be inlined.
     let recursive = body.walk().into_iter().any(|node| {
         node.kind == "method_invocation"
-            && node.child("name").is_some_and(|named| named.text == method.name.text)
-            && snapshot.invoked(node, method.file).is_some_and(|called| called.node.start == method.node.start)
+            && node
+                .child("name")
+                .is_some_and(|named| named.text == method.name.text)
+            && snapshot
+                .invoked(node, method.file)
+                .is_some_and(|called| called.node.start == method.node.start)
     });
     if recursive {
         return None;
@@ -471,19 +577,32 @@ fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
     // Where the body uses a member the call's place cannot see, the
     // refactoring fails, and jdtls then offers nothing.
     let uses_super = body.walk().into_iter().any(|node| node.kind == "super");
-    let through_this = call.child("object").is_some_and(|object| object.kind == "this");
+    let through_this = call
+        .child("object")
+        .is_some_and(|object| object.kind == "this");
     let super_elsewhere = uses_super
         && !through_super
         && (through_this
             || method.file.uri != file.uri
-            || snapshot.enclosing(file, call.start).is_none_or(|around| Some(around.node.start) != crate::feature::type_hierarchy::owner(&method).map(|owner| owner.node.start)));
+            || snapshot.enclosing(file, call.start).is_none_or(|around| {
+                Some(around.node.start)
+                    != crate::feature::type_hierarchy::owner(&method).map(|owner| owner.node.start)
+            }));
     // JDT checks what the body may see only for a method of the
     // workspace; one read from a library is taken as it is.
     let hidden = !method.file.library && uses_hidden_members(snapshot, file, call, &method, body);
     if super_elsewhere || hidden {
         return None;
     }
-    let mut edits = inlined(snapshot, file, call, &method, &statements, &tail_returns, into_return)?;
+    let mut edits = inlined(
+        snapshot,
+        file,
+        call,
+        &method,
+        &statements,
+        &tail_returns,
+        into_return,
+    )?;
     for import in imports_for_inlined(snapshot, file, &method, body) {
         edits.push(added_import(file, &format!("import {import};")));
     }
@@ -492,7 +611,12 @@ fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
 
 /// The types `body` names that the caller's file does not see by their
 /// simple name, as the imports it then needs.
-fn imports_for_inlined(snapshot: &Snapshot, file: &FileView, method: &Found<'_>, body: &Syn) -> Vec<String> {
+fn imports_for_inlined(
+    snapshot: &Snapshot,
+    file: &FileView,
+    method: &Found<'_>,
+    body: &Syn,
+) -> Vec<String> {
     if method.file.uri == file.uri {
         return Vec::new();
     }
@@ -501,7 +625,9 @@ fn imports_for_inlined(snapshot: &Snapshot, file: &FileView, method: &Found<'_>,
     let mut needed: Vec<String> = Vec::new();
     for node in body.walk() {
         if !matches!(node.kind.as_str(), "type_identifier" | "identifier")
-            || !node.text.starts_with(|character: char| character.is_uppercase())
+            || !node
+                .text
+                .starts_with(|character: char| character.is_uppercase())
         {
             continue;
         }
@@ -539,9 +665,18 @@ fn imports_for_inlined(snapshot: &Snapshot, file: &FileView, method: &Found<'_>,
 /// Whether `body` names a member the call's place cannot see: a private
 /// one from outside its top-level type, a package-private one from
 /// another package.
-fn uses_hidden_members(snapshot: &Snapshot, file: &FileView, call: &Syn, method: &Found<'_>, body: &Syn) -> bool {
+fn uses_hidden_members(
+    snapshot: &Snapshot,
+    file: &FileView,
+    call: &Syn,
+    method: &Found<'_>,
+    body: &Syn,
+) -> bool {
     let top_level = |file: &FileView, at: Position| {
-        path_to(&file.tree, at).into_iter().find(|node| is_type_declaration(node)).map(|node| node.start)
+        path_to(&file.tree, at)
+            .into_iter()
+            .find(|node| is_type_declaration(node))
+            .map(|node| node.start)
     };
     let caller_top = (&file.uri, top_level(file, call.start));
     let caller_package = snapshot.package(file).unwrap_or_default();
@@ -561,7 +696,11 @@ fn uses_hidden_members(snapshot: &Snapshot, file: &FileView, call: &Syn, method:
         if !member {
             return false;
         }
-        let modifiers = found.node.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let modifiers = found
+            .node
+            .first("modifiers")
+            .map(|modifiers| modifiers.text.as_str())
+            .unwrap_or_default();
         let says = |word: &str| modifiers.split_whitespace().any(|written| written == word);
         if says("private") {
             return (&found.file.uri, top_level(found.file, found.node.start)) != caller_top;
@@ -580,7 +719,12 @@ fn uses_hidden_members(snapshot: &Snapshot, file: &FileView, call: &Syn, method:
             .rev()
             .filter(|around| !std::ptr::eq(*around, found.node))
             .find(|around| is_type_declaration(around))
-            .is_some_and(|owner| matches!(owner.kind.as_str(), "interface_declaration" | "annotation_type_declaration"));
+            .is_some_and(|owner| {
+                matches!(
+                    owner.kind.as_str(),
+                    "interface_declaration" | "annotation_type_declaration"
+                )
+            });
         !in_interface && snapshot.package(found.file).unwrap_or_default() != caller_package
     })
 }
@@ -593,7 +737,12 @@ fn names_around(file: &FileView, call: &Syn) -> std::collections::HashSet<String
     let callable = path
         .windows(2)
         .rev()
-        .find(|pair| matches!(pair[0].kind.as_str(), "class_body" | "enum_body_declarations" | "interface_body"))
+        .find(|pair| {
+            matches!(
+                pair[0].kind.as_str(),
+                "class_body" | "enum_body_declarations" | "interface_body"
+            )
+        })
         .map(|pair| pair[1]);
     callable
         .map(|callable| {
@@ -648,10 +797,9 @@ fn returns_in_tail<'a>(statements: &[&'a Syn], returns: &mut Vec<&'a Syn>) -> bo
     for (index, statement) in statements.iter().enumerate() {
         let last = index + 1 == statements.len();
         if !last {
-            let returns_early = statement
-                .walk()
-                .into_iter()
-                .any(|node| node.kind == "return_statement" && !inside_lambda_or_class(statement, node));
+            let returns_early = statement.walk().into_iter().any(|node| {
+                node.kind == "return_statement" && !inside_lambda_or_class(statement, node)
+            });
             if returns_early {
                 return false;
             }
@@ -670,7 +818,12 @@ fn tail<'a>(statement: &'a Syn, returns: &mut Vec<&'a Syn>) -> bool {
         block
             .children
             .iter()
-            .filter(|child| !matches!(child.kind.as_str(), "{" | "}" | "line_comment" | "block_comment"))
+            .filter(|child| {
+                !matches!(
+                    child.kind.as_str(),
+                    "{" | "}" | "line_comment" | "block_comment"
+                )
+            })
             .collect()
     };
     match statement.kind.as_str() {
@@ -680,24 +833,31 @@ fn tail<'a>(statement: &'a Syn, returns: &mut Vec<&'a Syn>) -> bool {
         }
         "block" => returns_in_tail(&statements_of(statement), returns),
         "if_statement" => {
-            let branches = [statement.child("consequence"), statement.child("alternative")];
-            branches.into_iter().flatten().all(|branch| tail(branch, returns))
+            let branches = [
+                statement.child("consequence"),
+                statement.child("alternative"),
+            ];
+            branches
+                .into_iter()
+                .flatten()
+                .all(|branch| tail(branch, returns))
         }
-        "try_statement" | "synchronized_statement" => statement
-            .children
-            .iter()
-            .filter(|child| child.kind == "block")
-            .take(1)
-            .all(|block| tail(block, returns))
-            && statement
+        "try_statement" | "synchronized_statement" => {
+            statement
                 .children
                 .iter()
-                .filter(|child| child.kind == "catch_clause")
-                .all(|clause| clause.child("body").is_none_or(|body| tail(body, returns))),
-        _ => !statement
-            .walk()
-            .into_iter()
-            .any(|node| node.kind == "return_statement" && !inside_lambda_or_class(statement, node)),
+                .filter(|child| child.kind == "block")
+                .take(1)
+                .all(|block| tail(block, returns))
+                && statement
+                    .children
+                    .iter()
+                    .filter(|child| child.kind == "catch_clause")
+                    .all(|clause| clause.child("body").is_none_or(|body| tail(body, returns)))
+        }
+        _ => !statement.walk().into_iter().any(|node| {
+            node.kind == "return_statement" && !inside_lambda_or_class(statement, node)
+        }),
     }
 }
 
@@ -723,14 +883,27 @@ fn inlined(
             arguments
                 .children
                 .iter()
-                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment"))
+                .filter(|child| {
+                    !matches!(child.kind.as_str(), "(" | ")" | ",")
+                        && !child.kind.ends_with("comment")
+                })
                 .collect()
         })
         .unwrap_or_default();
     let parameters = parameters_of(method.node);
-    let varargs = parameters.last().is_some_and(|parameter| parameter.kind == "spread_parameter");
-    let fixed = if varargs { parameters.len() - 1 } else { parameters.len() };
-    if if varargs { arguments.len() < fixed } else { arguments.len() != fixed } {
+    let varargs = parameters
+        .last()
+        .is_some_and(|parameter| parameter.kind == "spread_parameter");
+    let fixed = if varargs {
+        parameters.len() - 1
+    } else {
+        parameters.len()
+    };
+    if if varargs {
+        arguments.len() < fixed
+    } else {
+        arguments.len() != fixed
+    } {
         return None;
     }
     // The arguments a varargs parameter takes, passed as its array.
@@ -745,23 +918,34 @@ fn inlined(
             .map(|all| {
                 all.children
                     .iter()
-                    .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment"))
+                    .filter(|child| {
+                        !matches!(child.kind.as_str(), "(" | ")" | ",")
+                            && !child.kind.ends_with("comment")
+                    })
                     .skip(fixed)
                     .map(|child| child.text.as_str())
                     .collect()
             })
             .unwrap_or_default();
         let element = parameters.last().and_then(|parameter| {
-            parameter.children.iter().find(|child| child.kind.ends_with("type") || child.kind == "type_identifier")
+            parameter
+                .children
+                .iter()
+                .find(|child| child.kind.ends_with("type") || child.kind == "type_identifier")
         });
         let element = written_type(element);
-        arguments.push((format!("new {element}[]{{{}}}", rest.join(", ")), "array_creation_expression"));
+        arguments.push((
+            format!("new {element}[]{{{}}}", rest.join(", ")),
+            "array_creation_expression",
+        ));
     }
     let receiver = call.child("object").map(|object| object.text.clone());
     let statement = path_to(&file.tree, call.start)
         .into_iter()
         .rev()
-        .find(|node| node.kind.ends_with("_statement") || node.kind == "local_variable_declaration")?;
+        .find(|node| {
+            node.kind.ends_with("_statement") || node.kind == "local_variable_declaration"
+        })?;
     let indent = indentation(file, statement.start.line);
     // Each parameter becomes its argument, or a local holding it where
     // the argument is not a plain name or literal.
@@ -769,17 +953,23 @@ fn inlined(
     let mut replacements: Vec<(String, String)> = Vec::new();
     let mut taken = names_around(file, call);
     for (parameter, (argument, kind)) in parameters.iter().zip(&arguments) {
-        let name = parameter
-            .child("name")
-            .or_else(|| parameter.first("variable_declarator").and_then(|declarator| declarator.child("name")))?;
-        let simple = matches!(*kind, "identifier" | "this") || kind.ends_with("_literal") || matches!(*kind, "true" | "false");
+        let name = parameter.child("name").or_else(|| {
+            parameter
+                .first("variable_declarator")
+                .and_then(|declarator| declarator.child("name"))
+        })?;
+        let simple = matches!(*kind, "identifier" | "this")
+            || kind.ends_with("_literal")
+            || matches!(*kind, "true" | "false");
         if simple {
             replacements.push((name.text.clone(), argument.clone()));
         } else {
             let written = match parameter.child("type") {
                 Some(written) => type_of_node(written).written(),
                 None => {
-                    let element = parameter.children.iter().find(|child| child.kind.ends_with("type") || child.kind == "type_identifier");
+                    let element = parameter.children.iter().find(|child| {
+                        child.kind.ends_with("type") || child.kind == "type_identifier"
+                    });
                     format!("{}[]", written_type(element))
                 }
             };
@@ -804,7 +994,15 @@ fn inlined(
         // `return call(…);` becomes the body itself, returns and all.
         let mut lines = prelude;
         for body_statement in statements {
-            let text = substituted(snapshot, method, body_statement, &replacements, &renamed, receiver.as_deref(), None);
+            let text = substituted(
+                snapshot,
+                method,
+                body_statement,
+                &replacements,
+                &renamed,
+                receiver.as_deref(),
+                None,
+            );
             lines.extend(text.lines().map(str::to_owned));
         }
         let base = statements
@@ -815,8 +1013,14 @@ fn inlined(
             .iter()
             .enumerate()
             .map(|(index, line)| {
-                let stripped = line.strip_prefix(base.as_str()).unwrap_or(line.trim_start());
-                if index == 0 { stripped.to_owned() } else { format!("{indent}{stripped}") }
+                let stripped = line
+                    .strip_prefix(base.as_str())
+                    .unwrap_or(line.trim_start());
+                if index == 0 {
+                    stripped.to_owned()
+                } else {
+                    format!("{indent}{stripped}")
+                }
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -829,14 +1033,23 @@ fn inlined(
     // Returns inside branches give their value to a local the call then
     // stands for; a lone return at the end is the call itself.
     let only_last_returns = tail_returns.len() <= 1
-        && tail_returns
-            .first()
-            .is_none_or(|only| statements.last().is_some_and(|last| std::ptr::eq(*last, *only)));
-    let returns_value = method.node.child("type").is_some_and(|written| written.text != "void");
-    let result_local =
-        (!only_last_returns && returns_value).then(|| fresh(&format!("{}Result", method.name.text), &mut taken));
+        && tail_returns.first().is_none_or(|only| {
+            statements
+                .last()
+                .is_some_and(|last| std::ptr::eq(*last, *only))
+        });
+    let returns_value = method
+        .node
+        .child("type")
+        .is_some_and(|written| written.text != "void");
+    let result_local = (!only_last_returns && returns_value)
+        .then(|| fresh(&format!("{}Result", method.name.text), &mut taken));
     if let Some(local) = &result_local {
-        let written = method.node.child("type").map(type_of_node).map(|written| written.written())?;
+        let written = method
+            .node
+            .child("type")
+            .map(type_of_node)
+            .map(|written| written.written())?;
         prelude.push(format!("{written} {local};"));
     }
     let mut lines: Vec<String> = prelude;
@@ -851,8 +1064,17 @@ fn inlined(
             receiver.as_deref(),
             (!only_last_returns).then_some((tail_returns, result_local.as_deref())),
         );
-        if only_last_returns && index + 1 == statements.len() && body_statement.kind == "return_statement" {
-            let returned = text.trim().trim_start_matches("return").trim().trim_end_matches(';').trim().to_owned();
+        if only_last_returns
+            && index + 1 == statements.len()
+            && body_statement.kind == "return_statement"
+        {
+            let returned = text
+                .trim()
+                .trim_start_matches("return")
+                .trim()
+                .trim_end_matches(';')
+                .trim()
+                .to_owned();
             if !returned.is_empty() {
                 result = Some(returned);
             }
@@ -869,13 +1091,22 @@ fn inlined(
         .iter()
         .enumerate()
         .map(|(index, line)| {
-            let stripped = line.strip_prefix(base.as_str()).unwrap_or(line.trim_start());
-            if index == 0 { stripped.to_owned() } else { format!("{indent}{stripped}") }
+            let stripped = line
+                .strip_prefix(base.as_str())
+                .unwrap_or(line.trim_start());
+            if index == 0 {
+                stripped.to_owned()
+            } else {
+                format!("{indent}{stripped}")
+            }
         })
         .collect();
     let mut edits = Vec::new();
     let standalone = statement.kind == "expression_statement"
-        && statement.children.first().is_some_and(|expression| expression.start == call.start && expression.end == call.end);
+        && statement
+            .children
+            .first()
+            .is_some_and(|expression| expression.start == call.start && expression.end == call.end);
     if standalone {
         let mut text = reindented.join("\n");
         if let Some(result) = result.filter(|result| is_statement_expression(result)) {
@@ -900,11 +1131,17 @@ fn inlined(
             text: format!("{}\n{indent}", reindented.join("\n")),
         });
     }
-    let simple = result.chars().all(|character| character.is_alphanumeric() || "_.()".contains(character));
+    let simple = result
+        .chars()
+        .all(|character| character.is_alphanumeric() || "_.()".contains(character));
     edits.push(Edit {
         start: call.start,
         end: call.end,
-        text: if simple { result } else { format!("({result})") },
+        text: if simple {
+            result
+        } else {
+            format!("({result})")
+        },
     });
     Some(edits)
 }
@@ -939,7 +1176,10 @@ fn substituted(
             if !inside {
                 continue;
             }
-            let value = returned.children.iter().find(|child| !matches!(child.kind.as_str(), "return" | ";"));
+            let value = returned
+                .children
+                .iter()
+                .find(|child| !matches!(child.kind.as_str(), "return" | ";"));
             match (local, value) {
                 (Some(local), Some(value)) => {
                     pieces.push((returned.start, value.start, format!("{local} = ")));
@@ -951,9 +1191,17 @@ fn substituted(
     for node in statement.walk() {
         // `this` is the object the method was called on.
         if node.kind == "this" {
-            if let Some(receiver) = receiver.filter(|receiver| !matches!(*receiver, "this" | "super")) {
-                let simple = receiver.chars().all(|character| character.is_alphanumeric() || "_.".contains(character));
-                let receiver = if simple { receiver.to_owned() } else { format!("({receiver})") };
+            if let Some(receiver) =
+                receiver.filter(|receiver| !matches!(*receiver, "this" | "super"))
+            {
+                let simple = receiver
+                    .chars()
+                    .all(|character| character.is_alphanumeric() || "_.".contains(character));
+                let receiver = if simple {
+                    receiver.to_owned()
+                } else {
+                    format!("({receiver})")
+                };
                 pieces.push((node.start, node.end, receiver));
             }
             continue;
@@ -968,16 +1216,21 @@ fn substituted(
             && method.node.start <= found.node.start
             && found.node.end <= method.node.end;
         if local_of_body
-            && !matches!(found.node.kind.as_str(), "formal_parameter" | "spread_parameter")
+            && !matches!(
+                found.node.kind.as_str(),
+                "formal_parameter" | "spread_parameter"
+            )
             && let Some((_, name)) = renamed.iter().find(|(from, _)| *from == node.text)
         {
             pieces.push((node.start, node.end, name.clone()));
             continue;
         }
-        let is_parameter = matches!(found.node.kind.as_str(), "formal_parameter" | "spread_parameter")
-            && path_to(&method.file.tree, found.node.start)
-                .iter()
-                .any(|around| std::ptr::eq(*around, method.node));
+        let is_parameter = matches!(
+            found.node.kind.as_str(),
+            "formal_parameter" | "spread_parameter"
+        ) && path_to(&method.file.tree, found.node.start)
+            .iter()
+            .any(|around| std::ptr::eq(*around, method.node));
         if is_parameter {
             if let Some((_, argument)) = replacements.iter().find(|(name, _)| *name == node.text) {
                 pieces.push((node.start, node.end, argument.clone()));
@@ -988,13 +1241,12 @@ fn substituted(
         let Some(receiver) = receiver else {
             continue;
         };
-        let parent = path_to(statement, node.start)
-            .into_iter()
-            .rev()
-            .nth(1);
+        let parent = path_to(statement, node.start).into_iter().rev().nth(1);
         let qualified = parent.is_some_and(|parent| {
             matches!(parent.kind.as_str(), "field_access" | "method_invocation")
-                && parent.child("object").is_some_and(|object| object.end <= node.start)
+                && parent
+                    .child("object")
+                    .is_some_and(|object| object.end <= node.start)
         });
         let is_member = matches!(
             found.node.kind.as_str(),
@@ -1044,11 +1296,21 @@ fn assign_to_variable(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Ve
     // `new a.B` without its parentheses, which JDT reads as a creation.
     let unfinished = path.iter().rev().find(|node| {
         node.kind == "ERROR"
-            && node.children.first().is_some_and(|first| first.kind == "new")
-            && node.children.get(1).is_some_and(|created| created.kind.ends_with("type_identifier"))
+            && node
+                .children
+                .first()
+                .is_some_and(|first| first.kind == "new")
+            && node
+                .children
+                .get(1)
+                .is_some_and(|created| created.kind.ends_with("type_identifier"))
             && node.children.len() == 2
     });
-    let Some(statement) = unfinished.or_else(|| path.iter().rev().find(|node| is_statement_or_member(&node.kind))) else {
+    let Some(statement) = unfinished.or_else(|| {
+        path.iter()
+            .rev()
+            .find(|node| is_statement_or_member(&node.kind))
+    }) else {
         return Vec::new();
     };
     if statement.kind != "expression_statement" && unfinished.is_none() {
@@ -1057,7 +1319,10 @@ fn assign_to_variable(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Ve
     let expression = if unfinished.is_some() {
         Some(*statement)
     } else {
-        statement.children.iter().find(|child| !matches!(child.kind.as_str(), ";") && !child.kind.ends_with("comment"))
+        statement
+            .children
+            .iter()
+            .find(|child| !matches!(child.kind.as_str(), ";") && !child.kind.ends_with("comment"))
     };
     let Some(expression) = expression else {
         return Vec::new();
@@ -1066,14 +1331,27 @@ fn assign_to_variable(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Ve
     let (written, suggested) = match expression.kind.as_str() {
         "ERROR" => {
             let created = &expression.children[1];
-            let simple = created.text.rsplit('.').next().unwrap_or_default().to_owned();
+            let simple = created
+                .text
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
             (created.text.clone(), decapitalized(&simple))
         }
         "object_creation_expression" => {
             let Some(created) = expression.child("type") else {
                 return Vec::new();
             };
-            let simple = created.text.split('<').next().unwrap_or_default().rsplit('.').next().unwrap_or_default().to_owned();
+            let simple = created
+                .text
+                .split('<')
+                .next()
+                .unwrap_or_default()
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
             (created.text.clone(), decapitalized(&simple))
         }
         "update_expression" => ("int".to_owned(), "i".to_owned()),
@@ -1081,13 +1359,20 @@ fn assign_to_variable(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Ve
             let Some(method) = snapshot.invoked(expression, file) else {
                 return Vec::new();
             };
-            let Some(returned) = method.node.child("type").filter(|written| written.text != "void") else {
+            let Some(returned) = method
+                .node
+                .child("type")
+                .filter(|written| written.text != "void")
+            else {
                 return Vec::new();
             };
             let name = method.name.text.as_str();
             let base = ["get", "is", "to"]
                 .iter()
-                .find_map(|prefix| name.strip_prefix(prefix).filter(|rest| rest.starts_with(char::is_uppercase)))
+                .find_map(|prefix| {
+                    name.strip_prefix(prefix)
+                        .filter(|rest| rest.starts_with(char::is_uppercase))
+                })
                 .map_or_else(|| name.to_owned(), decapitalized);
             (returned.text.clone(), base)
         }
@@ -1105,13 +1390,24 @@ fn assign_to_variable(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Ve
         end: expression.start,
         text: format!("{local} = "),
     }];
-    if let Some(body) = path.iter().rev().find(|node| matches!(node.kind.as_str(), "class_body" | "enum_body" | "interface_body")) {
+    if let Some(body) = path.iter().rev().find(|node| {
+        matches!(
+            node.kind.as_str(),
+            "class_body" | "enum_body" | "interface_body"
+        )
+    }) {
         let open = Position {
             line: body.start.line,
             column: body.start.column + 1,
         };
-        let member = body.children.iter().find(|child| !matches!(child.kind.as_str(), "{" | "}"));
-        let indent = member.map_or_else(|| "    ".to_owned(), |member| indentation(file, member.start.line));
+        let member = body
+            .children
+            .iter()
+            .find(|child| !matches!(child.kind.as_str(), "{" | "}"));
+        let indent = member.map_or_else(
+            || "    ".to_owned(),
+            |member| indentation(file, member.start.line),
+        );
         assign_field.push(Edit {
             start: open,
             end: open,
@@ -1119,8 +1415,18 @@ fn assign_to_variable(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Ve
         });
     }
     vec![
-        single(file, "Assign statement to new local variable", ASSIGN_VARIABLE, assign_local),
-        single(file, "Assign statement to new field", ASSIGN_FIELD, assign_field),
+        single(
+            file,
+            "Assign statement to new local variable",
+            ASSIGN_VARIABLE,
+            assign_local,
+        ),
+        single(
+            file,
+            "Assign statement to new field",
+            ASSIGN_FIELD,
+            assign_field,
+        ),
     ]
 }
 
@@ -1150,13 +1456,20 @@ fn invert_conditions(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Opt
         }
         // Past the parentheses around it; a condition's own are syntax.
         let mut at = index;
-        while at > 0 && path[at - 1].kind == "parenthesized_expression" && !is_condition_parentheses(path, at - 1) {
+        while at > 0
+            && path[at - 1].kind == "parenthesized_expression"
+            && !is_condition_parentheses(path, at - 1)
+        {
             at -= 1;
         }
         let expression = path[at];
         let parent = at.checked_sub(1).map(|parent| path[parent]);
         let parent = parent.map(|parent| {
-            if is_condition_parentheses(path, at - 1) { path[at - 2] } else { parent }
+            if is_condition_parentheses(path, at - 1) {
+                path[at - 2]
+            } else {
+                parent
+            }
         });
         if negatable_place(expression, parent) && is_boolean(snapshot, file, expression) {
             found = Some(expression);
@@ -1200,27 +1513,53 @@ fn invert_equals(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
         .child("arguments")?
         .children
         .iter()
-        .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment"))
+        .filter(|child| {
+            !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment")
+        })
         .collect();
     let [right] = arguments.as_slice() else {
         return None;
     };
     // Not with `null` or a primitive value as the argument.
-    let primitive = |written: &str| matches!(written, "int" | "long" | "short" | "byte" | "char" | "float" | "double" | "boolean");
+    let primitive = |written: &str| {
+        matches!(
+            written,
+            "int" | "long" | "short" | "byte" | "char" | "float" | "double" | "boolean"
+        )
+    };
     let not_an_object = match right.kind.as_str() {
-        "null_literal" | "true" | "false" | "character_literal" | "decimal_integer_literal" | "hex_integer_literal"
-        | "octal_integer_literal" | "binary_integer_literal" | "decimal_floating_point_literal" | "hex_floating_point_literal" => true,
+        "null_literal"
+        | "true"
+        | "false"
+        | "character_literal"
+        | "decimal_integer_literal"
+        | "hex_integer_literal"
+        | "octal_integer_literal"
+        | "binary_integer_literal"
+        | "decimal_floating_point_literal"
+        | "hex_floating_point_literal" => true,
         "binary_expression" => !is_boolean(snapshot, file, right) && !right.text.contains('"'),
         "identifier" | "field_access" | "method_invocation" | "array_access" => snapshot
             .type_of_expression(right, file)
             .is_some_and(|written| written.dimensions == 0 && primitive(&written.name)),
         _ => false,
-    } || (right.kind == "binary_expression" && is_boolean(snapshot, file, right));
+    } || (right.kind == "binary_expression"
+        && is_boolean(snapshot, file, right));
     if not_an_object {
         return None;
     }
-    let left = call.child("object").map_or("this", |object| object.text.as_str());
-    let right_text = if matches!(right.kind.as_str(), "identifier" | "field_access" | "method_invocation" | "string_literal" | "this" | "parenthesized_expression") {
+    let left = call
+        .child("object")
+        .map_or("this", |object| object.text.as_str());
+    let right_text = if matches!(
+        right.kind.as_str(),
+        "identifier"
+            | "field_access"
+            | "method_invocation"
+            | "string_literal"
+            | "this"
+            | "parenthesized_expression"
+    ) {
         right.text.clone()
     } else {
         format!("({})", right.text)
@@ -1242,7 +1581,15 @@ fn invert_equals(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<
 fn is_condition_parentheses(path: &[&Syn], index: usize) -> bool {
     path[index].kind == "parenthesized_expression"
         && index > 0
-        && matches!(path[index - 1].kind.as_str(), "if_statement" | "while_statement" | "do_statement" | "switch_expression" | "switch_statement" | "synchronized_statement")
+        && matches!(
+            path[index - 1].kind.as_str(),
+            "if_statement"
+                | "while_statement"
+                | "do_statement"
+                | "switch_expression"
+                | "switch_statement"
+                | "synchronized_statement"
+        )
 }
 
 fn is_expression(node: &Syn) -> bool {
@@ -1250,7 +1597,15 @@ fn is_expression(node: &Syn) -> bool {
         || node.kind.ends_with("_literal")
         || matches!(
             node.kind.as_str(),
-            "identifier" | "field_access" | "method_invocation" | "array_access" | "this" | "true" | "false" | "null_literal" | "method_reference"
+            "identifier"
+                | "field_access"
+                | "method_invocation"
+                | "array_access"
+                | "this"
+                | "true"
+                | "false"
+                | "null_literal"
+                | "method_reference"
         )
 }
 
@@ -1259,9 +1614,14 @@ fn negatable_place(expression: &Syn, parent: Option<&Syn>) -> bool {
     let Some(parent) = parent else {
         return false;
     };
-    let is_field = |field: &str| parent.child(field).is_some_and(|child| std::ptr::eq(child, expression));
+    let is_field = |field: &str| {
+        parent
+            .child(field)
+            .is_some_and(|child| std::ptr::eq(child, expression))
+    };
     match parent.kind.as_str() {
-        "binary_expression" | "argument_list" | "return_statement" | "assert_statement" | "if_statement" | "while_statement" | "do_statement" => true,
+        "binary_expression" | "argument_list" | "return_statement" | "assert_statement"
+        | "if_statement" | "while_statement" | "do_statement" => true,
         "assignment_expression" => is_field("right"),
         "for_statement" => is_field("condition"),
         "ternary_expression" => is_field("condition"),
@@ -1275,11 +1635,17 @@ fn is_boolean(snapshot: &Snapshot, file: &FileView, expression: &Syn) -> bool {
     match expression.kind.as_str() {
         "true" | "false" | "instanceof_expression" => true,
         "binary_expression" => expression.child("operator").is_some_and(|operator| {
-            matches!(operator.kind.as_str(), "&&" | "||" | "==" | "!=" | "<" | "<=" | ">" | ">=")
-                || (matches!(operator.kind.as_str(), "&" | "|" | "^")
-                    && expression.child("left").is_some_and(|left| is_boolean(snapshot, file, left)))
+            matches!(
+                operator.kind.as_str(),
+                "&&" | "||" | "==" | "!=" | "<" | "<=" | ">" | ">="
+            ) || (matches!(operator.kind.as_str(), "&" | "|" | "^")
+                && expression
+                    .child("left")
+                    .is_some_and(|left| is_boolean(snapshot, file, left)))
         }),
-        "unary_expression" => expression.child("operator").is_some_and(|operator| operator.kind == "!"),
+        "unary_expression" => expression
+            .child("operator")
+            .is_some_and(|operator| operator.kind == "!"),
         "parenthesized_expression" => expression
             .children
             .iter()
@@ -1287,11 +1653,27 @@ fn is_boolean(snapshot: &Snapshot, file: &FileView, expression: &Syn) -> bool {
             .is_some_and(|inner| is_boolean(snapshot, file, inner)),
         "method_invocation" => snapshot
             .invoked(expression, file)
-            .and_then(|method| method.node.child("type").map(|written| written.text.clone()))
-            .is_some_and(|written| matches!(written.as_str(), "boolean" | "Boolean" | "java.lang.Boolean")),
-        "identifier" | "field_access" | "ternary_expression" | "array_access" | "cast_expression" => snapshot
-            .type_of_expression(expression, file)
-            .is_some_and(|written| written.dimensions == 0 && matches!(written.name.as_str(), "boolean" | "Boolean")),
+            .and_then(|method| {
+                method
+                    .node
+                    .child("type")
+                    .map(|written| written.text.clone())
+            })
+            .is_some_and(|written| {
+                matches!(
+                    written.as_str(),
+                    "boolean" | "Boolean" | "java.lang.Boolean"
+                )
+            }),
+        "identifier" | "field_access" | "ternary_expression" | "array_access"
+        | "cast_expression" => {
+            snapshot
+                .type_of_expression(expression, file)
+                .is_some_and(|written| {
+                    written.dimensions == 0
+                        && matches!(written.name.as_str(), "boolean" | "Boolean")
+                })
+        }
         _ => false,
     }
 }
@@ -1300,13 +1682,20 @@ fn is_boolean(snapshot: &Snapshot, file: &FileView, expression: &Syn) -> bool {
 fn inverted(expression: &Syn) -> String {
     match expression.kind.as_str() {
         "binary_expression" => {
-            let (Some(left), Some(right)) = (expression.child("left"), expression.child("right")) else {
+            let (Some(left), Some(right)) = (expression.child("left"), expression.child("right"))
+            else {
                 return format!("!({})", expression.text);
             };
-            let operator = expression.child("operator").map_or("", |operator| operator.kind.as_str());
+            let operator = expression
+                .child("operator")
+                .map_or("", |operator| operator.kind.as_str());
             match operator {
                 "&&" => format!("{} || {}", inverted(left), inverted(right)),
-                "||" => format!("{} && {}", grouped(&inverted(left), left), grouped(&inverted(right), right)),
+                "||" => format!(
+                    "{} && {}",
+                    grouped(&inverted(left), left),
+                    grouped(&inverted(right), right)
+                ),
                 "==" => format!("{} != {}", left.text, right.text),
                 "!=" => format!("{} == {}", left.text, right.text),
                 "<" => format!("{} >= {}", left.text, right.text),
@@ -1316,12 +1705,25 @@ fn inverted(expression: &Syn) -> String {
                 _ => format!("!({})", expression.text),
             }
         }
-        "unary_expression" if expression.child("operator").is_some_and(|operator| operator.kind == "!") => expression
-            .child("operand")
-            .map_or_else(|| expression.text.clone(), |operand| unparenthesized(operand).to_owned()),
+        "unary_expression"
+            if expression
+                .child("operator")
+                .is_some_and(|operator| operator.kind == "!") =>
+        {
+            expression.child("operand").map_or_else(
+                || expression.text.clone(),
+                |operand| unparenthesized(operand).to_owned(),
+            )
+        }
         "parenthesized_expression" => {
-            let inner = expression.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")"));
-            inner.map_or_else(|| format!("!{}", expression.text), |inner| format!("({})", inverted(inner)))
+            let inner = expression
+                .children
+                .iter()
+                .find(|child| !matches!(child.kind.as_str(), "(" | ")"));
+            inner.map_or_else(
+                || format!("!{}", expression.text),
+                |inner| format!("({})", inverted(inner)),
+            )
         }
         "true" => "false".to_owned(),
         "false" => "true".to_owned(),
@@ -1332,14 +1734,23 @@ fn inverted(expression: &Syn) -> String {
 /// An `||` inverted inside an `&&` keeps its own parentheses.
 fn grouped(inverted: &str, original: &Syn) -> String {
     let is_or_of_and = original.kind == "binary_expression"
-        && original.child("operator").is_some_and(|operator| operator.kind == "&&");
-    if is_or_of_and { format!("({inverted})") } else { inverted.to_owned() }
+        && original
+            .child("operator")
+            .is_some_and(|operator| operator.kind == "&&");
+    if is_or_of_and {
+        format!("({inverted})")
+    } else {
+        inverted.to_owned()
+    }
 }
 
 fn unparenthesized(expression: &Syn) -> &str {
     if expression.kind == "parenthesized_expression" {
         let text = expression.text.trim();
-        return text.strip_prefix('(').and_then(|text| text.strip_suffix(')')).unwrap_or(text);
+        return text
+            .strip_prefix('(')
+            .and_then(|text| text.strip_suffix(')'))
+            .unwrap_or(text);
     }
     &expression.text
 }
@@ -1352,8 +1763,14 @@ fn unparenthesized(expression: &Syn) -> &str {
 fn change_to_final(snapshot: &Snapshot, file: &FileView) -> Option<Action> {
     let edits = one_per_declaration(final_candidates(snapshot, file, None));
     // JDT's clean-up leaves a file with errors alone.
-    (!edits.is_empty() && !imports::has_errors(snapshot, file))
-        .then(|| single(file, "Change modifiers to final where possible", FINAL_MODIFIERS, edits))
+    (!edits.is_empty() && !imports::has_errors(snapshot, file)).then(|| {
+        single(
+            file,
+            "Change modifiers to final where possible",
+            FINAL_MODIFIERS,
+            edits,
+        )
+    })
 }
 
 /// `Add final modifier for 'x'` in the declaration of a variable that can
@@ -1372,7 +1789,10 @@ fn add_final_here(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option
                 break;
             }
             "formal_parameter" | "catch_formal_parameter" | "spread_parameter" => {
-                let name = node.child("name").or_else(|| node.first("variable_declarator").and_then(|declarator| declarator.child("name")))?;
+                let name = node.child("name").or_else(|| {
+                    node.first("variable_declarator")
+                        .and_then(|declarator| declarator.child("name"))
+                })?;
                 declaration = Some((node, vec![name.text.clone()]));
                 break;
             }
@@ -1394,16 +1814,26 @@ fn add_final_here(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option
     let written = declaration.child("type").or_else(|| {
         path.iter()
             .rev()
-            .find(|node| matches!(node.kind.as_str(), "local_variable_declaration" | "field_declaration"))
+            .find(|node| {
+                matches!(
+                    node.kind.as_str(),
+                    "local_variable_declaration" | "field_declaration"
+                )
+            })
             .and_then(|around| around.child("type"))
     });
-    if written.is_some_and(|written| written.kind == "type_identifier" && snapshot.declaration_at(&file.uri, written.start).is_none()) {
+    if written.is_some_and(|written| {
+        written.kind == "type_identifier"
+            && snapshot.declaration_at(&file.uri, written.start).is_none()
+    }) {
         return None;
     }
     let edits = one_per_declaration(
         final_candidates(snapshot, file, Some(declaration))
             .into_iter()
-            .filter(|candidate| declaration.start <= candidate.name && candidate.name < declaration.end)
+            .filter(|candidate| {
+                declaration.start <= candidate.name && candidate.name < declaration.end
+            })
             .collect(),
     );
     if edits.is_empty() {
@@ -1454,12 +1884,20 @@ struct FinalCandidate {
 /// Asked of one declaration (`within`), a private field never written
 /// takes it as JDT's quick assist offers it, initialized or not, static or
 /// not; the clean-up of the whole file wants it initialized and not static.
-fn final_candidates(snapshot: &Snapshot, file: &FileView, within: Option<&Syn>) -> Vec<FinalCandidate> {
+fn final_candidates(
+    snapshot: &Snapshot,
+    file: &FileView,
+    within: Option<&Syn>,
+) -> Vec<FinalCandidate> {
     let lenient = within.is_some();
     let mut candidates = Vec::new();
     let says = |node: &Syn, word: &str| {
-        node.first("modifiers")
-            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == word))
+        node.first("modifiers").is_some_and(|modifiers| {
+            modifiers
+                .text
+                .split_whitespace()
+                .any(|written| written == word)
+        })
     };
     // Where a name is written after its declaration.
     let writes_of = |name: &Syn| -> Option<Vec<Position>> {
@@ -1469,7 +1907,9 @@ fn final_candidates(snapshot: &Snapshot, file: &FileView, within: Option<&Syn>) 
                 .uses_in(&found, Some(&file.uri))
                 .into_iter()
                 .filter(|(_, at)| *at != name.start)
-                .filter(|(_, at)| highlight::shown(file, *at, false).is_some_and(|shown| shown.write))
+                .filter(|(_, at)| {
+                    highlight::shown(file, *at, false).is_some_and(|shown| shown.write)
+                })
                 .map(|(_, at)| at)
                 .collect(),
         )
@@ -1489,17 +1929,24 @@ fn final_candidates(snapshot: &Snapshot, file: &FileView, within: Option<&Syn>) 
         let excluded = says(node, "final") || says(node, "volatile") || says(node, "transient");
         let (names, type_node): (Vec<&Syn>, Option<&Syn>) = match node.kind.as_str() {
             "field_declaration" | "local_variable_declaration" => (
-                node.all("variable_declarator").filter_map(|declarator| declarator.child("name")).collect(),
+                node.all("variable_declarator")
+                    .filter_map(|declarator| declarator.child("name"))
+                    .collect(),
                 node.child("type"),
             ),
             "formal_parameter" | "catch_formal_parameter" => (
                 node.child("name")
-                    .or_else(|| node.first("variable_declarator").and_then(|declarator| declarator.child("name")))
+                    .or_else(|| {
+                        node.first("variable_declarator")
+                            .and_then(|declarator| declarator.child("name"))
+                    })
                     .into_iter()
                     .collect(),
                 node.child("type").or_else(|| node.first("catch_type")),
             ),
-            "enhanced_for_statement" => (node.child("name").into_iter().collect(), node.child("type")),
+            "enhanced_for_statement" => {
+                (node.child("name").into_iter().collect(), node.child("type"))
+            }
             _ => continue,
         };
         if excluded || names.is_empty() {
@@ -1511,7 +1958,9 @@ fn final_candidates(snapshot: &Snapshot, file: &FileView, within: Option<&Syn>) 
         // `var` would need its type written out to take a modifier the
         // same way; JDT still adds `final` before it.
         let parent = path_to(&file.tree, node.start).into_iter().rev().nth(1);
-        let parent_kind = parent.map(|parent| parent.kind.as_str()).unwrap_or_default();
+        let parent_kind = parent
+            .map(|parent| parent.kind.as_str())
+            .unwrap_or_default();
         // A record's components are not variables of a body.
         if node.kind == "formal_parameter" {
             let around = path_to(&file.tree, node.start);
@@ -1529,8 +1978,10 @@ fn final_candidates(snapshot: &Snapshot, file: &FileView, within: Option<&Syn>) 
             if parent_kind == "formal_parameters" {
                 let callable = path_to(&file.tree, node.start).into_iter().rev().nth(2);
                 let bodiless = callable.is_some_and(|callable| {
-                    matches!(callable.kind.as_str(), "method_declaration" | "constructor_declaration")
-                        && callable.child("body").is_none()
+                    matches!(
+                        callable.kind.as_str(),
+                        "method_declaration" | "constructor_declaration"
+                    ) && callable.child("body").is_none()
                         || callable.kind == "record_declaration"
                 });
                 if bodiless {
@@ -1544,14 +1995,18 @@ fn final_candidates(snapshot: &Snapshot, file: &FileView, within: Option<&Syn>) 
             }
         }
         // `for (int i = 0, j = 0; …)` cannot take it either way.
-        if node.kind == "local_variable_declaration" && parent_kind == "for_statement" && names.len() > 1 {
+        if node.kind == "local_variable_declaration"
+            && parent_kind == "for_statement"
+            && names.len() > 1
+        {
             continue;
         }
         if node.kind == "field_declaration" {
             if !says(node, "private") || says(node, "static") && !lenient {
                 continue;
             }
-            let in_record_or_interface = parent.is_some_and(|parent| parent.kind == "interface_body");
+            let in_record_or_interface =
+                parent.is_some_and(|parent| parent.kind == "interface_body");
             if in_record_or_interface {
                 continue;
             }
@@ -1600,31 +2055,53 @@ fn one_per_declaration(candidates: Vec<FinalCandidate>) -> Vec<Edit> {
 /// constructor of its class, and never elsewhere: each write a statement
 /// of its own at the top of a constructor without a `return`, not read
 /// before it there, each constructor writing it or calling one that does.
-fn field_written_once_per_constructor(file: &FileView, field: &Syn, name: &Syn, writes: &[Position]) -> bool {
+fn field_written_once_per_constructor(
+    file: &FileView,
+    field: &Syn,
+    name: &Syn,
+    writes: &[Position],
+) -> bool {
     let Some(class_body) = path_to(&file.tree, field.start).into_iter().rev().nth(1) else {
         return false;
     };
-    let constructors: Vec<&Syn> = class_body.children.iter().filter(|child| child.kind == "constructor_declaration").collect();
+    let constructors: Vec<&Syn> = class_body
+        .children
+        .iter()
+        .filter(|child| child.kind == "constructor_declaration")
+        .collect();
     let mut writing: Vec<&Syn> = Vec::new();
     for write in writes {
         let path = path_to(&file.tree, *write);
         // `name = …;` or `this.name = …;` straight in a constructor's body.
-        let Some(assignment_index) = path.iter().rposition(|node| node.kind == "assignment_expression") else {
+        let Some(assignment_index) = path
+            .iter()
+            .rposition(|node| node.kind == "assignment_expression")
+        else {
             return false;
         };
         let [.., constructor, body, statement] = &path[..assignment_index] else {
             return false;
         };
-        if statement.kind != "expression_statement" || body.kind != "constructor_body" || constructor.kind != "constructor_declaration" {
+        if statement.kind != "expression_statement"
+            || body.kind != "constructor_body"
+            || constructor.kind != "constructor_declaration"
+        {
             return false;
         }
-        if !constructors.iter().any(|own| std::ptr::eq(*own, *constructor)) {
+        if !constructors
+            .iter()
+            .any(|own| std::ptr::eq(*own, *constructor))
+        {
             return false;
         }
         if writing.iter().any(|seen| std::ptr::eq(*seen, *constructor)) {
             return false;
         }
-        if constructor.walk().into_iter().any(|node| node.kind == "return_statement") {
+        if constructor
+            .walk()
+            .into_iter()
+            .any(|node| node.kind == "return_statement")
+        {
             return false;
         }
         let read_before = constructor
@@ -1639,15 +2116,31 @@ fn field_written_once_per_constructor(file: &FileView, field: &Syn, name: &Syn, 
     // `this(…)` as the first statement: the constructor it calls.
     let delegate = |constructor: &Syn| -> Option<usize> {
         let body = constructor.child("body")?;
-        let first = body.children.iter().find(|child| !matches!(child.kind.as_str(), "{" | "}" | "line_comment" | "block_comment"))?;
-        if first.kind != "explicit_constructor_invocation" || !first.children.first().is_some_and(|called| called.kind == "this") {
+        let first = body.children.iter().find(|child| {
+            !matches!(
+                child.kind.as_str(),
+                "{" | "}" | "line_comment" | "block_comment"
+            )
+        })?;
+        if first.kind != "explicit_constructor_invocation"
+            || !first
+                .children
+                .first()
+                .is_some_and(|called| called.kind == "this")
+        {
             return None;
         }
-        let arguments = first
-            .child("arguments")
-            .map_or(0, |arguments| arguments.children.iter().filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",")).count());
+        let arguments = first.child("arguments").map_or(0, |arguments| {
+            arguments
+                .children
+                .iter()
+                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+                .count()
+        });
         // Overloads told apart by their number of parameters.
-        constructors.iter().position(|other| parameters_of(other).len() == arguments)
+        constructors
+            .iter()
+            .position(|other| parameters_of(other).len() == arguments)
     };
     let calls_writing = |start: &Syn| -> bool {
         let mut current = start;
@@ -1668,23 +2161,34 @@ fn field_written_once_per_constructor(file: &FileView, field: &Syn, name: &Syn, 
     if writing.iter().any(|constructor| calls_writing(constructor)) {
         return false;
     }
-    let all_covered = constructors
-        .iter()
-        .all(|constructor| writing.iter().any(|seen| std::ptr::eq(*seen, *constructor)) || calls_writing(constructor));
-    // A lambda in a field's initializer that names it would read it unset.
-    let lambda_uses = class_body.children.iter().filter(|child| child.kind == "field_declaration").any(|declaration| {
-        declaration.walk().into_iter().any(|node| {
-            node.kind == "lambda_expression"
-                && node.walk().into_iter().any(|inner| inner.kind == "identifier" && inner.text == name.text)
-        })
+    let all_covered = constructors.iter().all(|constructor| {
+        writing.iter().any(|seen| std::ptr::eq(*seen, *constructor)) || calls_writing(constructor)
     });
+    // A lambda in a field's initializer that names it would read it unset.
+    let lambda_uses = class_body
+        .children
+        .iter()
+        .filter(|child| child.kind == "field_declaration")
+        .any(|declaration| {
+            declaration.walk().into_iter().any(|node| {
+                node.kind == "lambda_expression"
+                    && node
+                        .walk()
+                        .into_iter()
+                        .any(|inner| inner.kind == "identifier" && inner.text == name.text)
+            })
+        });
     all_covered && !lambda_uses
 }
 
 fn name_initializer<'a>(declaration: &'a Syn, name: &Syn) -> Option<&'a Syn> {
     declaration
         .all("variable_declarator")
-        .find(|declarator| declarator.child("name").is_some_and(|named| named.start == name.start))?
+        .find(|declarator| {
+            declarator
+                .child("name")
+                .is_some_and(|named| named.start == name.start)
+        })?
         .child("value")
 }
 
@@ -1696,18 +2200,39 @@ fn generate_accessors(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec
     let Some((plan, insert)) = accessor_plan(snapshot, file, at) else {
         return Vec::new();
     };
-    let getters: Vec<String> = plan.iter().filter_map(|field| field.getter.clone()).collect();
-    let setters: Vec<String> = plan.iter().filter_map(|field| field.setter.clone()).collect();
+    let getters: Vec<String> = plan
+        .iter()
+        .filter_map(|field| field.getter.clone())
+        .collect();
+    let setters: Vec<String> = plan
+        .iter()
+        .filter_map(|field| field.setter.clone())
+        .collect();
     let mut actions = Vec::new();
     if !getters.is_empty() {
-        actions.push(single(file, "Generate Getters", GENERATE_ACCESSORS, insert.edits(&getters)));
+        actions.push(single(
+            file,
+            "Generate Getters",
+            GENERATE_ACCESSORS,
+            insert.edits(&getters),
+        ));
     }
     if !setters.is_empty() {
-        actions.push(single(file, "Generate Setters", GENERATE_ACCESSORS, insert.edits(&setters)));
+        actions.push(single(
+            file,
+            "Generate Setters",
+            GENERATE_ACCESSORS,
+            insert.edits(&setters),
+        ));
     }
     if !getters.is_empty() && !setters.is_empty() {
         let both: Vec<String> = getters.iter().chain(&setters).cloned().collect();
-        actions.push(single(file, "Generate Getters and Setters", GENERATE_ACCESSORS, insert.edits(&both)));
+        actions.push(single(
+            file,
+            "Generate Getters and Setters",
+            GENERATE_ACCESSORS,
+            insert.edits(&both),
+        ));
     }
     actions
 }
@@ -1735,15 +2260,29 @@ impl Insertion {
         vec![Edit {
             start: at,
             end: at,
-            text: format!("\n{}\n", methods.iter().map(|method| format!("\n{method}")).collect::<String>().trim_start_matches('\n')),
+            text: format!(
+                "\n{}\n",
+                methods
+                    .iter()
+                    .map(|method| format!("\n{method}"))
+                    .collect::<String>()
+                    .trim_start_matches('\n')
+            ),
         }]
     }
 }
 
 /// The getters and setters the fields of the cursor's class lack.
-fn accessor_plan(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<(Vec<FieldAccessors>, Insertion)> {
+fn accessor_plan(
+    snapshot: &Snapshot,
+    file: &FileView,
+    at: Position,
+) -> Option<(Vec<FieldAccessors>, Insertion)> {
     let class = selection_type(snapshot, file, at)?;
-    if !matches!(class.node.kind.as_str(), "class_declaration" | "enum_declaration" | "record_declaration") {
+    if !matches!(
+        class.node.kind.as_str(),
+        "class_declaration" | "enum_declaration" | "record_declaration"
+    ) {
         return None;
     }
     let members = members_of(class.node);
@@ -1769,15 +2308,24 @@ fn accessor_plan(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<(
         })
         .collect();
     let has_method = |name: &str, parameters: &[&str]| {
-        methods
-            .iter()
-            .any(|(named, written)| *named == name && written.iter().map(String::as_str).eq(parameters.iter().copied()))
+        methods.iter().any(|(named, written)| {
+            *named == name
+                && written
+                    .iter()
+                    .map(String::as_str)
+                    .eq(parameters.iter().copied())
+        })
     };
     let body = class
         .node
         .children
         .iter()
-        .find(|child| matches!(child.kind.as_str(), "class_body" | "enum_body" | "record_declaration_body"))
+        .find(|child| {
+            matches!(
+                child.kind.as_str(),
+                "class_body" | "enum_body" | "record_declaration_body"
+            )
+        })
         .or_else(|| class.node.child("body"))?;
     let indent = deeper(&indentation(file, class.node.start.line));
     let inner = deeper(&indent);
@@ -1787,7 +2335,10 @@ fn accessor_plan(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<(
         if member.kind != "field_declaration" && !component {
             continue;
         }
-        let modifiers = member.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let modifiers = member
+            .first("modifiers")
+            .map(|modifiers| modifiers.text.as_str())
+            .unwrap_or_default();
         let is_static = modifiers.split_whitespace().any(|word| word == "static");
         let is_final = component || modifiers.split_whitespace().any(|word| word == "final");
         let written = written_type(member.child("type"));
@@ -1796,9 +2347,14 @@ fn accessor_plan(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<(
         }
         let names = AccessorNames::of(&named.text, written == "boolean", is_static && is_final);
         let statically = if is_static { "static " } else { "" };
-        let holder = if is_static { class.name.text.clone() } else { "this".to_owned() };
+        let holder = if is_static {
+            class.name.text.clone()
+        } else {
+            "this".to_owned()
+        };
         // A boolean's getter is found under `is…`, else under `get…`.
-        let has_getter = has_method(&names.getter, &[]) || (written == "boolean" && has_method(&names.get, &[]));
+        let has_getter =
+            has_method(&names.getter, &[]) || (written == "boolean" && has_method(&names.get, &[]));
         let generate_getter = !has_getter;
         let generate_setter = !is_final && !has_method(&names.setter, &[written.as_str()]);
         plan.push(FieldAccessors {
@@ -1824,7 +2380,15 @@ fn accessor_plan(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<(
 
 /// A field's type as written, its spaces gone.
 fn written_type(written: Option<&Syn>) -> String {
-    written.map(|written| written.text.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
+    written
+        .map(|written| {
+            written
+                .text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default()
 }
 
 /// The accessors JDT names for a field: `getName`/`setName`, `isDone`
@@ -1846,13 +2410,17 @@ impl AccessorNames {
                 .map(|word| capitalized(&word.to_lowercase()))
                 .collect::<String>()
         } else {
-            let stripped = field
-                .strip_prefix("is")
-                .filter(|rest| boolean && rest.starts_with(|character: char| character.is_uppercase()));
+            let stripped = field.strip_prefix("is").filter(|rest| {
+                boolean && rest.starts_with(|character: char| character.is_uppercase())
+            });
             capitalized(stripped.unwrap_or(field))
         };
         AccessorNames {
-            getter: if boolean { format!("is{base}") } else { format!("get{base}") },
+            getter: if boolean {
+                format!("is{base}")
+            } else {
+                format!("get{base}")
+            },
             get: format!("get{base}"),
             setter: format!("set{base}"),
         }
@@ -1873,9 +2441,12 @@ fn generate_to_string(snapshot: &Snapshot, file: &FileView, at: Position) -> Opt
     }
     let has_instance_fields = members_of(class.node).iter().any(|(member, _)| {
         member.kind == "field_declaration"
-            && !member
-                .first("modifiers")
-                .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static"))
+            && !member.first("modifiers").is_some_and(|modifiers| {
+                modifiers
+                    .text
+                    .split_whitespace()
+                    .any(|word| word == "static")
+            })
     });
     if has_instance_fields {
         return None;
@@ -1895,7 +2466,11 @@ fn generate_to_string(snapshot: &Snapshot, file: &FileView, at: Position) -> Opt
         file,
         "Generate toString()",
         GENERATE_TO_STRING,
-        vec![Edit { start: at, end: at, text }],
+        vec![Edit {
+            start: at,
+            end: at,
+            text,
+        }],
     ))
 }
 
@@ -1907,9 +2482,11 @@ fn record_to_string(file: &FileView, record: &Found<'_>) -> Option<Action> {
         .into_iter()
         .filter_map(|component| component.child("name").map(|name| name.text.clone()))
         .collect();
-    let has_own = members_of(record.node)
-        .iter()
-        .any(|(member, named)| member.kind == "method_declaration" && named.text == "toString" && parameters_of(member).is_empty());
+    let has_own = members_of(record.node).iter().any(|(member, named)| {
+        member.kind == "method_declaration"
+            && named.text == "toString"
+            && parameters_of(member).is_empty()
+    });
     if has_own {
         return None;
     }
@@ -1918,7 +2495,12 @@ fn record_to_string(file: &FileView, record: &Found<'_>) -> Option<Action> {
     let fields: Vec<String> = components
         .iter()
         .enumerate()
-        .map(|(index, name)| format!("{}{name}=\" + {name} + \"", if index == 0 { "" } else { ", " }))
+        .map(|(index, name)| {
+            format!(
+                "{}{name}=\" + {name} + \"",
+                if index == 0 { "" } else { ", " }
+            )
+        })
         .collect();
     let at = Position {
         line: body.end.line,
@@ -1929,14 +2511,31 @@ fn record_to_string(file: &FileView, record: &Found<'_>) -> Option<Action> {
         record.name.text,
         fields.join("")
     );
-    Some(single(file, "Generate toString()", GENERATE_TO_STRING, vec![Edit { start: at, end: at, text }]))
+    Some(single(
+        file,
+        "Generate toString()",
+        GENERATE_TO_STRING,
+        vec![Edit {
+            start: at,
+            end: at,
+            text,
+        }],
+    ))
 }
 
 /// The type jdtls generates code into: the innermost one around the
 /// cursor, else the file's first.
-fn selection_type<'a>(snapshot: &'a Snapshot, file: &'a FileView, at: Position) -> Option<Found<'a>> {
+fn selection_type<'a>(
+    snapshot: &'a Snapshot,
+    file: &'a FileView,
+    at: Position,
+) -> Option<Found<'a>> {
     snapshot.enclosing(file, at).or_else(|| {
-        let first = file.tree.children.iter().find(|node| is_type_declaration(node))?;
+        let first = file
+            .tree
+            .children
+            .iter()
+            .find(|node| is_type_declaration(node))?;
         Some(Found {
             file,
             node: first,
@@ -1975,12 +2574,23 @@ fn organize_imports(snapshot: &Snapshot, file: &FileView) -> Vec<Action> {
         }
     };
     let used = used_names(file);
-    let mut kept: Vec<String> = missing.iter().map(|name| format!("import {name};")).collect();
+    let mut kept: Vec<String> = missing
+        .iter()
+        .map(|name| format!("import {name};"))
+        .collect();
     for import in imports(file) {
         let line = if import.is_static {
-            format!("import static {}{};", import.name, if import.wildcard { ".*" } else { "" })
+            format!(
+                "import static {}{};",
+                import.name,
+                if import.wildcard { ".*" } else { "" }
+            )
         } else {
-            format!("import {}{};", import.name, if import.wildcard { ".*" } else { "" })
+            format!(
+                "import {}{};",
+                import.name,
+                if import.wildcard { ".*" } else { "" }
+            )
         };
         let needed = import.wildcard || used.contains(import.last_segment());
         if needed && !kept.contains(&line) {
@@ -2004,7 +2614,9 @@ fn organize_imports(snapshot: &Snapshot, file: &FileView) -> Vec<Action> {
     // Offered only where it changes something, as jdtls offers it: a
     // wildcard import is always spelled out into the names it brings,
     // where it names something there is.
-    let wildcard = imports(file).iter().any(|import| import.wildcard && imports::resolves(snapshot, file, import));
+    let wildcard = imports(file)
+        .iter()
+        .any(|import| import.wildcard && imports::resolves(snapshot, file, import));
     if !wildcard && missing.is_empty() && text == file.text_between(first, last) {
         return Vec::new();
     }
@@ -2022,7 +2634,16 @@ fn organize_imports(snapshot: &Snapshot, file: &FileView) -> Vec<Action> {
         }],
     )];
     if !missing.is_empty() {
-        actions.push(single(file, "Add all missing imports", SOURCE, vec![Edit { start: first, end: last, text }]));
+        actions.push(single(
+            file,
+            "Add all missing imports",
+            SOURCE,
+            vec![Edit {
+                start: first,
+                end: last,
+                text,
+            }],
+        ));
     }
     actions
 }
@@ -2055,20 +2676,29 @@ fn import_order_key(line: &str) -> (u8, String) {
 fn used_names(file: &FileView) -> std::collections::HashSet<String> {
     let mut used = std::collections::HashSet::new();
     for node in file.tree.walk() {
-        let in_header = matches!(node.kind.as_str(), "import_declaration" | "package_declaration");
+        let in_header = matches!(
+            node.kind.as_str(),
+            "import_declaration" | "package_declaration"
+        );
         if in_header {
             continue;
         }
         if matches!(node.kind.as_str(), "identifier" | "type_identifier") {
-            let in_import = path_to(&file.tree, node.start)
-                .iter()
-                .any(|around| matches!(around.kind.as_str(), "import_declaration" | "package_declaration"));
+            let in_import = path_to(&file.tree, node.start).iter().any(|around| {
+                matches!(
+                    around.kind.as_str(),
+                    "import_declaration" | "package_declaration"
+                )
+            });
             if !in_import {
                 used.insert(node.text.clone());
             }
         }
         if node.kind == "block_comment" && node.text.starts_with("/**") {
-            for word in node.text.split(|character: char| !(character.is_alphanumeric() || character == '_')) {
+            for word in node
+                .text
+                .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+            {
                 if !word.is_empty() {
                     used.insert(word.to_owned());
                 }
@@ -2092,7 +2722,14 @@ fn sort_members(file: &FileView) -> Option<Action> {
     let mut edits = Vec::new();
     // The file's own types are sorted too.
     for body in file.tree.walk().into_iter().filter(|node| {
-        matches!(node.kind.as_str(), "program" | "class_body" | "interface_body" | "enum_body_declarations" | "annotation_type_body")
+        matches!(
+            node.kind.as_str(),
+            "program"
+                | "class_body"
+                | "interface_body"
+                | "enum_body_declarations"
+                | "annotation_type_body"
+        )
     }) {
         edits.extend(sorted_body(file, body, None));
     }
@@ -2107,33 +2744,54 @@ fn sort_selected_members(file: &FileView, start: Position, end: Position) -> Opt
     }
     let path = path_to(&file.tree, start);
     let body = path.iter().rev().find(|node| {
-        matches!(node.kind.as_str(), "class_body" | "interface_body" | "enum_body_declarations" | "annotation_type_body")
-            && node.start < start
+        matches!(
+            node.kind.as_str(),
+            "class_body" | "interface_body" | "enum_body_declarations" | "annotation_type_body"
+        ) && node.start < start
             && end < node.end
     })?;
     let touched = body
         .children
         .iter()
-        .filter(|child| !matches!(child.kind.as_str(), "{" | "}" | ";" | ",") && !child.kind.ends_with("comment"))
+        .filter(|child| {
+            !matches!(child.kind.as_str(), "{" | "}" | ";" | ",")
+                && !child.kind.ends_with("comment")
+        })
         .filter(|child| child.start < end && start < child.end)
         .count();
     if touched < 2 {
         return None;
     }
     let edit = sorted_body(file, body, Some((start, end)))?;
-    Some(single(file, "Sort Selected Members", QUICK_ASSIST, vec![edit]))
+    Some(single(
+        file,
+        "Sort Selected Members",
+        QUICK_ASSIST,
+        vec![edit],
+    ))
 }
 
 /// The members of `body` sorted, or only those `only` overlaps.
 fn sorted_body(file: &FileView, body: &Syn, only: Option<(Position, Position)>) -> Option<Edit> {
     // An interface's fields are static without saying so.
-    let in_interface = matches!(body.kind.as_str(), "interface_body" | "annotation_type_body");
+    let in_interface = matches!(
+        body.kind.as_str(),
+        "interface_body" | "annotation_type_body"
+    );
     // Each member with the comments that lead it, as one chunk.
     let mut chunks: Vec<Chunk> = Vec::new();
     let mut pending_start: Option<Position> = None;
     let mut index = 0;
     for child in &body.children {
-        if matches!(child.kind.as_str(), "{" | "}" | ";" | "," | "package_declaration" | "import_declaration" | "module_declaration") {
+        if matches!(
+            child.kind.as_str(),
+            "{" | "}"
+                | ";"
+                | ","
+                | "package_declaration"
+                | "import_declaration"
+                | "module_declaration"
+        ) {
             pending_start = None;
             continue;
         }
@@ -2146,7 +2804,10 @@ fn sorted_body(file: &FileView, body: &Syn, only: Option<(Position, Position)>) 
             continue;
         }
         let start = pending_start.take().unwrap_or(child.start);
-        let modifiers = child.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let modifiers = child
+            .first("modifiers")
+            .map(|modifiers| modifiers.text.as_str())
+            .unwrap_or_default();
         let is_static = modifiers.split_whitespace().any(|word| word == "static");
         // Eclipse's default order: types, static fields and initializers,
         // static methods, fields and initializers, constructors, methods.
@@ -2166,7 +2827,10 @@ fn sorted_body(file: &FileView, body: &Syn, only: Option<(Position, Position)>) 
         };
         let sorts_by_name = !matches!(category, 1 | 4);
         let name = if sorts_by_name {
-            child.child("name").map(|named| named.text.clone()).unwrap_or_default()
+            child
+                .child("name")
+                .map(|named| named.text.clone())
+                .unwrap_or_default()
         } else {
             String::new()
         };
@@ -2227,7 +2891,11 @@ fn sorted_body(file: &FileView, body: &Syn, only: Option<(Position, Position)>) 
             .then_with(|| left.parameters.len().cmp(&right.parameters.len()))
             .then_with(|| left.index.cmp(&right.index))
     });
-    if sorted.iter().map(|chunk| chunk.index).eq(chunks.iter().map(|chunk| chunk.index)) {
+    if sorted
+        .iter()
+        .map(|chunk| chunk.index)
+        .eq(chunks.iter().map(|chunk| chunk.index))
+    {
         return None;
     }
     let first = chunks.first()?.start;

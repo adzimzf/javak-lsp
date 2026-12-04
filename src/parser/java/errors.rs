@@ -37,7 +37,12 @@ pub(super) fn syntax_errors(text: &str) -> Vec<Finding> {
             break tree;
         }
         repairs += 1;
-        let Some(Repair { inserted_at, text: repaired, findings: found }) = first_repair(tree.root_node(), &text_read) else {
+        let Some(Repair {
+            inserted_at,
+            text: repaired,
+            findings: found,
+        }) = first_repair(tree.root_node(), &text_read)
+        else {
             break tree;
         };
         let Some(offset) = inserted_at else {
@@ -84,7 +89,10 @@ pub(super) fn syntax_errors(text: &str) -> Vec<Finding> {
         .iter()
         .map(|&offset| {
             let start = at(offset, text);
-            let rest = text[offset..].lines().next().map_or(0, |rest| rest.encode_utf16().count() as u32);
+            let rest = text[offset..]
+                .lines()
+                .next()
+                .map_or(0, |rest| rest.encode_utf16().count() as u32);
             (start.line, start.column + rest + 1)
         })
         .collect();
@@ -94,7 +102,10 @@ pub(super) fn syntax_errors(text: &str) -> Vec<Finding> {
                 finding.at = Position { line, column };
                 if let Some(end) = finding.end.as_mut() {
                     if end.line == line + 1 {
-                        *end = Position { line, column: column + end.column };
+                        *end = Position {
+                            line,
+                            column: column + end.column,
+                        };
                     }
                 }
             }
@@ -103,7 +114,9 @@ pub(super) fn syntax_errors(text: &str) -> Vec<Finding> {
     findings.extend(unclosed.into_iter().map(|offset| Finding {
         end: Some(Position {
             line: at(offset, text).line,
-            column: text[offset..].lines().next().map_or(0, |rest| at(offset, text).column + rest.encode_utf16().count() as u32) + 1,
+            column: text[offset..].lines().next().map_or(0, |rest| {
+                at(offset, text).column + rest.encode_utf16().count() as u32
+            }) + 1,
         }),
         at: at(offset, text),
         message: "String literal is not properly closed by a double-quote".to_owned(),
@@ -223,35 +236,68 @@ fn missing(node: Node, text: &str, findings: &mut Vec<Finding>) {
     if token == ";"
         && let Some(statement) = node.parent().filter(|parent| {
             parent.kind().ends_with("_statement")
-                || matches!(parent.kind(), "local_variable_declaration" | "explicit_constructor_invocation")
+                || matches!(
+                    parent.kind(),
+                    "local_variable_declaration" | "explicit_constructor_invocation"
+                )
         })
     {
         // `break`, `continue`, a `do` loop: the token before wants it.
         if matches!(
             statement.kind(),
-            "break_statement" | "continue_statement" | "do_statement" | "explicit_constructor_invocation"
+            "break_statement"
+                | "continue_statement"
+                | "do_statement"
+                | "explicit_constructor_invocation"
         ) {
             let spelled = before.utf8_text(text.as_bytes()).unwrap_or_default();
-            findings.push(place(format!("Syntax error on token \"{spelled}\", ; expected after this token")));
+            findings.push(place(format!(
+                "Syntax error on token \"{spelled}\", ; expected after this token"
+            )));
             return;
         }
         // `x = name` reads on as a method reference, `name::new`.
         if ends_in_a_name(statement, before) {
-            let rule = if ends_at_a_close(node) { "Expression" } else { "ReferenceExpression" };
-            findings.push(place(format!("Syntax error, insert \":: IdentifierOrNew\" to complete {rule}")));
+            let rule = if ends_at_a_close(node) {
+                "Expression"
+            } else {
+                "ReferenceExpression"
+            };
+            findings.push(place(format!(
+                "Syntax error, insert \":: IdentifierOrNew\" to complete {rule}"
+            )));
         }
     }
     let rule = completed_rule(node);
-    findings.push(place(format!("Syntax error, insert \"{token}\" to complete {rule}")));
+    findings.push(place(format!(
+        "Syntax error, insert \"{token}\" to complete {rule}"
+    )));
 }
 
 /// Java's statement keywords, which a name cannot be.
-const KEYWORDS: &[&str] = &["case", "default", "if", "while", "for", "do", "try", "switch", "synchronized", "else", "catch", "finally"];
+const KEYWORDS: &[&str] = &[
+    "case",
+    "default",
+    "if",
+    "while",
+    "for",
+    "do",
+    "try",
+    "switch",
+    "synchronized",
+    "else",
+    "catch",
+    "finally",
+];
 
 /// Whether an expression statement or a local's initializer ends in a
 /// name (`m`, `a.b`), not in a field of `this` or of a call.
 fn ends_in_a_name(statement: Node, last: Node) -> bool {
-    if !matches!(statement.kind(), "expression_statement" | "local_variable_declaration") || last.kind() != "identifier" {
+    if !matches!(
+        statement.kind(),
+        "expression_statement" | "local_variable_declaration"
+    ) || last.kind() != "identifier"
+    {
         return false;
     }
     let Some(parent) = last.parent() else {
@@ -290,7 +336,10 @@ fn ends_at_a_close(node: Node) -> bool {
             block.kind() == "constructor_body"
                 || matches!(block.kind(), "class_body" | "interface_body" | "enum_body")
                 || block.parent().is_some_and(|owner| {
-                    matches!(owner.kind(), "method_declaration" | "constructor_declaration" | "static_initializer")
+                    matches!(
+                        owner.kind(),
+                        "method_declaration" | "constructor_declaration" | "static_initializer"
+                    )
                 })
         });
         if ends_a_body {
@@ -306,7 +355,10 @@ fn token_after(node: Node) -> Option<Node> {
     loop {
         let mut sibling = current.next_sibling();
         while let Some(candidate) = sibling {
-            if !candidate.is_extra() && !candidate.is_missing() && candidate.end_byte() > candidate.start_byte() {
+            if !candidate.is_extra()
+                && !candidate.is_missing()
+                && candidate.end_byte() > candidate.start_byte()
+            {
                 return leaves(candidate).first().copied().or(Some(candidate));
             }
             sibling = candidate.next_sibling();
@@ -322,7 +374,9 @@ fn semicolon_rule(node: Node) -> Option<&'static str> {
     let statement = node.parent()?;
     let container = statement.parent()?;
     let mut previous = statement.prev_named_sibling();
-    while let Some(candidate) = previous.filter(|candidate| candidate.is_extra() || candidate.kind() == "switch_label") {
+    while let Some(candidate) =
+        previous.filter(|candidate| candidate.is_extra() || candidate.kind() == "switch_label")
+    {
         previous = candidate.prev_named_sibling();
     }
     let first = previous.is_none();
@@ -338,10 +392,18 @@ fn semicolon_rule(node: Node) -> Option<&'static str> {
     };
     Some(match container.kind() {
         "class_body" | "interface_body" | "enum_body_declarations" | "annotation_type_body" => {
-            if first || own != "FieldDeclaration" { "ClassBodyDeclarations" } else { own }
+            if first || own != "FieldDeclaration" {
+                "ClassBodyDeclarations"
+            } else {
+                own
+            }
         }
         "block" | "constructor_body" | "switch_block_statement_group" => {
-            if first { "BlockStatements" } else { own }
+            if first {
+                "BlockStatements"
+            } else {
+                own
+            }
         }
         "program" => "CompilationUnit",
         // The one statement of an `if`, a loop.
@@ -437,7 +499,9 @@ fn first_repair(root: Node, text: &str) -> Option<Repair> {
             let offset = match keyword_named(error, text) {
                 Some(keyword) => token_before(keyword)?.end_byte(),
                 // `pos++` and then a statement: the `++` is `pos`'s.
-                None if token_after(error).is_some_and(|after| matches!(after.kind(), "++" | "--")) => {
+                None if token_after(error)
+                    .is_some_and(|after| matches!(after.kind(), "++" | "--")) =>
+                {
                     token_after(error)?.end_byte()
                 }
                 // Right after the token before it, not after a comment.
@@ -479,8 +543,16 @@ fn label_then_token(missing: Node, text: &str) -> Option<Repair> {
         end: Some(at(after.end_byte(), text)),
         message: format!("Syntax error on token \"{spelled}\", ; expected"),
     };
-    let repaired = format!("{};{}", &text[..after.start_byte()], &text[after.end_byte()..]);
-    Some(Repair { inserted_at: None, text: repaired, findings: vec![finding] })
+    let repaired = format!(
+        "{};{}",
+        &text[..after.start_byte()],
+        &text[after.end_byte()..]
+    );
+    Some(Repair {
+        inserted_at: None,
+        text: repaired,
+        findings: vec![finding],
+    })
 }
 
 /// A keyword tree-sitter took for a name in the statement a `;` is missing
@@ -491,7 +563,8 @@ fn keyword_named<'tree>(missing: Node<'tree>, text: &str) -> Option<Node<'tree>>
         return None;
     }
     leaves(missing.parent()?).into_iter().find(|leaf| {
-        leaf.kind() == "identifier" && KEYWORDS.contains(&leaf.utf8_text(text.as_bytes()).unwrap_or_default())
+        leaf.kind() == "identifier"
+            && KEYWORDS.contains(&leaf.utf8_text(text.as_bytes()).unwrap_or_default())
     })
 }
 
@@ -499,10 +572,17 @@ fn keyword_named<'tree>(missing: Node<'tree>, text: &str) -> Option<Node<'tree>>
 fn semicolon_at(offset: usize, text: &str) -> Option<Repair> {
     let repaired = format!("{};{}", &text[..offset], &text[offset..]);
     let tree = GRAMMAR.parse(&repaired)?;
-    let semicolon = tree.root_node().descendant_for_byte_range(offset, offset + 1).filter(|found| found.kind() == ";")?;
+    let semicolon = tree
+        .root_node()
+        .descendant_for_byte_range(offset, offset + 1)
+        .filter(|found| found.kind() == ";")?;
     let mut findings = Vec::new();
     missing(semicolon, &repaired, &mut findings);
-    Some(Repair { inserted_at: Some(offset), text: repaired, findings })
+    Some(Repair {
+        inserted_at: Some(offset),
+        text: repaired,
+        findings,
+    })
 }
 
 /// Text tree-sitter could not place that a `;` before it or after one of
@@ -514,14 +594,25 @@ fn repaired_by_semicolon(node: Node, text: &str) -> Option<Repair> {
     tokens.first()?;
     // The end of the error first, where a statement would end; then
     // before it; then after its first tokens.
-    let placed: Vec<&Node> = tokens.iter().filter(|token| !matches!(token.kind(), "{" | "}" | ";")).collect();
-    let mut offsets: Vec<usize> = placed.iter().rev().take(TRIED).map(|token| token.end_byte()).collect();
+    let placed: Vec<&Node> = tokens
+        .iter()
+        .filter(|token| !matches!(token.kind(), "{" | "}" | ";"))
+        .collect();
+    let mut offsets: Vec<usize> = placed
+        .iter()
+        .rev()
+        .take(TRIED)
+        .map(|token| token.end_byte())
+        .collect();
     offsets.extend(token_before(node).map(|before| before.end_byte()));
     offsets.extend(placed.iter().take(TRIED).map(|token| token.end_byte()));
     let mut seen = std::collections::HashSet::new();
     offsets.retain(|offset| seen.insert(*offset));
     // The repair must leave the error's surroundings whole as well.
-    let region_end = node.parent().map_or(node.end_byte(), |parent| parent.end_byte()) + 1;
+    let region_end = node
+        .parent()
+        .map_or(node.end_byte(), |parent| parent.end_byte())
+        + 1;
     // `continue` and then `list.add(x)`: `list` is a label to Eclipse.
     // The `continue` may stand before the error.
     let mut with_before: Vec<Node> = token_before(node).into_iter().collect();
@@ -531,7 +622,8 @@ fn repaired_by_semicolon(node: Node, text: &str) -> Option<Repair> {
         if !matches!(token.kind(), "continue" | "break") {
             continue;
         }
-        let (Some(label), Some(after)) = (tokens_seen.get(index + 1), tokens_seen.get(index + 2)) else {
+        let (Some(label), Some(after)) = (tokens_seen.get(index + 1), tokens_seen.get(index + 2))
+        else {
             continue;
         };
         let spelled_label = label.utf8_text(text.as_bytes()).unwrap_or_default();
@@ -546,8 +638,16 @@ fn repaired_by_semicolon(node: Node, text: &str) -> Option<Repair> {
                 end: Some(at(after.end_byte(), text)),
                 message: format!("Syntax error on token \"{spelled}\", ; expected"),
             };
-            let repaired = format!("{};{}", &text[..after.start_byte()], &text[after.end_byte()..]);
-            return Some(Repair { inserted_at: None, text: repaired, findings: vec![finding] });
+            let repaired = format!(
+                "{};{}",
+                &text[..after.start_byte()],
+                &text[after.end_byte()..]
+            );
+            return Some(Repair {
+                inserted_at: None,
+                text: repaired,
+                findings: vec![finding],
+            });
         }
     }
     for offset in offsets {
@@ -557,7 +657,10 @@ fn repaired_by_semicolon(node: Node, text: &str) -> Option<Repair> {
         if has_error_in(root, node.start_byte().min(offset), region_end + 1) {
             continue;
         }
-        let Some(semicolon) = root.descendant_for_byte_range(offset, offset + 1).filter(|found| found.kind() == ";") else {
+        let Some(semicolon) = root
+            .descendant_for_byte_range(offset, offset + 1)
+            .filter(|found| found.kind() == ";")
+        else {
             continue;
         };
         // `return` and then `if (b) foo();`: tree-sitter calls a method
@@ -571,7 +674,11 @@ fn repaired_by_semicolon(node: Node, text: &str) -> Option<Repair> {
         // What is reported lies before the `;`: the same places in `text`.
         let mut findings = Vec::new();
         missing(semicolon, &repaired, &mut findings);
-        return Some(Repair { inserted_at: Some(offset), text: repaired, findings });
+        return Some(Repair {
+            inserted_at: Some(offset),
+            text: repaired,
+            findings,
+        });
     }
     None
 }
@@ -589,7 +696,9 @@ fn has_error_in(node: Node, start: usize, end: usize) -> bool {
     }
     let mut cursor = node.walk();
     let children: Vec<Node> = node.children(&mut cursor).collect();
-    children.into_iter().any(|child| has_error_in(child, start, end))
+    children
+        .into_iter()
+        .any(|child| has_error_in(child, start, end))
 }
 
 /// Text tree-sitter could not place.
@@ -704,7 +813,10 @@ const FEATURES: &[Feature] = &[Feature {
     since: 15,
     written_by: |node| {
         node.kind == "string_literal"
-            && node.children.first().is_some_and(|quote| quote.kind == "\"\"\"")
+            && node
+                .children
+                .first()
+                .is_some_and(|quote| quote.kind == "\"\"\"")
     },
 }];
 
@@ -769,7 +881,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            reported("class A {\n  void f(int m) {\n    if (m > 0) {\n      foo();\n      m = m\n    }\n    foo();\n  }\n}\n"),
+            reported(
+                "class A {\n  void f(int m) {\n    if (m > 0) {\n      foo();\n      m = m\n    }\n    foo();\n  }\n}\n"
+            ),
             [
                 "5:11 Syntax error, insert \":: IdentifierOrNew\" to complete ReferenceExpression",
                 "5:11 Syntax error, insert \";\" to complete Statement",
@@ -786,11 +900,15 @@ mod tests {
             ["2:27 Syntax error, insert \";\" to complete Statement"]
         );
         assert_eq!(
-            reported("class A {\n  void f(boolean b) {\n    if (b) return\n\n    if (b) foo();\n  }\n}\n"),
+            reported(
+                "class A {\n  void f(boolean b) {\n    if (b) return\n\n    if (b) foo();\n  }\n}\n"
+            ),
             ["3:12 Syntax error, insert \";\" to complete Statement"]
         );
         assert_eq!(
-            reported("class A {\n  void f(java.util.List<String> l) {\n    for (String s : l) {\n      if (s.isEmpty()) continue\n      l.add(s);\n    }\n  }\n}\n"),
+            reported(
+                "class A {\n  void f(java.util.List<String> l) {\n    for (String s : l) {\n      if (s.isEmpty()) continue\n      l.add(s);\n    }\n  }\n}\n"
+            ),
             ["5:8 Syntax error on token \".\", ; expected"]
         );
     }

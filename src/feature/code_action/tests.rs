@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use tower_lsp::lsp_types::Url;
 
-use super::{actions, Edit};
+use super::{Edit, actions};
 use crate::feature::semantic::{FileView, Snapshot};
 use crate::language::Language;
-use crate::parser::{syntax, Position};
+use crate::parser::{Position, syntax};
 
 /// The position of `marker` in `text`, and `text` without it.
 fn take_marker(text: &str, marker: &str) -> (String, Option<Position>) {
@@ -16,7 +16,10 @@ fn take_marker(text: &str, marker: &str) -> (String, Option<Position>) {
         return (text.to_owned(), None);
     };
     let at = crate::parser::position_of(text, offset);
-    (format!("{}{}", &text[..offset], &text[offset + marker.len()..]), Some(at))
+    (
+        format!("{}{}", &text[..offset], &text[offset + marker.len()..]),
+        Some(at),
+    )
 }
 
 /// `source` with the edits of its action `title` applied, the selection
@@ -46,7 +49,11 @@ fn applied(source: &str, title: &str) -> String {
     let mut result = text;
     for edit in edits {
         let offset = |at: Position| -> usize {
-            let line_start: usize = result.split_inclusive('\n').take(at.line as usize).map(str::len).sum();
+            let line_start: usize = result
+                .split_inclusive('\n')
+                .take(at.line as usize)
+                .map(str::len)
+                .sum();
             line_start + at.column as usize
         };
         let (from, to) = (offset(edit.start), offset(edit.end));
@@ -123,7 +130,10 @@ fn assign_parameter_to_new_field() {
 #[test]
 fn make_static_adds_the_modifier() {
     let source = "class A {\n\tvoid $0f$1() {\n\t}\n}\n";
-    assert_eq!(applied(source, "Make Static"), "class A {\n\tstatic void f() {\n\t}\n}\n");
+    assert_eq!(
+        applied(source, "Make Static"),
+        "class A {\n\tstatic void f() {\n\t}\n}\n"
+    );
 }
 
 #[test]
@@ -138,11 +148,17 @@ fn anonymous_class_to_lambda() {
 #[test]
 fn qualified_type_gets_an_import() {
     let source = "package p;\nclass A {\n\tjava$0.util.List list;\n}\n";
-    assert_eq!(applied(source, "Add import"), "package p;\n\nimport java.util.List;\nclass A {\n\tList list;\n}\n");
+    assert_eq!(
+        applied(source, "Add import"),
+        "package p;\n\nimport java.util.List;\nclass A {\n\tList list;\n}\n"
+    );
 }
 
 #[test]
 fn sort_selected_members_moves_only_those() {
     let source = "class A {\n\tint b;\n\t$0void m() {}\n\tint a;$1\n}\n";
-    assert_eq!(applied(source, "Sort Selected Members"), "class A {\n\tint b;\n\tint a;\n\tvoid m() {}\n}\n");
+    assert_eq!(
+        applied(source, "Sort Selected Members"),
+        "class A {\n\tint b;\n\tint a;\n\tvoid m() {}\n}\n"
+    );
 }

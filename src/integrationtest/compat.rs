@@ -48,9 +48,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::cases::{
-    asked_for, case_files, cases_root, write_answer_block, Case, RUN_DIRECTORIES,
-};
+use super::cases::{Case, RUN_DIRECTORIES, asked_for, case_files, cases_root, write_answer_block};
 use super::fixture::Fixture;
 use super::request::Kind;
 use super::server::Session;
@@ -124,7 +122,11 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
         .wait_until_ready(suffix, super::benchmark::record::JDTLS_READY, deadline)
         .await;
     session
-        .request_by("workspace/symbol", serde_json::json!({"query": "Object"}), deadline)
+        .request_by(
+            "workspace/symbol",
+            serde_json::json!({"query": "Object"}),
+            deadline,
+        )
         .await;
 
     let mut disagreements = Vec::new();
@@ -159,7 +161,12 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
                 file.display()
             ));
         }
-        eprintln!("{suffix}: {}/{} {}", number + 1, cases.len(), file.display());
+        eprintln!(
+            "{suffix}: {}/{} {}",
+            number + 1,
+            cases.len(),
+            file.display()
+        );
     }
 
     eprintln!(
@@ -188,7 +195,8 @@ fn recording_jdk() -> String {
     let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();
     let major = super::server::jdk_major(&release)
         .unwrap_or_else(|| panic!("{}/release names no JAVA_VERSION", home.display()));
-    let harness = std::fs::read_to_string(super::server::jdk_home(&major).join("release")).unwrap_or_default();
+    let harness = std::fs::read_to_string(super::server::jdk_home(&major).join("release"))
+        .unwrap_or_default();
     let version = |release: &str| {
         release
             .lines()
@@ -312,4 +320,3 @@ fn split_command(command: &str) -> (String, Vec<String>) {
     let program = words.next().expect("a command is not empty");
     (program, words.collect())
 }
-

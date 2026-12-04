@@ -56,8 +56,13 @@ impl Highlight {
 /// them: at the annotation that generates them, a field read (a getter)
 /// or written (a setter, a constructor), and a type where a generated
 /// member repeats a field's type.
-pub fn generated(snapshot: &Snapshot, file: &FileView, found: &Found<'_>, names_a_type: bool) -> Vec<Highlight> {
-    use crate::parser::java::lombok::{uses, Access};
+pub fn generated(
+    snapshot: &Snapshot,
+    file: &FileView,
+    found: &Found<'_>,
+    names_a_type: bool,
+) -> Vec<Highlight> {
+    use crate::parser::java::lombok::{Access, uses};
     if !file.text.contains("lombok") {
         return Vec::new();
     }
@@ -71,7 +76,9 @@ pub fn generated(snapshot: &Snapshot, file: &FileView, found: &Found<'_>, names_
             write: used.access == Access::Write,
         };
         match used.access {
-            Access::Read | Access::Write if is_field && used.field == found.name.start => places.push(at),
+            Access::Read | Access::Write if is_field && used.field == found.name.start => {
+                places.push(at)
+            }
             Access::String
                 if names_a_type
                     && found.name.text == "String"
@@ -135,9 +142,17 @@ pub fn special(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec
 /// The `length` of an array: jdtls's one field every array shares, so
 /// every array's `length` in the file.
 fn array_lengths(snapshot: &Snapshot, path: &[&Syn], file: &FileView) -> Option<Vec<Highlight>> {
-    let name = path.last().filter(|node| is_identifier(node) && node.text == "length")?;
-    let access = path.iter().rev().nth(1).filter(|node| node.kind == "field_access")?;
-    access.child("field").filter(|field| field.start == name.start)?;
+    let name = path
+        .last()
+        .filter(|node| is_identifier(node) && node.text == "length")?;
+    let access = path
+        .iter()
+        .rev()
+        .nth(1)
+        .filter(|node| node.kind == "field_access")?;
+    access
+        .child("field")
+        .filter(|field| field.start == name.start)?;
     if !snapshot.is_array_length(access, file) {
         return None;
     }
@@ -226,7 +241,9 @@ pub fn reference_end(file: &FileView, at: Position, name: &str, whole: bool) -> 
     }
     if let Some(parent) = index.checked_sub(1).map(|parent| path[parent])
         && parent.kind == "method_invocation"
-        && parent.child("name").is_some_and(|named| std::ptr::eq(named, *identifier))
+        && parent
+            .child("name")
+            .is_some_and(|named| std::ptr::eq(named, *identifier))
     {
         return parent.end;
     }
@@ -234,11 +251,18 @@ pub fn reference_end(file: &FileView, at: Position, name: &str, whole: bool) -> 
         // `lombok.Data` found at `lombok`: the qualified name it starts.
         for outer in path[..index].iter().rev() {
             if outer.start != at
-                || !matches!(outer.kind.as_str(), "scoped_identifier" | "scoped_type_identifier")
+                || !matches!(
+                    outer.kind.as_str(),
+                    "scoped_identifier" | "scoped_type_identifier"
+                )
             {
                 break;
             }
-            let last = outer.children.iter().rev().find(|child| is_identifier(child));
+            let last = outer
+                .children
+                .iter()
+                .rev()
+                .find(|child| is_identifier(child));
             if last.is_some_and(|last| last.text == name) {
                 return outer.end;
             }
@@ -493,10 +517,12 @@ fn implementations(
     file: &FileView,
     at: Position,
 ) -> Option<Vec<Highlight>> {
-    let list = path
-        .iter()
-        .rev()
-        .find(|node| matches!(node.kind.as_str(), "super_interfaces" | "superclass" | "extends_interfaces"))?;
+    let list = path.iter().rev().find(|node| {
+        matches!(
+            node.kind.as_str(),
+            "super_interfaces" | "superclass" | "extends_interfaces"
+        )
+    })?;
     // The type the list names, not one of its type arguments.
     let written = list
         .walk()
@@ -522,7 +548,10 @@ fn implementations(
     let class = path.iter().rev().find(|node| {
         matches!(
             node.kind.as_str(),
-            "class_declaration" | "enum_declaration" | "record_declaration" | "interface_declaration"
+            "class_declaration"
+                | "enum_declaration"
+                | "record_declaration"
+                | "interface_declaration"
         )
     })?;
     let implemented = snapshot.type_named(&name.text, file)?;

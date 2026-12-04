@@ -35,7 +35,7 @@
 //! fields.
 
 use super::GRAMMAR;
-use crate::parser::{Position, Syn, GENERATED};
+use crate::parser::{GENERATED, Position, Syn};
 
 /// What a generated member's body does with a field, at the annotation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,9 +118,11 @@ pub fn understood(tree: &Syn) -> bool {
         .filter(|node| matches!(node.kind.as_str(), "marker_annotation" | "annotation"))
         .filter_map(|annotation| lombok_name(&annotation.child("name")?.text, &imports))
         .all(|name| MODELLED.contains(&name.as_str()))
-        && !imports.iter().any(|import| import.starts_with("lombok.") && {
-            let name = &import["lombok.".len()..];
-            name != "*" && !MODELLED.contains(&name) && name != "AccessLevel"
+        && !imports.iter().any(|import| {
+            import.starts_with("lombok.") && {
+                let name = &import["lombok.".len()..];
+                name != "*" && !MODELLED.contains(&name) && name != "AccessLevel"
+            }
         })
 }
 
@@ -137,7 +139,10 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
     for child in &mut node.children {
         expand_in(child, imports);
     }
-    if matches!(node.kind.as_str(), "local_variable_declaration" | "enhanced_for_statement") {
+    if matches!(
+        node.kind.as_str(),
+        "local_variable_declaration" | "enhanced_for_statement"
+    ) {
         final_var_of_val(node, imports);
         return;
     }
@@ -149,7 +154,11 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
         return;
     }
     let generated = build(&plan.members);
-    let Some(body) = node.children.iter_mut().find(|child| child.kind == "class_body") else {
+    let Some(body) = node
+        .children
+        .iter_mut()
+        .find(|child| child.kind == "class_body")
+    else {
         return;
     };
     let closing = body.children.iter().rposition(|child| child.kind == "}");
@@ -162,18 +171,27 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
 /// the name as written (which the import of `lombok.val` is used by), and
 /// the `final` is a modifier of no width at its start.
 fn final_var_of_val(declaration: &mut Syn, imports: &[String]) {
-    let Some(written) = declaration.children.iter_mut().find(|child| child.field.as_deref() == Some("type")) else {
+    let Some(written) = declaration
+        .children
+        .iter_mut()
+        .find(|child| child.field.as_deref() == Some("type"))
+    else {
         return;
     };
-    let is_val = matches!(written.kind.as_str(), "type_identifier" | "scoped_type_identifier")
-        && lombok_name(&written.text, imports).as_deref() == Some("val");
+    let is_val = matches!(
+        written.kind.as_str(),
+        "type_identifier" | "scoped_type_identifier"
+    ) && lombok_name(&written.text, imports).as_deref() == Some("val");
     if !is_val {
         return;
     }
     let as_written = written.clone();
     written.kind = "type_identifier".to_owned();
     written.text = "var".to_owned();
-    written.children = vec![Syn { field: None, ..as_written }];
+    written.children = vec![Syn {
+        field: None,
+        ..as_written
+    }];
     let at = written.start;
     let final_word = Syn {
         kind: "final".to_owned(),
@@ -183,7 +201,11 @@ fn final_var_of_val(declaration: &mut Syn, imports: &[String]) {
         end: at,
         children: Vec::new(),
     };
-    if let Some(modifiers) = declaration.children.iter_mut().find(|child| child.kind == "modifiers") {
+    if let Some(modifiers) = declaration
+        .children
+        .iter_mut()
+        .find(|child| child.kind == "modifiers")
+    {
         if !modifiers.children.iter().any(|child| child.kind == "final") {
             modifiers.children.push(final_word);
         }
@@ -330,9 +352,12 @@ fn annotations_of(declaration: &Syn, imports: &[String]) -> Vec<Annotation> {
 }
 
 fn has_modifier(declaration: &Syn, modifier: &str) -> bool {
-    declaration
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.children.iter().any(|child| child.kind == modifier))
+    declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .children
+            .iter()
+            .any(|child| child.kind == modifier)
+    })
 }
 
 fn fields_of(body: &Syn, imports: &[String]) -> Vec<Field> {
@@ -419,9 +444,15 @@ pub fn accessor_names(field: &str, written_type: &str) -> (String, String) {
                 return (field.to_owned(), format!("set{rest}"));
             }
         }
-        return (format!("is{}", capitalized(field)), format!("set{}", capitalized(field)));
+        return (
+            format!("is{}", capitalized(field)),
+            format!("set{}", capitalized(field)),
+        );
     }
-    (format!("get{}", capitalized(field)), format!("set{}", capitalized(field)))
+    (
+        format!("get{}", capitalized(field)),
+        format!("set{}", capitalized(field)),
+    )
 }
 
 fn getter_name(field: &Field) -> String {
@@ -475,12 +506,19 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         .iter()
         .any(|child| child.kind == "constructor_declaration" && !child.is_generated());
     let written_fields: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
-    let on_class = |name: &str| annotations.iter().find(|annotation| annotation.name == name);
+    let on_class = |name: &str| {
+        annotations
+            .iter()
+            .find(|annotation| annotation.name == name)
+    };
     let data = on_class("Data");
     let value = on_class("Value");
     let builder = on_class("Builder");
     let super_builder = on_class("experimental.SuperBuilder");
-    let mut taken: Vec<String> = written_methods.iter().map(|name| (*name).to_owned()).collect();
+    let mut taken: Vec<String> = written_methods
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
 
     // Loggers first: they are fields, and the order of members is the
     // order jdtls lists them in.
@@ -490,7 +528,10 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         ("extern.log4j.Log4j2", "org.apache.logging.log4j.Logger"),
         ("extern.log4j.Log4j", "org.apache.log4j.Logger"),
         ("extern.java.Log", "java.util.logging.Logger"),
-        ("extern.apachecommons.CommonsLog", "org.apache.commons.logging.Log"),
+        (
+            "extern.apachecommons.CommonsLog",
+            "org.apache.commons.logging.Log",
+        ),
         ("extern.jbosslog.JBossLog", "org.jboss.logging.Logger"),
     ];
     for (annotation_name, logger) in LOGGERS {
@@ -509,12 +550,18 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
     }
 
     let class_getter = data.or(value).or_else(|| on_class("Getter"));
-    let class_setter = data.or_else(|| on_class("Setter")).filter(|_| value.is_none());
+    let class_setter = data
+        .or_else(|| on_class("Setter"))
+        .filter(|_| value.is_none());
     for field in fields.iter().filter(|field| !field.is_static) {
-        let field_getter = field.annotations.iter().find(|annotation| annotation.name == "Getter");
+        let field_getter = field
+            .annotations
+            .iter()
+            .find(|annotation| annotation.name == "Getter");
         if let Some(annotation) = field_getter.or(class_getter) {
             let name = getter_name(field);
-            if let Some(modifier) = access(&annotation.arguments).filter(|_| !taken.contains(&name)) {
+            if let Some(modifier) = access(&annotation.arguments).filter(|_| !taken.contains(&name))
+            {
                 plan.members.push(Member {
                     kind: MemberKind::Method,
                     source: format!("{modifier}{} {name}() {{}}", field.written_type),
@@ -528,11 +575,19 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
                 taken.push(name);
             }
         }
-        let field_setter = field.annotations.iter().find(|annotation| annotation.name == "Setter");
+        let field_setter = field
+            .annotations
+            .iter()
+            .find(|annotation| annotation.name == "Setter");
         if let Some(annotation) = field_setter.or(class_setter).filter(|_| !field.is_final) {
             let name = setter_name(field);
-            if let Some(modifier) = access(&annotation.arguments).filter(|_| !taken.contains(&name)) {
-                let annotated = field.non_null.as_deref().map(|written| format!("{written} ")).unwrap_or_default();
+            if let Some(modifier) = access(&annotation.arguments).filter(|_| !taken.contains(&name))
+            {
+                let annotated = field
+                    .non_null
+                    .as_deref()
+                    .map(|written| format!("{written} "))
+                    .unwrap_or_default();
                 plan.members.push(Member {
                     kind: MemberKind::Method,
                     source: format!(
@@ -565,14 +620,20 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
     let required: Vec<&Field> = instance
         .iter()
         .copied()
-        .filter(|field| !field.initialized && (field.is_final || value.is_some() || field.non_null.is_some()))
+        .filter(|field| {
+            !field.initialized && (field.is_final || value.is_some() || field.non_null.is_some())
+        })
         .collect();
     let all: Vec<&Field> = instance
         .iter()
         .copied()
         .filter(|field| !(field.initialized && (field.is_final || value.is_some())))
         .collect();
-    let explicit = ["NoArgsConstructor", "RequiredArgsConstructor", "AllArgsConstructor"];
+    let explicit = [
+        "NoArgsConstructor",
+        "RequiredArgsConstructor",
+        "AllArgsConstructor",
+    ];
     let any_explicit = explicit.iter().any(|name| on_class(name).is_some());
     // `None` for the access level the annotation's arguments ask for.
     let mut constructors: Vec<(&Annotation, Vec<&Field>, Option<&'static str>)> = Vec::new();
@@ -601,13 +662,20 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
     let mut arities: Vec<usize> = Vec::new();
     for (annotation, parameters, modifier) in constructors {
         if super_builder.is_some_and(|written| std::ptr::eq(written, annotation)) {
-            let declared = class.child("type_parameters").map(|written| written.text.clone()).unwrap_or_default();
+            let declared = class
+                .child("type_parameters")
+                .map(|written| written.text.clone())
+                .unwrap_or_default();
             let arguments = wildcard_builder_arguments(&declared);
             let builder_class = builder_argument(&annotation.arguments, "builderClassName")
                 .unwrap_or_else(|| format!("{}Builder", class_name.text));
             plan.members.push(Member {
                 kind: MemberKind::Constructor,
-                source: format!("{}{}({builder_class}{arguments} b) {{}}", modifier.unwrap_or_default(), class_name.text),
+                source: format!(
+                    "{}{}({builder_class}{arguments} b) {{}}",
+                    modifier.unwrap_or_default(),
+                    class_name.text
+                ),
                 whole: (annotation.whole.0, annotation.name_at.1),
                 name_at: (annotation.whole.0, annotation.name_at.1),
                 types_at: (annotation.whole.0, annotation.name_at.1),
@@ -634,7 +702,11 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         let written: Vec<String> = parameters
             .iter()
             .map(|field| {
-                let annotated = field.non_null.as_deref().map(|written| format!("{written} ")).unwrap_or_default();
+                let annotated = field
+                    .non_null
+                    .as_deref()
+                    .map(|written| format!("{written} "))
+                    .unwrap_or_default();
                 format!("{annotated}{} {}", field.written_type, field.name)
             })
             .collect();
@@ -661,14 +733,31 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
     }
 
     if let Some(annotation) = builder {
-        plan_builder(&mut plan, annotation, class, &class_name.text, &instance, &taken, false);
+        plan_builder(
+            &mut plan,
+            annotation,
+            class,
+            &class_name.text,
+            &instance,
+            &taken,
+            false,
+        );
     } else if let Some(annotation) = super_builder {
-        plan_builder(&mut plan, annotation, class, &class_name.text, &instance, &taken, true);
+        plan_builder(
+            &mut plan,
+            annotation,
+            class,
+            &class_name.text,
+            &instance,
+            &taken,
+            true,
+        );
     }
 
     let to_string = data.or(value).or_else(|| on_class("ToString"));
     if let Some(annotation) = to_string.filter(|_| !taken.iter().any(|name| name == "toString")) {
-        plan.members.push(method(annotation, "public String toString() {}"));
+        plan.members
+            .push(method(annotation, "public String toString() {}"));
         plan.uses.push(Use {
             field: annotation.whole.0,
             start: annotation.whole.0,
@@ -680,10 +769,21 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         }
     }
     let equality = data.or(value).or_else(|| on_class("EqualsAndHashCode"));
-    if let Some(annotation) = equality.filter(|_| !taken.iter().any(|name| name == "equals" || name == "hashCode")) {
-        plan.members.push(method(annotation, "public boolean equals(final Object o) {}"));
-        plan.members.push(method(annotation, "protected boolean canEqual(final Object other) {}"));
-        plan.members.push(method(annotation, "public int hashCode() {}"));
+    if let Some(annotation) = equality.filter(|_| {
+        !taken
+            .iter()
+            .any(|name| name == "equals" || name == "hashCode")
+    }) {
+        plan.members.push(method(
+            annotation,
+            "public boolean equals(final Object o) {}",
+        ));
+        plan.members.push(method(
+            annotation,
+            "protected boolean canEqual(final Object other) {}",
+        ));
+        plan.members
+            .push(method(annotation, "public int hashCode() {}"));
         for field in &instance {
             plan.uses.push(read(field, annotation.whole));
         }
@@ -720,19 +820,33 @@ fn plan_builder(
         (annotation.whole.0, annotation.name_at.1)
     };
     let argument = |name: &str| builder_argument(&annotation.arguments, name);
-    let builder_class = argument("builderClassName").unwrap_or_else(|| format!("{class_name}Builder"));
+    let builder_class =
+        argument("builderClassName").unwrap_or_else(|| format!("{class_name}Builder"));
     let builder_method = argument("builderMethodName").unwrap_or_else(|| "builder".to_owned());
     let build_method = argument("buildMethodName").unwrap_or_else(|| "build".to_owned());
     let to_builder = argument("toBuilder").is_some_and(|value| value == "true");
-    let declared = class.child("type_parameters").map(|written| written.text.clone()).unwrap_or_default();
+    let declared = class
+        .child("type_parameters")
+        .map(|written| written.text.clone())
+        .unwrap_or_default();
     let arguments = type_parameter_names(&declared);
     // What `builder()` and `toBuilder()` return, and what a setter does.
     let (made_type, builder_type) = if hierarchical {
-        (format!("{builder_class}{}", wildcard_builder_arguments(&declared)), "B".to_owned())
+        (
+            format!("{builder_class}{}", wildcard_builder_arguments(&declared)),
+            "B".to_owned(),
+        )
     } else {
-        (format!("{builder_class}{arguments}"), format!("{builder_class}{arguments}"))
+        (
+            format!("{builder_class}{arguments}"),
+            format!("{builder_class}{arguments}"),
+        )
     };
-    let generic = if declared.is_empty() { String::new() } else { format!("{declared} ") };
+    let generic = if declared.is_empty() {
+        String::new()
+    } else {
+        format!("{declared} ")
+    };
     let member = |kind: MemberKind, source: String| Member {
         kind,
         source,
@@ -748,31 +862,57 @@ fn plan_builder(
         ));
     }
     if to_builder && !taken.iter().any(|name| name == "toBuilder") {
-        plan.members.push(member(MemberKind::Method, format!("public {made_type} toBuilder() {{}}")));
+        plan.members.push(member(
+            MemberKind::Method,
+            format!("public {made_type} toBuilder() {{}}"),
+        ));
         for field in instance {
             plan.uses.push(read(field, annotation.whole));
         }
     }
     let mut fields = String::new();
     let mut setters = String::new();
-    for field in instance.iter().filter(|field| !(field.is_final && field.initialized) || has(field, "Builder.Default")) {
+    for field in instance
+        .iter()
+        .filter(|field| !(field.is_final && field.initialized) || has(field, "Builder.Default"))
+    {
         let (name, written) = (&field.name, &field.written_type);
-        let singular = field.annotations.iter().find(|annotation| annotation.name == "Singular");
+        let singular = field
+            .annotations
+            .iter()
+            .find(|annotation| annotation.name == "Singular");
         if let Some(singular) = singular {
             let written_name = if singular.arguments.contains('=') {
                 builder_argument(&singular.arguments, "value")
             } else {
-                Some(singular.arguments.trim_matches(|c: char| matches!(c, '(' | ')' | '"') || c.is_whitespace()).to_owned())
+                Some(
+                    singular
+                        .arguments
+                        .trim_matches(|c: char| matches!(c, '(' | ')' | '"') || c.is_whitespace())
+                        .to_owned(),
+                )
             };
-            let one = written_name.filter(|one| !one.is_empty()).or_else(|| singular_of(name));
+            let one = written_name
+                .filter(|one| !one.is_empty())
+                .or_else(|| singular_of(name));
             let Some(one) = one else {
                 continue;
             };
             let elements = type_arguments(written);
             let clear = format!("clear{}", capitalized(name));
-            if written.split('<').next().is_some_and(|raw| raw.trim().ends_with("Map")) {
-                let key = elements.first().cloned().unwrap_or_else(|| "Object".to_owned());
-                let value = elements.get(1).cloned().unwrap_or_else(|| "Object".to_owned());
+            if written
+                .split('<')
+                .next()
+                .is_some_and(|raw| raw.trim().ends_with("Map"))
+            {
+                let key = elements
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Object".to_owned());
+                let value = elements
+                    .get(1)
+                    .cloned()
+                    .unwrap_or_else(|| "Object".to_owned());
                 fields.push_str(&format!("private java.util.ArrayList<{key}> {name}$key;\nprivate java.util.ArrayList<{value}> {name}$value;\n"));
                 setters.push_str(&format!(
                     "public {builder_type} {one}({key} {one}Key, {value} {one}Value) {{}}\n\
@@ -780,7 +920,10 @@ fn plan_builder(
                      public {builder_type} {clear}() {{}}\n"
                 ));
             } else {
-                let element = elements.first().cloned().unwrap_or_else(|| "Object".to_owned());
+                let element = elements
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Object".to_owned());
                 fields.push_str(&format!("private java.util.ArrayList<{element}> {name};\n"));
                 setters.push_str(&format!(
                     "public {builder_type} {one}({element} {one}) {{}}\n\
@@ -790,12 +933,18 @@ fn plan_builder(
             }
         } else {
             if has(field, "Builder.Default") {
-                fields.push_str(&format!("private {written} {name}$value;\nprivate boolean {name}$set;\n"));
+                fields.push_str(&format!(
+                    "private {written} {name}$value;\nprivate boolean {name}$set;\n"
+                ));
             } else {
                 fields.push_str(&format!("private {written} {name};\n"));
             }
             // Lombok documents the setter with the field's description.
-            let description = field.javadoc.as_deref().map(|text| format!("{text}\n")).unwrap_or_default();
+            let description = field
+                .javadoc
+                .as_deref()
+                .map(|text| format!("{text}\n"))
+                .unwrap_or_default();
             setters.push_str(&format!(
                 "/**\n{description}@param {name}\n@return {{@code this}}.\n*/\npublic {builder_type} {name}({written} {name}) {{}}\n"
             ));
@@ -804,21 +953,41 @@ fn plan_builder(
     if hierarchical {
         let names = type_parameter_names(&declared);
         let own = names.trim_start_matches('<').trim_end_matches('>');
-        let leading = if own.is_empty() { String::new() } else { format!("{own}, ") };
+        let leading = if own.is_empty() {
+            String::new()
+        } else {
+            format!("{own}, ")
+        };
         let parent = class
             .child("superclass")
-            .and_then(|superclass| superclass.children.iter().find(|child| child.kind != "extends"))
+            .and_then(|superclass| {
+                superclass
+                    .children
+                    .iter()
+                    .find(|child| child.kind != "extends")
+            })
             .map(|written| {
                 let (raw, given) = match written.text.split_once('<') {
-                    Some((raw, rest)) => (raw.trim(), format!("{}, ", rest.trim_end().trim_end_matches('>'))),
+                    Some((raw, rest)) => (
+                        raw.trim(),
+                        format!("{}, ", rest.trim_end().trim_end_matches('>')),
+                    ),
                     None => (written.text.trim(), String::new()),
                 };
                 let simple = raw.rsplit('.').next().unwrap_or(raw);
                 format!(" extends {raw}.{simple}Builder<{given}C, B>")
             })
             .unwrap_or_default();
-        let bounds = declared.trim().trim_start_matches('<').trim_end_matches('>').trim();
-        let bounds = if bounds.is_empty() { String::new() } else { format!("{bounds}, ") };
+        let bounds = declared
+            .trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>')
+            .trim();
+        let bounds = if bounds.is_empty() {
+            String::new()
+        } else {
+            format!("{bounds}, ")
+        };
         let source = format!(
             "public static abstract class {builder_class}<{bounds}C extends {class_name}{arguments}, \
              B extends {builder_class}<{leading}C, B>>{parent} {{\n{fields}public {builder_class}() {{}}\n{setters}\
@@ -842,7 +1011,10 @@ fn plan_builder(
 }
 
 fn has(field: &Field, annotation: &str) -> bool {
-    field.annotations.iter().any(|written| written.name == annotation)
+    field
+        .annotations
+        .iter()
+        .any(|written| written.name == annotation)
 }
 
 /// The value `name = …` is given in an annotation's arguments, quotes
@@ -869,7 +1041,10 @@ fn wildcard_builder_arguments(declared: &str) -> String {
 
 /// `<K, V>` of a class's `<K extends Comparable<K>, V>`.
 fn type_parameter_names(declared: &str) -> String {
-    let inner = declared.trim().trim_start_matches('<').trim_end_matches('>');
+    let inner = declared
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>');
     if inner.trim().is_empty() {
         return String::new();
     }
@@ -886,7 +1061,10 @@ fn type_arguments(written: &str) -> Vec<String> {
         return Vec::new();
     };
     let inner = after.trim_end().strip_suffix('>').unwrap_or(after);
-    split_top_level(inner).into_iter().map(|argument| argument.trim().to_owned()).collect()
+    split_top_level(inner)
+        .into_iter()
+        .map(|argument| argument.trim().to_owned())
+        .collect()
 }
 
 /// `text` split at the commas no `<…>` holds.
@@ -969,7 +1147,12 @@ fn build(members: &[Member]) -> Vec<Syn> {
         .children
         .into_iter()
         .find(|child| child.kind == "class_declaration")
-        .and_then(|class| class.children.into_iter().find(|child| child.kind == "class_body"))
+        .and_then(|class| {
+            class
+                .children
+                .into_iter()
+                .find(|child| child.kind == "class_body")
+        })
     else {
         return Vec::new();
     };
@@ -986,7 +1169,11 @@ fn build(members: &[Member]) -> Vec<Syn> {
                     Some("parameters") => {
                         place(child, member.parameters_at);
                         for parameter in &mut child.children {
-                            if let Some(written) = parameter.children.iter_mut().find(|part| part.field.as_deref() == Some("type")) {
+                            if let Some(written) = parameter
+                                .children
+                                .iter_mut()
+                                .find(|part| part.field.as_deref() == Some("type"))
+                            {
                                 place(written, member.types_at);
                             }
                         }
@@ -1004,7 +1191,11 @@ fn build(members: &[Member]) -> Vec<Syn> {
             if member.kind == MemberKind::Type {
                 // The builder's own members are generated too, each
                 // keeping the Javadoc written above it.
-                for body in node.children.iter_mut().filter(|child| child.kind == "class_body") {
+                for body in node
+                    .children
+                    .iter_mut()
+                    .filter(|child| child.kind == "class_body")
+                {
                     let mut javadoc = None;
                     let mut members = Vec::new();
                     for mut inner in std::mem::take(&mut body.children) {
@@ -1053,11 +1244,26 @@ mod tests {
 
     #[test]
     fn accessors_are_named_as_lombok_names_them() {
-        assert_eq!(accessor_names("name", "String"), ("getName".to_owned(), "setName".to_owned()));
-        assert_eq!(accessor_names("active", "boolean"), ("isActive".to_owned(), "setActive".to_owned()));
-        assert_eq!(accessor_names("isActive", "boolean"), ("isActive".to_owned(), "setActive".to_owned()));
-        assert_eq!(accessor_names("isolated", "boolean"), ("isIsolated".to_owned(), "setIsolated".to_owned()));
-        assert_eq!(accessor_names("active", "Boolean"), ("getActive".to_owned(), "setActive".to_owned()));
+        assert_eq!(
+            accessor_names("name", "String"),
+            ("getName".to_owned(), "setName".to_owned())
+        );
+        assert_eq!(
+            accessor_names("active", "boolean"),
+            ("isActive".to_owned(), "setActive".to_owned())
+        );
+        assert_eq!(
+            accessor_names("isActive", "boolean"),
+            ("isActive".to_owned(), "setActive".to_owned())
+        );
+        assert_eq!(
+            accessor_names("isolated", "boolean"),
+            ("isIsolated".to_owned(), "setIsolated".to_owned())
+        );
+        assert_eq!(
+            accessor_names("active", "Boolean"),
+            ("getActive".to_owned(), "setActive".to_owned())
+        );
     }
 
     #[test]
@@ -1090,8 +1296,13 @@ mod tests {
 
     #[test]
     fn a_written_constructor_stops_the_one_data_would_add() {
-        let members = generated("import lombok.*;\n@Data\nclass P {\n  private final Long id;\n  P() { id = 1L; }\n}\n");
-        assert!(!members.iter().any(|member| member.starts_with("public P(")), "{members:?}");
+        let members = generated(
+            "import lombok.*;\n@Data\nclass P {\n  private final Long id;\n  P() { id = 1L; }\n}\n",
+        );
+        assert!(
+            !members.iter().any(|member| member.starts_with("public P(")),
+            "{members:?}"
+        );
     }
 
     #[test]
@@ -1099,7 +1310,10 @@ mod tests {
         let members = generated(
             "import java.util.List;\nimport lombok.Builder;\nimport lombok.Singular;\n@Builder(toBuilder = true)\nclass Order {\n  private String customer;\n  @Builder.Default\n  private boolean express = false;\n  @Singular\n  private List<String> items;\n}\n",
         );
-        assert_eq!(members[0], "Order(String customer, boolean express, List<String> items) {}");
+        assert_eq!(
+            members[0],
+            "Order(String customer, boolean express, List<String> items) {}"
+        );
         assert_eq!(members[1], "public static OrderBuilder builder() {}");
         assert_eq!(members[2], "public OrderBuilder toBuilder() {}");
         let builder = &members[3];
@@ -1120,9 +1334,22 @@ mod tests {
 
     #[test]
     fn a_generic_class_has_a_generic_builder() {
-        let members = generated("import lombok.Builder;\n@Builder\nclass Pair<K extends Comparable<K>, V> {\n  private K key;\n  private V value;\n}\n");
-        assert!(members.contains(&"public static <K extends Comparable<K>, V> PairBuilder<K, V> builder() {}".to_owned()), "{members:?}");
-        assert!(members.iter().any(|member| member.contains("public Pair<K, V> build() {}")), "{members:?}");
+        let members = generated(
+            "import lombok.Builder;\n@Builder\nclass Pair<K extends Comparable<K>, V> {\n  private K key;\n  private V value;\n}\n",
+        );
+        assert!(
+            members.contains(
+                &"public static <K extends Comparable<K>, V> PairBuilder<K, V> builder() {}"
+                    .to_owned()
+            ),
+            "{members:?}"
+        );
+        assert!(
+            members
+                .iter()
+                .any(|member| member.contains("public Pair<K, V> build() {}")),
+            "{members:?}"
+        );
     }
 
     #[test]
@@ -1130,10 +1357,22 @@ mod tests {
         let members = generated(
             "import lombok.experimental.SuperBuilder;\n@SuperBuilder(toBuilder = true)\nclass Customer extends Person {\n  private int points;\n}\n",
         );
-        assert!(members.contains(&"public static CustomerBuilder<?, ?> builder() {}".to_owned()), "{members:?}");
-        assert!(members.contains(&"public CustomerBuilder<?, ?> toBuilder() {}".to_owned()), "{members:?}");
-        assert!(members.contains(&"protected Customer(CustomerBuilder<?, ?> b) {}".to_owned()), "{members:?}");
-        let builder = members.iter().find(|member| member.contains("abstract class CustomerBuilder")).expect("the builder");
+        assert!(
+            members.contains(&"public static CustomerBuilder<?, ?> builder() {}".to_owned()),
+            "{members:?}"
+        );
+        assert!(
+            members.contains(&"public CustomerBuilder<?, ?> toBuilder() {}".to_owned()),
+            "{members:?}"
+        );
+        assert!(
+            members.contains(&"protected Customer(CustomerBuilder<?, ?> b) {}".to_owned()),
+            "{members:?}"
+        );
+        let builder = members
+            .iter()
+            .find(|member| member.contains("abstract class CustomerBuilder"))
+            .expect("the builder");
         for expected in [
             "public static abstract class CustomerBuilder<C extends Customer, B extends CustomerBuilder<C, B>> extends Person.PersonBuilder<C, B> {",
             "public B points(int points) {}",
@@ -1157,9 +1396,25 @@ mod tests {
 
     #[test]
     fn slf4j_adds_a_logger_field_at_the_annotation() {
-        let tree = super::super::Java.tree("import lombok.extern.slf4j.Slf4j;\n@Slf4j\nclass S {\n}\n");
-        let log = tree.children[1].first("class_body").unwrap().children.iter().find(|child| child.is_generated()).unwrap();
-        assert_eq!(log.text, "private static final org.slf4j.Logger log = null;");
-        assert_eq!((log.start, log.end), (Position { line: 1, column: 0 }, Position { line: 1, column: 6 }));
+        let tree =
+            super::super::Java.tree("import lombok.extern.slf4j.Slf4j;\n@Slf4j\nclass S {\n}\n");
+        let log = tree.children[1]
+            .first("class_body")
+            .unwrap()
+            .children
+            .iter()
+            .find(|child| child.is_generated())
+            .unwrap();
+        assert_eq!(
+            log.text,
+            "private static final org.slf4j.Logger log = null;"
+        );
+        assert_eq!(
+            (log.start, log.end),
+            (
+                Position { line: 1, column: 0 },
+                Position { line: 1, column: 6 }
+            )
+        );
     }
 }

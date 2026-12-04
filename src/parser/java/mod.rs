@@ -3,12 +3,12 @@
 
 use tree_sitter::Node;
 
-mod recovery;
 mod errors;
 mod folds;
 pub mod lombok;
+mod recovery;
 
-use super::treesitter::{at, empty_tree, first_of_kind, FoldKinds, Grammar};
+use super::treesitter::{FoldKinds, Grammar, at, empty_tree, first_of_kind};
 use super::{Finding, Fold, Kind, Name, Outline, Position, Syn, Syntax};
 
 pub struct Java;
@@ -18,7 +18,11 @@ pub static GRAMMAR: Grammar = Grammar {
     names: &["identifier", "type_identifier", "field_identifier"],
     package_or_import: &["package_declaration", "import_declaration"],
     folds: FoldKinds {
-        members: &["method_declaration", "constructor_declaration", "static_initializer"],
+        members: &[
+            "method_declaration",
+            "constructor_declaration",
+            "static_initializer",
+        ],
         body_wrappers: &[],
         blocks: &[
             "class_body",
@@ -69,7 +73,8 @@ impl Syntax for Java {
     }
 
     fn tree(&self, text: &str) -> Syn {
-        let mut tree = recovery::recovered(text, |text| GRAMMAR.snapshot(text)).unwrap_or_else(empty_tree);
+        let mut tree =
+            recovery::recovered(text, |text| GRAMMAR.snapshot(text)).unwrap_or_else(empty_tree);
         lombok::expand(&mut tree);
         tree
     }
@@ -95,11 +100,15 @@ impl Syntax for Java {
             if let Some(tree) = GRAMMAR.snapshot(text) {
                 // Each method Lombok generates is a region on its
                 // annotation's lines, one apiece, as jdtls reports them.
-                folds.extend(lombok::folds(&tree).into_iter().map(|(first_line, last_line)| Fold {
-                    first_line,
-                    last_line,
-                    kind: None,
-                }));
+                folds.extend(
+                    lombok::folds(&tree)
+                        .into_iter()
+                        .map(|(first_line, last_line)| Fold {
+                            first_line,
+                            last_line,
+                            kind: None,
+                        }),
+                );
                 folds.sort_unstable();
             }
         }
@@ -145,7 +154,11 @@ fn fields_of(node: Node, text: &str) -> Vec<Outline> {
         .and_then(|node| node.utf8_text(text.as_bytes()).ok())
         .unwrap_or_default();
     let is_constant = modifiers.contains("static") && modifiers.contains("final");
-    let kind = if is_constant { Kind::Constant } else { Kind::Field };
+    let kind = if is_constant {
+        Kind::Constant
+    } else {
+        Kind::Field
+    };
     let mut cursor = node.walk();
     node.children(&mut cursor)
         .filter(|child| child.kind() == "variable_declarator")

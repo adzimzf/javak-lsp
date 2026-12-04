@@ -5,10 +5,10 @@
 //! reference includes — is behind [`LanguageFeatures`], implemented in
 //! `java` and `kotlin`.
 
-pub mod completion;
-pub mod format;
 pub mod call_hierarchy;
 pub mod code_action;
+pub mod completion;
+pub mod format;
 pub mod highlight;
 pub mod inlay;
 pub mod java;
@@ -16,8 +16,8 @@ pub mod javadoc;
 pub mod kotlin;
 pub mod outline;
 pub mod query;
-pub mod semantic;
 pub mod selection;
+pub mod semantic;
 pub mod signature;
 pub mod type_hierarchy;
 

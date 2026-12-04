@@ -61,7 +61,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cases::asked_for;
-use catalog::{Repo, REPOS};
+use catalog::{REPOS, Repo};
 use probe::{Budget, Priority};
 use record::{Recording, Server};
 use report::RepoReport;
@@ -78,11 +78,18 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         return;
     }
     let selected = selected_repos();
-    assert!(!selected.is_empty(), "JDTLS_COMPAT_REPOS selects no project");
+    assert!(
+        !selected.is_empty(),
+        "JDTLS_COMPAT_REPOS selects no project"
+    );
     let priorities = priorities();
     eprintln!(
         "priorities: {}",
-        priorities.iter().map(|priority| priority.label()).collect::<Vec<_>>().join(", ")
+        priorities
+            .iter()
+            .map(|priority| priority.label())
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     let out = output_directory();
     std::fs::create_dir_all(&out).expect("the output directory is writable");
@@ -141,7 +148,10 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     if !failures.is_empty() {
         body.push_str("\n**Not compared:**\n");
         for failure in &failures {
-            body.push_str(&format!("- {}\n", failure.lines().next().unwrap_or_default()));
+            body.push_str(&format!(
+                "- {}\n",
+                failure.lines().next().unwrap_or_default()
+            ));
         }
     }
     let report_file = out.join("report.md");
@@ -151,7 +161,11 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         report::comment_on_pull_request(&report_file);
     }
 
-    assert!(failures.is_empty(), "not compared:\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "not compared:\n{}",
+        failures.join("\n")
+    );
     if asked_for("JDTLS_COMPAT_STRICT") {
         let differing: usize = reports.iter().map(|report| report.differences.len()).sum();
         assert_eq!(differing, 0, "{differing} answers differ from jdtls's");
@@ -209,7 +223,10 @@ fn compare_repo(
                 command: jdtls.clone(),
                 extra_arguments: vec![
                     "-data".to_owned(),
-                    work.path().join("jdtls-data").to_string_lossy().into_owned(),
+                    work.path()
+                        .join("jdtls-data")
+                        .to_string_lossy()
+                        .into_owned(),
                 ],
                 ready_markers: record::JDTLS_READY,
             };
@@ -290,11 +307,11 @@ fn seed() -> Option<u64> {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |elapsed| elapsed.as_nanos() as u64 % 1_000_000_000),
         ),
-        number => Some(
-            number
-                .parse()
-                .unwrap_or_else(|_| panic!("JDTLS_COMPAT_SEED={number} is not a number or `random`")),
-        ),
+        number => {
+            Some(number.parse().unwrap_or_else(|_| {
+                panic!("JDTLS_COMPAT_SEED={number} is not a number or `random`")
+            }))
+        }
     }
 }
 

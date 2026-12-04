@@ -6,11 +6,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::prepare::ServerCommand;
 use super::probe::{Method, Probe};
-use crate::integrationtest::server::{failure, OnError, Session, FAILED};
+use crate::integrationtest::server::{FAILED, OnError, Session, failure};
 
 /// How long one request may take on a real project, unless
 /// `JDTLS_COMPAT_PATIENCE` says otherwise (seconds).
@@ -82,7 +82,8 @@ pub(super) struct Server {
 }
 
 /// jdtls says `ServiceReady` once the import and the first build are done.
-pub(in crate::integrationtest) const JDTLS_READY: &[(&str, Duration)] = &[("ServiceReady", Duration::from_secs(5))];
+pub(in crate::integrationtest) const JDTLS_READY: &[(&str, Duration)] =
+    &[("ServiceReady", Duration::from_secs(5))];
 
 /// javak-lsp logs the end of its dependency sync. A project whose sync is
 /// up to date says only that its libraries are indexed; a longer quiet
@@ -147,8 +148,16 @@ pub(super) async fn record(
     eprintln!(
         "  {}: {} in {import_seconds:.1}s; diagnostics are {}",
         server.name,
-        if ready { "ready" } else { "not ready, asking anyway" },
-        if session.pulls_diagnostics() { "pulled" } else { "pushed" }
+        if ready {
+            "ready"
+        } else {
+            "not ready, asking anyway"
+        },
+        if session.pulls_diagnostics() {
+            "pulled"
+        } else {
+            "pushed"
+        }
     );
 
     let answered = Instant::now();
@@ -202,8 +211,13 @@ pub(super) async fn record(
                 Some(_) => answer.to_string(),
                 None => probe.method.kind().written(&mut session, answer).await,
             };
-            let cursor_line = (probe.method == Method::Completion)
-                .then(|| current.lines().nth(probe.line as usize).unwrap_or_default().to_owned());
+            let cursor_line = (probe.method == Method::Completion).then(|| {
+                current
+                    .lines()
+                    .nth(probe.line as usize)
+                    .unwrap_or_default()
+                    .to_owned()
+            });
             if edited.is_some() {
                 version += 1;
                 session.change_document(file, version, &text).await;
@@ -277,10 +291,22 @@ async fn ask(session: &mut Session, probe: &Probe, text: &str) -> Value {
     let answer = request(session, probe.method.lsp(), params).await;
     match probe.method {
         Method::CallHierarchy => {
-            hierarchy(session, &answer, "callHierarchy", ["incomingCalls", "outgoingCalls"]).await
+            hierarchy(
+                session,
+                &answer,
+                "callHierarchy",
+                ["incomingCalls", "outgoingCalls"],
+            )
+            .await
         }
         Method::TypeHierarchy => {
-            hierarchy(session, &answer, "typeHierarchy", ["supertypes", "subtypes"]).await
+            hierarchy(
+                session,
+                &answer,
+                "typeHierarchy",
+                ["supertypes", "subtypes"],
+            )
+            .await
         }
         _ => answer,
     }
@@ -292,7 +318,9 @@ async fn ask(session: &mut Session, probe: &Probe, text: &str) -> Value {
 async fn request(session: &mut Session, method: &str, params: Value) -> Value {
     let asked = Instant::now();
     let answer = session
-        .request_until(method, params, OnError::AnswerNothingUnlessItFailed, |_| true)
+        .request_until(method, params, OnError::AnswerNothingUnlessItFailed, |_| {
+            true
+        })
         .await;
     if answer.is_null() && asked.elapsed() >= patience() {
         return json!({ FAILED: format!("no answer within {}s", patience().as_secs()) });
@@ -366,7 +394,12 @@ async fn hierarchy(
     };
     if let Some(item) = first {
         for direction in directions {
-            let found = request(session, &format!("{prefix}/{direction}"), json!({"item": item})).await;
+            let found = request(
+                session,
+                &format!("{prefix}/{direction}"),
+                json!({"item": item}),
+            )
+            .await;
             if failure(&found).is_some() {
                 return found;
             }

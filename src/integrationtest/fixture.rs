@@ -214,6 +214,9 @@ fn a_jdk_line_picks_the_jdk_before_the_first_file() {
     assert_eq!(fixture.files[0].text, "class A {}\n");
 
     let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n//- jdk: 17\n");
-    assert_eq!(fixture.jdk, DEFAULT_JDK, "inside a file it is the file's text");
+    assert_eq!(
+        fixture.jdk, DEFAULT_JDK,
+        "inside a file it is the file's text"
+    );
     assert!(fixture.files[0].text.contains("//- jdk: 17"));
 }

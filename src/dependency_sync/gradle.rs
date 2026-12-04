@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{launch, run_build_tool, BuildToolFailure, ReportedModule, Resolved, ResolvedDependency};
+use super::{
+    BuildToolFailure, ReportedModule, Resolved, ResolvedDependency, launch, run_build_tool,
+};
 
 const INIT_SCRIPT: &str = include_str!("javak-lsp-dependencies.gradle");
 const INIT_SCRIPT_FILE: &str = "javak-lsp-dependencies.gradle";

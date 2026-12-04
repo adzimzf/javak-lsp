@@ -26,9 +26,10 @@ pub fn matches(query: &str, name: &str) -> bool {
 /// Whether each wanted segment is a prefix of the segment beside it.
 fn starts_at(segments: &[&str], wanted: &[&str]) -> bool {
     wanted.len() <= segments.len()
-        && wanted.iter().zip(segments).all(|(wanted, segment)| {
-            segment.to_lowercase().starts_with(&wanted.to_lowercase())
-        })
+        && wanted
+            .iter()
+            .zip(segments)
+            .all(|(wanted, segment)| segment.to_lowercase().starts_with(&wanted.to_lowercase()))
 }
 
 /// `SemiCircleTest` as `["Semi", "Circle", "Test"]`.

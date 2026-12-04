@@ -21,7 +21,7 @@
 //! nothing.
 
 use super::compiler::{Level, Report};
-use super::{imports, is_anonymous_class, is_type_declaration, path_to, FileView, Found, Snapshot};
+use super::{FileView, Found, Snapshot, imports, is_anonymous_class, is_type_declaration, path_to};
 use crate::language::Language;
 use crate::parser::{Finding, Position, Syn};
 
@@ -89,7 +89,11 @@ impl Snapshot {
         let Some(condition) = switch.child("condition") else {
             return Vec::new();
         };
-        let Some(selector) = condition.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")")) else {
+        let Some(selector) = condition
+            .children
+            .iter()
+            .find(|child| !matches!(child.kind.as_str(), "(" | ")"))
+        else {
             return Vec::new();
         };
         let Some(body) = switch.child("body") else {
@@ -103,7 +107,9 @@ impl Snapshot {
             if label.children.iter().any(|child| child.kind == "default") {
                 return Vec::new();
             }
-            for value in label.children.iter().filter(|child| child.kind != "case" && !matches!(child.kind.as_str(), "," | ":" | "->")) {
+            for value in label.children.iter().filter(|child| {
+                child.kind != "case" && !matches!(child.kind.as_str(), "," | ":" | "->")
+            }) {
                 match value.kind.as_str() {
                     "identifier" => covered.push(&value.text),
                     "field_access" | "scoped_identifier" => {
@@ -122,8 +128,14 @@ impl Snapshot {
         }
         let certain = self
             .where_type_is_written(selector, file)
-            .and_then(|(written, written_in, spread)| (!spread).then(|| self.written_type(written, written_in)).flatten())
-            .is_some_and(|found| found.file.uri == declaration.file.uri && found.node.start == declaration.node.start);
+            .and_then(|(written, written_in, spread)| {
+                (!spread)
+                    .then(|| self.written_type(written, written_in))
+                    .flatten()
+            })
+            .is_some_and(|found| {
+                found.file.uri == declaration.file.uri && found.node.start == declaration.node.start
+            });
         if !certain {
             return Vec::new();
         }
@@ -182,9 +194,9 @@ impl Snapshot {
         let (receivers, shown): (Vec<Found<'_>>, String) = match call.child("object") {
             // Unqualified: the enclosing types', and a static import's.
             None => {
-                let static_import = imports(file)
-                    .iter()
-                    .any(|import| import.is_static && (import.wildcard || import.last_segment() == name.text));
+                let static_import = imports(file).iter().any(|import| {
+                    import.is_static && (import.wildcard || import.last_segment() == name.text)
+                });
                 if static_import {
                     return None;
                 }
@@ -202,18 +214,28 @@ impl Snapshot {
                 (enclosing, shown)
             }
             Some(object) if object.kind == "this" => {
-                let (found, shown) = this_type(innermost(call.start).filter(|node| is_type_declaration(node))?)?;
+                let (found, shown) =
+                    this_type(innermost(call.start).filter(|node| is_type_declaration(node))?)?;
                 (vec![found], shown)
             }
             Some(object) if object.kind == "super" => {
-                let class = self.declared(file, innermost(call.start).filter(|node| node.kind == "class_declaration")?)?;
+                let class = self.declared(
+                    file,
+                    innermost(call.start).filter(|node| node.kind == "class_declaration")?,
+                )?;
                 match class.node.child("superclass") {
                     Some(superclass) => {
-                        let written = superclass.children.iter().find(|child| child.kind != "extends")?;
+                        let written = superclass
+                            .children
+                            .iter()
+                            .find(|child| child.kind != "extends")?;
                         let found = self.written_type(written, file)?;
                         (vec![found], self.rendered(written, file, true)?)
                     }
-                    None => (vec![self.type_named("java.lang.Object", file)?], "Object".to_owned()),
+                    None => (
+                        vec![self.type_named("java.lang.Object", file)?],
+                        "Object".to_owned(),
+                    ),
                 }
             }
             Some(object) => {
@@ -223,7 +245,10 @@ impl Snapshot {
         };
         let mut defined = false;
         for receiver in &receivers {
-            if !matches!(receiver.node.kind.as_str(), "class_declaration" | "interface_declaration") {
+            if !matches!(
+                receiver.node.kind.as_str(),
+                "class_declaration" | "interface_declaration"
+            ) {
                 return None;
             }
             if self.method_names_of(receiver)?.contains(&name.text) {
@@ -238,14 +263,20 @@ impl Snapshot {
         let given = arguments
             .children
             .iter()
-            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment"))
+            .filter(|child| {
+                !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment")
+            })
             .map(|argument| self.argument_type_in_message(argument, file))
             .collect::<Option<Vec<String>>>()?;
         Some(Report {
             finding: Finding {
                 at: name.start,
                 end: Some(name.end),
-                message: format!("The method {}({}) is undefined for the type {type_name}", name.text, given.join(", ")),
+                message: format!(
+                    "The method {}({}) is undefined for the type {type_name}",
+                    name.text,
+                    given.join(", ")
+                ),
             },
             level: Level::Error,
             unnecessary: false,
@@ -254,16 +285,28 @@ impl Snapshot {
 
     /// The names of the methods of a type and the types above it, once
     /// per type and snapshot; `None` where some of them are unknown.
-    fn method_names_of(&self, of: &Found<'_>) -> Option<std::sync::Arc<std::collections::HashSet<String>>> {
+    fn method_names_of(
+        &self,
+        of: &Found<'_>,
+    ) -> Option<std::sync::Arc<std::collections::HashSet<String>>> {
         // A builder Lombok generates starts where its class does: the node
         // tells them apart.
-        let key = (of.file.uri.clone(), of.node.start.line, of.node.start.column, std::ptr::from_ref(of.node) as usize);
+        let key = (
+            of.file.uri.clone(),
+            of.node.start.line,
+            of.node.start.column,
+            std::ptr::from_ref(of.node) as usize,
+        );
         if let Some(known) = self.method_names.get(&key) {
             return known.clone();
         }
-        let names = self
-            .methods_of_caller(of.node, of.file)
-            .map(|methods| std::sync::Arc::new(methods.into_keys().collect::<std::collections::HashSet<String>>()));
+        let names = self.methods_of_caller(of.node, of.file).map(|methods| {
+            std::sync::Arc::new(
+                methods
+                    .into_keys()
+                    .collect::<std::collections::HashSet<String>>(),
+            )
+        });
         self.method_names.insert(key, names.clone());
         names
     }
@@ -281,20 +324,31 @@ impl Snapshot {
         }
         let plain = plain_name(found);
         let variables = type_variables(found.node);
-        Some(if variables.is_empty() { plain } else { format!("{plain}<{}>", variables.join(",")) })
+        Some(if variables.is_empty() {
+            plain
+        } else {
+            format!("{plain}<{}>", variables.join(","))
+        })
     }
 
     /// The declaration of the type an expression a method is called on
     /// has, or the type it names (`Validate.isTrue`), where it is certain,
     /// and the type as the message names it.
-    fn receiver_type<'a>(&'a self, file: &'a FileView, object: &'a Syn) -> Option<(Found<'a>, String)> {
+    fn receiver_type<'a>(
+        &'a self,
+        file: &'a FileView,
+        object: &'a Syn,
+    ) -> Option<(Found<'a>, String)> {
         // A type's name: a static call.
         let names_a_type = |found: &Found<'_>| is_type_declaration(found.node);
         if object.kind == "identifier"
-            && self.name_in_scope(&object.text, file, object.start).is_none_or(|found| names_a_type(&found))
+            && self
+                .name_in_scope(&object.text, file, object.start)
+                .is_none_or(|found| names_a_type(&found))
         {
             let found = self.type_named(&object.text, file)?;
-            let certain = is_type_declaration(found.node) && self.is_what_file_names(&found, &object.text, file);
+            let certain = is_type_declaration(found.node)
+                && self.is_what_file_names(&found, &object.text, file);
             let shown = plain_name(&found);
             return certain.then_some((found, shown));
         }
@@ -326,7 +380,8 @@ impl Snapshot {
         };
         let name: String = base.text.split_whitespace().collect();
         let found = self.type_named(&name, written_in)?;
-        self.is_written_as(&found, &name, written_in).then_some(found)
+        self.is_written_as(&found, &name, written_in)
+            .then_some(found)
     }
 
     /// A type as written, as a message names it: `Map<String,List<T>>`,
@@ -352,7 +407,9 @@ impl Snapshot {
             }
             "generic_type" => {
                 let base = self.written_type(written, written_in)?;
-                let arguments = written.child("type_arguments").or_else(|| written.children.get(1))?;
+                let arguments = written
+                    .child("type_arguments")
+                    .or_else(|| written.children.get(1))?;
                 let rendered = arguments
                     .children
                     .iter()
@@ -364,7 +421,11 @@ impl Snapshot {
             "array_type" => {
                 let element = written.child("element")?;
                 let dimensions = written.child("dimensions")?.text.matches('[').count();
-                Some(format!("{}{}", self.rendered(element, written_in, variables)?, "[]".repeat(dimensions)))
+                Some(format!(
+                    "{}{}",
+                    self.rendered(element, written_in, variables)?,
+                    "[]".repeat(dimensions)
+                ))
             }
             _ => None,
         }
@@ -381,13 +442,20 @@ impl Snapshot {
         };
         self.is_what_file_names(&outer_type, outer, written_in)
             && self.qualified_type_name(found.file, found.node)
-                == format!("{}.{inner}", self.qualified_type_name(outer_type.file, outer_type.node))
+                == format!(
+                    "{}.{inner}",
+                    self.qualified_type_name(outer_type.file, outer_type.node)
+                )
     }
 
     /// The type node an expression's type is written as, the file it is
     /// written in, and whether it is a varargs parameter (an array of it):
     /// a variable's declared type, a method's return type, a created type.
-    fn where_type_is_written<'a>(&'a self, expression: &'a Syn, file: &'a FileView) -> Option<(&'a Syn, &'a FileView, bool)> {
+    fn where_type_is_written<'a>(
+        &'a self,
+        expression: &'a Syn,
+        file: &'a FileView,
+    ) -> Option<(&'a Syn, &'a FileView, bool)> {
         let (declaration, in_file): (&Syn, &FileView) = match expression.kind.as_str() {
             "identifier" => {
                 let found = self.name_in_scope(&expression.text, file, expression.start)?;
@@ -423,14 +491,25 @@ impl Snapshot {
             }
             "object_creation_expression" | "cast_expression" => (expression, file),
             "parenthesized_expression" => {
-                let inner = expression.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")"))?;
+                let inner = expression
+                    .children
+                    .iter()
+                    .find(|child| !matches!(child.kind.as_str(), "(" | ")"))?;
                 return self.where_type_is_written(inner, file);
             }
             _ => return None,
         };
         if declaration.kind == "spread_parameter" {
             let written = declaration.children.iter().find(|child| {
-                matches!(child.kind.as_str(), "type_identifier" | "scoped_type_identifier" | "generic_type" | "integral_type" | "floating_point_type" | "boolean_type")
+                matches!(
+                    child.kind.as_str(),
+                    "type_identifier"
+                        | "scoped_type_identifier"
+                        | "generic_type"
+                        | "integral_type"
+                        | "floating_point_type"
+                        | "boolean_type"
+                )
             })?;
             return Some((written, in_file, true));
         }
@@ -442,23 +521,42 @@ impl Snapshot {
     /// alone: a type the file declares, a single-type import, a top-level
     /// type of its package, of an on-demand import, of `java.lang`. A name
     /// only an inherited member type or a guess explains is not certain.
-    pub(super) fn is_what_file_names(&self, found: &Found<'_>, name: &str, file: &FileView) -> bool {
-        let same = |other: &Found<'_>| other.file.uri == found.file.uri && other.node.start == found.node.start;
+    pub(super) fn is_what_file_names(
+        &self,
+        found: &Found<'_>,
+        name: &str,
+        file: &FileView,
+    ) -> bool {
+        let same = |other: &Found<'_>| {
+            other.file.uri == found.file.uri && other.node.start == found.node.start
+        };
         if let Some(declared) = self.declared_type(file, name) {
             return found.file.uri == file.uri && found.node.start == declared.start;
         }
         let all_imports = imports(file);
-        if let Some(import) = all_imports.iter().find(|import| !import.is_static && !import.wildcard && import.last_segment() == name) {
+        if let Some(import) = all_imports
+            .iter()
+            .find(|import| !import.is_static && !import.wildcard && import.last_segment() == name)
+        {
             return self.qualified_type_name(found.file, found.node) == import.name;
         }
         let qualified = self.qualified_type_name(found.file, found.node);
         let own = self.package(file).unwrap_or_default();
         let mut packages = vec![own];
-        packages.extend(all_imports.iter().filter(|import| import.wildcard && !import.is_static).map(|import| import.name.clone()));
+        packages.extend(
+            all_imports
+                .iter()
+                .filter(|import| import.wildcard && !import.is_static)
+                .map(|import| import.name.clone()),
+        );
         packages.push("java.lang".to_owned());
         // The first package with a top-level type of the name decides.
         for package in packages {
-            let full = if package.is_empty() { name.to_owned() } else { format!("{package}.{name}") };
+            let full = if package.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{package}.{name}")
+            };
             if let Some(candidate) = self.type_named(&full, file)
                 && self.qualified_type_name(candidate.file, candidate.node) == full
             {
@@ -472,17 +570,26 @@ impl Snapshot {
     fn argument_type_in_message(&self, argument: &Syn, file: &FileView) -> Option<String> {
         let boolean = match argument.kind.as_str() {
             "binary_expression" => argument.children.iter().any(|child| {
-                matches!(child.kind.as_str(), "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||")
+                matches!(
+                    child.kind.as_str(),
+                    "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||"
+                )
             }),
             "instanceof_expression" => true,
-            "unary_expression" => argument.children.first().is_some_and(|operator| operator.kind == "!"),
+            "unary_expression" => argument
+                .children
+                .first()
+                .is_some_and(|operator| operator.kind == "!"),
             _ => false,
         };
         if boolean {
             return Some("boolean".to_owned());
         }
         if argument.kind == "parenthesized_expression" {
-            let inner = argument.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")"))?;
+            let inner = argument
+                .children
+                .iter()
+                .find(|child| !matches!(child.kind.as_str(), "(" | ")"))?;
             return self.argument_type_in_message(inner, file);
         }
         if argument.kind == "this" {
@@ -493,7 +600,8 @@ impl Snapshot {
                 .filter(|node| is_type_declaration(node))?;
             return self.shown_declaration(&self.declared(file, declaration)?);
         }
-        let literal = argument.kind.ends_with("_literal") || matches!(argument.kind.as_str(), "true" | "false");
+        let literal = argument.kind.ends_with("_literal")
+            || matches!(argument.kind.as_str(), "true" | "false");
         if literal {
             return self.argument_type_for_message(argument, file);
         }
@@ -516,7 +624,9 @@ impl Snapshot {
         if argument.kind == "unary_expression" {
             let operator = argument.children.first()?.kind.as_str();
             let operand = self.argument_type_in_message(argument.children.get(1)?, file)?;
-            return matches!(operator, "-" | "+" | "~").then(|| promoted(&operand, "int")).flatten();
+            return matches!(operator, "-" | "+" | "~")
+                .then(|| promoted(&operand, "int"))
+                .flatten();
         }
         // An enum constant: its enum.
         if argument.kind == "identifier"
@@ -530,7 +640,10 @@ impl Snapshot {
             return self.shown_declaration(&self.declared(found.file, declaration)?);
         }
         // A call, a variable: its type where the type is certain.
-        if matches!(argument.kind.as_str(), "method_invocation" | "identifier" | "object_creation_expression" | "cast_expression") {
+        if matches!(
+            argument.kind.as_str(),
+            "method_invocation" | "identifier" | "object_creation_expression" | "cast_expression"
+        ) {
             let (written, written_in, spread) = self.where_type_is_written(argument, file)?;
             let shown = self.rendered(written, written_in, written_in.uri == file.uri)?;
             return Some(if spread { format!("{shown}[]") } else { shown });
@@ -545,28 +658,46 @@ impl Snapshot {
             return None;
         }
         let path = path_to(&file.tree, cast.start);
-        let is_type_variable = path.iter().any(|node| type_variables(node).contains(&target.text));
+        let is_type_variable = path
+            .iter()
+            .any(|node| type_variables(node).contains(&target.text));
         if !is_type_variable {
             return None;
         }
         let value = cast.child("value")?;
         let from = self.type_of_expression(value, file)?;
-        if from.name == target.text || !from.arguments.is_empty() || from.dimensions > 0 || from.name.is_empty() {
+        if from.name == target.text
+            || !from.arguments.is_empty()
+            || from.dimensions > 0
+            || from.name.is_empty()
+        {
             return None;
         }
         // From a type variable of its own, or a primitive: not this.
-        if path.iter().any(|node| type_variables(node).contains(&from.name))
-            || from.name.starts_with(|character: char| character.is_lowercase())
+        if path
+            .iter()
+            .any(|node| type_variables(node).contains(&from.name))
+            || from
+                .name
+                .starts_with(|character: char| character.is_lowercase())
         {
             return None;
         }
         // Only from the variable's bound, a type of no parameters of its
         // own (`T extends Node`, from `Node`), is it said for certain.
         let bound = path.iter().find_map(|node| {
-            node.child("type_parameters")?.all("type_parameter").find_map(|parameter| {
-                let named = parameter.children.iter().find(|child| matches!(child.kind.as_str(), "identifier" | "type_identifier"))?;
-                (named.text == target.text).then(|| parameter.first("type_bound").map(|bound| bound.text.clone()))
-            })
+            node.child("type_parameters")?
+                .all("type_parameter")
+                .find_map(|parameter| {
+                    let named = parameter.children.iter().find(|child| {
+                        matches!(child.kind.as_str(), "identifier" | "type_identifier")
+                    })?;
+                    (named.text == target.text).then(|| {
+                        parameter
+                            .first("type_bound")
+                            .map(|bound| bound.text.clone())
+                    })
+                })
         })?;
         let bound = bound?;
         if bound.trim_start_matches("extends").trim() != from.name {
@@ -576,7 +707,11 @@ impl Snapshot {
             finding: Finding {
                 at: cast.start,
                 end: Some(cast.end),
-                message: format!("Type safety: Unchecked cast from {} to {}", from.written(), target.text),
+                message: format!(
+                    "Type safety: Unchecked cast from {} to {}",
+                    from.written(),
+                    target.text
+                ),
             },
             level: Level::Warning,
             unnecessary: false,
@@ -595,7 +730,9 @@ fn type_variables(declaration: &Syn) -> Vec<String> {
                     parameter
                         .children
                         .iter()
-                        .find(|child| matches!(child.kind.as_str(), "identifier" | "type_identifier"))
+                        .find(|child| {
+                            matches!(child.kind.as_str(), "identifier" | "type_identifier")
+                        })
                         .map(|name| name.text.clone())
                 })
                 .collect()
@@ -655,9 +792,9 @@ fn says_deprecated(declaration: &Syn) -> bool {
     declaration.first("modifiers").is_some_and(|modifiers| {
         modifiers.children.iter().any(|modifier| {
             matches!(modifier.kind.as_str(), "marker_annotation" | "annotation")
-                && modifier
-                    .child("name")
-                    .is_some_and(|name| matches!(name.text.as_str(), "Deprecated" | "java.lang.Deprecated"))
+                && modifier.child("name").is_some_and(|name| {
+                    matches!(name.text.as_str(), "Deprecated" | "java.lang.Deprecated")
+                })
         })
     })
 }
@@ -671,7 +808,12 @@ fn deprecated_enclosing_type(file: &FileView) -> Vec<Report> {
             continue;
         }
         let Some(type_name) = declaration.child("name").and_then(|name| {
-            readable_name(&Found { file, node: declaration, name, bindings: super::Bindings::new() })
+            readable_name(&Found {
+                file,
+                node: declaration,
+                name,
+                bindings: super::Bindings::new(),
+            })
         }) else {
             continue;
         };
@@ -687,10 +829,15 @@ fn deprecated_enclosing_type(file: &FileView) -> Vec<Report> {
         for member in members {
             let place = match member.kind.as_str() {
                 "method_declaration" | "constructor_declaration" => {
-                    let (Some(name), Some(parameters)) = (member.child("name"), member.child("parameters")) else {
+                    let (Some(name), Some(parameters)) =
+                        (member.child("name"), member.child("parameters"))
+                    else {
                         continue;
                     };
-                    let end = member.child("throws").or(member.first("throws")).map_or(parameters.end, |throws| throws.end);
+                    let end = member
+                        .child("throws")
+                        .or(member.first("throws"))
+                        .map_or(parameters.end, |throws| throws.end);
                     vec![(name.start, end)]
                 }
                 "field_declaration" | "constant_declaration" => member
@@ -700,14 +847,29 @@ fn deprecated_enclosing_type(file: &FileView) -> Vec<Report> {
                     .filter_map(|declarator| declarator.child("name"))
                     .map(|name| (name.start, name.end))
                     .collect(),
-                "enum_constant" => member.child("name").map(|name| (name.start, name.end)).into_iter().collect(),
+                "enum_constant" => member
+                    .child("name")
+                    .map(|name| (name.start, name.end))
+                    .into_iter()
+                    .collect(),
                 _ => continue,
             };
             if says_deprecated(member) {
                 continue;
             }
-            let modifiers = member.first("modifiers").filter(|modifiers| modifiers.start == member.start || member.children.first().is_some_and(|first| std::ptr::eq(first, *modifiers)));
-            let private = modifiers.is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "private"));
+            let modifiers = member.first("modifiers").filter(|modifiers| {
+                modifiers.start == member.start
+                    || member
+                        .children
+                        .first()
+                        .is_some_and(|first| std::ptr::eq(first, *modifiers))
+            });
+            let private = modifiers.is_some_and(|modifiers| {
+                modifiers
+                    .text
+                    .split_whitespace()
+                    .any(|word| word == "private")
+            });
             if private {
                 continue;
             }
@@ -743,9 +905,12 @@ fn unused_not_analysed(file: &FileView) -> Vec<Report> {
     }
     let unused_inside = |declaration: &Syn| {
         declaration.walk().into_iter().any(|node| {
-            let private = node
-                .first("modifiers")
-                .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "private"));
+            let private = node.first("modifiers").is_some_and(|modifiers| {
+                modifiers
+                    .text
+                    .split_whitespace()
+                    .any(|word| word == "private")
+            });
             let names: Vec<&Syn> = match node.kind.as_str() {
                 "field_declaration" if private => node
                     .children
@@ -759,18 +924,28 @@ fn unused_not_analysed(file: &FileView) -> Vec<Report> {
                     .filter(|child| child.kind == "variable_declarator")
                     .filter_map(|declarator| declarator.child("name"))
                     .collect(),
-                "method_declaration" | "constructor_declaration" | "class_declaration" if private => {
+                "method_declaration" | "constructor_declaration" | "class_declaration"
+                    if private =>
+                {
                     node.child("name").into_iter().collect()
                 }
                 _ => Vec::new(),
             };
-            names.iter().any(|name| mentions.get(name.text.as_str()).copied().unwrap_or_default() <= 1)
+            names.iter().any(|name| {
+                mentions
+                    .get(name.text.as_str())
+                    .copied()
+                    .unwrap_or_default()
+                    <= 1
+            })
         })
     };
     let mut reports = Vec::new();
     for annotation in file.tree.walk() {
         let suppresses = annotation.kind == "annotation"
-            && annotation.child("name").is_some_and(|name| name.text == "SuppressWarnings");
+            && annotation
+                .child("name")
+                .is_some_and(|name| name.text == "SuppressWarnings");
         if !suppresses {
             continue;
         }
@@ -785,7 +960,15 @@ fn unused_not_analysed(file: &FileView) -> Vec<Report> {
         let declaration = path_to(&file.tree, annotation.start)
             .into_iter()
             .rev()
-            .find(|node| node.start <= annotation.start && node.kind != "modifiers" && node.children.iter().any(|child| child.kind == "modifiers" && child.start <= annotation.start && annotation.end <= child.end));
+            .find(|node| {
+                node.start <= annotation.start
+                    && node.kind != "modifiers"
+                    && node.children.iter().any(|child| {
+                        child.kind == "modifiers"
+                            && child.start <= annotation.start
+                            && annotation.end <= child.end
+                    })
+            });
         if declaration.is_none_or(&unused_inside) {
             continue;
         }

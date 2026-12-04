@@ -13,7 +13,10 @@
 //! - A type is named as JDT names it: below its package, nested names
 //!   joined with `$` (`Token$Doctype`), its package as the detail.
 
-use crate::feature::semantic::{is_anonymous_class, is_type_declaration, members_of, path_to, Bindings, FileView, Found, Snapshot};
+use crate::feature::semantic::{
+    Bindings, FileView, Found, Snapshot, is_anonymous_class, is_type_declaration, members_of,
+    path_to,
+};
 use crate::parser::Position;
 
 /// What an item stands for: a type, and the method it was asked from.
@@ -35,24 +38,40 @@ impl<'a> Item<'a> {
 pub fn item_at<'a>(snapshot: &'a Snapshot, file: &'a FileView, at: Position) -> Option<Item<'a>> {
     let Some(found) = snapshot.declaration_at(&file.uri, at) else {
         // On no name, the file's first type.
-        let first = file.tree.children.iter().find(|node| is_type_declaration(node))?;
+        let first = file
+            .tree
+            .children
+            .iter()
+            .find(|node| is_type_declaration(node))?;
         let of = Found {
             file,
             node: first,
             name: first.child("name")?,
             bindings: Bindings::new(),
         };
-        return Some(Item { of, method: None, without_method: false });
+        return Some(Item {
+            of,
+            method: None,
+            without_method: false,
+        });
     };
     if is_type_declaration(found.node) || is_anonymous_class(found.node) {
-        return Some(Item { of: found, method: None, without_method: false });
+        return Some(Item {
+            of: found,
+            method: None,
+            without_method: false,
+        });
     }
     if matches!(
         found.node.kind.as_str(),
         "method_declaration" | "constructor_declaration" | "compact_constructor_declaration"
     ) {
         let of = owner(&found)?;
-        return Some(Item { of, method: Some(found), without_method: false });
+        return Some(Item {
+            of,
+            method: Some(found),
+            without_method: false,
+        });
     }
     None
 }
@@ -82,14 +101,21 @@ pub fn owner<'a>(member: &Found<'a>) -> Option<Found<'a>> {
 pub fn supertypes<'a>(snapshot: &'a Snapshot, item: &Item<'a>) -> Vec<Item<'a>> {
     let mut above = snapshot.supertypes(&item.of);
     let kind = item.of.node.kind.as_str();
-    let names_a_superclass = item.of.node.children.iter().any(|child| child.kind == "superclass");
+    let names_a_superclass = item
+        .of
+        .node
+        .children
+        .iter()
+        .any(|child| child.kind == "superclass");
     // What a class extends without saying so.
     let implied = match kind {
         "enum_declaration" => Some("Enum"),
         "record_declaration" => Some("Record"),
         "class_declaration" if !names_a_superclass => Some("Object"),
         _ if is_anonymous_class(item.of.node)
-            && above.first().is_some_and(|created| created.node.kind == "interface_declaration") =>
+            && above
+                .first()
+                .is_some_and(|created| created.node.kind == "interface_declaration") =>
         {
             Some("Object")
         }
@@ -97,7 +123,9 @@ pub fn supertypes<'a>(snapshot: &'a Snapshot, item: &Item<'a>) -> Vec<Item<'a>> 
     };
     if let Some(implied) = implied {
         let is_object_itself = item.of.name.text == "Object" && item.of.file.library;
-        if !is_object_itself && let Some(found) = snapshot.type_named(&format!("java.lang.{implied}"), item.of.file) {
+        if !is_object_itself
+            && let Some(found) = snapshot.type_named(&format!("java.lang.{implied}"), item.of.file)
+        {
             above.insert(0, found);
         }
     }
@@ -128,7 +156,11 @@ fn related<'a>(snapshot: &'a Snapshot, item: &Item<'a>, types: Vec<Found<'a>>) -
     let Some(method) = &item.method else {
         return types
             .into_iter()
-            .map(|of| Item { of, method: None, without_method: false })
+            .map(|of| Item {
+                of,
+                method: None,
+                without_method: false,
+            })
             .collect();
     };
     let wanted = snapshot.erased_parameter_types(method);
@@ -153,11 +185,19 @@ fn related<'a>(snapshot: &'a Snapshot, item: &Item<'a>, types: Vec<Found<'a>>) -
                         name: named,
                         bindings: Bindings::new(),
                     };
-                    Some(Item { of, method: Some(found), without_method: false })
+                    Some(Item {
+                        of,
+                        method: Some(found),
+                        without_method: false,
+                    })
                 }
                 // `Object` only where the method is declared there.
                 None if of.name.text == "Object" && of.file.library => None,
-                None => Some(Item { of, method: None, without_method: true }),
+                None => Some(Item {
+                    of,
+                    method: None,
+                    without_method: true,
+                }),
             }
         })
         .collect()

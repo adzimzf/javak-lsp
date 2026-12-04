@@ -8,8 +8,24 @@ pub struct Kotlin;
 /// Words that may stand before `class`, `interface` or `object` in a
 /// top-level declaration.
 const MODIFIERS: &[&str] = &[
-    "public", "internal", "private", "protected", "abstract", "open", "final", "sealed", "data",
-    "enum", "annotation", "inner", "value", "inline", "expect", "actual", "fun", "companion",
+    "public",
+    "internal",
+    "private",
+    "protected",
+    "abstract",
+    "open",
+    "final",
+    "sealed",
+    "data",
+    "enum",
+    "annotation",
+    "inner",
+    "value",
+    "inline",
+    "expect",
+    "actual",
+    "fun",
+    "companion",
 ];
 
 impl SourceLayout for Kotlin {
@@ -76,9 +92,9 @@ impl SourceLayout for Kotlin {
                 continue;
             }
             // `fun` is a modifier of `fun interface` too.
-            let mut words = line
-                .split_whitespace()
-                .skip_while(|word| *word != "fun" && (MODIFIERS.contains(word) || word.starts_with('@')));
+            let mut words = line.split_whitespace().skip_while(|word| {
+                *word != "fun" && (MODIFIERS.contains(word) || word.starts_with('@'))
+            });
             if words.next() != Some("fun") || words.next() == Some("interface") {
                 continue;
             }
@@ -115,7 +131,10 @@ fn function_key(line: &str) -> Option<String> {
     let (type_parameters, rest) = match after_fun.strip_prefix('<') {
         Some(rest) => {
             let end = closing_angle(rest)?;
-            (type_parameter_names(&rest[..end]), rest[end + 1..].trim_start())
+            (
+                type_parameter_names(&rest[..end]),
+                rest[end + 1..].trim_start(),
+            )
         }
         None => (Vec::new(), after_fun),
     };
@@ -140,7 +159,9 @@ fn function_key(line: &str) -> Option<String> {
         .chars()
         .next()
         .is_some_and(|first| first.is_alphabetic() || first == '_')
-        && name.chars().all(|character| character.is_alphanumeric() || character == '_');
+        && name
+            .chars()
+            .all(|character| character.is_alphanumeric() || character == '_');
     if !is_name {
         return None;
     }
@@ -153,7 +174,10 @@ fn function_key(line: &str) -> Option<String> {
         .trim_end_matches(')')
         .trim_end_matches('?');
     let receiver = receiver.rsplit('.').next().unwrap_or(receiver).trim();
-    let receiver = if type_parameters.iter().any(|parameter| parameter == receiver) {
+    let receiver = if type_parameters
+        .iter()
+        .any(|parameter| parameter == receiver)
+    {
         "*"
     } else {
         receiver
@@ -225,9 +249,19 @@ mod tests {
                     internal fun <K, V> Map<out K, V>.`get or null`(key: K) = null\n";
         assert_eq!(
             Kotlin.library_functions(text),
-            vec!["listOf", "Iterable.map", "println", "*.also", "CharSequence.isNullOrEmpty", "Map.toList"]
+            vec![
+                "listOf",
+                "Iterable.map",
+                "println",
+                "*.also",
+                "CharSequence.isNullOrEmpty",
+                "Map.toList"
+            ]
         );
-        assert_eq!(Kotlin.library_package("generated/_Collections.kt", text), "kotlin.collections");
+        assert_eq!(
+            Kotlin.library_package("generated/_Collections.kt", text),
+            "kotlin.collections"
+        );
     }
 
     #[test]
