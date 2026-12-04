@@ -1055,6 +1055,8 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         ("<br/>", "\n"),
         ("<code>", "`"),
         ("</code>", "`"),
+        ("<small>", ""),
+        ("</small>", ""),
         ("<tt>", "`"),
         ("</tt>", "`"),
         ("<b>", "\u{e002}\u{e002}"),
@@ -1709,5 +1711,10 @@ mod inherited_hover_tests {
             markdown(comment),
             "Is thus\n\n> ```\n>  Pattern.compile(\"a\");\n> ```"
         );
+    }
+
+    #[test]
+    fn small_text_is_the_text() {
+        assert_eq!(markdown("/** A (<small>HYPHEN-MINUS</small>). */"), "A (HYPHEN-MINUS).");
     }
 }
