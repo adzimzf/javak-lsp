@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    @Override
+    public String name() {
+        return "main";
+    }
+}
+//= expected
+[{"code":"67109498","message":"The method name() of type Main must override or implement a supertype method","range":{"end":{"character":24,"line":4},"start":{"character":18,"line":4}},"severity":1,"source":"Java"}]

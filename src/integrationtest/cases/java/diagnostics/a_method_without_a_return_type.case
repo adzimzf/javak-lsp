@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    run() {
+    }
+}
+//= expected
+[{"code":"16777327","message":"Return type for the method is missing","range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

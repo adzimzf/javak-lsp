@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    void run() {
+    }
+}
+
+class Main extends Base {
+    static void run() {
+    }
+}
+//= expected
+[{"code":"67109271","message":"This static method cannot hide the instance method from Base","range":{"end":{"character":21,"line":8},"start":{"character":16,"line":8}},"severity":1,"source":"Java"}]

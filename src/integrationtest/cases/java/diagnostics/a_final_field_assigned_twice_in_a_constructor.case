@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-[{"code":"33554512","message":"The final field Main.val may already have been assigned","range":{"end":{"character":16,"line":7},"start":{"character":8,"line":7}},"severity":1,"source":"Java"}]
+[{"code":"33554514","message":"The final field val may already have been assigned","range":{"end":{"character":16,"line":7},"start":{"character":13,"line":7}},"severity":1,"source":"Java"}]
