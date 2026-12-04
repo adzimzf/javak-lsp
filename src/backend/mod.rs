@@ -2182,8 +2182,19 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
             // references; highlights and renames still reach it.
             uses = as_jdtls_reports(&snapshot, &found, uses);
         }
+        // A Kotlin property is `getRadius()` to Java, a Java getter is
+        // `radius` to Kotlin.
+        uses.extend(snapshot.accessor_uses_of(&found));
         uses.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
         uses.dedup();
+        // The Kotlin LSP lists the declaration first, then the uses.
+        if found.file.language == Language::Kotlin
+            && let Some(declared) = uses
+                .iter()
+                .position(|(uri, at)| **uri == found.file.uri && *at == found.selection())
+        {
+            uses[..=declared].rotate_right(1);
+        }
         let name = found.name.text.as_str();
         let places = uses
             .into_iter()

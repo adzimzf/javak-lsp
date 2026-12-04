@@ -770,8 +770,10 @@ impl Snapshot {
             matches!(
                 child.kind.as_str(),
                 "superclass" | "super_interfaces" | "extends_interfaces" | "interface_type_list"
-            )
+            ) || (of.node.kind == "type_parameter" && child.kind == "type_bound")
         }) {
+            // A type variable has the members of every bound:
+            // `E extends Enum<E> & EnumIf<V>` reads `getVal()` of `EnumIf`.
             // Each type listed, whole: `Outer.Base<T>` is one supertype, not
             // `Outer`, `Base` and `T`.
             for named in outermost_types(list) {
@@ -1029,7 +1031,7 @@ impl Snapshot {
                     return Some(type_of_node(object));
                 }
                 let owner = match self.type_of_expression(object, from) {
-                    Some(receiver) => self.of_type(&receiver, from)?,
+                    Some(receiver) => self.members_holder(&receiver, from, object.start)?,
                     // `Token.TokenType.StartTag`: the object names a type.
                     None => {
                         let written: String = object.text.split_whitespace().collect();
@@ -1051,7 +1053,9 @@ impl Snapshot {
                 });
                 let member = match member_type {
                     Some(declaration) => self.declared(owner.file, declaration)?,
-                    None => self.member(&owner, &field.text, None)?,
+                    None => self
+                        .member(&owner, &field.text, None)
+                        .or_else(|| self.java_getter(&owner, &field.text, from))?,
                 };
                 // `Token.TokenType`: a member type, named in full so that it
                 // is not taken for another type of its simple name.
@@ -1430,6 +1434,21 @@ impl Snapshot {
     }
 
     /// The declaration of a type, by the type as written.
+    /// What declares the members of an expression's type, read where the
+    /// expression is written: a type, or a type variable in scope there
+    /// (`E e` of `<E extends Enum<E> & EnumIf<V>>`), whose members are
+    /// its bounds'.
+    fn members_holder<'a>(&'a self, receiver: &Type, from: &'a FileView, at: Position) -> Option<Found<'a>> {
+        self.of_type(receiver, from).or_else(|| {
+            let variable = from.language == Language::Java
+                && receiver.qualifier.is_none()
+                && receiver.arguments.is_empty()
+                && receiver.dimensions == 0;
+            variable.then(|| self.name_in_scope(&receiver.name, from, at)).flatten()
+                .filter(|found| found.node.kind == "type_parameter")
+        })
+    }
+
     pub fn of_type<'a>(&'a self, written: &Type, from: &'a FileView) -> Option<Found<'a>> {
         let qualified = written
             .qualifier
@@ -1630,6 +1649,14 @@ impl Snapshot {
         let passed = arguments.map(|at| (at, file));
         if let Some(object) = call.child("object") {
             let Some(receiver) = self.type_of_expression(object, file) else {
+                // `Circle.Companion.unit()`, `Registry.INSTANCE.register()`:
+                // Java calls a Kotlin companion's or object's function through
+                // the field it is compiled to.
+                if file.language == Language::Java
+                    && let Some(singleton) = self.kotlin_singleton(object, file)
+                {
+                    return self.member(&singleton, &name.text, passed);
+                }
                 // `ShapesKt.unitCircle()`: a Kotlin top-level function,
                 // through the class its file is compiled to.
                 if file.language == Language::Java
@@ -1644,7 +1671,7 @@ impl Snapshot {
                 })?;
                 return self.member(&owner, &name.text, passed);
             };
-            let owner = self.of_type(&receiver, file);
+            let owner = self.members_holder(&receiver, file, object.start);
             let member = owner.as_ref().and_then(|owner| self.member(owner, &name.text, passed));
             // What every enum has from `Enum`, every class from `Object`.
             let inherited = || {
@@ -1698,6 +1725,51 @@ impl Snapshot {
         let class = self.type_named(&name.text, file)?;
         let constructor = self.member(&class, &class.name.text, passed);
         constructor.or(Some(class))
+    }
+
+    /// The Kotlin singleton a Java expression reads through the static
+    /// field it is compiled to: `Circle.Companion` (or the companion's own
+    /// name) is the class's companion object, `Registry.INSTANCE` the
+    /// `object Registry` itself.
+    fn kotlin_singleton<'a>(&'a self, access: &Syn, from: &'a FileView) -> Option<Found<'a>> {
+        if access.kind != "field_access" {
+            return None;
+        }
+        let field = access.child("field")?;
+        let written: String = access.child("object")?.text.split_whitespace().collect();
+        let owner = self
+            .type_named(&written, from)
+            .filter(|owner| owner.file.language == Language::Kotlin && is_type_declaration(owner.node))?;
+        if field.text == "INSTANCE" && owner.node.first("object").is_some() {
+            return Some(owner);
+        }
+        let body = owner.node.child("body")?;
+        body.children.iter().filter(|child| child.kind == "companion_object").find_map(|companion| {
+            let named = companion.first("identifier").or_else(|| companion.first("type_identifier"));
+            let name = named.map_or("Companion", |named| named.text.as_str());
+            (name == field.text).then(|| Found {
+                file: owner.file,
+                node: companion,
+                name: named.or_else(|| companion.first("companion")).unwrap_or(companion),
+                bindings: Bindings::new(),
+            })
+        })
+    }
+
+    /// The getter a Kotlin property read of a Java class means: `radius`
+    /// of `getRadius()`. (`isEmpty` reads `isEmpty()` by its own name.)
+    fn java_getter<'a>(&'a self, owner: &Found<'a>, property: &str, from: &FileView) -> Option<Found<'a>> {
+        if from.language != Language::Kotlin || owner.file.language != Language::Java {
+            return None;
+        }
+        let mut characters = property.chars();
+        let first = characters.next().filter(|first| first.is_lowercase())?;
+        let getter = format!("get{}{}", first.to_uppercase(), characters.as_str());
+        let mut found = Vec::new();
+        self.members_named(owner, &getter, &mut found, &mut 0);
+        found
+            .into_iter()
+            .find(|candidate| candidate.node.kind == "method_declaration" && parameters_of(candidate.node).is_empty())
     }
 
     /// The Kotlin top-level function `name` a Java call through a file's
@@ -2968,8 +3040,11 @@ impl Snapshot {
                 let object = parent.child("object")?;
                 let member = self
                     .type_of_expression(object, file)
-                    .and_then(|receiver| self.of_type(&receiver, file))
-                    .and_then(|owner| self.member(&owner, &name.text, None));
+                    .and_then(|receiver| self.members_holder(&receiver, file, object.start))
+                    .and_then(|owner| {
+                        self.member(&owner, &name.text, None)
+                            .or_else(|| self.java_getter(&owner, &name.text, file))
+                    });
                 // `org.demo.Shape.ORIGIN`: a type named in full.
                 member
                     .or_else(|| self.dotted_type(parent, file))
@@ -4121,6 +4196,55 @@ impl Snapshot {
             };
             if (&found.file.uri, found.selection()) == wanted {
                 places.push((&file.uri, node.start));
+            }
+        }
+        places
+    }
+
+    /// Where the other language reaches a declaration by another name: a
+    /// Kotlin property through its Java `getRadius()` and `setRadius()`,
+    /// a Java getter read from Kotlin as the property `radius`. Only a
+    /// search lists these: a rename has to write each one differently.
+    pub fn accessor_uses_of<'a>(&'a self, declaration: &Found<'_>) -> Vec<(&'a Url, Position)> {
+        let name = declaration.name.text.as_str();
+        let capitalized = |rest: &str| {
+            let mut characters = rest.chars();
+            characters.next().map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
+        };
+        let (other, names): (Language, Vec<String>) = match declaration.file.language {
+            Language::Kotlin if is_kotlin_property(declaration.node) => {
+                let names = match name.strip_prefix("is").filter(|rest| rest.starts_with(char::is_uppercase)) {
+                    Some(rest) => vec![name.to_owned(), format!("set{rest}")],
+                    None => capitalized(name)
+                        .map(|rest| vec![format!("get{rest}"), format!("set{rest}")])
+                        .unwrap_or_default(),
+                };
+                (Language::Java, names)
+            }
+            Language::Java
+                if declaration.node.kind == "method_declaration"
+                    && parameters_of(declaration.node).is_empty() =>
+            {
+                let property = name.strip_prefix("get").and_then(|rest| {
+                    let mut characters = rest.chars();
+                    characters
+                        .next()
+                        .filter(|first| first.is_uppercase())
+                        .map(|first| format!("{}{}", first.to_lowercase(), characters.as_str()))
+                });
+                (Language::Kotlin, property.into_iter().collect())
+            }
+            _ => return Vec::new(),
+        };
+        let wanted = (&declaration.file.uri, declaration.selection());
+        let mut places = Vec::new();
+        for name in &names {
+            for file in self
+                .files
+                .iter()
+                .filter(|file| !file.library && file.language == other && file.text.contains(name.as_str()))
+            {
+                places.extend(self.uses_in_file(file, name, wanted));
             }
         }
         places
