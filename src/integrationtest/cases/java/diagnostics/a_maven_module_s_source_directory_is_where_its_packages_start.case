@@ -16,4 +16,4 @@
 $0package com.wrong;
 public class Main {}
 //= expected
-null
+[{"code":"536871240","message":"The declared package \"com.wrong\" does not match the expected package \"com.demo\"","range":{"end":{"character":17,"line":0},"start":{"character":8,"line":0}},"severity":1,"source":"Java"}]
