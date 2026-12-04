@@ -349,7 +349,19 @@ impl Backend {
             for diagnostic in &mut diagnostics {
                 diagnostic.code = compiler::problem_id(&diagnostic.message)
                     .map(|id| NumberOrString::String(id.to_string()));
+                diagnostic.source = Some("Java".to_string());
             }
+            // The same problem found by two rules is one problem.
+            let mut seen = std::collections::HashSet::new();
+            diagnostics.retain(|diagnostic| {
+                seen.insert((
+                    diagnostic.range.start.line,
+                    diagnostic.range.start.character,
+                    diagnostic.range.end.line,
+                    diagnostic.range.end.character,
+                    diagnostic.message.clone(),
+                ))
+            });
         }
         diagnostics
     }

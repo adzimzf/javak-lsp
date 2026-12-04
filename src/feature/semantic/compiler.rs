@@ -570,7 +570,21 @@ fn dead_branches(file: &FileView) -> Vec<Report> {
             statement.child("consequence")
         };
         if let Some(dead) = dead {
-            reports.push(unnecessary(dead.start, dead.end, "Dead code".to_owned()));
+            // jdtls turns the length of a branch that spans lines into a
+            // column of its first line.
+            let end = if dead.end.line > dead.start.line {
+                let lines: Vec<&str> = file.text.split('\n').collect();
+                let width = |line: u32| lines.get(line as usize).map_or(0, |text| text.encode_utf16().count() as u32);
+                let mut length = width(dead.start.line) - dead.start.column.min(width(dead.start.line)) + 1;
+                for line in dead.start.line + 1..dead.end.line {
+                    length += width(line) + 1;
+                }
+                length += dead.end.column;
+                Position { line: dead.start.line, column: dead.start.column + length }
+            } else {
+                dead.end
+            };
+            reports.push(unnecessary(dead.start, end, "Dead code".to_owned()));
         }
     }
     reports
