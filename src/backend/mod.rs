@@ -1202,6 +1202,10 @@ impl LanguageServer for Backend {
         let snapshot = self.indexer.snapshot();
         let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
         else {
+            // jdtls answers the `length` of an array with no place.
+            if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
+                return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
+            }
             return Ok(None);
         };
         let target = found.file.uri.clone();
@@ -1314,6 +1318,13 @@ impl LanguageServer for Backend {
         let at = params.text_document_position_params;
         let snapshot = self.indexer.snapshot();
         let Some(hover) = snapshot.hover_at(&at.text_document.uri, cursor(at.position)) else {
+            // jdtls answers the `length` of an array with an empty text.
+            if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
+                return Ok(Some(Hover {
+                    contents: HoverContents::Scalar(MarkedString::String(String::new())),
+                    range: None,
+                }));
+            }
             let package = snapshot.package_at(&at.text_document.uri, cursor(at.position));
             return Ok(package.map(|package| {
                 // A package only the JDK has says which JDK and module.
@@ -1359,6 +1370,11 @@ impl LanguageServer for Backend {
                         "Source: *[Java {version} (module: {module})]({})*",
                         file.uri
                     )
+                })
+                // A library of the project says which jar it is from.
+                .or_else(|| {
+                    library_jar_name(&file.uri)
+                        .map(|jar| format!("Source: *[{jar}]({})*", file.uri))
                 })
         } else {
             // A declaration of the workspace, the project it is in and the
@@ -2379,4 +2395,29 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<Option<T>> + 
     })
     .await;
     answer.expect("a request's work panicked")
+}
+
+
+/// The jar a library's source file was extracted from: its folder in the
+/// cache is `<jar name without .jar>-sources-<hash>`.
+fn library_jar_name(uri: &Url) -> Option<String> {
+    let mut segments = uri.path_segments()?;
+    segments.find(|segment| *segment == "sources")?;
+    let directory = segments.next()?;
+    let (name, hash) = directory.rsplit_once("-sources-")?;
+    let hashed = !hash.is_empty() && hash.chars().all(|character| character.is_ascii_hexdigit());
+    hashed.then(|| format!("{name}.jar"))
+}
+
+#[cfg(test)]
+mod library_jar_tests {
+    use super::*;
+
+    #[test]
+    fn the_jar_is_named_after_the_folder_its_sources_were_extracted_to() {
+        let uri = Url::parse("file:///root/.cache/javak-lsp/sources/spring-web-5.3.39-sources-80ce69cb1191dcb6/org/A.java").unwrap();
+        assert_eq!(library_jar_name(&uri).as_deref(), Some("spring-web-5.3.39.jar"));
+        let jdk = Url::parse("file:///root/.cache/javak-lsp/sources/src-1234/java.base/java/A.java").unwrap();
+        assert_eq!(library_jar_name(&jdk), None);
+    }
 }

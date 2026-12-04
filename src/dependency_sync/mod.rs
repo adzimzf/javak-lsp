@@ -709,6 +709,32 @@ fn version_after(text: &str, key: &str) -> Option<String> {
     Some(number.trim_end_matches('.').to_owned())
 }
 
+/// Where the build is run for a workspace `root`: `root` itself, or, when
+/// it has no build file but exactly one folder directly below it does (a
+/// repository keeping its backend in `eladmin/` beside a `web/` front end),
+/// that folder. jdtls finds such a nested project too; with several, the
+/// root stays, as no single one is the project.
+pub(crate) fn build_root(root: &Path) -> PathBuf {
+    if BuildTool::detect(root).is_some() {
+        return root.to_path_buf();
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return root.to_path_buf();
+    };
+    let mut nested = entries.flatten().filter_map(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let is_directory = entry.file_type().ok()?.is_dir();
+        let skipped = name.starts_with('.') || SKIPPED_DIRECTORIES.contains(&name.as_ref());
+        (is_directory && !skipped && BuildTool::detect(&entry.path()).is_some())
+            .then(|| entry.path())
+    });
+    match (nested.next(), nested.next()) {
+        (Some(only), None) => only,
+        _ => root.to_path_buf(),
+    }
+}
+
 fn collect_build_files(directory: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
