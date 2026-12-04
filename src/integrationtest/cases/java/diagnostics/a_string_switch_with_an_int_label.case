@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(String s) {
+        switch (s) {
+            case 1:
+                break;
+            default:
+                break;
+        }
+    }
+}
+//= expected
+[{"code":"2099253","message":"Case constant of type int is incompatible with switch selector type String","range":{"end":{"character":18,"line":5},"start":{"character":17,"line":5}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(String s) {
+        s++;
+    }
+}
+//= expected
+[{"code":"16777233","message":"Type mismatch: cannot convert from String to int","range":{"end":{"character":11,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

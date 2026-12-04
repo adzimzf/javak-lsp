@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    public private void run() {
+    }
+}
+//= expected
+[{"code":"67109224","message":"The method run in type Main can only set one of public / protected / private","range":{"end":{"character":29,"line":3},"start":{"character":24,"line":3}},"severity":1,"source":"Java"}]

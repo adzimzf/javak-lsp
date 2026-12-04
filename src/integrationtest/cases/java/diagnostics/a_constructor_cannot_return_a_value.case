@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected
-[{"code":"67108969","message":"Void methods cannot return a value","range":{"end":{"character":31,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]
+[{"code":"67108969","message":"Void methods cannot return a value","range":{"end":{"character":30,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

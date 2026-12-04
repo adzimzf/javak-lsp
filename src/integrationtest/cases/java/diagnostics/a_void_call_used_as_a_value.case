@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void log() {
+    }
+
+    int run() {
+        int x = log();
+        return x;
+    }
+}
+//= expected
+[{"code":"16777233","message":"Type mismatch: cannot convert from void to int","range":{"end":{"character":21,"line":7},"start":{"character":16,"line":7}},"severity":1,"source":"Java"}]
