@@ -3,7 +3,11 @@ use super::*;
 /// Compile `sources` (`(path, text)`) with the machine's `javac` into a
 /// jar, keeping parameter names only where `parameters` asks; `None`
 /// where there is no `javac`.
-fn compiled(directory: &Path, sources: &[(&str, &str)], options: &[&str]) -> Option<std::path::PathBuf> {
+fn compiled(
+    directory: &Path,
+    sources: &[(&str, &str)],
+    options: &[&str],
+) -> Option<std::path::PathBuf> {
     let source_dir = directory.join("src");
     let class_dir = directory.join("classes");
     std::fs::create_dir_all(&class_dir).unwrap();
@@ -32,8 +36,13 @@ fn compiled(directory: &Path, sources: &[(&str, &str)], options: &[&str]) -> Opt
             if path.is_dir() {
                 stack.push(path);
             } else {
-                let name = path.strip_prefix(&class_dir).unwrap().to_string_lossy().replace('\\', "/");
-                zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                let name = path
+                    .strip_prefix(&class_dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                zip.start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
                 zip.write_all(&std::fs::read(&path).unwrap()).unwrap();
             }
         }
@@ -124,7 +133,12 @@ fn a_class_is_written_with_its_generic_declarations() {
     .join("\n");
     assert_eq!(*text, expected);
     // The stub is Java the parser reads without errors.
-    assert!(crate::parser::syntax(crate::language::Language::Java).syntax_errors(text).is_empty(), "{text}");
+    assert!(
+        crate::parser::syntax(crate::language::Language::Java)
+            .syntax_errors(text)
+            .is_empty(),
+        "{text}"
+    );
 }
 
 #[test]
@@ -133,8 +147,14 @@ fn enums_records_interfaces_and_annotations_keep_their_shape() {
     let Some(jar) = compiled(
         dir.path(),
         &[
-            ("p/Color.java", "package p;\npublic enum Color { RED, GREEN; public int code() { return 1; } }\n"),
-            ("p/Point.java", "package p;\npublic record Point(int x, java.util.List<String> tags) { public Point { } public static Point origin() { return null; } }\n"),
+            (
+                "p/Color.java",
+                "package p;\npublic enum Color { RED, GREEN; public int code() { return 1; } }\n",
+            ),
+            (
+                "p/Point.java",
+                "package p;\npublic record Point(int x, java.util.List<String> tags) { public Point { } public static Point origin() { return null; } }\n",
+            ),
             (
                 "p/Shape.java",
                 "package p;\npublic interface Shape extends Comparable<Shape> { double area(); default String label() { return \"\"; } static Shape unit() { return null; } }\n",
@@ -150,46 +170,93 @@ fn enums_records_interfaces_and_annotations_keep_their_shape() {
     };
     let stubs: HashMap<String, String> = stubs_of(&jar).into_iter().collect();
     let color = &stubs["p/Color.java"];
-    assert!(color.contains("public enum Color {\n    RED,\n    GREEN;\n"), "{color}");
+    assert!(
+        color.contains("public enum Color {\n    RED,\n    GREEN;\n"),
+        "{color}"
+    );
     assert!(color.contains("public int code()"), "{color}");
-    assert!(!color.contains("values()") && !color.contains("valueOf"), "{color}");
+    assert!(
+        !color.contains("values()") && !color.contains("valueOf"),
+        "{color}"
+    );
     let point = &stubs["p/Point.java"];
-    assert!(point.contains("public record Point(int x, List<String> tags) {"), "{point}");
+    assert!(
+        point.contains("public record Point(int x, List<String> tags) {"),
+        "{point}"
+    );
     assert!(point.contains("public static Point origin()"), "{point}");
     assert!(point.contains("public int x()"), "{point}");
     let shape = &stubs["p/Shape.java"];
-    assert!(shape.contains("public interface Shape extends Comparable<Shape> {"), "{shape}");
+    assert!(
+        shape.contains("public interface Shape extends Comparable<Shape> {"),
+        "{shape}"
+    );
     assert!(shape.contains("    double area();"), "{shape}");
-    assert!(shape.contains("    default String label() { /* compiled code */ }"), "{shape}");
-    assert!(shape.contains("    static Shape unit() { /* compiled code */ }"), "{shape}");
+    assert!(
+        shape.contains("    default String label() { /* compiled code */ }"),
+        "{shape}"
+    );
+    assert!(
+        shape.contains("    static Shape unit() { /* compiled code */ }"),
+        "{shape}"
+    );
     let marker = &stubs["p/Marker.java"];
-    assert!(marker.contains("@Retention(RetentionPolicy.RUNTIME)"), "{marker}");
-    assert!(marker.contains("@Target({ElementType.TYPE, ElementType.METHOD})"), "{marker}");
+    assert!(
+        marker.contains("@Retention(RetentionPolicy.RUNTIME)"),
+        "{marker}"
+    );
+    assert!(
+        marker.contains("@Target({ElementType.TYPE, ElementType.METHOD})"),
+        "{marker}"
+    );
     assert!(marker.contains("public @interface Marker {"), "{marker}");
     assert!(marker.contains("String value() default \"x\";"), "{marker}");
-    assert!(marker.contains("int[] counts() default {1, 2};"), "{marker}");
-    assert!(marker.contains("Class<?> kind() default Object.class;"), "{marker}");
+    assert!(
+        marker.contains("int[] counts() default {1, 2};"),
+        "{marker}"
+    );
+    assert!(
+        marker.contains("Class<?> kind() default Object.class;"),
+        "{marker}"
+    );
     for (entry, text) in &stubs {
-        assert!(crate::parser::syntax(crate::language::Language::Java).syntax_errors(text).is_empty(), "{entry}:\n{text}");
+        assert!(
+            crate::parser::syntax(crate::language::Language::Java)
+                .syntax_errors(text)
+                .is_empty(),
+            "{entry}:\n{text}"
+        );
     }
 }
 
 #[test]
 fn parameter_names_come_from_the_local_variable_table_or_are_numbered() {
     let dir = tempfile::tempdir().unwrap();
-    let source = [("q/Calc.java", "package q;\npublic class Calc { public long add(long left, int right) { return left + right; } public abstract static class Op { public abstract int apply(int value); } }\n")];
+    let source = [(
+        "q/Calc.java",
+        "package q;\npublic class Calc { public long add(long left, int right) { return left + right; } public abstract static class Op { public abstract int apply(int value); } }\n",
+    )];
     let Some(with_debug) = compiled(&dir.path().join("g"), &source, &["-g"]) else {
         return;
     };
     let text = &stubs_of(&with_debug)[0].1;
-    assert!(text.contains("public long add(long left, int right)"), "{text}");
+    assert!(
+        text.contains("public long add(long left, int right)"),
+        "{text}"
+    );
     // An abstract method has no code, so no table: numbered, as jdtls does.
-    assert!(text.contains("public abstract int apply(int arg0);"), "{text}");
+    assert!(
+        text.contains("public abstract int apply(int arg0);"),
+        "{text}"
+    );
     let Some(without) = compiled(&dir.path().join("none"), &source, &["-g:none"]) else {
         return;
     };
     let text = &stubs_of(&without)[0].1;
-    assert!(text.contains("public long add(long arg0, int arg1)"), "{text}");
+    assert!(
+        text.contains("public long add(long arg0, int arg1)"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -208,16 +275,31 @@ fn a_type_named_like_another_is_written_qualified() {
     let text = &stubs_of(&jar)[0].1;
     // `String` is the nested class here, so `java.lang.String` is written
     // out; the two `List`s are told apart.
-    assert!(text.contains("public java.util.List<java.lang.String> one()"), "{text}");
-    assert!(text.contains("public java.util.List<Lists.String> mine()"), "{text}");
+    assert!(
+        text.contains("public java.util.List<java.lang.String> one()"),
+        "{text}"
+    );
+    assert!(
+        text.contains("public java.util.List<Lists.String> mine()"),
+        "{text}"
+    );
     assert!(text.contains("public java.awt.List two()"), "{text}");
 }
 
 #[test]
 fn string_constants_are_escaped() {
-    assert_eq!(constant_literal(&Constant::String("a\"b\\\u{0}é😀".to_owned()), "Ljava/lang/String;"), "\"a\\\"b\\\\\\u0000é😀\"");
+    assert_eq!(
+        constant_literal(
+            &Constant::String("a\"b\\\u{0}é😀".to_owned()),
+            "Ljava/lang/String;"
+        ),
+        "\"a\\\"b\\\\\\u0000é😀\""
+    );
     assert_eq!(constant_literal(&Constant::Int(39), "C"), "'\\''");
-    assert_eq!(constant_literal(&Constant::Float(f32::NEG_INFINITY), "F"), "-1.0f / 0.0f");
+    assert_eq!(
+        constant_literal(&Constant::Float(f32::NEG_INFINITY), "F"),
+        "-1.0f / 0.0f"
+    );
     assert_eq!(constant_literal(&Constant::Long(-5), "J"), "-5L");
     assert_eq!(constant_literal(&Constant::Double(1e300), "D"), "1e300");
 }
@@ -241,7 +323,11 @@ fn stubs_of_real_jars() {
         let bytes: usize = files.iter().map(|(_, text)| text.len()).sum();
         let broken: Vec<&String> = files
             .iter()
-            .filter(|(_, text)| !crate::parser::syntax(crate::language::Language::Java).syntax_errors(text).is_empty())
+            .filter(|(_, text)| {
+                !crate::parser::syntax(crate::language::Language::Java)
+                    .syntax_errors(text)
+                    .is_empty()
+            })
             .map(|(entry, _)| entry)
             .collect();
         eprintln!(
@@ -260,7 +346,10 @@ fn stubs_of_real_jars() {
 #[test]
 #[ignore]
 fn dump_stub() {
-    let (Some(jar), Ok(entry)) = (std::env::var_os("JAVAK_STUB_JAR"), std::env::var("JAVAK_STUB_ENTRY")) else {
+    let (Some(jar), Ok(entry)) = (
+        std::env::var_os("JAVAK_STUB_JAR"),
+        std::env::var("JAVAK_STUB_ENTRY"),
+    ) else {
         return;
     };
     let classes = read_classes(Path::new(&jar), None).unwrap().unwrap();

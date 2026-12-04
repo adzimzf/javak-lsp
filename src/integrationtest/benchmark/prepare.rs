@@ -40,7 +40,14 @@ impl ServerCommand {
 pub(super) fn clone(repo: &Repo, destination: &Path) -> String {
     run(
         Command::new("git")
-            .args(["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"])
+            .args([
+                "-c",
+                "advice.detachedHead=false",
+                "clone",
+                "--quiet",
+                "--depth",
+                "1",
+            ])
             .args(["--branch", repo.rev, repo.url])
             .arg(destination),
         "git clone",
@@ -99,8 +106,14 @@ pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
         }
     };
     match outcome {
-        Ok(()) => eprintln!("  libraries fetched in {:.1}s", started.elapsed().as_secs_f64()),
-        Err(error) => eprintln!("{}: fetching libraries failed, going on: {error}", repo.name),
+        Ok(()) => eprintln!(
+            "  libraries fetched in {:.1}s",
+            started.elapsed().as_secs_f64()
+        ),
+        Err(error) => eprintln!(
+            "{}: fetching libraries failed, going on: {error}",
+            repo.name
+        ),
     }
 }
 
@@ -179,7 +192,10 @@ fn download_lombok() -> PathBuf {
          {LOMBOK_VERSION}/lombok-{LOMBOK_VERSION}.jar"
     );
     run(
-        Command::new("curl").args(["-fsSL", "-o"]).arg(&partial).arg(url),
+        Command::new("curl")
+            .args(["-fsSL", "-o"])
+            .arg(&partial)
+            .arg(url),
         "curl lombok",
     )
     .expect("lombok downloads");
@@ -226,7 +242,10 @@ fn download_jdtls() -> PathBuf {
         .args(["-fsSL", &format!("{base}/latest.txt")])
         .output()
         .expect("curl runs");
-    assert!(latest.status.success(), "jdtls {JDTLS_VERSION}: latest.txt not found");
+    assert!(
+        latest.status.success(),
+        "jdtls {JDTLS_VERSION}: latest.txt not found"
+    );
     let archive = String::from_utf8_lossy(&latest.stdout).trim().to_owned();
     std::fs::create_dir_all(&directory).expect("the cache is writable");
     eprintln!("downloading jdtls {JDTLS_VERSION} ({archive})");
@@ -240,12 +259,20 @@ fn download_jdtls() -> PathBuf {
     )
     .expect("jdtls downloads");
     run(
-        Command::new("tar").arg("-xzf").arg(&tarball).arg("-C").arg(&directory),
+        Command::new("tar")
+            .arg("-xzf")
+            .arg(&tarball)
+            .arg("-C")
+            .arg(&directory),
         "tar",
     )
     .expect("jdtls unpacks");
     let _ = std::fs::remove_file(&tarball);
-    assert!(launcher.is_file(), "{} is in the archive", launcher.display());
+    assert!(
+        launcher.is_file(),
+        "{} is in the archive",
+        launcher.display()
+    );
     launcher
 }
 
@@ -262,8 +289,14 @@ fn run_logged(command: &mut Command, what: &str) -> Result<(), String> {
         .map_err(|error| format!("{what} does not start: {error}"))?;
     let tail = Arc::new(Mutex::new(std::collections::VecDeque::new()));
     let readers: Vec<_> = [
-        child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
-        child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        child
+            .stdout
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
     ]
     .into_iter()
     .flatten()

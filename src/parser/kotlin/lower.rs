@@ -276,7 +276,10 @@ fn written_type(node: &Syn) -> Syn {
                 "scoped_type_identifier",
                 None,
                 node,
-                vec![leaf(first, "type_identifier"), leaf(last, "type_identifier")],
+                vec![
+                    leaf(first, "type_identifier"),
+                    leaf(last, "type_identifier"),
+                ],
             );
             scoped.children = node
                 .children
@@ -412,7 +415,8 @@ fn property(node: &Syn, context: Context) -> Syn {
                 if let Some(value) = value {
                     parts.push(with_field(lower_node(value, Context::Block), "value"));
                 }
-                let mut declarator = spanning("variable_declarator", Some("declarator"), node, parts);
+                let mut declarator =
+                    spanning("variable_declarator", Some("declarator"), node, parts);
                 // The declarator ends where its value does, or at its name.
                 if value.is_none() {
                     declarator.end = name.end;
@@ -459,7 +463,9 @@ fn function(node: &Syn) -> Syn {
                     .push(with_field(written_type(child), "receiver"));
             }
             "identifier" if lowered.child("name").is_none() => {
-                lowered.children.push(with_field(leaf(child, "identifier"), "name"));
+                lowered
+                    .children
+                    .push(with_field(leaf(child, "identifier"), "name"));
             }
             "user_type" | "nullable_type" | "non_nullable_type" | "function_type"
                 if after_parameters =>
@@ -551,7 +557,12 @@ fn block(node: &Syn) -> Syn {
 /// `a = b` as an expression statement Java writes the same way.
 fn assignment(node: &Syn) -> Syn {
     let expression = renamed(node, "assignment_expression", Context::Block);
-    spanning("expression_statement", node.field.as_deref(), node, vec![expression])
+    spanning(
+        "expression_statement",
+        node.field.as_deref(),
+        node,
+        vec![expression],
+    )
 }
 
 /// `receiver.name(arguments)` as a `method_invocation`; a call of
@@ -592,7 +603,10 @@ fn call(node: &Syn) -> Syn {
 /// The receiver, the dot and the name of `receiver.name`.
 fn navigated(node: &Syn) -> Option<(Syn, Syn, Syn)> {
     let object = node.children.first()?;
-    let name = node.children.last().filter(|name| name.kind == "identifier")?;
+    let name = node
+        .children
+        .last()
+        .filter(|name| name.kind == "identifier")?;
     let dot = node
         .children
         .iter()
@@ -610,11 +624,7 @@ fn navigation(node: &Syn) -> Syn {
         return renamed(node, "navigation_expression", Context::Block);
     };
     let mut lowered = leaf(node, "field_access");
-    lowered.children = vec![
-        with_field(object, "object"),
-        dot,
-        with_field(name, "field"),
-    ];
+    lowered.children = vec![with_field(object, "object"), dot, with_field(name, "field")];
     lowered
 }
 

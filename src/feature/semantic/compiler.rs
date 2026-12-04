@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{imports, is_type_declaration, FileView};
+use super::{FileView, imports, is_type_declaration};
 use crate::language::Language;
 use crate::parser::{Finding, Position, Syn};
 
@@ -40,26 +40,44 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
     ("*may not have been initialized", 33_554_513),
     ("*thrown by automatic close() invocation on ", 16_778_098),
     ("Unhandled exception type ", 16_777_384),
-    ("*can only set one of public / protected / private", 67_109_224),
+    (
+        "*can only set one of public / protected / private",
+        67_109_224,
+    ),
     ("Return type for the method is missing", 16_777_327),
     ("Recursive constructor invocation ", 134_217_865),
     ("Duplicate parameter ", 536_870_968),
     ("Cannot create a generic array of ", 16_777_751),
     ("No enclosing instance of type ", 16_777_237),
-    ("This static method cannot hide the instance method from ", 67_109_271),
+    (
+        "This static method cannot hide the instance method from ",
+        67_109_271,
+    ),
     ("Case constant of type ", 2_099_253),
     ("*must override or implement a supertype method", 67_109_498),
     ("*may already have been assigned", 33_554_514),
     ("Cannot cast from ", 16_777_372),
-    ("*This exception is never thrown from the try statement body", 83_886_247),
-    ("*It is already handled by the catch block for ", 553_648_315),
+    (
+        "*This exception is never thrown from the try statement body",
+        83_886_247,
+    ),
+    (
+        "*It is already handled by the catch block for ",
+        553_648_315,
+    ),
     ("*cannot subclass the final class ", 16_777_529),
     ("*a superclass must be a class", 16_777_528),
     ("*a superinterface must be an interface", 16_777_531),
     ("The hierarchy of the type ", 16_777_543),
     ("Cycle detected: ", 16_777_533),
-    ("*is undefined for default constructor. Must define an explicit constructor", 134_217_868),
-    ("*is undefined. Must explicitly invoke another constructor", 134_217_871),
+    (
+        "*is undefined for default constructor. Must define an explicit constructor",
+        134_217_868,
+    ),
+    (
+        "*is undefined. Must explicitly invoke another constructor",
+        134_217_871,
+    ),
     ("Comparing identical expressions", 536_871_123),
     ("Type mismatch: cannot convert from ", 16_777_233),
     ("The constructor ", 0),
@@ -69,43 +87,79 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
     ("The final local variable ", 536_870_970),
     ("The final field ", 33_554_512),
     ("Incorrect number of arguments for type ", 16_777_741),
-    ("The target type of this expression must be a functional interface", 553_648_781),
+    (
+        "The target type of this expression must be a functional interface",
+        553_648_781,
+    ),
     ("Lambda expression's signature does not match", 553_648_784),
     ("Duplicate local variable ", 536_870_967),
     ("The local variable ", 0),
     ("The value of the local variable ", 536_870_973),
-    ("*is required to be final or effectively final based on its usage", 536_871_586),
-    ("*defined in an enclosing scope must be final or effectively final", 536_871_575),
+    (
+        "*is required to be final or effectively final based on its usage",
+        536_871_586,
+    ),
+    (
+        "*defined in an enclosing scope must be final or effectively final",
+        536_871_575,
+    ),
     ("*that is applicable here", 603_979_903),
     ("Cannot invoke ", 67_108_978),
     ("This method must return a result of type ", 603_979_884),
-    ("This method requires a body instead of a semicolon", 603_979_883),
+    (
+        "This method requires a body instead of a semicolon",
+        603_979_883,
+    ),
     ("Null pointer access: ", 536_871_363),
     ("*is a raw type. References to generic type ", 16_777_788),
     ("Type safety: The expression of type ", 16_777_748),
-    ("Instance fields may not be declared in a record class", 16_778_949),
+    (
+        "Instance fields may not be declared in a record class",
+        16_778_949,
+    ),
     ("Resource leak: ", 536_871_799),
     ("*as it is not a permitted subtype of ", 16_779_068),
     ("Unreachable code", 536_871_073),
     ("*should be accessed in a static way", 603_979_893),
-    ("A Switch expression should cover all possible values", 1_073_743_533),
+    (
+        "A Switch expression should cover all possible values",
+        1_073_743_533,
+    ),
     ("Bound mismatch: ", 16_777_742),
     ("*is already defined", 16_777_539),
-    ("Cannot infer type for local variable initialized to 'null'", 16_778_720),
-    ("Cannot use 'var' on variable without initializer", 1_073_743_327),
+    (
+        "Cannot infer type for local variable initialized to 'null'",
+        16_778_720,
+    ),
+    (
+        "Cannot use 'var' on variable without initializer",
+        1_073_743_327,
+    ),
     ("Void methods cannot return a value", 67_108_969),
     ("Cannot instantiate the type ", 16_777_373),
-    ("*must be an abstract class to define abstract methods", 16_777_549),
+    (
+        "*must be an abstract class to define abstract methods",
+        16_777_549,
+    ),
     ("*can only be defined by an abstract class", 67_109_227),
     ("Abstract methods do not specify a body", 603_979_889),
     ("*is ambiguous for the type ", 67_108_966),
     ("*cannot be resolved", 0),
     ("The assignment to variable ", 536_871_090),
-    ("Cannot make a static reference to the non-static field ", 33_554_506),
-    ("Cannot make a static reference to the non-static method ", 603_979_977),
+    (
+        "Cannot make a static reference to the non-static field ",
+        33_554_506,
+    ),
+    (
+        "Cannot make a static reference to the non-static method ",
+        603_979_977,
+    ),
     ("Incompatible conditional operand types ", 16_777_232),
     ("The operator ", 536_871_072),
-    ("Cannot reduce the visibility of the inherited method from ", 67_109_273),
+    (
+        "Cannot reduce the visibility of the inherited method from ",
+        67_109_273,
+    ),
     ("Cannot override the final method from ", 67_109_265),
     ("*is not compatible with throws clause in ", 67_109_266),
     ("The return type is incompatible with ", 67_109_268),
@@ -127,7 +181,11 @@ fn rule_problem_id(message: &str) -> Option<u32> {
             134_217_858
         })
     } else if message.starts_with("The local variable ") {
-        Some(if message.ends_with(" may not have been initialized") { 536_870_963 } else { 536_870_973 })
+        Some(if message.ends_with(" may not have been initialized") {
+            536_870_963
+        } else {
+            536_870_973
+        })
     } else if message.starts_with("The field ") && message.ends_with(" is not visible") {
         Some(33_554_503)
     } else if message.starts_with("The method ") && message.ends_with(" is not visible") {
@@ -138,7 +196,9 @@ fn rule_problem_id(message: &str) -> Option<u32> {
         Some(553_648_135)
     } else if message.starts_with("The import ") && message.ends_with(" cannot be resolved") {
         Some(268_435_846)
-    } else if message.ends_with(" cannot be resolved to a type") || message.ends_with(" cannot be resolved to a variable") {
+    } else if message.ends_with(" cannot be resolved to a type")
+        || message.ends_with(" cannot be resolved to a variable")
+    {
         None
     } else if message.starts_with("The blank final field ") {
         Some(33_554_513)
@@ -169,9 +229,13 @@ pub fn problem_id(message: &str) -> Option<u32> {
         32
     } else if message.starts_with("Syntax error, insert ") {
         1_610_612_976
-    } else if message.starts_with("Syntax error on token ") && message.ends_with("delete this token") {
+    } else if message.starts_with("Syntax error on token ")
+        && message.ends_with("delete this token")
+    {
         1_610_612_968
-    } else if message.starts_with("Syntax error on token ") && message.ends_with("expected after this token") {
+    } else if message.starts_with("Syntax error on token ")
+        && message.ends_with("expected after this token")
+    {
         1_610_612_967
     } else if message.starts_with("Syntax error on token ") && message.ends_with(" expected") {
         1_610_612_940
@@ -181,7 +245,9 @@ pub fn problem_id(message: &str) -> Option<u32> {
         536_871_061
     } else if message.starts_with("The declared package ") {
         536_871_240
-    } else if message.starts_with("The public type ") && message.ends_with(" must be defined in its own file") {
+    } else if message.starts_with("The public type ")
+        && message.ends_with(" must be defined in its own file")
+    {
         16_777_541
     } else if message.starts_with("The import ") && message.ends_with(" is never used") {
         268_435_844
@@ -199,9 +265,12 @@ pub fn problem_id(message: &str) -> Option<u32> {
         33_554_515
     } else if message.starts_with("The value of the field ") && message.ends_with(" is not used") {
         570_425_421
-    } else if message.starts_with("The enum constant ") && has(" needs a corresponding case label") {
+    } else if message.starts_with("The enum constant ") && has(" needs a corresponding case label")
+    {
         33_555_193
-    } else if has(" has been deprecated since version ") && message.ends_with(" and marked for removal") {
+    } else if has(" has been deprecated since version ")
+        && message.ends_with(" and marked for removal")
+    {
         16_778_626
     } else if has(" must implement the inherited abstract method ") {
         67_109_264
@@ -343,7 +412,11 @@ pub struct Errors {
 
 fn unnecessary(at: Position, end: Position, message: String) -> Report {
     Report {
-        finding: Finding { end: Some(end), at, message },
+        finding: Finding {
+            end: Some(end),
+            at,
+            message,
+        },
         level: Level::Warning,
         unnecessary: true,
     }
@@ -448,9 +521,13 @@ fn duplicate_methods(file: &FileView) -> Vec<Finding> {
                 .iter()
                 .map(|written| written.replace("...", "[]"))
                 .collect();
-            seen.entry((name.text.clone(), key))
-                .or_default()
-                .push((name, written, member.child("parameters").map_or(name.end, |parameters| parameters.end)));
+            seen.entry((name.text.clone(), key)).or_default().push((
+                name,
+                written,
+                member
+                    .child("parameters")
+                    .map_or(name.end, |parameters| parameters.end),
+            ));
         }
         for declarations in seen
             .into_values()
@@ -591,13 +668,21 @@ fn dead_branches(file: &FileView) -> Vec<Report> {
             // column of its first line.
             let end = if dead.end.line > dead.start.line {
                 let lines: Vec<&str> = file.text.split('\n').collect();
-                let width = |line: u32| lines.get(line as usize).map_or(0, |text| text.encode_utf16().count() as u32);
-                let mut length = width(dead.start.line) - dead.start.column.min(width(dead.start.line)) + 1;
+                let width = |line: u32| {
+                    lines
+                        .get(line as usize)
+                        .map_or(0, |text| text.encode_utf16().count() as u32)
+                };
+                let mut length =
+                    width(dead.start.line) - dead.start.column.min(width(dead.start.line)) + 1;
                 for line in dead.start.line + 1..dead.end.line {
                     length += width(line) + 1;
                 }
                 length += dead.end.column;
-                Position { line: dead.start.line, column: dead.start.column + length }
+                Position {
+                    line: dead.start.line,
+                    column: dead.start.column + length,
+                }
             } else {
                 dead.end
             };
@@ -654,7 +739,11 @@ fn unread_fields(file: &FileView) -> Vec<Report> {
     // a name of another reads another variable, or one it cannot see.
     let mut read: HashSet<((u32, u32), &str)> = HashSet::new();
     let mut declared: Vec<(&Syn, String, (u32, u32))> = Vec::new();
-    let top_level_of = |ancestors: &[&Syn]| ancestors.get(1).map_or((0, 0), |top| (top.start.line, top.start.column));
+    let top_level_of = |ancestors: &[&Syn]| {
+        ancestors
+            .get(1)
+            .map_or((0, 0), |top| (top.start.line, top.start.column))
+    };
     each_with_ancestors(&file.tree, &mut Vec::new(), &mut |node, ancestors| {
         if node.kind != "identifier" {
             return;
@@ -688,7 +777,9 @@ fn unread_fields(file: &FileView) -> Vec<Report> {
     });
     declared
         .into_iter()
-        .filter(|(name, _, top)| !read.contains(&(*top, name.text.as_str())) && !read_by_lombok.contains(&name.start))
+        .filter(|(name, _, top)| {
+            !read.contains(&(*top, name.text.as_str())) && !read_by_lombok.contains(&name.start)
+        })
         .map(|(name, owner, _)| {
             unnecessary(
                 name.start,
@@ -768,7 +859,11 @@ fn unused_imports(file: &FileView, has_errors: bool) -> Vec<Report> {
             && (import.is_static || import.qualifier() != package);
         if repeated || unused {
             // On the whole imported name, as Eclipse marks it.
-            reports.push(unnecessary(name.start, name.end, format!("The import {} is never used", import.name)));
+            reports.push(unnecessary(
+                name.start,
+                name.end,
+                format!("The import {} is never used", import.name),
+            ));
         }
     }
     reports

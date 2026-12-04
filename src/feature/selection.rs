@@ -97,8 +97,10 @@ fn reaches(node: &Syn, parent: &Syn, at: Position) -> bool {
 /// A modifier keyword, which is a node in JDT.
 fn is_modifier_token(token: &Syn, parent: &Syn) -> bool {
     parent.kind == "modifiers"
-        || (matches!(parent.kind.as_str(), "static_initializer" | "import_declaration")
-            && token.kind == "static")
+        || (matches!(
+            parent.kind.as_str(),
+            "static_initializer" | "import_declaration"
+        ) && token.kind == "static")
 }
 
 /// The nodes JDT makes inside a javadoc that hold `at`, innermost first:
@@ -138,11 +140,17 @@ fn javadoc_spans(comment: &Syn, at: Position) -> Vec<Span> {
         for line in &content {
             let mut from = 0;
             if std::ptr::eq(*line, *opening) && line.text.starts_with('@') {
-                let name_end = line.text.find(char::is_whitespace).unwrap_or(line.text.len());
+                let name_end = line
+                    .text
+                    .find(char::is_whitespace)
+                    .unwrap_or(line.text.len());
                 let name = &line.text[1..name_end];
                 from = name_end;
                 // The documented name: a parameter, an exception, a link.
-                if matches!(name, "param" | "throws" | "exception" | "see" | "serialField") {
+                if matches!(
+                    name,
+                    "param" | "throws" | "exception" | "see" | "serialField"
+                ) {
                     let rest = &line.text[name_end..];
                     let word_start = name_end + (rest.len() - rest.trim_start().len());
                     let word_end = reference_end(&line.text, word_start);
@@ -171,10 +179,9 @@ fn javadoc_spans(comment: &Syn, at: Position) -> Vec<Span> {
         });
         if let Some(innermost) = held.first().copied() {
             // Two siblings that touch at `at`: only the later one.
-            nodes.extend(
-                held.into_iter()
-                    .filter(|span| span == &innermost || (span.0 <= innermost.0 && innermost.1 <= span.1)),
-            );
+            nodes.extend(held.into_iter().filter(|span| {
+                span == &innermost || (span.0 <= innermost.0 && innermost.1 <= span.1)
+            }));
         }
         nodes.push(tag);
     }
@@ -205,7 +212,10 @@ fn text_elements(
                 .find(|character: char| character.is_whitespace() || character == '}')
                 .map_or(text.len(), |end| name_start + end);
             index = name_end;
-            if matches!(&text[name_start..name_end], "link" | "linkplain" | "see" | "value") {
+            if matches!(
+                &text[name_start..name_end],
+                "link" | "linkplain" | "see" | "value"
+            ) {
                 let rest = &text[name_end..];
                 let start = name_end + (rest.len() - rest.trim_start().len());
                 let end = reference_end(text, start);
@@ -325,7 +335,11 @@ fn javadoc_lines(comment: &Syn) -> Vec<JavadocLine> {
             owned = skip(rest, blank, &mut column);
             rest = &owned;
         }
-        let text = rest.strip_suffix("*/").unwrap_or(rest).trim_end().to_owned();
+        let text = rest
+            .strip_suffix("*/")
+            .unwrap_or(rest)
+            .trim_end()
+            .to_owned();
         lines.push(JavadocLine {
             text,
             start: Position {
@@ -360,12 +374,7 @@ fn spans_of(path: &[&Syn], text: &str) -> Vec<Span> {
 
 /// The JDT nodes a tree-sitter node stands for, innermost first: none, one,
 /// or two of the same range.
-fn node_spans(
-    node: &Syn,
-    parent: Option<&Syn>,
-    siblings: &[Syn],
-    text: &str,
-) -> Vec<Span> {
+fn node_spans(node: &Syn, parent: Option<&Syn>, siblings: &[Syn], text: &str) -> Vec<Span> {
     let span = (node.start, node.end);
     let parent_kind = parent.map_or("", |parent| parent.kind.as_str());
     match node.kind.as_str() {
@@ -380,13 +389,31 @@ fn node_spans(
                 Vec::new()
             }
         }
-        "enum_body_declarations" | "formal_parameters" | "argument_list" | "modifiers"
-        | "type_arguments" | "type_parameters" | "type_bound" | "superclass"
-        | "super_interfaces" | "extends_interfaces" | "type_list" | "throws"
-        | "annotation_argument_list" | "switch_block" | "switch_block_statement_group"
-        | "resource_specification" | "finally_clause" | "inferred_parameters"
-        | "dimensions_expr" | "string_fragment" | "escape_sequence" | "multiline_string_fragment"
-        | "asterisk" | "ERROR" | "super" => Vec::new(),
+        "enum_body_declarations"
+        | "formal_parameters"
+        | "argument_list"
+        | "modifiers"
+        | "type_arguments"
+        | "type_parameters"
+        | "type_bound"
+        | "superclass"
+        | "super_interfaces"
+        | "extends_interfaces"
+        | "type_list"
+        | "throws"
+        | "annotation_argument_list"
+        | "switch_block"
+        | "switch_block_statement_group"
+        | "resource_specification"
+        | "finally_clause"
+        | "inferred_parameters"
+        | "dimensions_expr"
+        | "string_fragment"
+        | "escape_sequence"
+        | "multiline_string_fragment"
+        | "asterisk"
+        | "ERROR"
+        | "super" => Vec::new(),
         // A condition's parentheses belong to the statement.
         "parenthesized_expression"
             if matches!(
@@ -406,7 +433,9 @@ fn node_spans(
         "binary_expression"
             if parent.is_some_and(|parent| {
                 parent.kind == "binary_expression"
-                    && parent.child("left").is_some_and(|left| left.start == node.start && left.end == node.end)
+                    && parent
+                        .child("left")
+                        .is_some_and(|left| left.start == node.start && left.end == node.end)
                     && operator(parent) == operator(node)
             }) =>
         {
@@ -451,8 +480,13 @@ fn node_spans(
         "identifier" => {
             // A lambda's parameter is declared: a fragment around its name.
             let declared = parent_kind == "inferred_parameters"
-                || (parent_kind == "lambda_expression" && node.field.as_deref() == Some("parameters"));
-            if declared { vec![span, span] } else { vec![span] }
+                || (parent_kind == "lambda_expression"
+                    && node.field.as_deref() == Some("parameters"));
+            if declared {
+                vec![span, span]
+            } else {
+                vec![span]
+            }
         }
         // `for (int i = 0; …)`: the declaration ends before its `;`.
         "local_variable_declaration" if parent_kind == "for_statement" => {
@@ -482,19 +516,17 @@ fn node_spans(
 fn enclosing_only_in_jdt(node: &Syn, parent: &Syn) -> Option<Span> {
     match parent.kind.as_str() {
         "enhanced_for_statement" if matches!(node.field.as_deref(), Some("type" | "name")) => {
-            let first = parent
-                .children
-                .iter()
-                .find(|child| child.kind == "modifiers" || child.field.as_deref() == Some("type"))?;
+            let first = parent.children.iter().find(|child| {
+                child.kind == "modifiers" || child.field.as_deref() == Some("type")
+            })?;
             let name = parent.child("name")?;
             Some((first.start, name.end))
         }
         "array_creation_expression" if node.field.as_deref() == Some("type") => {
-            let last = parent
-                .children
-                .iter()
-                .rev()
-                .find(|child| matches!(child.kind.as_str(), "dimensions" | "dimensions_expr"))?;
+            let last =
+                parent.children.iter().rev().find(|child| {
+                    matches!(child.kind.as_str(), "dimensions" | "dimensions_expr")
+                })?;
             Some((node.start, last.end))
         }
         _ => None,
@@ -550,7 +582,9 @@ fn documented<'a>(parent: &'a Syn, comment: &Syn) -> Option<&'a Syn> {
 }
 
 fn operator(binary: &Syn) -> Option<&str> {
-    binary.child("operator").map(|operator| operator.kind.as_str())
+    binary
+        .child("operator")
+        .map(|operator| operator.kind.as_str())
 }
 
 fn is_comment(node: &Syn) -> bool {
@@ -563,7 +597,10 @@ fn is_comment(node: &Syn) -> bool {
 fn is_named(node: &Syn) -> bool {
     matches!(node.kind.as_str(), "this" | "true" | "false")
         || (node.kind != node.text
-            && node.kind.chars().all(|character| character.is_ascii_lowercase() || character == '_'))
+            && node
+                .kind
+                .chars()
+                .all(|character| character.is_ascii_lowercase() || character == '_'))
 }
 
 /// Where the text ends.
@@ -579,15 +616,21 @@ fn end_of(text: &str) -> Position {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::java::Java;
     use crate::parser::Syntax;
+    use crate::parser::java::Java;
 
     fn shown(text: &str, line: u32, column: u32) -> Vec<String> {
         let tree = Java.tree(text);
         ranges(&tree, text, Position { line, column })
             .into_iter()
             .map(|(start, end)| {
-                format!("{}:{}-{}:{}", start.line + 1, start.column + 1, end.line + 1, end.column + 1)
+                format!(
+                    "{}:{}-{}:{}",
+                    start.line + 1,
+                    start.column + 1,
+                    end.line + 1,
+                    end.column + 1
+                )
             })
             .collect()
     }
@@ -615,7 +658,14 @@ mod tests {
         let text = "class A {\n    int s = 1 + 2 + 3;\n}\n";
         assert_eq!(
             shown(text, 1, 12),
-            vec!["2:13-2:14", "2:13-2:22", "2:9-2:22", "2:5-2:23", "1:1-3:2", "1:1-4:1"]
+            vec![
+                "2:13-2:14",
+                "2:13-2:22",
+                "2:9-2:22",
+                "2:5-2:23",
+                "1:1-3:2",
+                "1:1-4:1"
+            ]
         );
     }
 
@@ -628,4 +678,3 @@ mod tests {
         );
     }
 }
-

@@ -39,10 +39,10 @@
 //! with, one per version; a fixture picks one with `//- jdk: 17` and is
 //! otherwise read against JDK 25. Everything else a case uses it declares.
 
+mod benchmark;
 mod cases;
 mod compat;
 mod completion;
 mod fixture;
-mod benchmark;
 mod request;
 mod server;

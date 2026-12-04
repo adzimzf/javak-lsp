@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use futures::stream::{self, StreamExt};
 
 use super::fixture::Fixture;
-use super::request::{has_content, Kind, Settles};
+use super::request::{Kind, Settles, has_content};
 use super::server::Session;
 
 pub(super) const EXTENSION: &str = "case";
@@ -166,9 +166,11 @@ fn every_case_directory_is_run_by_a_suite() {
     for language in read_directory(&cases_root()) {
         for request in read_directory(&language) {
             let pair = (directory_name(&language), directory_name(&request));
-            let listed = RUN_DIRECTORIES.iter().any(|(run_language, run_request, _)| {
-                (*run_language, *run_request) == (&pair.0[..], &pair.1[..])
-            });
+            let listed = RUN_DIRECTORIES
+                .iter()
+                .any(|(run_language, run_request, _)| {
+                    (*run_language, *run_request) == (&pair.0[..], &pair.1[..])
+                });
             if !listed {
                 unrun.push(format!("{}/{}", pair.0, pair.1));
             }
@@ -442,8 +444,11 @@ fn a_recorded_answer_is_not_the_case() {
 
     // A case with no recorded answer is unchanged by reading it.
     let pristine = directory.path().join("b.case");
-    std::fs::write(&pristine, "//- /B.java\nclass B$0 {}\n//= expected\n(nothing)\n")
-        .expect("the case is writable");
+    std::fs::write(
+        &pristine,
+        "//- /B.java\nclass B$0 {}\n//= expected\n(nothing)\n",
+    )
+    .expect("the case is writable");
     assert_eq!(Case::read(&pristine).expected, "(nothing)\n");
 }
 

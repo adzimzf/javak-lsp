@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use javak_lsp::feature::semantic::{FileView, Snapshot};
 use javak_lsp::language::Language;
-use javak_lsp::parser::{syntax, Position};
+use javak_lsp::parser::{Position, syntax};
 use tower_lsp::lsp_types::Url;
 
 fn main() {
@@ -44,12 +44,24 @@ fn main() {
     let (uri, at) = cursor.expect("a case has a cursor");
     let file = snapshot.file(&uri).unwrap();
     for view in &snapshot.files {
-        eprintln!("file {} package {:?}", view.uri, javak_lsp::feature::semantic::package_of(&snapshot, view));
+        eprintln!(
+            "file {} package {:?}",
+            view.uri,
+            javak_lsp::feature::semantic::package_of(&snapshot, view)
+        );
     }
     if let Ok(name) = std::env::var("TYPE") {
         let found = snapshot.type_named(&name, file).unwrap();
-        eprintln!("named {} -> {} in {}", name, found.name.text, found.file.uri);
-        eprintln!("supertype {:?}", snapshot.supertype_of(&found).map(|found| found.name.text.clone()));
+        eprintln!(
+            "named {} -> {} in {}",
+            name, found.name.text, found.file.uri
+        );
+        eprintln!(
+            "supertype {:?}",
+            snapshot
+                .supertype_of(&found)
+                .map(|found| found.name.text.clone())
+        );
         for part in snapshot.with_supertypes(&found) {
             println!("family {} ({})", part.name.text, part.file.uri);
             for (member, named) in javak_lsp::feature::semantic::members_of(part.node) {

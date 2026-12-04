@@ -131,7 +131,8 @@ impl Table {
         let Some(found) = found else {
             return Vec::new();
         };
-        let mut postings = &self.postings[self.posting_starts[found] as usize..self.posting_starts[found + 1] as usize];
+        let mut postings = &self.postings
+            [self.posting_starts[found] as usize..self.posting_starts[found + 1] as usize];
         let mut entries = Vec::new();
         let mut entry = 0;
         while let Some(delta) = read_varint(&mut postings) {
@@ -159,7 +160,12 @@ impl Table {
         let postings = reader.bytes()?;
         let word_starts = reader.numbers()?;
         let posting_starts = reader.numbers()?;
-        Ok(Self { words, word_starts, posting_starts, postings })
+        Ok(Self {
+            words,
+            word_starts,
+            posting_starts,
+            postings,
+        })
     }
 }
 
@@ -210,9 +216,12 @@ impl WordIndex {
         let file = std::fs::File::open(jar)?;
         let mut archive = zip::ZipArchive::new(file).map_err(std::io::Error::other)?;
         let mut entries = Vec::new();
-        let mut by_word: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
-        let mut by_super: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
-        let mut by_call: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
+        let mut by_word: std::collections::HashMap<String, Vec<u32>> =
+            std::collections::HashMap::new();
+        let mut by_super: std::collections::HashMap<String, Vec<u32>> =
+            std::collections::HashMap::new();
+        let mut by_call: std::collections::HashMap<String, Vec<u32>> =
+            std::collections::HashMap::new();
         let mut types = Vec::new();
         let mut text = String::new();
         for index in 0..archive.len() {
@@ -283,9 +292,12 @@ impl WordIndex {
     }
 
     pub fn declared_types(&self) -> impl Iterator<Item = (&DeclaredType, &str)> {
-        self.types
-            .iter()
-            .filter_map(|declared| Some((declared, self.entries.get(declared.entry as usize)?.as_str())))
+        self.types.iter().filter_map(|declared| {
+            Some((
+                declared,
+                self.entries.get(declared.entry as usize)?.as_str(),
+            ))
+        })
     }
 
     fn named(&self, numbers: Vec<u32>) -> Vec<&str> {
@@ -326,7 +338,9 @@ impl WordIndex {
 
     pub fn load(path: &Path) -> std::io::Result<Self> {
         let bytes = std::fs::read(path)?;
-        let rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(Reader::invalid)?;
+        let rest = bytes
+            .strip_prefix(MAGIC.as_slice())
+            .ok_or_else(Reader::invalid)?;
         let mut reader = Reader { rest };
         let entries = String::from_utf8(reader.bytes()?).map_err(|_| Reader::invalid())?;
         let words = Table::read(&mut reader)?;
@@ -343,10 +357,21 @@ impl WordIndex {
                 Ok(u32::from_le_bytes(raw))
             };
             let (entry, line, column) = (number()?, number()?, number()?);
-            types.push(DeclaredType { name, outer, kind, entry, line, column });
+            types.push(DeclaredType {
+                name,
+                outer,
+                kind,
+                entry,
+                line,
+                column,
+            });
         }
         Ok(Self {
-            entries: if entries.is_empty() { Vec::new() } else { entries.split('\n').map(str::to_owned).collect() },
+            entries: if entries.is_empty() {
+                Vec::new()
+            } else {
+                entries.split('\n').map(str::to_owned).collect()
+            },
             words,
             calls,
             supers,
@@ -403,7 +428,9 @@ pub fn supertype_names(text: &str) -> Vec<&str> {
             "new" => {
                 let mut cursor = index + 1;
                 let mut last = None;
-                while cursor < tokens.len() && (is_identifier(tokens[cursor]) || tokens[cursor] == ".") {
+                while cursor < tokens.len()
+                    && (is_identifier(tokens[cursor]) || tokens[cursor] == ".")
+                {
                     if tokens[cursor] != "." {
                         last = Some(tokens[cursor]);
                     }
@@ -498,7 +525,11 @@ pub fn declared_types(text: &str, entry: u32) -> Vec<DeclaredType> {
                         let (line, column) = place(offset);
                         found.push(DeclaredType {
                             name: name.to_owned(),
-                            outer: open.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join("."),
+                            outer: open
+                                .iter()
+                                .map(|(name, _)| name.as_str())
+                                .collect::<Vec<_>>()
+                                .join("."),
                             kind,
                             entry,
                             line,
@@ -533,7 +564,10 @@ fn is_identifier(token: &str) -> bool {
 /// identifiers, and each punctuation character on its own (`>>` kept
 /// whole, as it closes two type argument lists).
 fn code_tokens(text: &str) -> Vec<&str> {
-    placed_tokens(text).into_iter().map(|(token, _)| token).collect()
+    placed_tokens(text)
+        .into_iter()
+        .map(|(token, _)| token)
+        .collect()
 }
 
 /// [`code_tokens`], each with its byte offset.
@@ -551,7 +585,8 @@ fn placed_tokens(text: &str) -> Vec<(&str, usize)> {
             }
             b'/' if bytes.get(index + 1) == Some(&b'*') => {
                 index += 2;
-                while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
+                while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/')
+                {
                     index += 1;
                 }
                 index += 2;
@@ -571,7 +606,10 @@ fn placed_tokens(text: &str) -> Vec<(&str, usize)> {
             _ if byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$' || byte >= 0x80 => {
                 let start = index;
                 while index < bytes.len()
-                    && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_' || bytes[index] == b'$' || bytes[index] >= 0x80)
+                    && (bytes[index].is_ascii_alphanumeric()
+                        || bytes[index] == b'_'
+                        || bytes[index] == b'$'
+                        || bytes[index] >= 0x80)
                 {
                     index += 1;
                 }
@@ -619,13 +657,22 @@ pub fn named_uses(text: &str, named: &Named<'_>) -> Vec<usize> {
     let mut declared: Vec<&str> = Vec::new();
     for (index, (token, _)) in tokens.iter().enumerate() {
         match *token {
-            "package" if package.is_empty() && imports.is_empty() => package = dotted(&tokens[index + 1..]),
+            "package" if package.is_empty() && imports.is_empty() => {
+                package = dotted(&tokens[index + 1..])
+            }
             "import" => {
                 let is_static = word(index + 1) == "static";
-                imports.push((is_static, dotted(&tokens[index + 1 + usize::from(is_static)..])));
+                imports.push((
+                    is_static,
+                    dotted(&tokens[index + 1 + usize::from(is_static)..]),
+                ));
             }
             "class" | "interface" | "enum" | "record" if index == 0 || word(index - 1) != "." => {
-                if let Some(name) = tokens.get(index + 1).map(|(name, _)| *name).filter(|name| is_identifier(name)) {
+                if let Some(name) = tokens
+                    .get(index + 1)
+                    .map(|(name, _)| *name)
+                    .filter(|name| is_identifier(name))
+                {
                     declared.push(name);
                 }
             }
@@ -648,9 +695,9 @@ pub fn named_uses(text: &str, named: &Named<'_>) -> Vec<usize> {
         let imported_elsewhere = imports.iter().any(|(is_static, import)| {
             !is_static && import.rsplit('.').next() == Some(top) && *import != top_qualified
         });
-        let imported = imports
-            .iter()
-            .any(|(is_static, import)| !is_static && (*import == top_qualified || *import == format!("{}.*", named.package)));
+        let imported = imports.iter().any(|(is_static, import)| {
+            !is_static && (*import == top_qualified || *import == format!("{}.*", named.package))
+        });
         if own {
             in_package
         } else if imported_elsewhere {
@@ -685,7 +732,10 @@ pub fn named_uses(text: &str, named: &Named<'_>) -> Vec<usize> {
                 }
                 let qualified_by = qualifier(index);
                 let matches = if qualified_by.is_empty() {
-                    let after_case = named.enum_constant && index > 0 && word(index - 1) == "case" && (visible || in_package);
+                    let after_case = named.enum_constant
+                        && index > 0
+                        && word(index - 1) == "case"
+                        && (visible || in_package);
                     (statically_imported || after_case) && (index == 0 || word(index - 1) != ".")
                 } else {
                     qualified_by == full || (qualified_by == named.owner && visible)
@@ -699,7 +749,10 @@ pub fn named_uses(text: &str, named: &Named<'_>) -> Vec<usize> {
             let name = *named.owner.last().unwrap_or(&top);
             let outer: Vec<&str> = full[..full.len() - 1].to_vec();
             for (index, (token, offset)) in tokens.iter().enumerate() {
-                if *token != name || (index > 0 && matches!(word(index - 1), "class" | "interface" | "enum" | "record")) {
+                if *token != name
+                    || (index > 0
+                        && matches!(word(index - 1), "class" | "interface" | "enum" | "record"))
+                {
                     continue;
                 }
                 let qualified_by = qualifier(index);
@@ -707,7 +760,9 @@ pub fn named_uses(text: &str, named: &Named<'_>) -> Vec<usize> {
                     named.owner.len() == 1 && visible
                 } else {
                     qualified_by == outer
-                        || (named.owner.len() > 1 && qualified_by == named.owner[..named.owner.len() - 1] && visible)
+                        || (named.owner.len() > 1
+                            && qualified_by == named.owner[..named.owner.len() - 1]
+                            && visible)
                 };
                 if matches {
                     found.push(*offset);
@@ -759,7 +814,9 @@ mod tests {
             .into_iter()
             .map(|offset| {
                 let line = text[..offset].matches('\n').count() + 1;
-                let end = text[offset..].find(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(text.len(), |end| offset + end);
+                let end = text[offset..]
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .map_or(text.len(), |end| offset + end);
                 format!("{line}:{}", &text[offset..end])
             })
             .collect()
@@ -788,9 +845,11 @@ mod tests {
 
     #[test]
     fn a_field_of_another_type_of_the_same_name_is_not_used() {
-        let elsewhere = "package a;\nimport b.ElementType;\nclass A { Object o = ElementType.TYPE; }\n";
+        let elsewhere =
+            "package a;\nimport b.ElementType;\nclass A { Object o = ElementType.TYPE; }\n";
         assert!(uses(elsewhere, &TYPE).is_empty());
-        let own = "package a;\nclass A { enum ElementType { TYPE } Object o = ElementType.TYPE; }\n";
+        let own =
+            "package a;\nclass A { enum ElementType { TYPE } Object o = ElementType.TYPE; }\n";
         assert!(uses(own, &TYPE).is_empty());
         let not_imported = "package a;\nclass A { Object o = ElementType.TYPE; }\n";
         assert!(uses(not_imported, &TYPE).is_empty());
@@ -800,12 +859,22 @@ mod tests {
 
     #[test]
     fn a_type_is_used_where_it_is_visible() {
-        let list = Named { package: "java.util", owner: &["List"], member: None, enum_constant: false };
+        let list = Named {
+            package: "java.util",
+            owner: &["List"],
+            member: None,
+            enum_constant: false,
+        };
         let text = "package a;\nimport java.util.List;\nclass A { List<String> l; java.util.List m; java.awt.List n; }\n";
         assert_eq!(uses(text, &list), ["2:List", "3:List", "3:List"]);
         let awt = "package a;\nimport java.awt.List;\nclass A { List l; }\n";
         assert!(uses(awt, &list).is_empty());
-        let long = Named { package: "java.lang", owner: &["Long"], member: None, enum_constant: false };
+        let long = Named {
+            package: "java.lang",
+            owner: &["Long"],
+            member: None,
+            enum_constant: false,
+        };
         assert_eq!(uses("package a;\nclass A { Long l; }\n", &long), ["2:Long"]);
     }
 
@@ -818,8 +887,14 @@ mod tests {
             directory.path(),
             "lib-sources.jar",
             &[
-                ("a/A.java", "package a; class A { void run() { Thread.currentThread(); } }"),
-                ("a/B.java", "package a; class B { /** {@link A#run()} */ void stop() {} }"),
+                (
+                    "a/A.java",
+                    "package a; class A { void run() { Thread.currentThread(); } }",
+                ),
+                (
+                    "a/B.java",
+                    "package a; class B { /** {@link A#run()} */ void stop() {} }",
+                ),
                 ("a/notes.txt", "run run run"),
             ],
         );
@@ -841,16 +916,48 @@ mod tests {
         let text = "package p;\nimport x.Y;\npublic class Outer<T> extends Base {\n    interface Inner { enum Mode { A, B; } }\n    void run() { class Local {} Object o = new Object() { class InAnonymous {} }; Class<?> c = String.class; }\n    @interface Note {}\n    record Point(int x) {}\n}\nclass Second {}\n";
         let found: Vec<(String, String, TypeKind, u32, u32)> = declared_types(text, 7)
             .into_iter()
-            .map(|declared| (declared.name, declared.outer, declared.kind, declared.line, declared.column))
+            .map(|declared| {
+                (
+                    declared.name,
+                    declared.outer,
+                    declared.kind,
+                    declared.line,
+                    declared.column,
+                )
+            })
             .collect();
         assert_eq!(
             found,
             vec![
                 ("Outer".to_owned(), String::new(), TypeKind::Class, 2, 13),
-                ("Inner".to_owned(), "Outer".to_owned(), TypeKind::Interface, 3, 14),
-                ("Mode".to_owned(), "Outer.Inner".to_owned(), TypeKind::Enum, 3, 27),
-                ("Note".to_owned(), "Outer".to_owned(), TypeKind::Annotation, 5, 15),
-                ("Point".to_owned(), "Outer".to_owned(), TypeKind::Record, 6, 11),
+                (
+                    "Inner".to_owned(),
+                    "Outer".to_owned(),
+                    TypeKind::Interface,
+                    3,
+                    14
+                ),
+                (
+                    "Mode".to_owned(),
+                    "Outer.Inner".to_owned(),
+                    TypeKind::Enum,
+                    3,
+                    27
+                ),
+                (
+                    "Note".to_owned(),
+                    "Outer".to_owned(),
+                    TypeKind::Annotation,
+                    5,
+                    15
+                ),
+                (
+                    "Point".to_owned(),
+                    "Outer".to_owned(),
+                    TypeKind::Record,
+                    6,
+                    11
+                ),
                 ("Second".to_owned(), String::new(), TypeKind::Class, 8, 6),
             ]
         );
@@ -866,7 +973,13 @@ mod tests {
         }";
         assert_eq!(
             supertype_names(text),
-            vec!["Comparable", "AbstractList", "Iterable", "RandomAccess", "Runnable"]
+            vec![
+                "Comparable",
+                "AbstractList",
+                "Iterable",
+                "RandomAccess",
+                "Runnable"
+            ]
         );
     }
 }

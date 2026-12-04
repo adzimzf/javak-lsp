@@ -26,9 +26,9 @@ fn outline_below(node: &Syn, in_a_class: bool, entries: &mut Vec<Outline>) {
         match child.kind.as_str() {
             "class_declaration" | "object_declaration" => {
                 let is_interface = child.first("interface").is_some();
-                let is_enum = child
-                    .first("modifiers")
-                    .is_some_and(|modifiers| modifiers.walk().iter().any(|word| word.kind == "enum"));
+                let is_enum = child.first("modifiers").is_some_and(|modifiers| {
+                    modifiers.walk().iter().any(|word| word.kind == "enum")
+                });
                 let kind = if is_interface {
                     Kind::Interface
                 } else if is_enum {
@@ -80,16 +80,24 @@ fn outline_below(node: &Syn, in_a_class: bool, entries: &mut Vec<Outline>) {
             }
             "function_declaration" => {
                 if let Some(name) = child.child("name").or_else(|| child.first("identifier")) {
-                    let kind = if in_a_class { Kind::Method } else { Kind::Function };
+                    let kind = if in_a_class {
+                        Kind::Method
+                    } else {
+                        Kind::Function
+                    };
                     entries.push(entry(child, name, &name.text, kind));
                 }
                 continue;
             }
             "property_declaration" => {
-                let is_const = child
-                    .first("modifiers")
-                    .is_some_and(|modifiers| modifiers.walk().iter().any(|word| word.kind == "const"));
-                let kind = if is_const { Kind::Constant } else { Kind::Property };
+                let is_const = child.first("modifiers").is_some_and(|modifiers| {
+                    modifiers.walk().iter().any(|word| word.kind == "const")
+                });
+                let kind = if is_const {
+                    Kind::Constant
+                } else {
+                    Kind::Property
+                };
                 let name = child
                     .first("variable_declaration")
                     .and_then(|declaration| declaration.first("identifier"));
@@ -127,8 +135,12 @@ pub fn declared_names(tree: &Syn) -> Vec<String> {
             "class_declaration" | "object_declaration" | "function_declaration" => {
                 node.child("name").or_else(|| node.first("identifier"))
             }
-            "class_parameter" | "parameter" | "variable_declaration" | "enum_entry"
-            | "type_parameter" | "companion_object" => node.first("identifier"),
+            "class_parameter"
+            | "parameter"
+            | "variable_declaration"
+            | "enum_entry"
+            | "type_parameter"
+            | "companion_object" => node.first("identifier"),
             _ => None,
         };
         names.extend(named.map(|name| name.text.clone()));

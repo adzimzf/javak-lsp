@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::{
-    DecompileMode, installed_tool, launch, login_shell_environment, login_shell_path, run_tool, search_dirs,
-    InstallLocations, ResolvedDependency,
+    DecompileMode, InstallLocations, ResolvedDependency, installed_tool, launch,
+    login_shell_environment, login_shell_path, run_tool, search_dirs,
 };
 
 /// The decompiler, as a Maven coordinate.
@@ -152,7 +152,10 @@ pub(crate) enum Output {
 
 /// What of `dependency` is still to do in `mode`: it has no sources for
 /// it, and making them has not failed before.
-pub(crate) fn to_decompile(dependency: &ResolvedDependency, mode: DecompileMode) -> Option<Missing> {
+pub(crate) fn to_decompile(
+    dependency: &ResolvedDependency,
+    mode: DecompileMode,
+) -> Option<Missing> {
     let jar = dependency.jar.as_deref()?;
     if !mode.is_on() || !is_decompilable_jar(jar) {
         return None;
@@ -175,7 +178,10 @@ pub(crate) fn is_done(dependency: &ResolvedDependency, mode: DecompileMode) -> b
 /// What an earlier sync made of `dependency` for `mode`, where it is still
 /// in the cache: decompiled sources first, as they hold everything stubs
 /// do and the bodies too.
-pub(crate) fn already_decompiled(dependency: &ResolvedDependency, mode: DecompileMode) -> Option<PathBuf> {
+pub(crate) fn already_decompiled(
+    dependency: &ResolvedDependency,
+    mode: DecompileMode,
+) -> Option<PathBuf> {
     let jar = dependency.jar.as_deref()?;
     let missing = missing_sources(dependency)?;
     let mut outputs = vec![Output::Decompiled];
@@ -201,7 +207,11 @@ const STUBS_SUFFIX: &str = "-stubs-1.jar";
 /// What of `dependency` has no sources, where something has none.
 pub(crate) fn missing_sources(dependency: &ResolvedDependency) -> Option<Missing> {
     let jar = dependency.jar.as_deref()?;
-    let Some(sources) = dependency.sources.as_deref().filter(|sources| sources.is_file()) else {
+    let Some(sources) = dependency
+        .sources
+        .as_deref()
+        .filter(|sources| sources.is_file())
+    else {
         return Some(Missing::Everything);
     };
     let packages = missing_packages(jar, sources).ok()?;
@@ -232,7 +242,9 @@ pub(crate) fn missing_packages(jar: &Path, sources: &Path) -> Result<Vec<String>
 }
 
 fn directory_of(entry: &str) -> &str {
-    entry.rsplit_once('/').map_or("", |(directory, _)| directory)
+    entry
+        .rsplit_once('/')
+        .map_or("", |(directory, _)| directory)
 }
 
 /// The packages (`org/assertj/core/api`) of `class_packages` the source
@@ -244,7 +256,10 @@ fn directory_of(entry: &str) -> &str {
 /// declares, or the one `@file:JvmPackageName` names (the standard
 /// library's `kotlin.collections.unsigned`). A jar laid out the Java way
 /// is never read.
-fn source_packages(sources: &Path, class_packages: &[String]) -> Result<std::collections::HashSet<String>, String> {
+fn source_packages(
+    sources: &Path,
+    class_packages: &[String],
+) -> Result<std::collections::HashSet<String>, String> {
     use crate::language::Language;
     use std::io::Read;
     let file = std::fs::File::open(sources).map_err(|error| error.to_string())?;
@@ -254,7 +269,10 @@ fn source_packages(sources: &Path, class_packages: &[String]) -> Result<std::col
         .filter(|entry| Language::of_path(entry).is_some())
         .map(|entry| directory_of(entry).to_owned())
         .collect();
-    if class_packages.iter().all(|package| packages.contains(package)) {
+    if class_packages
+        .iter()
+        .all(|package| packages.contains(package))
+    {
         return Ok(packages);
     }
     for index in 0..zip.len() {
@@ -304,7 +322,13 @@ pub(crate) fn decompile_missing_sources(
         .iter()
         .enumerate()
         .filter(|(_, dependency)| !is_done(dependency, mode))
-        .filter_map(|(index, dependency)| Some((index, dependency.jar.clone()?, to_decompile(dependency, mode)?)))
+        .filter_map(|(index, dependency)| {
+            Some((
+                index,
+                dependency.jar.clone()?,
+                to_decompile(dependency, mode)?,
+            ))
+        })
         .collect();
     if candidates.is_empty() {
         return;
@@ -321,7 +345,10 @@ pub(crate) fn decompile_missing_sources(
                 Ok(None) => kotlin.push((index, jar, missing)),
                 Err(message) => {
                     remember_failure(&jar, &missing, Output::Stubs, &message);
-                    log::warn!("dependency sync: cannot read the classes of {}: {message}", jar.display());
+                    log::warn!(
+                        "dependency sync: cannot read the classes of {}: {message}",
+                        jar.display()
+                    );
                 }
             }
         }
@@ -359,15 +386,17 @@ pub(crate) fn decompile_missing_sources(
                 scope.spawn(move || {
                     chunk
                         .iter()
-                        .filter_map(|(index, jar, missing)| match decompile_jar(java, decompiler, jar, missing) {
-                            Ok(sources) => Some((*index, sources)),
-                            Err(message) => {
-                                remember_failure(jar, missing, Output::Decompiled, &message);
-                                log::warn!(
-                                    "dependency sync: cannot decompile {}: {message}",
-                                    jar.display()
-                                );
-                                None
+                        .filter_map(|(index, jar, missing)| {
+                            match decompile_jar(java, decompiler, jar, missing) {
+                                Ok(sources) => Some((*index, sources)),
+                                Err(message) => {
+                                    remember_failure(jar, missing, Output::Decompiled, &message);
+                                    log::warn!(
+                                        "dependency sync: cannot decompile {}: {message}",
+                                        jar.display()
+                                    );
+                                    None
+                                }
                             }
                         })
                         .collect::<Vec<_>>()
@@ -387,7 +416,8 @@ pub(crate) fn decompile_missing_sources(
 /// The stubs of what of `jar` is `missing`, written once per jar version;
 /// `None` for a Kotlin library.
 fn write_stubs_of(jar: &Path, missing: &Missing) -> Result<Option<PathBuf>, String> {
-    let destination = output_path(jar, missing, Output::Stubs).ok_or_else(|| "cannot read the jar's metadata".to_owned())?;
+    let destination = output_path(jar, missing, Output::Stubs)
+        .ok_or_else(|| "cannot read the jar's metadata".to_owned())?;
     if destination.is_file() {
         return Ok(Some(destination));
     }
@@ -424,7 +454,9 @@ fn output_path(jar: &Path, missing: &Missing, output: Output) -> Option<PathBuf>
         }
     };
     Some(decompiled_dir().join(match output {
-        Output::Decompiled if matches!(missing, Missing::Everything) => format!("{base}-decompiled-sources.jar"),
+        Output::Decompiled if matches!(missing, Missing::Everything) => {
+            format!("{base}-decompiled-sources.jar")
+        }
         Output::Decompiled => format!("{base}-sources.jar"),
         Output::Stubs => format!("{base}{STUBS_SUFFIX}"),
     }))
@@ -452,9 +484,14 @@ fn remember_failure(jar: &Path, missing: &Missing, output: Output, message: &str
 
 /// Decompile what of `jar` is `missing` (once per jar version) into a
 /// sources jar of `.kt` / `.java` files and return its path.
-fn decompile_jar(java: &Path, decompiler: &Path, jar: &Path, missing: &Missing) -> Result<PathBuf, String> {
-    let destination =
-        output_path(jar, missing, Output::Decompiled).ok_or_else(|| "cannot read the jar's metadata".to_owned())?;
+fn decompile_jar(
+    java: &Path,
+    decompiler: &Path,
+    jar: &Path,
+    missing: &Missing,
+) -> Result<PathBuf, String> {
+    let destination = output_path(jar, missing, Output::Decompiled)
+        .ok_or_else(|| "cannot read the jar's metadata".to_owned())?;
     if destination.is_file() {
         return Ok(destination);
     }
@@ -468,9 +505,16 @@ fn decompile_jar(java: &Path, decompiler: &Path, jar: &Path, missing: &Missing) 
     outcome.map(|()| destination)
 }
 
-fn decompile_into(java: &Path, decompiler: &Path, jar: &Path, missing: &Missing, work_dir: &Path) -> Result<(), String> {
+fn decompile_into(
+    java: &Path,
+    decompiler: &Path,
+    jar: &Path,
+    missing: &Missing,
+    work_dir: &Path,
+) -> Result<(), String> {
     let out = work_dir.join("out");
-    std::fs::create_dir_all(&out).map_err(|error| format!("cannot create {}: {error}", out.display()))?;
+    std::fs::create_dir_all(&out)
+        .map_err(|error| format!("cannot create {}: {error}", out.display()))?;
     let mut command = std::process::Command::new(java);
     command
         .args(DECOMPILER_JVM_OPTIONS)
@@ -500,11 +544,14 @@ fn copy_packages(jar: &Path, packages: &[String], destination: &Path) -> Result<
     let output = std::fs::File::create(destination).map_err(|error| error.to_string())?;
     let mut zip = zip::ZipWriter::new(output);
     for index in 0..archive.len() {
-        let entry = archive.by_index_raw(index).map_err(|error| error.to_string())?;
+        let entry = archive
+            .by_index_raw(index)
+            .map_err(|error| error.to_string())?;
         let name = entry.name().to_owned();
         let directory = name.rsplit_once('/').map_or("", |(directory, _)| directory);
         if name.ends_with(".class") && packages.iter().any(|package| package == directory) {
-            zip.raw_copy_file(entry).map_err(|error| error.to_string())?;
+            zip.raw_copy_file(entry)
+                .map_err(|error| error.to_string())?;
         }
     }
     zip.finish().map_err(|error| error.to_string())?;
@@ -580,18 +627,25 @@ pub(crate) fn decompiled_class_path(stubs: &Path, entry: &str) -> Option<PathBuf
 /// the stub. Returns where the source is kept.
 pub(crate) fn decompile_class(stubs: &Path, entry: &str) -> Result<PathBuf, String> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let destination = decompiled_class_path(stubs, entry).ok_or_else(|| "not a stubs jar".to_owned())?;
-    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let destination =
+        decompiled_class_path(stubs, entry).ok_or_else(|| "not a stubs jar".to_owned())?;
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if destination.is_file() {
         return Ok(destination);
     }
     let jar = stubs_origin(stubs)?;
-    let class = entry.strip_suffix(".java").ok_or_else(|| format!("{entry} is no stub"))?;
+    let class = entry
+        .strip_suffix(".java")
+        .ok_or_else(|| format!("{entry} is no stub"))?;
     let java = java_executable().ok_or_else(|| "no `java` found".to_owned())?;
-    let decompiler = cached_decompiler().ok_or_else(|| "the decompiler isn't fetched yet".to_owned())?;
+    let decompiler =
+        cached_decompiler().ok_or_else(|| "the decompiler isn't fetched yet".to_owned())?;
     let work_dir = destination.with_extension("work");
     let _ = std::fs::remove_dir_all(&work_dir);
-    std::fs::create_dir_all(work_dir.join("out")).map_err(|error| format!("cannot create {}: {error}", work_dir.display()))?;
+    std::fs::create_dir_all(work_dir.join("out"))
+        .map_err(|error| format!("cannot create {}: {error}", work_dir.display()))?;
     let outcome = (|| {
         let part = work_dir.join("class.jar");
         copy_class(&jar, class, &part)?;
@@ -610,7 +664,8 @@ pub(crate) fn decompile_class(stubs: &Path, entry: &str) -> Result<PathBuf, Stri
         if !source.is_file() {
             return Err("the decompiler wrote no source of it".to_owned());
         }
-        std::fs::create_dir_all(destination.parent().ok_or("no directory")?).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(destination.parent().ok_or("no directory")?)
+            .map_err(|error| error.to_string())?;
         std::fs::rename(&source, &destination).map_err(|error| error.to_string())
     })();
     let _ = std::fs::remove_dir_all(&work_dir);
@@ -646,10 +701,13 @@ fn copy_class(jar: &Path, class: &str, destination: &Path) -> Result<(), String>
     let nested = format!("{class}$");
     let mut copied = 0;
     for index in 0..archive.len() {
-        let entry = archive.by_index_raw(index).map_err(|error| error.to_string())?;
+        let entry = archive
+            .by_index_raw(index)
+            .map_err(|error| error.to_string())?;
         let name = entry.name().to_owned();
         if name == own || (name.starts_with(&nested) && name.ends_with(".class")) {
-            zip.raw_copy_file(entry).map_err(|error| error.to_string())?;
+            zip.raw_copy_file(entry)
+                .map_err(|error| error.to_string())?;
             copied += 1;
         }
     }

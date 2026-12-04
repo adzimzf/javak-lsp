@@ -12,16 +12,16 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
-use tokio::time::{timeout_at, Instant};
-use tower_lsp::lsp_types::Url;
+use tokio::time::{Instant, timeout_at};
 use tower_lsp::Server;
+use tower_lsp::lsp_types::Url;
 
 use super::fixture::{Fixture, FixtureFile};
-use crate::indexer::library::Libraries;
 use crate::indexer::Indexer;
+use crate::indexer::library::Libraries;
 
 /// Where the server is told its workspace is. Nothing is there.
 const MEMORY_ROOT: &str = "/javak-lsp-integrationtest";
@@ -113,9 +113,10 @@ impl Session {
             }
             directory
         });
-        let workspace = scratch
-            .as_ref()
-            .map_or_else(|| PathBuf::from(MEMORY_ROOT), |directory| directory.path().to_owned());
+        let workspace = scratch.as_ref().map_or_else(
+            || PathBuf::from(MEMORY_ROOT),
+            |directory| directory.path().to_owned(),
+        );
         let (reader, writer, root, host) = in_memory(workspace, &fixture.jdk);
         let mut session = Self {
             writer,
@@ -247,11 +248,17 @@ impl Session {
                 }
             }
             if now >= deadline {
-                eprintln!("    [{label}] not ready after {}s", started.elapsed().as_secs());
+                eprintln!(
+                    "    [{label}] not ready after {}s",
+                    started.elapsed().as_secs()
+                );
                 return quiet.is_some();
             }
             if now >= heartbeat {
-                eprintln!("    [{label}] still importing… {}s", started.elapsed().as_secs());
+                eprintln!(
+                    "    [{label}] still importing… {}s",
+                    started.elapsed().as_secs()
+                );
                 heartbeat = now + HEARTBEAT;
             }
             let wait = quiet
@@ -366,10 +373,15 @@ impl Session {
             }
             self.watched(&files, DELETED).await;
             if !emptied.is_empty() {
-                let changes: Vec<Value> =
-                    emptied.iter().map(|uri| json!({"uri": uri, "type": DELETED})).collect();
-                self.notify("workspace/didChangeWatchedFiles", json!({"changes": changes}))
-                    .await;
+                let changes: Vec<Value> = emptied
+                    .iter()
+                    .map(|uri| json!({"uri": uri, "type": DELETED}))
+                    .collect();
+                self.notify(
+                    "workspace/didChangeWatchedFiles",
+                    json!({"changes": changes}),
+                )
+                .await;
             }
         }
         self.diagnosed.clear();
@@ -380,11 +392,6 @@ impl Session {
     /// said in its `initialize` answer; otherwise it only pushes them.
     pub(super) fn pulls_diagnostics(&self) -> bool {
         !self.capabilities["diagnosticProvider"].is_null()
-    }
-
-    /// The token types and modifiers the server's semantic tokens index.
-    pub(super) fn semantic_legend(&self) -> &Value {
-        &self.capabilities["semanticTokensProvider"]["legend"]
     }
 
     /// Whether the server runs in another process: one that is not this
@@ -412,7 +419,11 @@ impl Session {
             if now >= deadline || (settled(&current) && now >= quiet_until) {
                 return current;
             }
-            let wait = if settled(&current) { quiet_until } else { deadline };
+            let wait = if settled(&current) {
+                quiet_until
+            } else {
+                deadline
+            };
             match self.receive(wait).await {
                 Some(message) => {
                     if message["method"] == "textDocument/publishDiagnostics" {
@@ -468,15 +479,6 @@ impl Session {
 
     pub(super) fn uri(&self, path: &str) -> Url {
         self.root.join(path).expect("a fixture path is relative")
-    }
-
-    /// `uri` as the fixture spelled it, or, outside the workspace, as
-    /// [`library_place`] names it.
-    pub(super) fn display(&self, uri: &str) -> String {
-        if let Some(below_root) = uri.strip_prefix(self.root.as_str()) {
-            return format!("/{below_root}");
-        }
-        library_place(uri).unwrap_or_else(|| uri.to_owned())
     }
 
     /// `answer` with the temporary workspace spelled the same on every run
@@ -556,8 +558,14 @@ impl Session {
 
     /// `method`'s answer, waited for until `deadline` rather than for the
     /// session's patience; nothing where the server answers an error.
-    pub(super) async fn request_by(&mut self, method: &str, params: Value, deadline: Instant) -> Value {
-        self.request(method, params, OnError::AnswerNothing, deadline).await
+    pub(super) async fn request_by(
+        &mut self,
+        method: &str,
+        params: Value,
+        deadline: Instant,
+    ) -> Value {
+        self.request(method, params, OnError::AnswerNothing, deadline)
+            .await
     }
 
     async fn request(
@@ -590,11 +598,10 @@ impl Session {
                             // The message says little ("Internal error");
                             // the first line of the data names the exception.
                             let data = error["data"].as_str().unwrap_or_default();
-                            let cause = data
-                                .lines()
-                                .next()
-                                .unwrap_or_default()
-                                .trim_start_matches("java.util.concurrent.CompletionException: ");
+                            let cause =
+                                data.lines().next().unwrap_or_default().trim_start_matches(
+                                    "java.util.concurrent.CompletionException: ",
+                                );
                             let said = if cause.is_empty() {
                                 error["message"].as_str().unwrap_or("internal error")
                             } else {
@@ -808,11 +815,15 @@ fn mask(value: &Value, prefixes: &[(String, String)]) -> Value {
     let text = |text: &str| {
         prefixes
             .iter()
-            .fold(libraries_named(text, prefixes), |text, (from, to)| text.replace(from, to))
+            .fold(libraries_named(text, prefixes), |text, (from, to)| {
+                text.replace(from, to)
+            })
     };
     match value {
         Value::String(string) => Value::String(text(string)),
-        Value::Array(items) => Value::Array(items.iter().map(|item| mask(item, prefixes)).collect()),
+        Value::Array(items) => {
+            Value::Array(items.iter().map(|item| mask(item, prefixes)).collect())
+        }
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
@@ -841,7 +852,9 @@ fn libraries_named(text: &str, prefixes: &[(String, String)]) -> String {
         let uri = &rest[start..];
         let length = uri.find(ends).unwrap_or(uri.len());
         let (uri, after) = uri.split_at(length);
-        let ours = prefixes.iter().any(|(from, _)| uri.starts_with(from.as_str()));
+        let ours = prefixes
+            .iter()
+            .any(|(from, _)| uri.starts_with(from.as_str()));
         match library_place(uri).filter(|_| !ours) {
             Some(place) => named.push_str(&place),
             None => named.push_str(uri),
@@ -857,10 +870,19 @@ fn a_library_place_is_named_the_same_for_both_servers() {
     let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
     let jdtls = "jdt://contents/java.base/java.lang/String.java?=compat/%5C/usr%5C/lib%5C/jvm%5C/java-25%3Cjava.lang(String.class";
     let javak = "file:///tmp/x/sources/src-1a2b/java.base/java/lang/String.java";
-    assert_eq!(libraries_named(jdtls, &prefixes), "<library>/java.base/java/lang/String.java");
-    assert_eq!(libraries_named(javak, &prefixes), "<library>/java.base/java/lang/String.java");
     assert_eq!(
-        libraries_named(&format!("see [String]({jdtls}) and [it]({javak})."), &prefixes),
+        libraries_named(jdtls, &prefixes),
+        "<library>/java.base/java/lang/String.java"
+    );
+    assert_eq!(
+        libraries_named(javak, &prefixes),
+        "<library>/java.base/java/lang/String.java"
+    );
+    assert_eq!(
+        libraries_named(
+            &format!("see [String]({jdtls}) and [it]({javak})."),
+            &prefixes
+        ),
         "see [String](<library>/java.base/java/lang/String.java) and [it](<library>/java.base/java/lang/String.java)."
     );
 }
@@ -894,8 +916,13 @@ fn in_memory(workspace: PathBuf, jdk: &str) -> (Reader, Writer, Url, Host) {
     let (client_side, server_side) = tokio::io::duplex(PIPE_CAPACITY);
     let (server_reader, server_writer) = tokio::io::split(server_side);
     let root = directory_url(&workspace);
-    let (service, socket) = crate::backend::service::service(Arc::new(pinned_indexer(workspace, jdk)));
-    let server = tokio::spawn(Server::new(server_reader, server_writer, socket).concurrency_level(64).serve(service));
+    let (service, socket) =
+        crate::backend::service::service(Arc::new(pinned_indexer(workspace, jdk)));
+    let server = tokio::spawn(
+        Server::new(server_reader, server_writer, socket)
+            .concurrency_level(64)
+            .serve(service),
+    );
     let (reader, writer) = tokio::io::split(client_side);
     (Box::new(reader), Box::new(writer), root, Host(server))
 }
@@ -920,7 +947,10 @@ fn pinned_indexer(workspace: PathBuf, jdk: &str) -> Indexer {
 /// from the same build jdtls was recorded with ([`rebuild_jdk`]).
 const JDK_HOMES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/integrationtest/jdk");
 /// The `src.zip` entries every harness JDK keeps, one per line.
-const JDK_FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/integrationtest/jdk/files.txt");
+const JDK_FILES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/src/integrationtest/jdk/files.txt"
+);
 
 /// The home of the harness's JDK `version`.
 pub(super) fn jdk_home(version: &str) -> PathBuf {
@@ -934,9 +964,13 @@ pub(super) fn jdk_home(version: &str) -> PathBuf {
 /// the files [`JDK_FILES`] lists are there: a type the JDK has but the
 /// list leaves out is one no case may ask for.
 fn harness_jdk(version: &str) -> Arc<Libraries> {
-    static JDKS: OnceLock<std::sync::Mutex<HashMap<String, (Arc<tempfile::TempDir>, Arc<Libraries>)>>> =
-        OnceLock::new();
-    let mut jdks = JDKS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    static JDKS: OnceLock<
+        std::sync::Mutex<HashMap<String, (Arc<tempfile::TempDir>, Arc<Libraries>)>>,
+    > = OnceLock::new();
+    let mut jdks = JDKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (_, libraries) = jdks.entry(version.to_owned()).or_insert_with(|| {
         let zip = jdk_home(version).join("lib/src.zip");
         assert!(
@@ -971,7 +1005,11 @@ fn harness_jdk(version: &str) -> Arc<Libraries> {
 fn rebuild_jdk() {
     let homes = std::env::var("JDK_SOURCES").expect("JDK_SOURCES names the JDK homes to read");
     let wanted = jdk_entries();
-    for home in homes.split(',').map(str::trim).filter(|home| !home.is_empty()) {
+    for home in homes
+        .split(',')
+        .map(str::trim)
+        .filter(|home| !home.is_empty())
+    {
         let home = Path::new(home);
         let release = std::fs::read_to_string(home.join("release"))
             .unwrap_or_else(|error| panic!("{}/release is readable: {error}", home.display()));
@@ -979,7 +1017,8 @@ fn rebuild_jdk() {
             .unwrap_or_else(|| panic!("{}/release names no JAVA_VERSION", home.display()));
         let source = home.join("lib/src.zip");
         let mut archive = zip::ZipArchive::new(
-            std::fs::File::open(&source).unwrap_or_else(|error| panic!("{} opens: {error}", source.display())),
+            std::fs::File::open(&source)
+                .unwrap_or_else(|error| panic!("{} opens: {error}", source.display())),
         )
         .expect("src.zip is a zip");
         let target = jdk_home(&major);
@@ -999,12 +1038,18 @@ fn rebuild_jdk() {
             };
             let mut text = Vec::new();
             std::io::Read::read_to_end(&mut file, &mut text).expect("an entry is readable");
-            writer.start_file(entry.as_str(), options).expect("an entry starts");
+            writer
+                .start_file(entry.as_str(), options)
+                .expect("an entry starts");
             std::io::Write::write_all(&mut writer, &text).expect("an entry is written");
             kept += 1;
         }
         writer.finish().expect("the zip is finished");
-        eprintln!("jdk {major}: {kept} of {} files from {}", wanted.len(), home.display());
+        eprintln!(
+            "jdk {major}: {kept} of {} files from {}",
+            wanted.len(),
+            home.display()
+        );
     }
 }
 
@@ -1088,7 +1133,10 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
         // file for a nested one).
         // A Kotlin file is named with its own extension.
         if let Some(name) = file.strip_suffix(".kt") {
-            return Some(format!("{LIBRARY}/{container}/{}/{name}.kt", package.replace('.', "/")));
+            return Some(format!(
+                "{LIBRARY}/{container}/{}/{name}.kt",
+                package.replace('.', "/")
+            ));
         }
         let name = file
             .strip_suffix(".class")
@@ -1099,7 +1147,10 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
         // are): it is in its top-level class's file.
         // Only a class file is named so; a class may begin its own name
         // with `$` (gson's `$Gson$Types`).
-        let name = match (file.ends_with(".class"), name.get(1..).and_then(|rest| rest.find('$'))) {
+        let name = match (
+            file.ends_with(".class"),
+            name.get(1..).and_then(|rest| rest.find('$')),
+        ) {
             (true, Some(at)) => &name[..at + 1],
             _ => name,
         };
@@ -1125,8 +1176,13 @@ fn java_runtimes() -> Value {
     };
     let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();
     // `1.8.0_412` is JavaSE-1.8, `25.0.1` JavaSE-25.
-    let Some(major) = jdk_major(&release).map(|major| if major == "8" { "1.8".to_owned() } else { major })
-    else {
+    let Some(major) = jdk_major(&release).map(|major| {
+        if major == "8" {
+            "1.8".to_owned()
+        } else {
+            major
+        }
+    }) else {
         return json!({});
     };
     // Every execution environment up to the JDK's own is this JDK: a

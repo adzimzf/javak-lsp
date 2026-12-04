@@ -1339,25 +1339,39 @@ impl LanguageServer for Backend {
                 range: None,
             }));
         }
-        // jdtls follows the signature with the javadoc; a declaration in
-        // the workspace's sources says nothing of where it is.
+        // jdtls follows the signature with the javadoc, then says where the
+        // declaration is from, apart from it.
         let mut parts = vec![signature];
-        // A JDK declaration says which JDK and module it is from.
-        let source = hover
-            .found
-            .file
-            .library
-            .then(|| crate::feature::inlay::jdk_module(&hover.found.file.uri))
-            .flatten()
-            .zip(snapshot.libraries().and_then(|libraries| libraries.jdk_version()))
-            .map(|(module, version)| format!("Source: *[Java {version} (module: {module})]({})*", hover.found.file.uri));
-        let documentation = match (hover.documentation, source) {
-            (Some(documentation), Some(source)) => Some(format!("{documentation}\n\n{source}")),
-            (documentation, source) => documentation.or(source),
-        };
-        if let Some(documentation) = documentation {
+        if let Some(documentation) = hover.documentation {
             parts.push(MarkedString::String(documentation));
         }
+        let file = hover.found.file;
+        let source = if file.library {
+            // A JDK declaration says which JDK and module it is from.
+            crate::feature::inlay::jdk_module(&file.uri)
+                .zip(
+                    snapshot
+                        .libraries()
+                        .and_then(|libraries| libraries.jdk_version()),
+                )
+                .map(|(module, version)| {
+                    format!(
+                        "Source: *[Java {version} (module: {module})]({})*",
+                        file.uri
+                    )
+                })
+        } else {
+            // A declaration of the workspace, the project it is in and the
+            // line it is on.
+            self.indexer.project_name_of(&file.uri).map(|project| {
+                format!(
+                    "Source: *[{project}]({}#{})*",
+                    file.uri,
+                    hover.found.name.start.line + 1
+                )
+            })
+        };
+        parts.extend(source.map(MarkedString::String));
         Ok(Some(Hover {
             contents: HoverContents::Array(parts),
             range: None,

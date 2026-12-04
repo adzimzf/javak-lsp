@@ -86,13 +86,23 @@ impl Lists {
     /// the client replaces) by default, keeps their imports and their
     /// documentation (but where `eager` says it is sent with the list) for
     /// resolve, and gives each the `data` and command jdtls gives it.
-    pub fn defer(&self, items: &mut [CompletionItem], eager: &[bool], insert: Range, replace: Range) {
+    pub fn defer(
+        &self,
+        items: &mut [CompletionItem],
+        eager: &[bool],
+        insert: Range,
+        replace: Range,
+    ) {
         let rid = self.next.fetch_add(1, Ordering::Relaxed);
         let mut deferred = Vec::with_capacity(items.len());
         for (pid, item) in items.iter_mut().enumerate() {
             let eager = eager.get(pid).copied().unwrap_or(false);
             deferred.push(Deferred {
-                documentation: if eager { None } else { item.documentation.take() },
+                documentation: if eager {
+                    None
+                } else {
+                    item.documentation.take()
+                },
                 additional_text_edits: item.additional_text_edits.take(),
                 text_edit: item.text_edit.clone().map(|mut edit| {
                     if item.insert_text_format != Some(InsertTextFormat::SNIPPET) {
@@ -118,8 +128,14 @@ impl Lists {
             "insertTextFormat": 2,
             "insertTextMode": 2,
         });
-        *self.latest.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            Some(Latest { rid, defaults, items: deferred });
+        *self
+            .latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Latest {
+            rid,
+            defaults,
+            items: deferred,
+        });
     }
 
     /// `item` with what was deferred of it, where it is of the latest list.
@@ -127,7 +143,10 @@ impl Lists {
         let Some((rid, pid)) = ids(item.data.as_ref()) else {
             return item;
         };
-        let latest = self.latest.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let latest = self
+            .latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(deferred) = latest
             .as_ref()
             .filter(|latest| latest.rid == rid)
@@ -139,7 +158,8 @@ impl Lists {
             item.documentation.clone_from(&deferred.documentation);
         }
         if item.additional_text_edits.is_none() {
-            item.additional_text_edits.clone_from(&deferred.additional_text_edits);
+            item.additional_text_edits
+                .clone_from(&deferred.additional_text_edits);
         }
         if item.text_edit.is_none() && deferred.text_edit.is_some() {
             item.text_edit.clone_from(&deferred.text_edit);
@@ -151,7 +171,10 @@ impl Lists {
 
     /// The list defaults of list `rid`, while it is the latest.
     pub fn defaults(&self, rid: u64) -> Option<Value> {
-        let latest = self.latest.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let latest = self
+            .latest
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         latest
             .as_ref()
             .filter(|latest| latest.rid == rid)
@@ -182,9 +205,19 @@ pub fn shape(mut result: Value, defaults: Value) -> Value {
     let replace = defaults["editRange"]["replace"].clone();
     if let Some(items) = result.get_mut("items").and_then(Value::as_array_mut) {
         for item in items {
-            let Some(item) = item.as_object_mut() else { continue };
-            let snippet = item.remove("insertTextFormat").is_some_and(|format| format == 2);
-            let escape = |text: &str| if snippet { text.to_owned() } else { escaped(text) };
+            let Some(item) = item.as_object_mut() else {
+                continue;
+            };
+            let snippet = item
+                .remove("insertTextFormat")
+                .is_some_and(|format| format == 2);
+            let escape = |text: &str| {
+                if snippet {
+                    text.to_owned()
+                } else {
+                    escaped(text)
+                }
+            };
             if let Some(text) = item.get("insertText").and_then(Value::as_str).map(escape) {
                 item.insert("insertText".to_owned(), Value::String(text));
             }
@@ -194,7 +227,8 @@ pub fn shape(mut result: Value, defaults: Value) -> Value {
             if let Some(text) = edit.get("newText").and_then(Value::as_str).map(escape) {
                 edit.insert("newText".to_owned(), Value::String(text));
             }
-            let over_default = edit.get("insert") == Some(&insert) && edit.get("replace") == Some(&replace);
+            let over_default =
+                edit.get("insert") == Some(&insert) && edit.get("replace") == Some(&replace);
             if over_default
                 && let Some(Value::Object(mut edit)) = item.remove("textEdit")
                 && let Some(text) = edit.remove("newText")

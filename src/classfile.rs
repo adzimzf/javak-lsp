@@ -129,12 +129,16 @@ pub struct ClassFile {
 impl ClassFile {
     /// Whether the Kotlin compiler wrote it (`@kotlin.Metadata`).
     pub fn is_kotlin(&self) -> bool {
-        self.annotations.iter().any(|annotation| annotation.descriptor == "Lkotlin/Metadata;")
+        self.annotations
+            .iter()
+            .any(|annotation| annotation.descriptor == "Lkotlin/Metadata;")
     }
 
     /// Its own `InnerClasses` entry, where it is nested.
     pub fn as_inner(&self) -> Option<&InnerClass> {
-        self.inner_classes.iter().find(|inner| inner.inner == self.name)
+        self.inner_classes
+            .iter()
+            .find(|inner| inner.inner == self.name)
     }
 }
 
@@ -168,7 +172,10 @@ type Result<T> = std::result::Result<T, String>;
 
 impl<'a> Reader<'a> {
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        let end = self.at.checked_add(count).filter(|end| *end <= self.bytes.len());
+        let end = self
+            .at
+            .checked_add(count)
+            .filter(|end| *end <= self.bytes.len());
         let end = end.ok_or_else(|| "truncated class file".to_owned())?;
         let slice = &self.bytes[self.at..end];
         self.at = end;
@@ -204,7 +211,11 @@ fn modified_utf8(bytes: &[u8]) -> String {
             units.push(((first & 0x1F) << 6) | (bytes[index + 1] as u16 & 0x3F));
             index += 2;
         } else if first & 0xF0 == 0xE0 && index + 2 < bytes.len() {
-            units.push(((first & 0x0F) << 12) | ((bytes[index + 1] as u16 & 0x3F) << 6) | (bytes[index + 2] as u16 & 0x3F));
+            units.push(
+                ((first & 0x0F) << 12)
+                    | ((bytes[index + 1] as u16 & 0x3F) << 6)
+                    | (bytes[index + 2] as u16 & 0x3F),
+            );
             index += 3;
         } else {
             units.push(0xFFFD);
@@ -296,9 +307,18 @@ pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
                     let inner = pool.class(body.u16()?)?;
                     let outer = pool.optional_class(body.u16()?)?;
                     let name_index = body.u16()?;
-                    let name = if name_index == 0 { None } else { Some(pool.utf8(name_index)?) };
+                    let name = if name_index == 0 {
+                        None
+                    } else {
+                        Some(pool.utf8(name_index)?)
+                    };
                     let access = body.u16()?;
-                    class.inner_classes.push(InnerClass { inner, outer, name, access });
+                    class.inner_classes.push(InnerClass {
+                        inner,
+                        outer,
+                        name,
+                        access,
+                    });
                 }
             }
             "EnclosingMethod" => class.enclosed_in_method = true,
@@ -307,14 +327,24 @@ pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
                 for _ in 0..body.u16()? {
                     let name = pool.utf8(body.u16()?)?;
                     let descriptor = pool.utf8(body.u16()?)?;
-                    let mut component = RecordComponent { name, descriptor, signature: None, annotations: Vec::new() };
+                    let mut component = RecordComponent {
+                        name,
+                        descriptor,
+                        signature: None,
+                        annotations: Vec::new(),
+                    };
                     for _ in 0..body.u16()? {
                         let (attribute, inner) = read_attribute(&mut body, &pool)?;
-                        let mut inner = Reader { bytes: inner, at: 0 };
+                        let mut inner = Reader {
+                            bytes: inner,
+                            at: 0,
+                        };
                         match attribute.as_str() {
                             "Signature" => component.signature = Some(pool.utf8(inner.u16()?)?),
                             "RuntimeVisibleAnnotations" | "RuntimeInvisibleAnnotations" => {
-                                component.annotations.extend(read_annotations(&mut inner, &pool)?);
+                                component
+                                    .annotations
+                                    .extend(read_annotations(&mut inner, &pool)?);
                             }
                             _ => {}
                         }
@@ -329,7 +359,9 @@ pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
                 }
             }
             "RuntimeVisibleAnnotations" | "RuntimeInvisibleAnnotations" => {
-                class.annotations.extend(read_annotations(&mut body, &pool)?);
+                class
+                    .annotations
+                    .extend(read_annotations(&mut body, &pool)?);
             }
             "Deprecated" => class.deprecated = true,
             _ => {}
@@ -355,7 +387,11 @@ fn read_pool(reader: &mut Reader) -> Result<Pool> {
                 let high = reader.u32()? as u64;
                 let low = reader.u32()? as u64;
                 let bits = (high << 32) | low;
-                entries[index] = if tag == 5 { Entry::Long(bits as i64) } else { Entry::Double(f64::from_bits(bits)) };
+                entries[index] = if tag == 5 {
+                    Entry::Long(bits as i64)
+                } else {
+                    Entry::Double(f64::from_bits(bits))
+                };
                 // Eight-byte constants take two slots.
                 index += 2;
                 continue;
@@ -392,7 +428,15 @@ fn read_field(reader: &mut Reader, pool: &Pool) -> Result<Field> {
     let access = reader.u16()?;
     let name = pool.utf8(reader.u16()?)?;
     let descriptor = pool.utf8(reader.u16()?)?;
-    let mut field = Field { access, name, descriptor, signature: None, constant: None, annotations: Vec::new(), deprecated: false };
+    let mut field = Field {
+        access,
+        name,
+        descriptor,
+        signature: None,
+        constant: None,
+        annotations: Vec::new(),
+        deprecated: false,
+    };
     for _ in 0..reader.u16()? {
         let (attribute, body) = read_attribute(reader, pool)?;
         let mut body = Reader { bytes: body, at: 0 };
@@ -444,16 +488,28 @@ fn read_method(reader: &mut Reader, pool: &Pool) -> Result<Method> {
                     let index = body.u16()?;
                     let flags = body.u16()?;
                     // MANDATED shares MODULE's bit.
-                    method.implicit_parameters.push(flags & (access::SYNTHETIC | access::MODULE) != 0);
-                    names.push(if index == 0 { String::new() } else { pool.utf8(index)? });
+                    method
+                        .implicit_parameters
+                        .push(flags & (access::SYNTHETIC | access::MODULE) != 0);
+                    names.push(if index == 0 {
+                        String::new()
+                    } else {
+                        pool.utf8(index)?
+                    });
                 }
                 if names.iter().all(|name| !name.is_empty()) {
                     method.parameter_names = Some(names);
                 }
             }
-            "Code" => from_table = parameters_from_code(body.bytes, pool, &method).ok().flatten(),
+            "Code" => {
+                from_table = parameters_from_code(body.bytes, pool, &method)
+                    .ok()
+                    .flatten()
+            }
             "RuntimeVisibleAnnotations" | "RuntimeInvisibleAnnotations" => {
-                method.annotations.extend(read_annotations(&mut body, pool)?);
+                method
+                    .annotations
+                    .extend(read_annotations(&mut body, pool)?);
             }
             "RuntimeVisibleParameterAnnotations" | "RuntimeInvisibleParameterAnnotations" => {
                 let count = body.u8()? as usize;
@@ -518,7 +574,11 @@ fn parameter_slots(descriptor: &str, is_static: bool) -> Vec<u16> {
     let mut slot: u16 = if is_static { 0 } else { 1 };
     for parameter in descriptor_parameters(descriptor) {
         slots.push(slot);
-        slot += if parameter == "J" || parameter == "D" { 2 } else { 1 };
+        slot += if parameter == "J" || parameter == "D" {
+            2
+        } else {
+            1
+        };
     }
     slots
 }
@@ -526,7 +586,11 @@ fn parameter_slots(descriptor: &str, is_static: bool) -> Vec<u16> {
 /// The parameter descriptors of a method descriptor (`(I[Ljava/lang/String;)V`
 /// → `I`, `[Ljava/lang/String;`).
 pub fn descriptor_parameters(descriptor: &str) -> Vec<&str> {
-    let Some(inner) = descriptor.strip_prefix('(').and_then(|rest| rest.split_once(')')).map(|(inner, _)| inner) else {
+    let Some(inner) = descriptor
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(')'))
+        .map(|(inner, _)| inner)
+    else {
         return Vec::new();
     };
     let bytes = inner.as_bytes();
@@ -564,13 +628,18 @@ fn read_annotation(reader: &mut Reader, pool: &Pool) -> Result<Annotation> {
         let name = pool.utf8(reader.u16()?)?;
         elements.push((name, read_element_value(reader, pool)?));
     }
-    Ok(Annotation { descriptor, elements })
+    Ok(Annotation {
+        descriptor,
+        elements,
+    })
 }
 
 fn read_element_value(reader: &mut Reader, pool: &Pool) -> Result<ElementValue> {
     let tag = reader.u8()?;
     Ok(match tag {
-        b'B' | b'C' | b'D' | b'F' | b'I' | b'J' | b'S' | b'Z' | b's' => ElementValue::Const(tag, pool.constant(reader.u16()?)?),
+        b'B' | b'C' | b'D' | b'F' | b'I' | b'J' | b'S' | b'Z' | b's' => {
+            ElementValue::Const(tag, pool.constant(reader.u16()?)?)
+        }
         b'e' => {
             let descriptor = pool.utf8(reader.u16()?)?;
             ElementValue::Enum(descriptor, pool.utf8(reader.u16()?)?)
@@ -595,8 +664,14 @@ mod tests {
 
     #[test]
     fn method_descriptors_split_into_parameters() {
-        assert_eq!(descriptor_parameters("(I[[Ljava/lang/String;JLjava/util/List;)V"), vec!["I", "[[Ljava/lang/String;", "J", "Ljava/util/List;"]);
-        assert_eq!(parameter_slots("(IJLjava/lang/String;)V", false), vec![1, 2, 4]);
+        assert_eq!(
+            descriptor_parameters("(I[[Ljava/lang/String;JLjava/util/List;)V"),
+            vec!["I", "[[Ljava/lang/String;", "J", "Ljava/util/List;"]
+        );
+        assert_eq!(
+            parameter_slots("(IJLjava/lang/String;)V", false),
+            vec![1, 2, 4]
+        );
         assert!(descriptor_parameters("()V").is_empty());
     }
 
@@ -604,6 +679,9 @@ mod tests {
     fn modified_utf8_decodes_nul_and_supplementary_characters() {
         assert_eq!(modified_utf8(&[0x61, 0xC0, 0x80]), "a\0");
         // U+1F600 as two encoded surrogates.
-        assert_eq!(modified_utf8(&[0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]), "\u{1F600}");
+        assert_eq!(
+            modified_utf8(&[0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]),
+            "\u{1F600}"
+        );
     }
 }

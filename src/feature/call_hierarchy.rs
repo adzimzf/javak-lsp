@@ -12,8 +12,8 @@
 use tower_lsp::lsp_types::Url;
 
 use super::semantic::{
-    is_type_declaration, parameters, path_to, type_of_node, type_parameters_of, Bindings, FileView,
-    Found, Snapshot,
+    Bindings, FileView, Found, Snapshot, is_type_declaration, parameters, path_to, type_of_node,
+    type_parameters_of,
 };
 use crate::parser::{Kind, Position, Syn};
 
@@ -108,7 +108,9 @@ fn is_super_call(file: &FileView, at: Position) -> bool {
         .find(|node| node.kind == "method_invocation")
         .is_some_and(|call| {
             call.child("name").is_some_and(|name| name.start == at)
-                && call.child("object").is_some_and(|object| object.kind == "super")
+                && call
+                    .child("object")
+                    .is_some_and(|object| object.kind == "super")
         })
 }
 
@@ -214,9 +216,9 @@ pub fn label(snapshot: &Snapshot, found: &Found<'_>) -> String {
         // Named after the method it implements, its type variables as the
         // lambda's target type gives them (`accept(Node)` for a
         // `Consumer<? super Node>`).
-        "lambda_expression" => snapshot
-            .lambda_method(node, found.file)
-            .map_or_else(|| "lambda$".to_owned(), |method| {
+        "lambda_expression" => snapshot.lambda_method(node, found.file).map_or_else(
+            || "lambda$".to_owned(),
+            |method| {
                 let bound: Bindings = method
                     .bindings
                     .iter()
@@ -229,16 +231,25 @@ pub fn label(snapshot: &Snapshot, found: &Found<'_>) -> String {
                     .collect();
                 let parameter_types = parameters(method.node, &bound)
                     .iter()
-                    .map(|parameter| format!("{}{}", parameter.written, if parameter.spread { "..." } else { "" }))
+                    .map(|parameter| {
+                        format!(
+                            "{}{}",
+                            parameter.written,
+                            if parameter.spread { "..." } else { "" }
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 let returns = method
                     .node
                     .child("type")
-                    .map(|written| super::semantic::substituted(type_of_node(written), &bound).written())
+                    .map(|written| {
+                        super::semantic::substituted(type_of_node(written), &bound).written()
+                    })
                     .unwrap_or_else(|| "void".to_owned());
                 format!("{}({parameter_types}) : {returns}", method.name.text)
-            }),
+            },
+        ),
         _ if is_type_declaration(node) => {
             snapshot.signature_of(found).unwrap_or_else(|| name.clone())
         }
@@ -252,7 +263,9 @@ pub fn label(snapshot: &Snapshot, found: &Found<'_>) -> String {
 /// counts them. A call in a lambda is the
 /// lambda's, as jdtls lists them.
 pub fn incoming<'a>(snapshot: &'a Snapshot, of: &Found<'_>) -> Vec<Calls<'a>> {
-    let related = if of.file.language == crate::language::Language::Java && of.node.kind == "method_declaration" {
+    let related = if of.file.language == crate::language::Language::Java
+        && of.node.kind == "method_declaration"
+    {
         snapshot.overridden_by_call(of)
     } else {
         Vec::new()
@@ -276,18 +289,21 @@ pub fn incoming<'a>(snapshot: &'a Snapshot, of: &Found<'_>) -> Vec<Calls<'a>> {
             .unwrap_or_default()
     };
     let receiver_fits = |file: &FileView, start: Position| -> bool {
-        let Some(call) = path_to(&file.tree, start)
-            .into_iter()
-            .rev()
-            .find(|node| node.kind == "method_invocation" && node.child("name").is_some_and(|name| name.start == start))
-        else {
+        let Some(call) = path_to(&file.tree, start).into_iter().rev().find(|node| {
+            node.kind == "method_invocation"
+                && node.child("name").is_some_and(|name| name.start == start)
+        }) else {
             return true;
         };
         let receiver = match call.child("object") {
-            Some(object) => snapshot.type_of_expression(object, file).and_then(|written| snapshot.of_type(&written, file)),
+            Some(object) => snapshot
+                .type_of_expression(object, file)
+                .and_then(|written| snapshot.of_type(&written, file)),
             None => snapshot.enclosing(file, start),
         };
-        receiver.is_none_or(|receiver| ancestors.contains(&(receiver.file.uri.clone(), receiver.name.start)))
+        receiver.is_none_or(|receiver| {
+            ancestors.contains(&(receiver.file.uri.clone(), receiver.name.start))
+        })
     };
     let mut sites: Vec<(&FileView, Position, Position)> = call_sites_of_any(snapshot, &targets)
         .into_iter()
@@ -300,7 +316,9 @@ pub fn incoming<'a>(snapshot: &'a Snapshot, of: &Found<'_>) -> Vec<Calls<'a>> {
                 .checked_sub(1)
                 .and_then(|at| related.get(at))
                 .and_then(|method| snapshot.owner_of(method))
-                .is_some_and(|owner| ancestors.contains(&(owner.file.uri.clone(), owner.name.start)));
+                .is_some_and(|owner| {
+                    ancestors.contains(&(owner.file.uri.clone(), owner.name.start))
+                });
             !above || receiver_fits(file, *start)
         })
         .map(|(file, start, end, _)| (file, start, end))
@@ -311,19 +329,29 @@ pub fn incoming<'a>(snapshot: &'a Snapshot, of: &Found<'_>) -> Vec<Calls<'a>> {
         path_to(&file.tree, start)
             .into_iter()
             .rev()
-            .find(|node| matches!(node.kind.as_str(), "method_invocation" | "object_creation_expression"))
+            .find(|node| {
+                matches!(
+                    node.kind.as_str(),
+                    "method_invocation" | "object_creation_expression"
+                )
+            })
             .map_or((start, start), |call| (call.start, call.end))
     };
     sites.sort_by(|left, right| {
         let (left_start, left_end) = call_span(left.0, left.1);
         let (right_start, right_end) = call_span(right.0, right.1);
-        (left.0.uri.as_str(), left_start, std::cmp::Reverse(left_end))
-            .cmp(&(right.0.uri.as_str(), right_start, std::cmp::Reverse(right_end)))
+        (left.0.uri.as_str(), left_start, std::cmp::Reverse(left_end)).cmp(&(
+            right.0.uri.as_str(),
+            right_start,
+            std::cmp::Reverse(right_end),
+        ))
     });
     sites.dedup_by(|left, right| left.0.uri == right.0.uri && left.1 == right.1);
     let mut callers: Vec<Calls<'a>> = Vec::new();
     for (file, start, end) in sites {
-        let Some(caller) = lambda_around(file, start).or_else(|| enclosing_member(file, start, true)) else {
+        let Some(caller) =
+            lambda_around(file, start).or_else(|| enclosing_member(file, start, true))
+        else {
             continue;
         };
         let key = identity(&caller);
@@ -412,7 +440,10 @@ pub fn call_sites_of_any<'a>(
                         continue;
                     };
 
-                    if let Some(index) = wanted.iter().position(|wanted| identity(&called) == *wanted) {
+                    if let Some(index) = wanted
+                        .iter()
+                        .position(|wanted| identity(&called) == *wanted)
+                    {
                         found.push((file, start, end, index));
                     }
                 }
@@ -427,7 +458,14 @@ pub fn call_sites_of_any<'a>(
             sites = std::thread::scope(|scope| {
                 let workers: Vec<_> = files
                     .chunks(chunk)
-                    .map(|chunk| scope.spawn(|| chunk.iter().flat_map(|file| in_file(file)).collect::<Vec<_>>()))
+                    .map(|chunk| {
+                        scope.spawn(|| {
+                            chunk
+                                .iter()
+                                .flat_map(|file| in_file(file))
+                                .collect::<Vec<_>>()
+                        })
+                    })
                     .collect();
                 workers
                     .into_iter()
@@ -446,7 +484,9 @@ pub fn call_sites_of_any<'a>(
 /// the type declaring it (`org.sample.Outer$Inner`, `p.Use$1` in an
 /// anonymous class), or a top-level type's package.
 pub fn detail(snapshot: &Snapshot, found: &Found<'_>) -> Option<String> {
-    let package = snapshot.package(found.file).filter(|package| !package.is_empty());
+    let package = snapshot
+        .package(found.file)
+        .filter(|package| !package.is_empty());
     let path = path_to(&found.file.tree, found.node.start);
     let is_type = crate::feature::semantic::is_type_declaration;
     // jdtls numbers an anonymous class, and a lambda (which it models as
@@ -472,7 +512,9 @@ pub fn detail(snapshot: &Snapshot, found: &Found<'_>) -> Option<String> {
             break;
         }
         if is_type(node) && node.start <= found.node.start {
-            let Some(name) = node.child("name") else { continue };
+            let Some(name) = node.child("name") else {
+                continue;
+            };
             owner = Some(match owner {
                 None => name.text.clone(),
                 Some(outer) => format!("{outer}${}", name.text),
@@ -516,7 +558,11 @@ pub fn outgoing<'a>(snapshot: &'a Snapshot, of: &Found<'a>) -> Vec<Calls<'a>> {
                 continue;
             };
             // What a body calls is the whole call, its receiver included.
-            let start = if node.kind == "method_invocation" { node.start } else { start };
+            let start = if node.kind == "method_invocation" {
+                node.start
+            } else {
+                start
+            };
             let key = identity(&called);
             match callees
                 .iter_mut()

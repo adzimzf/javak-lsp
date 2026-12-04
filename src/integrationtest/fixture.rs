@@ -140,6 +140,26 @@ fn cursor_at(path: &str, text: &str, offset: usize) -> Cursor {
 }
 
 impl Fixture {
+    /// One file, `line` of it is `text` and the cursor `character` into it:
+    /// what is known of a real project's file once it is gone. The lines
+    /// before it are empty.
+    pub(super) fn one_line_of(path: &str, line: u32, text: &str, character: u32) -> Self {
+        Self {
+            files: vec![FixtureFile {
+                path: path.to_owned(),
+                text: "\n".repeat(line as usize) + text,
+                not_open: false,
+            }],
+            cursor: Cursor {
+                path: path.to_owned(),
+                line,
+                character,
+            },
+            selection_end: None,
+            jdk: DEFAULT_JDK.to_owned(),
+        }
+    }
+
     /// Line `index` (zero-based) of the file at `/path`.
     pub(super) fn line(&self, path: &str, index: usize) -> Option<&str> {
         let file = self
@@ -194,6 +214,9 @@ fn a_jdk_line_picks_the_jdk_before_the_first_file() {
     assert_eq!(fixture.files[0].text, "class A {}\n");
 
     let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n//- jdk: 17\n");
-    assert_eq!(fixture.jdk, DEFAULT_JDK, "inside a file it is the file's text");
+    assert_eq!(
+        fixture.jdk, DEFAULT_JDK,
+        "inside a file it is the file's text"
+    );
     assert!(fixture.files[0].text.contains("//- jdk: 17"));
 }

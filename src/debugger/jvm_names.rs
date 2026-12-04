@@ -6,7 +6,7 @@
 //! file's tree: its package, its type declarations and their spans.
 
 use crate::language::Language;
-use crate::parser::{syntax, Position, Syn};
+use crate::parser::{Position, Syn, syntax};
 
 /// Declarations that compile to a class of their own.
 const TYPE_DECLARATIONS: &[&str] = &[
@@ -73,7 +73,12 @@ pub(crate) struct MainMethod {
 /// JVM binary names of every class in the file the `java` launcher can
 /// start: one with a `static void main(String[])` (in Kotlin, a top-level
 /// `fun main`, or a `@JvmStatic fun main` in an object or companion).
-pub(crate) fn main_classes(language: Language, file_name: &str, text: &str, tree: &Syn) -> Vec<String> {
+pub(crate) fn main_classes(
+    language: Language,
+    file_name: &str,
+    text: &str,
+    tree: &Syn,
+) -> Vec<String> {
     let mut names: Vec<String> = main_methods(language, file_name, text, tree)
         .into_iter()
         .map(|method| method.class_name)
@@ -85,7 +90,12 @@ pub(crate) fn main_classes(language: Language, file_name: &str, text: &str, tree
 
 /// Every `main` method of the file the `java` launcher can start, in
 /// source order.
-pub(crate) fn main_methods(language: Language, file_name: &str, text: &str, tree: &Syn) -> Vec<MainMethod> {
+pub(crate) fn main_methods(
+    language: Language,
+    file_name: &str,
+    text: &str,
+    tree: &Syn,
+) -> Vec<MainMethod> {
     if !text.contains("main") {
         return Vec::new();
     }
@@ -156,13 +166,20 @@ fn collect_main_methods<'t>(
 
 /// `public static void main(String[] args)` or `(String... args)`.
 fn is_java_main(member: &Syn) -> bool {
-    if member.kind != "method_declaration" || member.child("name").is_none_or(|name| name.text != "main") {
+    if member.kind != "method_declaration"
+        || member.child("name").is_none_or(|name| name.text != "main")
+    {
         return false;
     }
-    let is_static = member
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.children.iter().any(|modifier| modifier.kind == "static"));
-    let returns_void = member.child("type").is_some_and(|returned| returned.kind == "void_type");
+    let is_static = member.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .children
+            .iter()
+            .any(|modifier| modifier.kind == "static")
+    });
+    let returns_void = member
+        .child("type")
+        .is_some_and(|returned| returned.kind == "void_type");
     let parameters: Vec<&Syn> = member
         .child("parameters")
         .map(|list| {
@@ -173,13 +190,17 @@ fn is_java_main(member: &Syn) -> bool {
         })
         .unwrap_or_default();
     let takes_strings = match parameters.as_slice() {
-        [parameter] if parameter.kind == "spread_parameter" => {
-            parameter.first("type_identifier").is_some_and(|name| is_string(&name.text))
-        }
+        [parameter] if parameter.kind == "spread_parameter" => parameter
+            .first("type_identifier")
+            .is_some_and(|name| is_string(&name.text)),
         [parameter] => parameter.child("type").is_some_and(|written| {
             written.kind == "array_type"
-                && written.child("element").is_some_and(|element| is_string(&element.text))
-                && written.child("dimensions").is_some_and(|dimensions| dimensions.text.matches('[').count() == 1)
+                && written
+                    .child("element")
+                    .is_some_and(|element| is_string(&element.text))
+                && written
+                    .child("dimensions")
+                    .is_some_and(|dimensions| dimensions.text.matches('[').count() == 1)
         }),
         _ => false,
     };
@@ -193,12 +214,17 @@ fn is_string(name: &str) -> bool {
 /// Kotlin `fun main()` / `fun main(args: Array<String>)`; inside an object
 /// only with `@JvmStatic`.
 fn is_kotlin_main(member: &Syn, needs_jvm_static: bool) -> bool {
-    if member.kind != "method_declaration" || member.child("name").is_none_or(|name| name.text != "main") {
+    if member.kind != "method_declaration"
+        || member.child("name").is_none_or(|name| name.text != "main")
+    {
         return false;
     }
     if needs_jvm_static {
         let annotated = member.first("modifiers").is_some_and(|modifiers| {
-            modifiers.walk().iter().any(|node| node.kind == "type_identifier" && node.text == "JvmStatic")
+            modifiers
+                .walk()
+                .iter()
+                .any(|node| node.kind == "type_identifier" && node.text == "JvmStatic")
         });
         if !annotated {
             return false;
@@ -206,15 +232,24 @@ fn is_kotlin_main(member: &Syn, needs_jvm_static: bool) -> bool {
     }
     let parameters: Vec<&Syn> = member
         .child("parameters")
-        .map(|list| list.children.iter().filter(|node| node.kind == "formal_parameter").collect())
+        .map(|list| {
+            list.children
+                .iter()
+                .filter(|node| node.kind == "formal_parameter")
+                .collect()
+        })
         .unwrap_or_default();
     match parameters.as_slice() {
         [] => !needs_jvm_static,
         [parameter] => {
-            let written = parameter.child("type").map_or("", |written| written.text.as_str());
+            let written = parameter
+                .child("type")
+                .map_or("", |written| written.text.as_str());
             let compact: String = written.chars().filter(|c| !c.is_whitespace()).collect();
             let is_vararg = parameter.text.trim_start().starts_with("vararg");
-            compact == "Array<String>" || compact == "Array<outString>" || (is_vararg && compact == "String")
+            compact == "Array<String>"
+                || compact == "Array<outString>"
+                || (is_vararg && compact == "String")
         }
         _ => false,
     }
@@ -248,7 +283,11 @@ pub(crate) fn kotlin_facade_name(file_name: &str, tree: &Syn) -> String {
         .iter()
         .filter(|node| node.kind == "file_annotation")
         .filter(|node| node.text.contains("JvmName"))
-        .find_map(|node| node.walk().into_iter().find(|inner| inner.kind == "string_content"))
+        .find_map(|node| {
+            node.walk()
+                .into_iter()
+                .find(|inner| inner.kind == "string_content")
+        })
         .map(|content| content.text.clone());
     if let Some(name) = jvm_name {
         return name;
@@ -261,7 +300,13 @@ pub(crate) fn kotlin_facade_name(file_name: &str, tree: &Syn) -> String {
         .trim_end_matches(".kt");
     let identifier: String = stem
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let mut characters = identifier.chars();
     let capitalized = match characters.next() {

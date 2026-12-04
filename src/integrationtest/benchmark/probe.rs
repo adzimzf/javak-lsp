@@ -22,6 +22,56 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::integrationtest::request::Kind as Request;
+
+/// How much a request matters to a user of the server. `P0` is what makes
+/// the language usable at all, `P1` what a professional editor is expected
+/// to have, `P2` the advanced features.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum Priority {
+    P0,
+    P1,
+    P2,
+}
+
+impl Priority {
+    pub(super) const ALL: [Self; 3] = [Self::P0, Self::P1, Self::P2];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::P0 => "P0",
+            Self::P1 => "P1",
+            Self::P2 => "P2",
+        }
+    }
+
+    /// `P0,P1` (any case, spaces allowed); nothing or `all` is every priority.
+    pub(super) fn parse_list(text: &str) -> Result<Vec<Self>, String> {
+        let mut chosen = Vec::new();
+        for word in text
+            .split(',')
+            .map(str::trim)
+            .filter(|word| !word.is_empty())
+        {
+            if word.eq_ignore_ascii_case("all") {
+                return Ok(Self::ALL.to_vec());
+            }
+            let found = Self::ALL
+                .into_iter()
+                .find(|priority| priority.label().eq_ignore_ascii_case(word))
+                .ok_or_else(|| format!("`{word}` is not a priority (P0, P1, P2 or all)"))?;
+            if !chosen.contains(&found) {
+                chosen.push(found);
+            }
+        }
+        Ok(if chosen.is_empty() {
+            Self::ALL.to_vec()
+        } else {
+            chosen
+        })
+    }
+}
+
 /// The requests asked. `Edited*` variants ask after an edit.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Method {
@@ -77,6 +127,61 @@ impl Method {
             Self::Formatting => "textDocument/formatting",
             Self::CodeLens => "textDocument/codeLens",
             Self::InlayHint => "textDocument/inlayHint",
+        }
+    }
+
+    pub(super) fn priority(self) -> Priority {
+        match self {
+            Self::Diagnostics | Self::Completion | Self::Hover | Self::Definition => Priority::P0,
+            Self::References
+            | Self::Rename
+            | Self::DocumentSymbol
+            | Self::Formatting
+            | Self::SignatureHelp => Priority::P1,
+            Self::CodeAction
+            | Self::WorkspaceSymbol
+            | Self::SemanticTokens
+            | Self::InlayHint
+            | Self::Declaration
+            | Self::Implementation
+            | Self::TypeDefinition
+            | Self::FoldingRange
+            | Self::SelectionRange
+            | Self::DocumentHighlight
+            | Self::CallHierarchy
+            | Self::TypeHierarchy
+            | Self::PrepareRename
+            | Self::CodeLens => Priority::P2,
+        }
+    }
+
+    /// The case request this is, so an answer is written down and compared
+    /// the way the cases do ([`crate::integrationtest::request`]).
+    pub(super) fn kind(self) -> Request {
+        match self {
+            Self::Definition => Request::Definition,
+            Self::Declaration => Request::Declaration,
+            Self::TypeDefinition => Request::TypeDefinition,
+            Self::Implementation => Request::Implementation,
+            Self::References => Request::References,
+            Self::DocumentHighlight => Request::DocumentHighlight,
+            Self::Hover => Request::Hover,
+            Self::SignatureHelp => Request::SignatureHelp,
+            Self::PrepareRename => Request::PrepareRename,
+            Self::Rename => Request::Rename,
+            Self::CallHierarchy => Request::CallHierarchy,
+            Self::TypeHierarchy => Request::TypeHierarchy,
+            Self::CodeAction => Request::CodeAction,
+            Self::SelectionRange => Request::SelectionRange,
+            Self::WorkspaceSymbol => Request::WorkspaceSymbol,
+            Self::Completion => Request::Completion,
+            Self::Diagnostics => Request::Diagnostics,
+            Self::DocumentSymbol => Request::DocumentSymbol,
+            Self::FoldingRange => Request::FoldingRange,
+            Self::SemanticTokens => Request::SemanticTokens,
+            Self::Formatting => Request::Formatting,
+            Self::CodeLens => Request::CodeLens,
+            Self::InlayHint => Request::InlayHint,
         }
     }
 
@@ -160,7 +265,10 @@ pub(super) fn probes(root: &Path, budget: Budget) -> Vec<Probe> {
 fn pick_files(root: &Path, count: usize, picker: &mut Picker) -> Vec<String> {
     let mut all = Vec::new();
     crate::indexer::walk_sources(root, |path| {
-        if path.extension().is_some_and(|extension| extension == "java") {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "java")
+        {
             if let Ok(relative) = path.strip_prefix(root) {
                 all.push(relative.to_string_lossy().replace('\\', "/"));
             }
@@ -177,8 +285,8 @@ fn pick_files(root: &Path, count: usize, picker: &mut Picker) -> Vec<String> {
     let sized: Vec<String> = pool
         .iter()
         .filter(|path| {
-            let lines = std::fs::read_to_string(root.join(path))
-                .map_or(0, |text| text.lines().count());
+            let lines =
+                std::fs::read_to_string(root.join(path)).map_or(0, |text| text.lines().count());
             (40..=1500).contains(&lines)
         })
         .cloned()
@@ -199,10 +307,12 @@ impl Picker {
             None => Self::Spread,
             // FNV-1a: the same on every machine and Rust version, which
             // the standard library's hasher does not promise.
-            Some(seed) => Self::Seeded(name.bytes().fold(
-                seed ^ 0xcbf2_9ce4_8422_2325,
-                |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3),
-            )),
+            Some(seed) => Self::Seeded(
+                name.bytes()
+                    .fold(seed ^ 0xcbf2_9ce4_8422_2325, |hash, byte| {
+                        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+                    }),
+            ),
         }
     }
 
@@ -232,7 +342,10 @@ impl Picker {
         }
         let mut chosen = indices[..count].to_vec();
         chosen.sort_unstable();
-        chosen.into_iter().map(|index| items[index].clone()).collect()
+        chosen
+            .into_iter()
+            .map(|index| items[index].clone())
+            .collect()
     }
 
     /// Where in a name the cursor goes: one character in, where servers
@@ -373,7 +486,14 @@ fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
                 probes.push(probe(file, text, *method, inside, &spot.word, None));
             }
             if let Some(arguments) = spot.arguments {
-                probes.push(probe(file, text, Method::SignatureHelp, arguments, &spot.word, None));
+                probes.push(probe(
+                    file,
+                    text,
+                    Method::SignatureHelp,
+                    arguments,
+                    &spot.word,
+                    None,
+                ));
             }
         }
     }
@@ -392,7 +512,14 @@ fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
             note: format!("`{}` cut to `{prefix}`", spot.word),
         };
         let at = spot.start + prefix.len();
-        probes.push(probe(file, text, Method::Completion, at, &prefix, Some(cut)));
+        probes.push(probe(
+            file,
+            text,
+            Method::Completion,
+            at,
+            &prefix,
+            Some(cut),
+        ));
         if index == 0 {
             let emptied = Edit {
                 start: spot.start,
@@ -400,7 +527,14 @@ fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
                 text: String::new(),
                 note: format!("`{}` removed after the `.`", spot.word),
             };
-            probes.push(probe(file, text, Method::Completion, spot.start, "", Some(emptied)));
+            probes.push(probe(
+                file,
+                text,
+                Method::Completion,
+                spot.start,
+                "",
+                Some(emptied),
+            ));
         }
         let missing = format!("{}Missing", spot.word);
         let unknown = Edit {
@@ -409,7 +543,14 @@ fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
             text: missing.clone(),
             note: format!("`{}` called as `{missing}`", spot.word),
         };
-        probes.push(probe(file, text, Method::Diagnostics, spot.start, &missing, Some(unknown)));
+        probes.push(probe(
+            file,
+            text,
+            Method::Diagnostics,
+            spot.start,
+            &missing,
+            Some(unknown),
+        ));
     }
     if let Some(Semicolon(offset)) = picker.pick(semicolons, 1).into_iter().next() {
         let dropped = Edit {
@@ -418,7 +559,14 @@ fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
             text: String::new(),
             note: "a `;` removed".to_owned(),
         };
-        probes.push(probe(file, text, Method::Diagnostics, offset, "", Some(dropped)));
+        probes.push(probe(
+            file,
+            text,
+            Method::Diagnostics,
+            offset,
+            "",
+            Some(dropped),
+        ));
     }
     probes
 }
@@ -541,7 +689,12 @@ mod tests {
 
     #[test]
     fn asks_about_calls_types_fields_and_declarations() {
-        let budget = Budget { files: 1, places: 2, edits: 1, seed: None };
+        let budget = Budget {
+            files: 1,
+            places: 2,
+            edits: 1,
+            seed: None,
+        };
         let probes = file_probes("a/Main.java", SOURCE, budget);
         let ids: Vec<&str> = probes.iter().map(|probe| probe.id.as_str()).collect();
         assert!(ids.contains(&"a/Main.java documentSymbol"));
@@ -553,7 +706,12 @@ mod tests {
     }
 
     fn ids(seed: Option<u64>) -> Vec<String> {
-        let budget = Budget { files: 1, places: 1, edits: 1, seed };
+        let budget = Budget {
+            files: 1,
+            places: 1,
+            edits: 1,
+            seed,
+        };
         file_probes("a/Main.java", SOURCE, budget)
             .into_iter()
             .map(|probe| probe.id)
@@ -571,7 +729,12 @@ mod tests {
 
     #[test]
     fn completion_is_asked_with_the_name_cut_back() {
-        let budget = Budget { files: 1, places: 0, edits: 1, seed: None };
+        let budget = Budget {
+            files: 1,
+            places: 0,
+            edits: 1,
+            seed: None,
+        };
         let probes = file_probes("a/Main.java", SOURCE, budget);
         let completion = probes
             .iter()
@@ -580,6 +743,37 @@ mod tests {
         let edited = completion.edit.as_ref().unwrap().apply(SOURCE);
         assert!(edited.contains("names.a(\"x\");"));
         assert_eq!((completion.line, completion.character), (5, 7));
-        assert!(probes.iter().any(|probe| probe.id.ends_with("after a `;` removed")));
+        assert!(
+            probes
+                .iter()
+                .any(|probe| probe.id.ends_with("after a `;` removed"))
+        );
+    }
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::*;
+
+    #[test]
+    fn nothing_or_all_is_every_priority() {
+        assert_eq!(Priority::parse_list("").unwrap(), Priority::ALL.to_vec());
+        assert_eq!(Priority::parse_list("all").unwrap(), Priority::ALL.to_vec());
+    }
+
+    #[test]
+    fn a_list_is_read_in_any_case_without_repeats() {
+        assert_eq!(
+            Priority::parse_list(" p0, P1,p0 ").unwrap(),
+            vec![Priority::P0, Priority::P1]
+        );
+        assert!(Priority::parse_list("P3").is_err());
+    }
+
+    #[test]
+    fn the_p0_requests_are_the_critical_four() {
+        assert_eq!(Method::Hover.priority(), Priority::P0);
+        assert_eq!(Method::References.priority(), Priority::P1);
+        assert_eq!(Method::CodeLens.priority(), Priority::P2);
     }
 }

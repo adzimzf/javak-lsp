@@ -7,7 +7,7 @@
 //! uses it ([`Kind::difference`]); diagnostics as a set, in any order; every
 //! other answer as it was sent.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::fixture::Fixture;
 use super::server::{OnError, Session};
@@ -209,7 +209,22 @@ impl Kind {
                 )
                 .await
             }
-            Self::Completion => super::completion::resolved(session, answer).await,
+            _ => answer,
+        };
+        self.written(session, answer).await
+    }
+
+    /// `answer` (a hierarchy already as [`hierarchy`] makes it) written down
+    /// the way every harness does, the cases and the benchmark alike: a
+    /// completion's items resolved, a diagnostic report as its array, the
+    /// temporary workspace masked, on one line.
+    pub(super) async fn written(self, session: &mut Session, answer: Value) -> String {
+        let answer = match self {
+            Self::Completion => {
+                let mut list = super::completion::resolved(session, answer).await;
+                strip_completion_kinds(&mut list);
+                list
+            }
             // A pulling server answers with a report, `{"kind":"full",
             // "items":[...]}`; a pushing one (jdtls) sends the array. Both
             // are written down as the array.
@@ -217,8 +232,16 @@ impl Kind {
                 Value::Object(mut report) if report.contains_key("items") => {
                     report.remove("items").unwrap_or(Value::Null)
                 }
+                // None is `[]`, whether a server says `null` or nothing.
+                Value::Null => json!([]),
                 other => other,
             },
+            // An empty `detail` is no `detail` (jdtls sends it).
+            Self::DocumentSymbol => {
+                let mut outline = answer;
+                strip_empty_detail(&mut outline);
+                outline
+            }
             _ => answer,
         };
         session.masked(&answer).to_string() + "\n"
@@ -227,9 +250,34 @@ impl Kind {
     /// `None` when `actual` answers what `expected` asks, otherwise how the
     /// two differ. A completion is compared as an editor uses it
     /// ([`super::completion`]); every other answer as it was sent.
-    pub(super) fn difference(self, expected: &str, actual: &str, fixture: &Fixture) -> Option<String> {
+    pub(super) fn difference(
+        self,
+        expected: &str,
+        actual: &str,
+        fixture: &Fixture,
+    ) -> Option<String> {
+        self.difference_in(expected, actual, fixture, false)
+    }
+
+    /// [`Self::difference`], for a fixture that is one file of a real
+    /// project (`whole_jdk`): no type or package is left out of a
+    /// completion because the harness's JDK lacks it.
+    pub(super) fn difference_in(
+        self,
+        expected: &str,
+        actual: &str,
+        fixture: &Fixture,
+        whole_jdk: bool,
+    ) -> Option<String> {
         match self {
-            Self::Completion => super::completion::difference(expected, actual, fixture),
+            Self::Completion => super::completion::difference(expected, actual, fixture, whole_jdk),
+            // jdtls says `"detail":""` where javak-lsp leaves the field out:
+            // the same outline.
+            Self::DocumentSymbol
+                if without_empty_detail(expected) == without_empty_detail(actual) =>
+            {
+                None
+            }
             Self::Diagnostics
                 if diagnostic_set(expected)
                     .is_some_and(|expected| diagnostic_set(actual) == Some(expected)) =>
@@ -244,6 +292,51 @@ impl Kind {
                 )
             }),
         }
+    }
+}
+
+/// A completion list without `itemDefaults.data.completionKinds`: jdtls's own
+/// summary of the kinds in the list, not part of the protocol, so javak-lsp
+/// does not send it. An emptied `data` and `itemDefaults` go with it.
+fn strip_completion_kinds(list: &mut Value) {
+    let Some(defaults) = list.get_mut("itemDefaults").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if let Some(data) = defaults.get_mut("data").and_then(Value::as_object_mut) {
+        data.remove("completionKinds");
+        if data.is_empty() {
+            defaults.remove("data");
+        }
+    }
+    if defaults.is_empty() {
+        if let Some(list) = list.as_object_mut() {
+            list.remove("itemDefaults");
+        }
+    }
+}
+
+/// A documentSymbol answer with every empty `detail` left out, at any depth;
+/// text that is not JSON is returned as it is.
+pub(super) fn without_empty_detail(answer: &str) -> String {
+    match serde_json::from_str::<Value>(answer) {
+        Ok(mut value) => {
+            strip_empty_detail(&mut value);
+            value.to_string() + "\n"
+        }
+        Err(_) => answer.to_owned(),
+    }
+}
+
+fn strip_empty_detail(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(strip_empty_detail),
+        Value::Object(fields) => {
+            if fields.get("detail").and_then(Value::as_str) == Some("") {
+                fields.remove("detail");
+            }
+            fields.values_mut().for_each(strip_empty_detail);
+        }
+        _ => {}
     }
 }
 
@@ -273,11 +366,7 @@ pub(super) enum Settles {
 /// convention of what it renames.
 fn new_name(old_name: &str) -> &'static str {
     let is_type_name = old_name.chars().next().is_some_and(char::is_uppercase);
-    if is_type_name {
-        "Renamed"
-    } else {
-        "renamed"
-    }
+    if is_type_name { "Renamed" } else { "renamed" }
 }
 
 /// `null`, `[]` and an empty completion list are what a server says while
@@ -341,6 +430,26 @@ mod tests {
     }
 
     /// The LSP gives diagnostics no order, and "none" is `null` or `[]`.
+    #[test]
+    fn an_empty_detail_of_a_symbol_is_no_detail() {
+        let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n");
+        let (jdtls, javak) = (
+            r#"[{"children":[{"detail":"","name":"b"}],"detail":"","name":"a"}]"#,
+            r#"[{"children":[{"name":"b"}],"name":"a"}]"#,
+        );
+        assert!(
+            Kind::DocumentSymbol
+                .difference(&format!("{jdtls}\n"), &format!("{javak}\n"), &fixture)
+                .is_none()
+        );
+        let other = r#"[{"children":[{"detail":" : int","name":"b"}],"name":"a"}]"#;
+        assert!(
+            Kind::DocumentSymbol
+                .difference(&format!("{jdtls}\n"), &format!("{other}\n"), &fixture)
+                .is_some()
+        );
+    }
+
     #[test]
     fn diagnostics_are_a_set_and_none_is_null_or_empty() {
         let (a, b) = (r#"{"code":"1"}"#, r#"{"code":"2"}"#);

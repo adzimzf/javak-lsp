@@ -558,7 +558,9 @@ impl<'a, 't> Formatter<'a, 't> {
                     match child.kind() {
                         "{" => self.wrap(self.after(*child), point(node, false, self)),
                         // A trailing comma leaves the break before `}` to it.
-                        "," if children.get(index + 1).is_some_and(|next| next.kind() == "}") => {}
+                        "," if children
+                            .get(index + 1)
+                            .is_some_and(|next| next.kind() == "}") => {}
                         "," => self.wrap(self.after(*child), point(node, true, self)),
                         "}" => {
                             let at = self.index_of(*child);
@@ -657,10 +659,16 @@ impl<'a, 't> Formatter<'a, 't> {
                 let after_a_call = node.child_by_field_name("object").is_some_and(|object| {
                     matches!(
                         object.kind(),
-                        "method_invocation" | "object_creation_expression" | "string_literal" | "parenthesized_expression"
+                        "method_invocation"
+                            | "object_creation_expression"
+                            | "string_literal"
+                            | "parenthesized_expression"
                     )
                 });
-                for child in children.iter().filter(|child| child.kind() == "." && after_a_call) {
+                for child in children
+                    .iter()
+                    .filter(|child| child.kind() == "." && after_a_call)
+                {
                     let at = self.index_of(*child);
                     self.wrap(at, point(owner, true, self));
                 }
@@ -1194,9 +1202,11 @@ impl<'a, 't> Formatter<'a, 't> {
             let indent = self.indentation(indents[index]);
             let starts_line = index == 0 || gap.breaks > 0;
             let laid_out = match token.kind() {
-                "line_comment" if starts_line => {
-                    Some(line_comment(source, &indent, columns(&indent, self.options.tab_size)))
-                }
+                "line_comment" if starts_line => Some(line_comment(
+                    source,
+                    &indent,
+                    columns(&indent, self.options.tab_size),
+                )),
                 "line_comment" => Some(line_comment(source, &self.alignment(column), column)),
                 "block_comment" => Some(block_comment(source, &indent, starts_line)),
                 "string_literal" if source.starts_with("\"\"\"") => Some(text_block(
@@ -1505,7 +1515,9 @@ fn line_comment(source: &str, indent: &str, column: usize) -> String {
     let words: Vec<&str> = content.split_whitespace().collect();
     // 80 columns from where the comment starts, and never past the line's
     // 120.
-    let width = (COMMENT_LENGTH - 3).min(LINE_LENGTH.saturating_sub(column + 3)).max(1);
+    let width = (COMMENT_LENGTH - 3)
+        .min(LINE_LENGTH.saturating_sub(column + 3))
+        .max(1);
     fill(&words, width)
         .into_iter()
         .map(|line| format!("// {line}"))
@@ -1627,8 +1639,12 @@ fn comment_lines(inner: &str, javadoc: bool) -> Vec<CommentLine> {
     // How far a tag's description continues past the ` * `: under the
     // description's first word.
     let mut hang = 0;
-    let last_is_text =
-        |lines: &Vec<CommentLine>| matches!(lines.last(), Some(CommentLine::Text(_) | CommentLine::Raw(_)));
+    let last_is_text = |lines: &Vec<CommentLine>| {
+        matches!(
+            lines.last(),
+            Some(CommentLine::Text(_) | CommentLine::Raw(_))
+        )
+    };
     for (number, line) in stripped.iter().enumerate() {
         if in_pre {
             if line.contains("</pre>") {
@@ -1648,7 +1664,11 @@ fn comment_lines(inner: &str, javadoc: bool) -> Vec<CommentLine> {
         if words.is_empty() {
             // A blank line written without its `*` Eclipse lays out itself.
             let unstarred = with_raw[number].1.is_some();
-            lines.push(if javadoc && unstarred { CommentLine::Inserted } else { CommentLine::Blank });
+            lines.push(if javadoc && unstarred {
+                CommentLine::Inserted
+            } else {
+                CommentLine::Blank
+            });
             after_pre = false;
             continue;
         }
@@ -1769,13 +1789,22 @@ fn stripped_with_raw(inner: &str) -> Vec<(String, Option<String>)> {
         if index + 1 == count && rest.trim().is_empty() {
             continue;
         }
-        stripped.push((rest.to_owned(), (!starred).then(|| line.trim_end_matches('\r').to_owned())));
+        stripped.push((
+            rest.to_owned(),
+            (!starred).then(|| line.trim_end_matches('\r').to_owned()),
+        ));
     }
-    while stripped.first().is_some_and(|(line, _)| line.trim().is_empty()) {
+    while stripped
+        .first()
+        .is_some_and(|(line, _)| line.trim().is_empty())
+    {
         stripped.remove(0);
     }
     // A blank last line written without its `*` stays.
-    while stripped.last().is_some_and(|(line, raw)| line.trim().is_empty() && raw.is_none()) {
+    while stripped
+        .last()
+        .is_some_and(|(line, raw)| line.trim().is_empty() && raw.is_none())
+    {
         stripped.pop();
     }
     stripped

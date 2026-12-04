@@ -4,7 +4,11 @@ use super::*;
 fn workspace() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
-    std::fs::write(path.join("settings.gradle.kts"), "include(\":app\", \":core\")").unwrap();
+    std::fs::write(
+        path.join("settings.gradle.kts"),
+        "include(\":app\", \":core\")",
+    )
+    .unwrap();
     for module in ["app", "core"] {
         std::fs::create_dir_all(path.join(module).join("src/main/kotlin")).unwrap();
         std::fs::write(path.join(module).join("build.gradle.kts"), "").unwrap();
@@ -43,7 +47,11 @@ fn modules_are_not_looked_for_in_build_output() {
     let root = workspace();
     assert_eq!(
         module_dirs(root.path()),
-        vec![root.path().to_path_buf(), root.path().join("app"), root.path().join("core")]
+        vec![
+            root.path().to_path_buf(),
+            root.path().join("app"),
+            root.path().join("core")
+        ]
     );
 }
 
@@ -73,16 +81,52 @@ fn main_classes_carry_their_module_as_project_name() {
 fn the_classpath_puts_the_launched_module_first() {
     let root = workspace();
     let indexer = indexer_at(root.path());
-    read(&indexer, &root.path().join("app/src/main/kotlin/Main.kt"), "package com.example\n\nfun main() {}\n");
+    read(
+        &indexer,
+        &root.path().join("app/src/main/kotlin/Main.kt"),
+        "package com.example\n\nfun main() {}\n",
+    );
 
-    let runtime = resolve_classpath(&indexer, "com.example.MainKt", None, ClasspathScope::Runtime);
+    let runtime = resolve_classpath(
+        &indexer,
+        "com.example.MainKt",
+        None,
+        ClasspathScope::Runtime,
+    );
     let app = root.path().join("app/build/classes/kotlin/main");
     let core = root.path().join("core/build/classes/kotlin/main");
-    assert_eq!(runtime, vec![app.to_string_lossy().into_owned(), core.to_string_lossy().into_owned()]);
+    assert_eq!(
+        runtime,
+        vec![
+            app.to_string_lossy().into_owned(),
+            core.to_string_lossy().into_owned()
+        ]
+    );
 
-    let test = resolve_classpath(&indexer, "com.example.MainKt", Some(":app"), ClasspathScope::Test);
-    assert!(test.contains(&root.path().join("app/build/classes/kotlin/test").to_string_lossy().into_owned()));
-    assert!(!test.contains(&root.path().join("core/build/classes/kotlin/test").to_string_lossy().into_owned()));
+    let test = resolve_classpath(
+        &indexer,
+        "com.example.MainKt",
+        Some(":app"),
+        ClasspathScope::Test,
+    );
+    assert!(
+        test.contains(
+            &root
+                .path()
+                .join("app/build/classes/kotlin/test")
+                .to_string_lossy()
+                .into_owned()
+        )
+    );
+    assert!(
+        !test.contains(
+            &root
+                .path()
+                .join("core/build/classes/kotlin/test")
+                .to_string_lossy()
+                .into_owned()
+        )
+    );
 }
 
 #[test]
@@ -91,5 +135,8 @@ fn a_configured_java_home_comes_first() {
     std::fs::create_dir_all(home.path().join("bin")).unwrap();
     let name = if cfg!(windows) { "java.exe" } else { "java" };
     std::fs::write(home.path().join("bin").join(name), "").unwrap();
-    assert_eq!(java_executable(Some(home.path())), Some(home.path().join("bin").join(name)));
+    assert_eq!(
+        java_executable(Some(home.path())),
+        Some(home.path().join("bin").join(name))
+    );
 }

@@ -2,8 +2,8 @@
 //! answer of the reference server they were taken from, this follows it.
 
 use super::semantic::{Found, Snapshot};
-use crate::parser::Syn;
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
+use crate::parser::Syn;
 
 pub struct Kotlin;
 
@@ -45,14 +45,29 @@ impl LanguageFeatures for Kotlin {
 
     fn member_keywords(&self) -> &'static [&'static str] {
         &[
-            "private", "protected", "public", "internal", "override", "fun", "val", "var",
-            "class", "object",
+            "private",
+            "protected",
+            "public",
+            "internal",
+            "override",
+            "fun",
+            "val",
+            "var",
+            "class",
+            "object",
         ]
     }
 
     fn file_keywords(&self) -> &'static [&'static str] {
         &[
-            "package", "import", "class", "interface", "object", "enum", "fun", "val",
+            "package",
+            "import",
+            "class",
+            "interface",
+            "object",
+            "enum",
+            "fun",
+            "val",
         ]
     }
 

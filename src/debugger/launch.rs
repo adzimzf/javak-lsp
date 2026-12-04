@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use tower_lsp::lsp_types::Url;
 
-use super::jvm_names::{main_classes, MainClass};
+use super::jvm_names::{MainClass, main_classes};
 use crate::indexer::Indexer;
 
 const BUILD_FILES: &[&str] = &[
