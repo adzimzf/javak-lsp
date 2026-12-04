@@ -205,20 +205,23 @@ pub fn javadoc_inherited(
     comment: &str,
     resolve: &dyn Resolve,
     overriding: Option<&str>,
-    parameters: &[String],
+    parameters: &[(String, String)],
+    thrown: &[String],
     returns: bool,
 ) -> String {
     let (description, tags) = javadoc_parts(comment);
     let markdown = with_overriding(prose(&description, resolve), overriding);
+    // The method's own names, what the overridden one says of the name at
+    // the same place.
     let entries: Vec<String> = parameters
         .iter()
-        .map(|name| {
+        .map(|(name, overridden_name)| {
             let documented = tags
                 .iter()
                 .filter(|(tag, _)| tag == "param")
                 .find_map(|(_, text)| {
                     let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
-                    (first == name).then_some(rest)
+                    (first == overridden_name).then_some(rest)
                 });
             match documented
                 .map(|text| prose(text, resolve))
@@ -238,6 +241,31 @@ pub fn javadoc_inherited(
     }
     if returns {
         lists.push("* **Returns:**".to_owned());
+    }
+    if !thrown.is_empty() {
+        let items: Vec<String> = thrown
+            .iter()
+            .map(|name| {
+                let said = tags
+                    .iter()
+                    .filter(|(tag, _)| tag == "throws" || tag == "exception")
+                    .find_map(|(_, text)| {
+                        let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+                        (first == name).then_some(rest)
+                    })
+                    .map(|text| prose(text, resolve))
+                    .filter(|text| !text.is_empty());
+                let shown = match resolve.link(name) {
+                    Some(at) => format!("[{name}]({at})"),
+                    None => format!("**{name}**"),
+                };
+                match said {
+                    Some(text) => format!("{shown} - {text}"),
+                    None => shown,
+                }
+            })
+            .collect();
+        lists.push(format!("* **Throws:**\n  * {}", items.join("\n  * ")));
     }
     let lists = lists.join("\n");
     finished(match (markdown.is_empty(), lists.is_empty()) {
@@ -840,6 +868,34 @@ const HTML_TAGS: &[&str] = &[
     "hr", "sub", "sup", "span", "div", "small", "var", "kbd", "samp", "cite",
 ];
 
+/// The spaces of a `<br>`: two, or three where a space came before it.
+const HARD_BREAK: char = '\u{e007}';
+const HARD_BREAK_AFTER_SPACE: char = '\u{e008}';
+
+/// A blank line a paragraph's text goes on after is kept, in a paragraph a
+/// block element opened: jdtls leaves it in. Any other blank line is none.
+const KEPT_BLANK: char = '\u{e006}';
+
+/// `text` without its blank lines, but for [`KEPT_BLANK`]s.
+fn without_blank_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept: Vec<String> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if !line.trim().is_empty() {
+            kept.push((*line).to_owned());
+            continue;
+        }
+        let before = kept.last().map(|line| line.trim_end());
+        let after = lines[at..].iter().find(|line| !line.trim().is_empty()).map(|line| line.trim_start());
+        let text_both_sides = before.is_some_and(|line| !line.ends_with('>') && line != KEPT_BLANK.to_string())
+            && after.is_some_and(|line| !line.starts_with('<'));
+        if text_both_sides {
+            kept.push(KEPT_BLANK.to_string());
+        }
+    }
+    kept.join("\n")
+}
+
 /// `</p>`, a line break and then text that is no tag: the text is marked
 /// to start on the next line.
 fn text_after_paragraph_end(text: &str) -> String {
@@ -1030,8 +1086,7 @@ impl NumericEntities for String {
 /// lines as written.
 fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // A blank line is no break in HTML: only an element starts a paragraph.
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
-    let text = lines.join("\n");
+    let text = without_blank_lines(text);
     let mut out = anchors(&text);
     // jdtls underlines a first and a second level heading, the others it
     // marks with `#`s.
@@ -1048,11 +1103,16 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // more than one that starts on text.
     out = out.replace("<p>\n", &format!("{BLOCK}{LINE_AFTER_BLOCK}"));
     out = text_after_paragraph_end(&out);
+    // A `<br>` is a hard break jdtls writes as two spaces and a line break,
+    // the space before it kept.
+    for tag in ["<br>", "<br/>", "<br />"] {
+        out = out
+            .replace(&format!(" {tag}"), &format!("{HARD_BREAK_AFTER_SPACE}\n"))
+            .replace(tag, &format!("{HARD_BREAK}\n"));
+    }
     for (tag, replacement) in [
         ("<p>", BLOCK),
         ("</p>", "\n\n"),
-        ("<br>", "\n"),
-        ("<br/>", "\n"),
         ("<code>", "`"),
         ("</code>", "`"),
         ("<small>", ""),
@@ -1086,6 +1146,8 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     let out = spaced_before_punctuation(&decode_entities(&out));
     let mut paragraphs = Vec::new();
     let mut opened = false;
+    let mut after_block = false;
+    let mut after_hard_break = false;
     for paragraph in out.split("\n\n") {
         let (block, paragraph) = match paragraph.trim_start().strip_prefix(BLOCK_MARK) {
             Some(rest) => (true, rest),
@@ -1099,12 +1161,14 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
             Some(rest) => (true, rest),
             None => (false, paragraph),
         };
-        // A block element's paragraph ends where the next starts.
-        let block = block || (opened && paragraph.trim().is_empty());
+        // A block element's paragraph ends where the next starts; a hard
+        // break does not end it.
+        let block = block || (opened && paragraph.trim().is_empty()) || after_hard_break;
+        after_hard_break = paragraph.trim_end().ends_with([HARD_BREAK, HARD_BREAK_AFTER_SPACE]);
         let lines: Vec<String> = paragraph
             .lines()
             .map(|line| line.replace(BLOCK_MARK, "").split_whitespace().collect::<Vec<_>>().join(" "))
-            .filter(|line| !line.is_empty())
+            .filter(|line| !line.is_empty() && (block || *line != KEPT_BLANK.to_string()))
             .collect();
         if lines.is_empty() {
             opened = block;
@@ -1112,15 +1176,32 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         }
         opened = false;
         let mut joined = String::new();
+        let heading = lines.len() == 2
+            && lines[1].len() >= 3
+            && (lines[1].chars().all(|c| c == '-') || lines[1].chars().all(|c| c == '='));
         for line in lines {
+            if line == KEPT_BLANK.to_string() {
+                if !joined.is_empty() {
+                    joined.push('\n');
+                }
+                continue;
+            }
             if !joined.is_empty() {
                 let underline = line.len() >= 3 && (line.chars().all(|c| c == '-') || line.chars().all(|c| c == '='));
                 let starts_item = line.starts_with(&format!("{STAR} ")) || line.starts_with('#') || underline;
-                joined.push(if block || starts_item { '\n' } else { ' ' });
+                let hard = joined.ends_with([HARD_BREAK, HARD_BREAK_AFTER_SPACE]);
+                joined.push(if block || starts_item || hard { '\n' } else { ' ' });
             }
             joined.push_str(&line);
         }
         let joined = joined.replace(KEPT_BREAK, "\n");
+        let joined = joined.trim_end_matches('\n').to_owned();
+        let joined = joined
+            .replace(HARD_BREAK_AFTER_SPACE, "   ")
+            .replace(HARD_BREAK, "  ");
+        // A heading after a paragraph a block element opened has a blank line more.
+        let spaced = spaced || (heading && after_block);
+        after_block = block;
         let joined = if follows_line {
             format!("{LINE_AFTER_PARAGRAPH}{joined}")
         } else {
@@ -1572,19 +1653,20 @@ mod tests {
     #[test]
     fn a_method_without_javadoc_shows_the_description_and_its_parameters_of_the_one_it_overrides() {
         let comment = "/**\n * Visits.\n * @param node the node\n * @return ignored\n * @throws IOException no\n */";
-        let names = ["node".to_owned(), "depth".to_owned()];
+        let names = [("node".to_owned(), "node".to_owned()), ("depth".to_owned(), "depth".to_owned())];
         assert_eq!(
             javadoc_inherited(
                 comment,
                 &Unresolved,
                 Some("**Specified by:** head(...) in V"),
                 &names,
+                &[],
                 true
             ),
             "Visits.  \n**Specified by:** head(...) in V\n\n* **Parameters:**\n  * **node** the node\n\n  <!-- -->\n\n  * **depth**\n* **Returns:**"
         );
         assert_eq!(
-            javadoc_inherited(comment, &Unresolved, None, &[], false),
+            javadoc_inherited(comment, &Unresolved, None, &[], &[], false),
             "Visits."
         );
     }
@@ -1716,5 +1798,30 @@ mod inherited_hover_tests {
     #[test]
     fn small_text_is_the_text() {
         assert_eq!(markdown("/** A (<small>HYPHEN-MINUS</small>). */"), "A (HYPHEN-MINUS).");
+    }
+
+    #[test]
+    fn a_blank_line_inside_a_paragraph_stays_and_a_heading_after_one_has_a_line_more() {
+        let comment = "/**\n * <p> One\n * two.\n *\n * Three.\n *\n * <h2>Names</h2>\n * Text.\n */";
+        assert_eq!(markdown(comment), "One\ntwo.\n\nThree.\n\n\nNames\n-----\n\nText.");
+    }
+
+    #[test]
+    fn a_br_is_a_hard_break_and_keeps_the_lines_of_its_paragraph() {
+        let comment = "/**\n * Intro.\n * <p>\n * Pattern: <br>\n * 1. One<br>\n * 2. Two\n * wraps <br>\n * 3. Three\n */";
+        assert_eq!(
+            markdown(comment),
+            "Intro.\n\n\nPattern:   \n\n1. One  \n\n2. Two\nwraps   \n\n3. Three"
+        );
+    }
+
+    #[test]
+    fn an_override_shows_its_own_names_with_what_the_overridden_says_at_their_places() {
+        let comment = "/**\n * Visits.\n * @param node the node\n * @throws IOException on failure\n */";
+        let names = [("n".to_owned(), "node".to_owned())];
+        assert_eq!(
+            javadoc_inherited(comment, &Unresolved, None, &names, &["IOException".to_owned()], false),
+            "Visits.\n\n* **Parameters:**\n  * **n** the node\n* **Throws:**\n  * **IOException** - on failure"
+        );
     }
 }
