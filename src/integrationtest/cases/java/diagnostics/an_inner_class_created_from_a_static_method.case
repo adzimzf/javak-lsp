@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    class Inner {
+    }
+
+    static void run() {
+        new Inner();
+    }
+}
+//= expected
+[{"code":"16777237","message":"No enclosing instance of type Main is accessible. Must qualify the allocation with an enclosing instance of type Main (e.g. x.new A() where x is an instance of Main).","range":{"end":{"character":19,"line":7},"start":{"character":8,"line":7}},"severity":1,"source":"Java"}]

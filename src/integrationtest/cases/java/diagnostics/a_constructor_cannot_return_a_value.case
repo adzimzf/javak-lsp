@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    private int val;
+
+    Main(int val) {
+        return this.val = val;
+    }
+
+    int val() {
+        return val;
+    }
+}
+//= expected
+[{"code":"67108969","message":"Void methods cannot return a value","range":{"end":{"character":30,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

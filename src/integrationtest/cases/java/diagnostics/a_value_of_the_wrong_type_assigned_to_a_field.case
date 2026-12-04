@@ -1,0 +1,18 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.math.BigInteger;
+
+class Main {
+    private final BigInteger val;
+
+    Main(BigInteger val) {
+        this.val = "empty";
+    }
+
+    BigInteger val() {
+        return val;
+    }
+}
+//= expected
+[{"code":"16777233","message":"Type mismatch: cannot convert from String to BigInteger","range":{"end":{"character":26,"line":8},"start":{"character":19,"line":8}},"severity":1,"source":"Java"}]

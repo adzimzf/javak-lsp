@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    private final int val;
+
+    Main(int val) {
+        this.val = val;
+        this.val = val;
+    }
+
+    int val() {
+        return val;
+    }
+}
+//= expected
+[{"code":"33554514","message":"The final field val may already have been assigned","range":{"end":{"character":16,"line":7},"start":{"character":13,"line":7}},"severity":1,"source":"Java"}]

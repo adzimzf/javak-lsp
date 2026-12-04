@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static class Res implements AutoCloseable {
+        public void close() throws Exception {
+        }
+    }
+
+    void run() {
+        try (Res r = new Res()) {
+        }
+    }
+}
+//= expected
+[{"code":"16778098","message":"Unhandled exception type Exception thrown by automatic close() invocation on r","range":{"end":{"character":18,"line":9},"start":{"character":17,"line":9}},"severity":1,"source":"Java"}]

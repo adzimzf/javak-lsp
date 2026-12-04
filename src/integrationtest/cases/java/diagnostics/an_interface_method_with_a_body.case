@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Main {
+    void run() {
+    }
+}
+//= expected
+[{"code":"603979889","message":"Abstract methods do not specify a body","range":{"end":{"character":14,"line":3},"start":{"character":9,"line":3}},"severity":1,"source":"Java"}]
