@@ -113,6 +113,7 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
     ("Null pointer access: ", 536_871_363),
     ("*is a raw type. References to generic type ", 16_777_788),
     ("Type safety: The expression of type ", 16_777_748),
+    ("Type safety: Unchecked cast from ", 16_777_761),
     (
         "Instance fields may not be declared in a record class",
         16_778_949,
