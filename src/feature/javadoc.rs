@@ -1475,28 +1475,42 @@ fn spaced_before_punctuation(text: &str) -> String {
             continue;
         }
         let next = characters.get(index + 1).copied();
+        // What follows in the paragraph: jdtls's converter puts its space
+        // where an element follows the text in the same parent.
+        let rest_of_paragraph = || -> String {
+            characters[index + 1..]
+                .iter()
+                .collect::<String>()
+                .split("\n\n")
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
         let spaced = match next {
             // A full stop after an `<i>` is spaced unless the line ends there
-            // or it is followed by two spaces (a sentence's end).
-            // jdtls's converter puts the space where an element follows the
-            // `<i>` in its parent: here, a link, code or more emphasis later
-            // in the paragraph.
+            // or it is followed by two spaces (a sentence's end), where an
+            // element follows the `<i>` in its parent: here, a link, code or
+            // more emphasis later in the paragraph.
             Some('.') if *character == '\u{e001}' => {
                 let sentence_end = characters.get(index + 2) == Some(&' ') && characters.get(index + 3) == Some(&' ');
-                let rest_of_paragraph: String = characters[index + 1..]
-                    .iter()
-                    .collect::<String>()
-                    .split("\n\n")
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
-                let element_follows = rest_of_paragraph.contains("{@")
-                    || rest_of_paragraph.contains('`')
-                    || rest_of_paragraph.contains("](")
-                    || rest_of_paragraph.contains('\u{e002}');
+                let rest = rest_of_paragraph();
+                let element_follows = rest.contains("{@")
+                    || rest.contains('`')
+                    || rest.contains("](")
+                    || rest.contains('\u{e002}');
                 characters.get(index + 2).is_some_and(|after| *after != '\n') && (!sentence_end || element_follows)
             }
-            Some(punctuation) => matches!(punctuation, '.' | ',' | ';' | ':' | ')'),
+            // After other emphasis a full stop is spaced only where more
+            // markup follows in the paragraph: `<b>case sensitive</b>. By
+            // default` of a paragraph with none is left as it is.
+            Some('.') => {
+                let rest = rest_of_paragraph();
+                rest.contains("{@")
+                    || rest
+                        .chars()
+                        .any(|next| matches!(next, '\u{e000}' | '\u{e001}' | '\u{e002}' | '`'))
+            }
+            Some(punctuation) => matches!(punctuation, ',' | ';' | ':' | ')'),
             None => false,
         };
         if spaced {
@@ -1820,6 +1834,15 @@ mod tests {
         assert_eq!(
             markdown(comment),
             "Is *notified* or *interrupted* . By default **true** , and *n* ; then. See *The Spec*.\n\n\nMore *The Spec* . Then."
+        );
+    }
+
+    #[test]
+    fn a_full_stop_after_bold_is_not_spaced_where_no_markup_follows() {
+        let comment = "/**\n * Names are generally <b>case sensitive</b>. By default for HTML,\n * they are lower-case.\n */";
+        assert_eq!(
+            markdown(comment),
+            "Names are generally **case sensitive**. By default for HTML, they are lower-case."
         );
     }
 
