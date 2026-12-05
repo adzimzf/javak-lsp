@@ -1342,8 +1342,13 @@ impl LanguageServer for Backend {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let at = params.text_document_position_params;
-        let snapshot = self.indexer.snapshot();
-        let Some(hover) = snapshot.hover_at(&at.text_document.uri, cursor(at.position)) else {
+        let snapshot = self
+            .indexer
+            .snapshot()
+            .in_project(self.indexer.link_project_of(&at.text_document.uri));
+        // A comment is read at the Java level its project compiles with.
+        let java_level = |uri: &Url| self.indexer.compiler_level_of(uri);
+        let Some(hover) = snapshot.hover_at_with(&at.text_document.uri, cursor(at.position), &java_level) else {
             // jdtls answers the `length` of an array with an empty text.
             if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
                 return Ok(Some(Hover {
@@ -1671,7 +1676,10 @@ impl LanguageServer for Backend {
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
         let at = params.text_document_position;
-        let snapshot = self.indexer.snapshot();
+        let snapshot = self
+            .indexer
+            .snapshot()
+            .in_project(self.indexer.link_project_of(&at.text_document.uri));
         let Some(file) = snapshot.file(&at.text_document.uri) else {
             return Ok(None);
         };

@@ -176,6 +176,18 @@ impl Libraries {
         })
     }
 
+    /// The home of the JDK whose `lib/src.zip` is indexed, as it was named
+    /// (`JAVA_HOME`, links not resolved): what jdtls writes in its links
+    /// to the JDK.
+    pub fn jdk_home(&self) -> Option<PathBuf> {
+        let jars = self.jars.read().ok()?;
+        let sources = jars
+            .iter()
+            .find(|jar| jar.file_name().is_some_and(|name| name == "src.zip"))?;
+        let lib = sources.parent()?;
+        (lib.file_name()? == "lib").then(|| lib.parent().map(Path::to_path_buf))?
+    }
+
     /// The word index of `jar`: read from the cache, else built and kept
     /// there.
     fn word_index(&self, jar: &Path) -> Option<Arc<WordIndex>> {

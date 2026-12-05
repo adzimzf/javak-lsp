@@ -21,6 +21,12 @@ pub trait Resolve {
     fn doc_root(&self) -> Option<String> {
         None
     }
+    /// How long jdtls's own link to `target` is, where it may differ from
+    /// [`Self::link`]'s: jdtls measures a table's columns with its links
+    /// as it writes them ([`laid_out_tables`]).
+    fn link_length(&self, _target: &str) -> Option<usize> {
+        None
+    }
 }
 
 /// Renders without the code: no link resolves, no value is known.
@@ -39,33 +45,42 @@ impl Resolve for Unresolved {
 /// A javadoc comment as markdown, as jdtls's hover renders one; `overriding`
 /// is what it says under the description of the method it overrides.
 pub fn javadoc_markdown(comment: &str, resolve: &dyn Resolve, overriding: Option<&str>) -> String {
-    javadoc_markdown_of_method(comment, resolve, overriding, &[], &[])
+    javadoc_markdown_of_method(comment, resolve, overriding, &[], &[], &[], true)
 }
 
-/// [`javadoc_markdown`] of a method, `parameters` and `thrown` being what
-/// its signature declares: jdtls lists those the comment says nothing of
-/// too, under their headings, with nothing after the name.
+/// [`javadoc_markdown`] of a method, `type_parameters`, `parameters` and
+/// `thrown` being what its signature declares: jdtls lists those the
+/// comment says nothing of too, under their headings, with nothing after
+/// the name. `snippet_tags`: whether the comment is read at a Java level
+/// that knows `{@snippet}`; below it a snippet is text, and every
+/// `@throws` after one has no name ([`without_throws_names_after_snippet`]).
 pub fn javadoc_markdown_of_method(
     comment: &str,
     resolve: &dyn Resolve,
     overriding: Option<&str>,
+    type_parameters: &[String],
     parameters: &[String],
     thrown: &[String],
+    snippet_tags: bool,
 ) -> String {
     let (description, mut tags) = javadoc_parts(comment);
+    if !snippet_tags {
+        without_throws_names_after_snippet(&description, &mut tags);
+    }
     complete_with_signature(&mut tags, parameters, thrown);
+    complete_with_type_parameters(&mut tags, type_parameters);
     // A `@deprecated` note comes first, before the description.
     let deprecated: Vec<String> = tags
         .iter()
         .filter(|(name, _)| name == "deprecated")
-        .map(|(_, text)| format!("**Deprecated.** *{}*", prose(&format!("<p>{text}"), resolve)))
+        .map(|(_, text)| format!("**Deprecated.** *{}*", description_prose(&format!("<p>{text}"), resolve, snippet_tags)))
         .collect();
     tags.retain(|(name, _)| name != "deprecated");
     // Behind the note the description is a paragraph of its own, its lines kept.
     let description = if deprecated.is_empty() || description.trim().is_empty() {
-        prose(&description, resolve)
+        description_prose(&description, resolve, snippet_tags)
     } else {
-        prose(&format!("<p>{description}"), resolve)
+        description_prose(&format!("<p>{description}"), resolve, snippet_tags)
     };
     let markdown = with_overriding(description, overriding);
     let rest = javadoc_with_tags(markdown, &tags, resolve);
@@ -167,6 +182,41 @@ fn complete_with_signature(tags: &mut Vec<(String, String)>, parameters: &[Strin
         }
     }
     *tags = result;
+}
+
+/// The mark of a `@throws` whose exception JDT did not read as a name.
+const NAMELESS: char = '\u{e013}';
+
+/// Below Java 18 JDT's Javadoc parser fails on a `{@snippet` and leaves its
+/// scanner reading white space as tokens, so the name of every `@throws`
+/// (`@exception`) after it is not read: the tag is text, which jdtls shows
+/// unlinked, and it documents no exception the signature declares.
+fn without_throws_names_after_snippet(description: &str, tags: &mut [(String, String)]) {
+    let mut after_snippet = description.contains("{@snippet");
+    for (name, text) in tags.iter_mut() {
+        if after_snippet && matches!(name.as_str(), "throws" | "exception") {
+            text.insert(0, NAMELESS);
+        }
+        after_snippet = after_snippet || text.contains("{@snippet");
+    }
+}
+
+/// `tags` with a `@param <T>` for each of `type_parameters` they have none
+/// of, after those they have. jdtls lists a method's type parameters only
+/// where it lists its tags at all: they alone do not make it do so.
+fn complete_with_type_parameters(tags: &mut Vec<(String, String)>, type_parameters: &[String]) {
+    if !tags.iter().any(|(tag, _)| tag != "deprecated") {
+        return;
+    }
+    for name in type_parameters {
+        let written = format!("<{name}>");
+        let documented = tags
+            .iter()
+            .any(|(tag, text)| tag == "param" && text.split_whitespace().next() == Some(written.as_str()));
+        if !documented {
+            tags.push(("param".to_owned(), written));
+        }
+    }
 }
 
 /// `description` followed, on a line of its own, by `overriding`.
@@ -287,6 +337,20 @@ fn tag_prose(text: &str, resolve: &dyn Resolve) -> String {
     prose_with(text, resolve, false)
 }
 
+/// The prose of a description: with its `{@snippet}`s as code where the
+/// level knows the tag, else as the text they are written as, the rest of
+/// the prose around them.
+fn description_prose(text: &str, resolve: &dyn Resolve, snippet_tags: bool) -> String {
+    if snippet_tags || !text.contains("{@snippet") {
+        return prose(text, resolve);
+    }
+    let shielded = text.replace("{@snippet", &format!("{SNIPPET_TEXT}@snippet"));
+    prose_with(&shielded, resolve, false).replace(SNIPPET_TEXT, "{")
+}
+
+/// The `{` of a `{@snippet` that is text, not a tag.
+const SNIPPET_TEXT: char = '\u{e014}';
+
 fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String {
     // A backtick of the text is not the markup's.
     let text = text.trim().replace('`', &BACKTICK.to_string());
@@ -296,6 +360,7 @@ fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String 
         (text, Vec::new())
     };
     let text = marked_broken_anchor_links(&text);
+    let text = shielded_code_markup(&text);
     let mut markdown = laid_out_tables(&escaped_markdown(&inline_tags(&html_to_markdown(&text), resolve)))
         .replace(ESCAPED_STAR, "\\*")
         .replace(KEPT_BACKSLASH, "\\");
@@ -364,10 +429,19 @@ fn escaped_markdown(markdown: &str) -> String {
             out.push_str(&line.replace(STAR, "*").replace(BACKTICK, "`"));
             continue;
         }
-        for character in line.chars() {
+        let characters: Vec<char> = line.chars().collect();
+        for (at, &character) in characters.iter().enumerate() {
             match character {
                 '`' => in_code = !in_code,
                 '\\' | '*' if !in_code => out.push('\\'),
+                // `&lt;!DOCTYPE` is `\<!DOCTYPE`: a `<!` and a letter would
+                // open a declaration.
+                '<' if !in_code
+                    && characters.get(at + 1) == Some(&'!')
+                    && characters.get(at + 2).is_some_and(char::is_ascii_alphabetic) =>
+                {
+                    out.push('\\');
+                }
                 _ => {}
             }
             match character {
@@ -550,6 +624,16 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
                             .trim_end()
                             .to_owned()
                     }
+                    // A tag with no name: its first line as text, then
+                        // the rest after the ` - ` jdtls puts after a name.
+                    "throws" | "exception" if text.starts_with(NAMELESS) => {
+                        let nameless = &text[NAMELESS.len_utf8()..];
+                        let (first, rest) = nameless.split_once('\n').unwrap_or((nameless, ""));
+                        match tag_prose(rest, resolve) {
+                            described if described.is_empty() => tag_prose(first, resolve),
+                            described => format!("{} - {described}", tag_prose(first, resolve)),
+                        }
+                    }
                     "throws" | "exception" => {
                         let (first, rest) =
                             text.split_once(char::is_whitespace).unwrap_or((text, ""));
@@ -604,7 +688,8 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
         // jdtls splits two parameters into lists of their own when one of
         // them has nothing said: `<!-- -->` stands between them.
         let bare = |entry: &String| entry.starts_with("**") && entry.ends_with("**") && !entry.contains(' ');
-        let parameters = heading == "**Parameters:**";
+        // The same markup lists the type parameters.
+        let parameters = heading == "**Parameters:**" || heading == "**Type Parameters:**";
         for (at, entry) in entries.iter().enumerate() {
             if parameters && at > 0 && (bare(entry) || bare(&entries[at - 1])) {
                 lines.push(String::new());
@@ -640,12 +725,17 @@ fn see(text: &str, resolve: &dyn Resolve) -> String {
 }
 
 /// What follows the page of a link to one of its anchors (`##stdout.encoding
-/// stdout.encoding`): the part of the anchor after its first dot, a space and
-/// the label; the label alone where the anchor has no dot.
+/// stdout.encoding`): what of the anchor follows the name it starts with
+/// (`.encoding`, `-name` of `binary-name`), a space and the label; the label
+/// alone where the anchor is one name. JDT reads `#` and the name after it
+/// as a member and the rest as text.
 fn after_anchor(anchor: &str, label: &str) -> String {
-    match anchor.split_once('.') {
-        Some((_, tail)) => format!(".{tail} {label}").trim_end().to_owned(),
-        None => label.to_owned(),
+    let name_end = anchor
+        .find(|character: char| !(character.is_alphanumeric() || character == '_' || character == '$'))
+        .unwrap_or(anchor.len());
+    match &anchor[name_end..] {
+        "" => label.to_owned(),
+        tail => format!("{tail} {label}").trim_end().to_owned(),
     }
 }
 
@@ -760,7 +850,8 @@ fn closing_brace(text: &str) -> Option<usize> {
 /// keeps its lines, fenced, and a `<blockquote>` is quoted with `> `, as
 /// jdtls's converter writes them: a fence is never on a line of prose.
 pub(crate) fn html_to_markdown(text: &str) -> String {
-    let lowered = without_quote_of_inline(&without_attributes(&lowercase_tags(text)));
+    let text = without_bogus_comments(text);
+    let lowered = without_quote_of_inline(&without_attributes(&lowercase_tags(&text)));
     // jdtls writes the code of a `<code><pre>` as the `<pre>` alone.
     let lowered = lowered
         .replace("<code><pre>", "<pre>")
@@ -974,7 +1065,7 @@ fn table_cell_text(content: &str, bold: bool) -> String {
 /// quoted where a quote held the table.
 fn laid_out_tables(markdown: &str) -> String {
     if !markdown.contains(TABLE_START) {
-        return markdown.to_owned();
+        return without_link_widths(markdown).0;
     }
     let mut out = String::with_capacity(markdown.len());
     let mut rest = markdown;
@@ -998,7 +1089,7 @@ fn laid_out_tables(markdown: &str) -> String {
         };
         // A row: its cells (the empty cells of a spanning cell are the
         // marks), and whether it is a header.
-        let rows: Vec<(Vec<String>, bool)> = table
+        let rows: Vec<(Vec<(String, isize)>, bool)> = table
             .split(TABLE_ROW)
             .filter(|row| !row.is_empty())
             .map(|row| {
@@ -1007,18 +1098,18 @@ fn laid_out_tables(markdown: &str) -> String {
                 let cells = row
                     .split(TABLE_CELL)
                     .filter(|cell| !cell.is_empty())
-                    .map(str::to_owned)
+                    .map(without_link_widths)
                     .collect();
                 (cells, header)
             })
             .collect();
         let mut widths: Vec<usize> = Vec::new();
         for (cells, _) in &rows {
-            for (column, cell) in cells.iter().enumerate() {
+            for (column, (cell, longer)) in cells.iter().enumerate() {
                 if cell.contains(TABLE_SPAN) {
                     continue;
                 }
-                let length = cell.chars().count() + 2;
+                let length = (cell.chars().count() as isize + longer).max(0) as usize + 2;
                 if widths.len() <= column {
                     widths.resize(column + 1, 3);
                 }
@@ -1030,7 +1121,7 @@ fn laid_out_tables(markdown: &str) -> String {
         let mut separated = false;
         for (index, (cells, header)) in rows.iter().enumerate() {
             let mut line = String::from("|");
-            for cell in cells {
+            for (cell, _) in cells {
                 let spans = cell.matches(TABLE_SPAN).count();
                 line.push_str(&format!(" {} |", cell.replace(TABLE_SPAN, "")));
                 line.push_str(&"|".repeat(spans));
@@ -1048,7 +1139,148 @@ fn laid_out_tables(markdown: &str) -> String {
         out.push_str(&lines.join("\n"));
     }
     out.push_str(rest);
-    out
+    without_link_widths(&out).0
+}
+
+/// What follows a link in a table's cell: how much longer jdtls's own link
+/// is than ours ([`Resolve::link_length`]), between [`LINK_WIDTH`]s, `p`
+/// before a gain and `m` before a loss; nothing where they are as long.
+fn link_width(target: &str, resolve: &dyn Resolve) -> String {
+    let Some((ours, theirs)) = resolve.link(target).zip(resolve.link_length(target)) else {
+        return String::new();
+    };
+    let ours = ours.chars().count();
+    match theirs.cmp(&ours) {
+        std::cmp::Ordering::Equal => String::new(),
+        std::cmp::Ordering::Greater => format!("{LINK_WIDTH}p{}{LINK_WIDTH}", theirs - ours),
+        std::cmp::Ordering::Less => format!("{LINK_WIDTH}m{}{LINK_WIDTH}", ours - theirs),
+    }
+}
+
+/// `text` without its [`link_width`] marks, and how much longer jdtls's
+/// links in it are.
+fn without_link_widths(text: &str) -> (String, isize) {
+    if !text.contains(LINK_WIDTH) {
+        return (text.to_owned(), 0);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut longer = 0;
+    let mut parts = text.split(LINK_WIDTH);
+    out.push_str(parts.next().unwrap_or_default());
+    while let Some(mark) = parts.next() {
+        let amount: isize = mark.get(1..).and_then(|digits| digits.parse().ok()).unwrap_or(0);
+        longer += if mark.starts_with('m') { -amount } else { amount };
+        out.push_str(parts.next().unwrap_or_default());
+    }
+    (out, longer)
+}
+
+/// The mark around how much longer jdtls's link is ([`link_width`]).
+const LINK_WIDTH: char = '\u{e012}';
+
+/// The link jdtls writes to a declaration of the JDK, in a project built
+/// by Maven (m2e marks the JDK's entry `maven.pomderived`) on a JDK 11 or
+/// later (whose javadoc jdtls names by its version): its class file's
+/// handle (JDT's memento of the project, the JDK's `jrt-fs.jar` and
+/// module, the entry's attributes, the package and the class file) as the
+/// query of a `jdt://contents/<module>/<package>/<source file>` URI, and
+/// the line of the declaration's name as its fragment. `None` for
+/// any other project or JDK.
+#[allow(clippy::too_many_arguments)]
+pub fn jdtls_jdk_link(
+    project: &str,
+    maven: bool,
+    jdk_home: &str,
+    jdk_major: u32,
+    module: &str,
+    package: &str,
+    source_file: &str,
+    class_file: &str,
+    line: u32,
+) -> Option<String> {
+    if !maven || jdk_major < 11 {
+        return None;
+    }
+    let javadoc = format!("https://docs.oracle.com/en/java/javase/{jdk_major}/docs/api/");
+    let mut handle = String::from("=");
+    memento_escaped(&mut handle, project);
+    handle.push('/');
+    memento_escaped(&mut handle, &format!("{}/lib/jrt-fs.jar", jdk_home.trim_end_matches('/')));
+    handle.push('`');
+    memento_escaped(&mut handle, module);
+    for (name, value) in [("javadoc_location", javadoc.as_str()), ("maven.pomderived", "true")] {
+        handle.push_str("=/");
+        memento_escaped(&mut handle, name);
+        handle.push_str("=/");
+        memento_escaped(&mut handle, value);
+        handle.push_str("=/");
+    }
+    handle.push('<');
+    memento_escaped(&mut handle, package);
+    handle.push('(');
+    memento_escaped(&mut handle, class_file);
+    let mut uri = String::from("jdt://contents");
+    uri_quoted(&mut uri, &format!("/{module}/{package}/{source_file}"), ";/:@&=+$,");
+    uri.push('?');
+    uri_quoted(&mut uri, &handle, ";/?:@&=+$,[]");
+    // JDTUtils.cleanupURL: every `(` escaped, else every `)`.
+    let mut uri = if uri.contains('(') {
+        uri.replace('(', "%28")
+    } else {
+        uri.replace(')', "%29")
+    };
+    uri.push_str(&format!("#{line}"));
+    Some(uri)
+}
+
+/// `name` as JDT writes it in a handle: each delimiter of a handle after
+/// a `\\` (`MementoTokenizer.escape`).
+fn memento_escaped(out: &mut String, name: &str) {
+    for character in name.chars() {
+        if "!#%'(/<=@[\\]^`{|}~".contains(character) {
+            out.push('\\');
+        }
+        out.push(character);
+    }
+}
+
+/// `text` as `java.net.URI` quotes a part of a URI: a letter, a digit, a
+/// mark (`-_.!~*'()`) or one of `allowed` as it is, any other character
+/// as its UTF-8 bytes, `%` and two capital hex digits each.
+fn uri_quoted(out: &mut String, text: &str, allowed: &str) {
+    for character in text.chars() {
+        if character.is_ascii_alphanumeric() || "-_.!~*'()".contains(character) || allowed.contains(character) {
+            out.push(character);
+        } else {
+            let mut bytes = [0; 4];
+            for byte in character.encode_utf8(&mut bytes).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+}
+
+/// `text` without what an HTML parser takes for a bogus comment and drops:
+/// a `<?` up to the `>` after it (`Class<?>` is `Class`, as jsoup reads it
+/// for jdtls). The `<` of code is shielded before ([`shielded_code_markup`]).
+fn without_bogus_comments(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("<?") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<?") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find('>') {
+            Some(end) => rest = &rest[start + end + 1..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
 }
 
 /// The HTML elements javadoc is written with.
@@ -1326,6 +1558,10 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
             .replace(&format!(" {tag}"), &format!("{HARD_BREAK_AFTER_SPACE}\n"))
             .replace(tag, &format!("{HARD_BREAK}\n"));
     }
+    // The text of an element jdtls's converter does not know, or unwraps,
+    // has its line breaks joined, as the text before the first `<p>` has.
+    out = with_lines_joined_in(&out, "<cite>", "</cite>");
+    out = with_lines_joined_in(&out, "<small>", "</small>");
     for (tag, replacement) in [
         ("<p>", BLOCK),
         ("</p>", "\n\n"),
@@ -1333,6 +1569,9 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         ("</code>", "`"),
         ("<small>", ""),
         ("</small>", ""),
+        // jdtls writes what a citation says, with no mark around it.
+        ("<cite>", ""),
+        ("</cite>", ""),
         ("<tt>", "`"),
         ("</tt>", "`"),
         ("<b>", "\u{e002}\u{e002}"),
@@ -1431,6 +1670,43 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     paragraphs
 }
 
+/// `text` with the line breaks between each `open` and the `close` after
+/// it joined into a space: `<cite>Hacker's\nDelight</cite>` reads
+/// `<cite>Hacker's Delight</cite>`.
+fn with_lines_joined_in(text: &str, open: &str, close: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(open) {
+        let inside_from = start + open.len();
+        let Some(length) = rest[inside_from..].find(close) else {
+            break;
+        };
+        out.push_str(&rest[..inside_from]);
+        let inside = &rest[inside_from..inside_from + length];
+        if inside.contains('\n') {
+            let mut pieces = inside.split('\n').map(str::trim);
+            let mut joined = pieces.next().unwrap_or_default().to_owned();
+            for piece in pieces {
+                joined.push(' ');
+                joined.push_str(piece);
+            }
+            // The space at either end of the element stays.
+            if inside.starts_with(char::is_whitespace) {
+                out.push(' ');
+            }
+            out.push_str(joined.trim());
+            if inside.ends_with(char::is_whitespace) {
+                out.push(' ');
+            }
+        } else {
+            out.push_str(inside);
+        }
+        rest = &rest[inside_from + length..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// `<h1>` and `<h2>` headings as a line of text and a line of `=` or `-`
 /// as long under it.
 fn setext_headings(text: &str) -> String {
@@ -1463,6 +1739,18 @@ fn setext_headings(text: &str) -> String {
     out
 }
 
+/// Whether the paragraph that `before` ends in starts with a `<p>`
+/// ([`BLOCK_MARK`]).
+fn in_paragraph_element(before: &[char]) -> bool {
+    let start = before
+        .windows(2)
+        .rposition(|pair| pair == ['\n', '\n'])
+        .map_or(0, |at| at + 2);
+    before.get(start..).is_some_and(|paragraph| {
+        paragraph.first().is_some_and(|first| *first == BLOCK_MARK)
+    })
+}
+
 /// What jdtls's converter writes after the emphasis a closing tag leaves a
 /// mark of ([`inline_html_to_markdown`]): a space where punctuation follows
 /// (`*interrupted* .`); after `<i>` a full stop only where the line goes on.
@@ -1475,28 +1763,37 @@ fn spaced_before_punctuation(text: &str) -> String {
             continue;
         }
         let next = characters.get(index + 1).copied();
+        // What follows in the paragraph: jdtls's converter puts its space
+        // where an element follows the text in the same parent.
+        let rest_of_paragraph = || -> String {
+            characters[index + 1..]
+                .iter()
+                .collect::<String>()
+                .split("\n\n")
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
         let spaced = match next {
             // A full stop after an `<i>` is spaced unless the line ends there
-            // or it is followed by two spaces (a sentence's end).
-            // jdtls's converter puts the space where an element follows the
-            // `<i>` in its parent: here, a link, code or more emphasis later
-            // in the paragraph.
+            // or it is followed by two spaces (a sentence's end), where an
+            // element follows the `<i>` in its parent: here, a link, code or
+            // more emphasis later in the paragraph.
             Some('.') if *character == '\u{e001}' => {
                 let sentence_end = characters.get(index + 2) == Some(&' ') && characters.get(index + 3) == Some(&' ');
-                let rest_of_paragraph: String = characters[index + 1..]
-                    .iter()
-                    .collect::<String>()
-                    .split("\n\n")
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned();
-                let element_follows = rest_of_paragraph.contains("{@")
-                    || rest_of_paragraph.contains('`')
-                    || rest_of_paragraph.contains("](")
-                    || rest_of_paragraph.contains('\u{e002}');
+                let rest = rest_of_paragraph();
+                let element_follows = rest.contains("{@")
+                    || rest.contains('`')
+                    || rest.contains("](")
+                    || rest.contains('\u{e002}');
                 characters.get(index + 2).is_some_and(|after| *after != '\n') && (!sentence_end || element_follows)
             }
-            Some(punctuation) => matches!(punctuation, '.' | ',' | ';' | ':' | ')'),
+            // After other emphasis a full stop is spaced, except in a `<p>`
+            // paragraph: jdtls writes `<b>case sensitive</b>. By default`
+            // of a `<p>` as it is, and `Test it. <b>Case insensitive</b>.`
+            // of a description with `**Case insensitive** .`.
+            Some('.') => !in_paragraph_element(&characters[..index]),
+            Some(punctuation) => matches!(punctuation, ',' | ';' | ':' | ')'),
             None => false,
         };
         if spaced {
@@ -1567,12 +1864,40 @@ fn anchors(text: &str) -> String {
     out
 }
 
+/// A `<` inside a `{@code}` or `{@literal}`, kept from the HTML pass that
+/// would read `<p>` of `{@code <p>}` as a paragraph: [`inline_tags`] writes
+/// it back.
+const SHIELDED_TAG_OPEN: char = '\u{e011}';
+
+/// `text` with the `<` of its `{@code}` and `{@literal}` tags shielded.
+fn shielded_code_markup(text: &str) -> String {
+    if !text.contains("{@code") && !text.contains("{@literal") {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = ["{@code", "{@literal"]
+        .iter()
+        .filter_map(|tag| rest.find(tag))
+        .min()
+    {
+        let after = &rest[start..];
+        let Some(end) = closing_brace(&after[2..]) else { break };
+        out.push_str(&rest[..start]);
+        out.push_str(&after[..end + 3].replace('<', &SHIELDED_TAG_OPEN.to_string()));
+        rest = &after[end + 3..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The inline tags of javadoc prose: `{@code}` and `{@literal}` as code,
 /// `{@link}` as [`link_text`], `{@value}` as the constant's value linked
 /// to it, the others as their text.
 fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
+    let text = text.replace(SHIELDED_TAG_OPEN, "<");
     let mut out = String::new();
-    let mut rest = text;
+    let mut rest = text.as_str();
     while let Some(start) = rest.find("{@") {
         out.push_str(&rest[..start]);
         let inside = &rest[start + 2..];
@@ -1618,6 +1943,9 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                     out.push_str(label.trim());
                 } else {
                     out.push_str(&link_text(target, label.trim(), resolve));
+                    if text.contains(TABLE_START) {
+                        out.push_str(&link_width(target, resolve));
+                    }
                 }
             }
             // `{@return the size}` is a sentence of its own.
@@ -1728,6 +2056,10 @@ mod tests {
         assert_eq!(markdown(broken), "Two \\* java.langwrapper class end.");
         let unlabelled = "/** Five {@linkplain String##x} end. */";
         assert_eq!(markdown(unlabelled), "Five String end.");
+        // jdtls on `Class.forName`: the name the anchor starts with goes,
+        // what follows it stays.
+        let hyphenated = "/** the {@linkplain ClassLoader##binary-name binary name} of it */";
+        assert_eq!(markdown(hyphenated), "the ClassLoader-name binary name of it");
     }
 
     #[test]
@@ -1820,6 +2152,39 @@ mod tests {
         assert_eq!(
             markdown(comment),
             "Is *notified* or *interrupted* . By default **true** , and *n* ; then. See *The Spec*.\n\n\nMore *The Spec* . Then."
+        );
+    }
+
+    #[test]
+    fn a_declaration_opening_written_as_an_entity_is_escaped() {
+        assert_eq!(
+            markdown("/**\n * The name following &lt;!DOCTYPE is <code>&lt;!x</code>, then &lt;p&gt;.\n */"),
+            "The name following \\<!DOCTYPE is `<!x`, then <p>."
+        );
+    }
+
+    #[test]
+    fn markup_in_a_code_tag_is_written_as_it_is() {
+        assert_eq!(
+            markdown("/**\n * On a {@code <div>} with an empty {@code <p>}, return\n * {@code <p></p>} or {@literal <i>x</i>}.\n */"),
+            "On a `<div>` with an empty `<p>`, return `<p></p>` or `<i>x</i>`."
+        );
+    }
+
+    #[test]
+    fn a_citation_is_written_without_its_tags() {
+        assert_eq!(
+            markdown("/**\n * As defined by <cite>The Spec</cite>. Then.\n */"),
+            "As defined by The Spec. Then."
+        );
+    }
+
+    #[test]
+    fn a_full_stop_after_bold_is_spaced_except_in_a_paragraph_element() {
+        let comment = "/**\n * Test it. <b>Case insensitive</b>.\n * <p>\n * Names are generally <b>case sensitive</b>. By default for HTML,\n * they are lower-case.\n * </p>\n */";
+        assert_eq!(
+            markdown(comment),
+            "Test it. **Case insensitive** .\n\n\nNames are generally **case sensitive**. By default for HTML,\nthey are lower-case."
         );
     }
 
@@ -1978,6 +2343,16 @@ mod inherited_hover_tests {
         assert_eq!(markdown("/** name {@literal ->} value */"), "name -\\> value");
     }
 
+    /// jdtls's converter joins the lines of a citation, as it does those
+    /// of text in no paragraph.
+    #[test]
+    fn a_citation_has_its_lines_joined() {
+        assert_eq!(
+            markdown("/**\n * Intro.\n * <p>From Warren's <cite>Hacker's\n * Delight</cite>, (Addison\n * Wesley).\n */"),
+            "Intro.\n\nFrom Warren's Hacker's Delight, (Addison\nWesley)."
+        );
+    }
+
     #[test]
     fn a_list_ends_its_paragraph() {
         assert_eq!(
@@ -1991,7 +2366,7 @@ mod inherited_hover_tests {
         let names = vec!["max".to_owned()];
         let thrown = vec!["IOException".to_owned()];
         assert_eq!(
-            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &names, &thrown),
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &thrown, true),
             "Reads.\n\n* **Parameters:**\n  * **max**\n* **Throws:**\n  * **IOException**"
         );
     }
@@ -2004,11 +2379,63 @@ mod inherited_hover_tests {
         );
     }
 
+    /// jdtls lists a type parameter the comment says nothing of after
+    /// those it documents, as it does a parameter.
+    #[test]
+    fn a_type_parameter_with_nothing_said_is_listed_bare() {
+        let types = vec!["K".to_owned(), "V".to_owned()];
+        let names = vec!["key".to_owned()];
+        assert_eq!(
+            javadoc_markdown_of_method("/**\n * Gets.\n * @param <V> the value\n * @return it\n */", &Unresolved, None, &types, &names, &[], true),
+            "Gets.\n\n* **Type Parameters:**\n  * **\\<V\\>** the value\n\n  <!-- -->\n\n  * **\\<K\\>**\n* **Parameters:**\n  * **key**\n* **Returns:**\n  * it"
+        );
+        // Type parameters alone do not make jdtls list the tags.
+        assert_eq!(javadoc_markdown_of_method("/** Gets. */", &Unresolved, None, &types, &[], &[], true), "Gets.");
+    }
+
+    /// Below Java 18 (`Class.forName` hovered in a Java 8 project), a
+    /// snippet is text, run together or kept on its lines as the text
+    /// around it is, and the `@throws` after it have no name: as text,
+    /// ` - ` after their first line, the exception the method declares
+    /// listed again on its own.
+    #[test]
+    fn below_java_18_a_snippet_is_text_and_the_throws_after_it_have_no_name() {
+        let comment = "/**\n * Is equivalent to:\n *\n * {@snippet lang=\"java\" :\n * forName(name)\n * }\n *\n * <p> For example:\n *\n * {@snippet lang=\"java\" :\n * Class<?> t = forName(\"T\");\n * }\n * <p>\n * Done.\n *\n * @param name the name\n * @throws LinkageError if the linkage fails\n * @throws ExceptionInInitializerError if it\n *         fails\n * @throws ClassNotFoundException if absent\n */";
+        let names = vec!["name".to_owned()];
+        let thrown = vec!["ClassNotFoundException".to_owned()];
+        assert_eq!(
+            javadoc_markdown_of_method(comment, &Unresolved, None, &[], &names, &thrown, false),
+            "Is equivalent to: {@snippet lang=\"java\" : forName(name) }\n\nFor example:\n\n{@snippet lang=\"java\" :\nClass t = forName(\"T\");\n}\n\n\nDone.\n\n* **Parameters:**\n  * **name** the name\n* **Throws:**\n  * LinkageError if the linkage fails\n  * ExceptionInInitializerError if it - fails\n  * ClassNotFoundException if absent\n  * **ClassNotFoundException**"
+        );
+        // From Java 18 the snippet is code and the names are read.
+        let read = javadoc_markdown_of_method(comment, &Unresolved, None, &[], &names, &thrown, true);
+        assert!(read.contains("* **ClassNotFoundException** - if absent"), "{read}");
+        assert!(!read.contains("{@snippet"), "{read}");
+    }
+
+    /// A `@throws` before the snippet keeps its name.
+    #[test]
+    fn a_throws_before_a_snippet_keeps_its_name() {
+        let comment = "/**\n * Reads.\n * @throws LinkageError if {@snippet : x}\n * @throws Error if bad\n */";
+        assert_eq!(
+            javadoc_markdown_of_method(comment, &Unresolved, None, &[], &[], &[], false),
+            "Reads.\n\n* **Throws:**\n  * **LinkageError** - if {@snippet : x}\n  * Error if bad"
+        );
+    }
+
+    /// jsoup, which jdtls reads the HTML with, drops a `<?…>` as a bogus
+    /// comment.
+    #[test]
+    fn a_question_mark_tag_is_dropped() {
+        assert_eq!(markdown("/** A <code>List</code> of Class<?> values. */"), "A `List` of Class values.");
+        assert_eq!(markdown("/** A {@code Class<?>} value. */"), "A `Class<?>` value.");
+    }
+
     #[test]
     fn two_parameters_with_nothing_said_are_lists_of_their_own() {
         let names = vec!["in".to_owned(), "max".to_owned()];
         assert_eq!(
-            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &names, &[]),
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &[], true),
             "Reads.\n\n* **Parameters:**\n  * **in**\n\n  <!-- -->\n\n  * **max**"
         );
     }
@@ -2063,5 +2490,111 @@ mod inherited_hover_tests {
             javadoc_inherited(comment, &Unresolved, None, &names, &["IOException".to_owned()], false),
             "Visits.\n\n* **Parameters:**\n  * **n** the node\n* **Throws:**\n  * **IOException** - on failure"
         );
+    }
+}
+
+#[cfg(test)]
+mod jdtls_link_tests {
+    use super::*;
+
+    /// A link of jsoup (a Maven project) to `javax.xml.xpath`, on the JDK
+    /// at `/usr/lib/jvm/java-25-openjdk-amd64`.
+    fn xpath(class: &str, line: u32) -> Option<String> {
+        jdtls_jdk_link(
+            "jsoup",
+            true,
+            "/usr/lib/jvm/java-25-openjdk-amd64",
+            25,
+            "java.xml",
+            "javax.xml.xpath",
+            &format!("{class}.java"),
+            &format!("{class}.class"),
+            line,
+        )
+    }
+
+    /// What jdtls 1.63 answered for a hover of `XPathExpression` in jsoup.
+    #[test]
+    fn a_link_to_the_jdk_is_the_one_jdtls_writes() {
+        let jdtls = |class: &str, line: u32| {
+            format!(
+                "jdt://contents/java.xml/javax.xml.xpath/{class}.java?=jsoup/%5C/usr%5C/lib%5C/jvm%5C/java-25-openjdk-amd64%5C/lib%5C/jrt-fs.jar%60java.xml=/javadoc_location=/https:%5C/%5C/docs.oracle.com%5C/en%5C/java%5C/javase%5C/25%5C/docs%5C/api%5C/=/=/maven.pomderived=/true=/%3Cjavax.xml.xpath%28{class}.class#{line}"
+            )
+        };
+        for (class, line, length) in [
+            ("XPathVariableResolver", 44, 329),
+            ("XPathExpressionException", 35, 335),
+            ("XPathFunctionResolver", 52, 329),
+            ("XPathConstants", 38, 315),
+            ("XPathExpression", 102, 318),
+        ] {
+            let link = xpath(class, line).unwrap();
+            assert_eq!(link, jdtls(class, line));
+            assert_eq!(link.len(), length);
+        }
+    }
+
+    #[test]
+    fn a_nested_class_is_its_own_class_file_in_its_top_level_classs_file() {
+        let link = jdtls_jdk_link("app", true, "/jdk", 21, "java.base", "java.util", "Map.java", "Map$Entry.class", 7).unwrap();
+        assert!(link.starts_with("jdt://contents/java.base/java.util/Map.java?=app/"), "{link}");
+        assert!(link.ends_with("%3Cjava.util%28Map$Entry.class#7"), "{link}");
+    }
+
+    #[test]
+    fn a_path_is_escaped_as_jdt_and_java_net_uri_escape_it() {
+        let link = jdtls_jdk_link("my app", true, "/opt/jdk (21)", 21, "java.base", "java.util", "List.java", "List.class", 1).unwrap();
+        // A space is quoted; the memento's `\(` is quoted, its `(` then
+        // escaped by cleanupURL, and `)` left.
+        assert!(link.contains("=my%20app/%5C/opt%5C/jdk%20%5C%2821)%5C/lib"), "{link}");
+    }
+
+    #[test]
+    fn only_a_maven_project_on_a_jdk_11_or_later_is_known() {
+        assert_eq!(jdtls_jdk_link("app", false, "/jdk", 21, "java.base", "java.util", "List.java", "List.class", 1), None);
+        assert_eq!(jdtls_jdk_link("app", true, "/jdk", 8, "java.base", "java.util", "List.java", "List.class", 1), None);
+    }
+
+    /// Links whose jdtls links are 300 characters long.
+    struct LongLinks;
+
+    impl Resolve for LongLinks {
+        fn link(&self, target: &str) -> Option<String> {
+            Some(format!("<library>/{target}.java"))
+        }
+
+        fn value(&self, _target: &str) -> Option<(String, String)> {
+            None
+        }
+
+        fn link_length(&self, _target: &str) -> Option<usize> {
+            Some(300)
+        }
+    }
+
+    #[test]
+    fn a_column_is_as_wide_as_its_widest_cell_with_jdtlss_links() {
+        let markdown = javadoc_markdown(
+            "/** <table><tr><th>A</th><th>B</th></tr><tr><td>x</td><td>see {@link Foo}</td></tr></table> */",
+            &LongLinks,
+            None,
+        );
+        // ` see [Foo](<library>/Foo.java) `, its link 300 long.
+        let separator = markdown.lines().find(|line| line.starts_with("|-")).unwrap();
+        let widths: Vec<usize> = separator.trim_matches('|').split('|').map(str::len).collect();
+        assert_eq!(widths, vec![3, " see [Foo]() ".len() + 300]);
+        assert!(!markdown.contains(LINK_WIDTH), "{markdown:?}");
+        assert!(markdown.contains("| see [Foo](<library>/Foo.java) |"), "{markdown}");
+    }
+
+    #[test]
+    fn a_link_outside_a_table_has_no_mark() {
+        let markdown = javadoc_markdown(
+            "/** see {@link Foo}\n<table><tr><td>x</td></tr></table> */",
+            &LongLinks,
+            None,
+        );
+        assert!(!markdown.contains(LINK_WIDTH), "{markdown:?}");
+        assert!(markdown.starts_with("see [Foo](<library>/Foo.java)"), "{markdown}");
     }
 }

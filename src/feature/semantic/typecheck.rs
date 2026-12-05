@@ -490,6 +490,37 @@ impl Snapshot {
                 (method.node, method.file)
             }
             "object_creation_expression" | "cast_expression" => (expression, file),
+            // `XPathConstants.NODESET`: a field a type declares, the type
+            // being named in front, not a value.
+            "field_access" => {
+                let written: String = expression
+                    .child("object")?
+                    .text
+                    .split_whitespace()
+                    .collect();
+                let field = expression.child("field")?;
+                let first = written.split('.').next()?;
+                if !written.split('.').all(|part| {
+                    !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+                }) || self
+                    .name_in_scope(first, file, expression.start)
+                    .is_some_and(|found| !is_type_declaration(found.node))
+                {
+                    return None;
+                }
+                let owner = self
+                    .type_named(&written, file)
+                    .filter(|found| is_type_declaration(found.node))?;
+                let member = self.member(&owner, &field.text, None)?;
+                let path = path_to(&member.file.tree, member.name.start);
+                let declaration = path.iter().rev().find(|node| {
+                    matches!(node.kind.as_str(), "field_declaration" | "constant_declaration")
+                })?;
+                if member.node.child("dimensions").is_some() {
+                    return None;
+                }
+                (*declaration, member.file)
+            }
             "parenthesized_expression" => {
                 let inner = expression
                     .children
@@ -642,7 +673,11 @@ impl Snapshot {
         // A call, a variable: its type where the type is certain.
         if matches!(
             argument.kind.as_str(),
-            "method_invocation" | "identifier" | "object_creation_expression" | "cast_expression"
+            "method_invocation"
+                | "identifier"
+                | "field_access"
+                | "object_creation_expression"
+                | "cast_expression"
         ) {
             let (written, written_in, spread) = self.where_type_is_written(argument, file)?;
             let shown = self.rendered(written, written_in, written_in.uri == file.uri)?;
@@ -651,9 +686,57 @@ impl Snapshot {
         None
     }
 
+    /// A cast of an `Object` to a parameterized type (`(Map<String, V>) o`):
+    /// the arguments cannot be checked at run time, unless every one is an
+    /// unbounded wildcard. jdtls writes the target without the space after
+    /// a comma, and says nothing under `@SuppressWarnings("unchecked")`.
+    fn unchecked_cast_to_parameterized(
+        &self,
+        file: &FileView,
+        cast: &Syn,
+        target: &Syn,
+    ) -> Option<Report> {
+        let arguments = target.first("type_arguments")?;
+        let unbounded = arguments
+            .children
+            .iter()
+            .all(|argument| !is_argument(argument) || argument.text.trim() == "?");
+        if unbounded {
+            return None;
+        }
+        let from = self.type_of_expression(cast.child("value")?, file)?;
+        if from.name != "Object"
+            || !from.arguments.is_empty()
+            || from.dimensions > 0
+            || from.wildcard.is_some()
+        {
+            return None;
+        }
+        let path = path_to(&file.tree, cast.start);
+        if path.iter().any(|node| suppresses_unchecked(node)) {
+            return None;
+        }
+        let written = target.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        Some(Report {
+            finding: Finding {
+                at: cast.start,
+                end: Some(cast.end),
+                message: format!(
+                    "Type safety: Unchecked cast from Object to {}",
+                    written.replace(", ", ",")
+                ),
+            },
+            level: Level::Warning,
+            unnecessary: false,
+        })
+    }
+
     /// A cast to a type variable of something that is not of it.
     fn unchecked_cast(&self, file: &FileView, cast: &Syn) -> Option<Report> {
         let target = cast.child("type")?;
+        if target.kind == "generic_type" {
+            return self.unchecked_cast_to_parameterized(file, cast, target);
+        }
         if target.kind != "type_identifier" {
             return None;
         }
@@ -717,6 +800,20 @@ impl Snapshot {
             unnecessary: false,
         })
     }
+}
+
+/// Whether a node of a type argument list is an argument, not `<`, `,`, `>`.
+fn is_argument(node: &Syn) -> bool {
+    !matches!(node.kind.as_str(), "<" | ">" | "," | "comment")
+}
+
+/// Whether a declaration carries `@SuppressWarnings` naming `unchecked` or
+/// `all`.
+fn suppresses_unchecked(declaration: &Syn) -> bool {
+    declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers.text.contains("SuppressWarnings")
+            && (modifiers.text.contains("\"unchecked\"") || modifiers.text.contains("\"all\""))
+    })
 }
 
 /// The names of the type variables a declaration declares.
@@ -983,4 +1080,75 @@ fn unused_not_analysed(file: &FileView) -> Vec<Report> {
         });
     }
     reports
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+
+    fn messages(source: &str) -> Vec<String> {
+        let mut indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        snapshot
+            .type_reports(file)
+            .into_iter()
+            .map(|report| report.finding.message)
+            .collect()
+    }
+
+    #[test]
+    fn a_constant_of_another_type_is_an_argument_of_a_known_type() {
+        let mut indexer = Indexer::new();
+        let files = [
+            ("file:///work/java/lang/Object.java", "package java.lang;\npublic class Object {}\n"),
+            ("file:///work/java/lang/String.java", "package java.lang;\npublic final class String {}\n"),
+            ("file:///work/a/Consts.java", "package a;\npublic class Consts {\n  public static final String NAME = \"n\";\n}\n"),
+            ("file:///work/a/Expr.java", "package a;\npublic interface Expr {\n  Object eval(String name);\n}\n"),
+            (
+                "file:///work/b/Use.java",
+                "package b;\nimport a.Consts;\nimport a.Expr;\nclass Use {\n  void m(Expr e) {\n    e.evalMissing(Consts.NAME);\n  }\n}\n",
+            ),
+        ];
+        for (uri, text) in files {
+            indexer.open(Url::parse(uri).unwrap(), text.to_owned(), Language::Java);
+        }
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&Url::parse("file:///work/b/Use.java").unwrap()).unwrap();
+        let messages: Vec<String> =
+            snapshot.type_reports(file).into_iter().map(|report| report.finding.message).collect();
+        assert_eq!(messages, ["The method evalMissing(String) is undefined for the type Expr"]);
+    }
+
+    const HOLDER: &str = "import java.util.Map;\nclass Holder {\n  Object data() { return null; }\n";
+
+    #[test]
+    fn a_cast_of_an_object_to_a_parameterized_type_is_unchecked() {
+        let source = format!(
+            "{HOLDER}  void m() {{\n    Map<String, Holder.Inner> x = (Map<String, Holder.Inner>) data();\n  }}\n  class Inner {{}}\n}}\n"
+        );
+        assert_eq!(
+            messages(&source),
+            ["Type safety: Unchecked cast from Object to Map<String,Holder.Inner>"]
+        );
+    }
+
+    #[test]
+    fn an_unbounded_wildcard_cast_is_checked() {
+        let source = format!("{HOLDER}  void m() {{ Object x = (Map<?, ?>) data(); }}\n}}\n");
+        assert!(messages(&source).is_empty());
+    }
+
+    #[test]
+    fn suppressed_unchecked_says_nothing() {
+        let source = format!(
+            "{HOLDER}  @SuppressWarnings(\"unchecked\")\n  void m() {{ Object x = (Map<String, String>) data(); }}\n}}\n"
+        );
+        assert_eq!(messages(&source), Vec::<String>::new());
+    }
 }
