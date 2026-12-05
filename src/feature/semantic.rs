@@ -4101,10 +4101,39 @@ pub(crate) fn type_parameters_of(declaration: &Syn) -> Vec<String> {
         .map(|parameters| {
             parameters
                 .all("type_parameter")
-                .map(|parameter| parameter.text.clone())
+                .map(written_type_parameter)
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A type parameter as jdtls shows it: its bounds by their simple names
+/// (`T extends Node` of `T extends org.jsoup.nodes.Node`). A parameter whose
+/// bounds name nothing by a dotted name stays as written.
+fn written_type_parameter(parameter: &Syn) -> String {
+    let as_written = || parameter.text.clone();
+    if !parameter.text.contains('.') {
+        return as_written();
+    }
+    let (Some(name), Some(bound)) = (
+        parameter
+            .children
+            .iter()
+            .find(|child| matches!(child.kind.as_str(), "identifier" | "type_identifier")),
+        parameter.first("type_bound"),
+    ) else {
+        return as_written();
+    };
+    let bounds: Vec<String> = bound
+        .children
+        .iter()
+        .filter(|child| !matches!(child.kind.as_str(), "extends" | "&" | "comment"))
+        .map(|child| type_of_node(child).written())
+        .collect();
+    if bounds.is_empty() {
+        return as_written();
+    }
+    format!("{} extends {}", name.text, bounds.join(" & "))
 }
 
 /// Whether a field is a constant whose value jdtls shows on hover: final
@@ -5930,6 +5959,15 @@ mod hover_type_arguments {
     fn a_nested_type_argument_is_named_by_its_simple_name() {
         let source = "class Holder {\n  class Item {}\n  class Box<T> {}\n  void m() {\n    Box<Holder.Item> b = null;\n  }\n}\n";
         assert_eq!(hover(source, 4, 5), "Holder.Box<Item>");
+    }
+
+    #[test]
+    fn a_qualified_bound_of_a_type_parameter_is_its_simple_name() {
+        let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  void n() { m(1); }\n}\n";
+        assert_eq!(
+            hover(source, 2, 14),
+            "<T extends Number & Comparable<T>> T Holder.m(T t)"
+        );
     }
 
     #[test]
