@@ -1482,6 +1482,10 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
             .replace(&format!(" {tag}"), &format!("{HARD_BREAK_AFTER_SPACE}\n"))
             .replace(tag, &format!("{HARD_BREAK}\n"));
     }
+    // The text of an element jdtls's converter does not know, or unwraps,
+    // has its line breaks joined, as the text before the first `<p>` has.
+    out = with_lines_joined_in(&out, "<cite>", "</cite>");
+    out = with_lines_joined_in(&out, "<small>", "</small>");
     for (tag, replacement) in [
         ("<p>", BLOCK),
         ("</p>", "\n\n"),
@@ -1588,6 +1592,43 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         });
     }
     paragraphs
+}
+
+/// `text` with the line breaks between each `open` and the `close` after
+/// it joined into a space: `<cite>Hacker's\nDelight</cite>` reads
+/// `<cite>Hacker's Delight</cite>`.
+fn with_lines_joined_in(text: &str, open: &str, close: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(open) {
+        let inside_from = start + open.len();
+        let Some(length) = rest[inside_from..].find(close) else {
+            break;
+        };
+        out.push_str(&rest[..inside_from]);
+        let inside = &rest[inside_from..inside_from + length];
+        if inside.contains('\n') {
+            let mut pieces = inside.split('\n').map(str::trim);
+            let mut joined = pieces.next().unwrap_or_default().to_owned();
+            for piece in pieces {
+                joined.push(' ');
+                joined.push_str(piece);
+            }
+            // The space at either end of the element stays.
+            if inside.starts_with(char::is_whitespace) {
+                out.push(' ');
+            }
+            out.push_str(joined.trim());
+            if inside.ends_with(char::is_whitespace) {
+                out.push(' ');
+            }
+        } else {
+            out.push_str(inside);
+        }
+        rest = &rest[inside_from + length..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `<h1>` and `<h2>` headings as a line of text and a line of `=` or `-`
@@ -2220,6 +2261,16 @@ mod inherited_hover_tests {
     #[test]
     fn a_literal_arrow_is_escaped() {
         assert_eq!(markdown("/** name {@literal ->} value */"), "name -\\> value");
+    }
+
+    /// jdtls's converter joins the lines of a citation, as it does those
+    /// of text in no paragraph.
+    #[test]
+    fn a_citation_has_its_lines_joined() {
+        assert_eq!(
+            markdown("/**\n * Intro.\n * <p>From Warren's <cite>Hacker's\n * Delight</cite>, (Addison\n * Wesley).\n */"),
+            "Intro.\n\nFrom Warren's Hacker's Delight, (Addison\nWesley)."
+        );
     }
 
     #[test]
