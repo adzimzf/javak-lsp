@@ -72,6 +72,20 @@ pub struct Snapshot {
     /// expression's node: every rule over an expression asks of the
     /// expressions in it again.
     certain_types: dashmap::DashMap<usize, Option<Type>>,
+    /// The project the question is asked from, as jdtls's links to the
+    /// JDK name it.
+    project: Option<LinkProject>,
+}
+
+/// The project a question is asked from, as jdtls names it in a link to
+/// the JDK (`jdt://contents/…?=<name>/…`): jdtls measures a table's
+/// columns with those links ([`crate::feature::javadoc::jdtls_jdk_link`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkProject {
+    /// What jdtls calls the project (a Maven module's `artifactId`).
+    pub name: String,
+    /// Built by Maven: m2e marks the JDK's entry `maven.pomderived`.
+    pub maven: bool,
 }
 
 /// Where a type is declared: the address of its file, and the child
@@ -264,6 +278,7 @@ impl Snapshot {
             searched_files: dashmap::DashMap::new(),
             method_names: dashmap::DashMap::new(),
             certain_types: dashmap::DashMap::new(),
+            project: None,
         }
     }
 
@@ -429,6 +444,12 @@ impl Snapshot {
         self
     }
 
+    /// This snapshot asked from `project` ([`LinkProject`]).
+    pub fn in_project(mut self, project: Option<LinkProject>) -> Self {
+        self.project = project;
+        self
+    }
+
     /// The libraries this snapshot reads from.
     /// This snapshot with `file` in place of the file at its URI: what is
     /// read of a file as it is about to be (a name completed, a call
@@ -442,7 +463,9 @@ impl Snapshot {
             .cloned()
             .chain(std::iter::once(file))
             .collect();
-        Snapshot::new(files).reading(self.libraries())
+        Snapshot::new(files)
+            .reading(self.libraries())
+            .in_project(self.project.clone())
     }
 
     pub fn libraries(&self) -> Option<Arc<Libraries>> {
@@ -3626,6 +3649,49 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
         } else {
             format!("{}#{}", found.file.uri, found.name.start.line + 1)
         })
+    }
+
+    fn link_length(&self, target: &str) -> Option<usize> {
+        let project = self.snapshot.project.as_ref()?;
+        let found = self.named(target)?;
+        if !found.file.library {
+            return None;
+        }
+        let module = crate::feature::inlay::jdk_module(&found.file.uri)?;
+        let libraries = self.snapshot.libraries()?;
+        let home = libraries.jdk_home()?;
+        let version = libraries.jdk_version()?;
+        let major: u32 = version.split('.').next()?.parse().ok()?;
+        let package = self.snapshot.package(found.file)?;
+        let source_file = found.file.uri.path_segments()?.next_back()?.to_owned();
+        // The class file of the type declaring it, `Outer$Inner.class` for
+        // a nested type; none for a local or anonymous class.
+        let mut names: Vec<&str> = Vec::new();
+        let mut in_code = false;
+        for node in path_to(&found.file.tree, found.name.start) {
+            if is_anonymous_class(node) || (is_type_declaration(node) && in_code) {
+                return None;
+            }
+            if is_type_declaration(node) {
+                names.push(&node.child("name")?.text);
+            }
+            in_code |= node.kind == "block";
+        }
+        if names.is_empty() {
+            return None;
+        }
+        let link = crate::feature::javadoc::jdtls_jdk_link(
+            &project.name,
+            project.maven,
+            home.to_str()?,
+            major,
+            &module,
+            &package,
+            &source_file,
+            &format!("{}.class", names.join("$")),
+            found.name.start.line + 1,
+        )?;
+        Some(link.chars().count())
     }
 
     fn doc_root(&self) -> Option<String> {

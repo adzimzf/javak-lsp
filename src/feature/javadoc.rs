@@ -21,6 +21,12 @@ pub trait Resolve {
     fn doc_root(&self) -> Option<String> {
         None
     }
+    /// How long jdtls's own link to `target` is, where it may differ from
+    /// [`Self::link`]'s: jdtls measures a table's columns with its links
+    /// as it writes them ([`laid_out_tables`]).
+    fn link_length(&self, _target: &str) -> Option<usize> {
+        None
+    }
 }
 
 /// Renders without the code: no link resolves, no value is known.
@@ -984,7 +990,7 @@ fn table_cell_text(content: &str, bold: bool) -> String {
 /// quoted where a quote held the table.
 fn laid_out_tables(markdown: &str) -> String {
     if !markdown.contains(TABLE_START) {
-        return markdown.to_owned();
+        return without_link_widths(markdown).0;
     }
     let mut out = String::with_capacity(markdown.len());
     let mut rest = markdown;
@@ -1008,7 +1014,7 @@ fn laid_out_tables(markdown: &str) -> String {
         };
         // A row: its cells (the empty cells of a spanning cell are the
         // marks), and whether it is a header.
-        let rows: Vec<(Vec<String>, bool)> = table
+        let rows: Vec<(Vec<(String, isize)>, bool)> = table
             .split(TABLE_ROW)
             .filter(|row| !row.is_empty())
             .map(|row| {
@@ -1017,18 +1023,18 @@ fn laid_out_tables(markdown: &str) -> String {
                 let cells = row
                     .split(TABLE_CELL)
                     .filter(|cell| !cell.is_empty())
-                    .map(str::to_owned)
+                    .map(without_link_widths)
                     .collect();
                 (cells, header)
             })
             .collect();
         let mut widths: Vec<usize> = Vec::new();
         for (cells, _) in &rows {
-            for (column, cell) in cells.iter().enumerate() {
+            for (column, (cell, longer)) in cells.iter().enumerate() {
                 if cell.contains(TABLE_SPAN) {
                     continue;
                 }
-                let length = cell.chars().count() + 2;
+                let length = (cell.chars().count() as isize + longer).max(0) as usize + 2;
                 if widths.len() <= column {
                     widths.resize(column + 1, 3);
                 }
@@ -1040,7 +1046,7 @@ fn laid_out_tables(markdown: &str) -> String {
         let mut separated = false;
         for (index, (cells, header)) in rows.iter().enumerate() {
             let mut line = String::from("|");
-            for cell in cells {
+            for (cell, _) in cells {
                 let spans = cell.matches(TABLE_SPAN).count();
                 line.push_str(&format!(" {} |", cell.replace(TABLE_SPAN, "")));
                 line.push_str(&"|".repeat(spans));
@@ -1058,7 +1064,125 @@ fn laid_out_tables(markdown: &str) -> String {
         out.push_str(&lines.join("\n"));
     }
     out.push_str(rest);
-    out
+    without_link_widths(&out).0
+}
+
+/// What follows a link in a table's cell: how much longer jdtls's own link
+/// is than ours ([`Resolve::link_length`]), between [`LINK_WIDTH`]s, `p`
+/// before a gain and `m` before a loss; nothing where they are as long.
+fn link_width(target: &str, resolve: &dyn Resolve) -> String {
+    let Some((ours, theirs)) = resolve.link(target).zip(resolve.link_length(target)) else {
+        return String::new();
+    };
+    let ours = ours.chars().count();
+    match theirs.cmp(&ours) {
+        std::cmp::Ordering::Equal => String::new(),
+        std::cmp::Ordering::Greater => format!("{LINK_WIDTH}p{}{LINK_WIDTH}", theirs - ours),
+        std::cmp::Ordering::Less => format!("{LINK_WIDTH}m{}{LINK_WIDTH}", ours - theirs),
+    }
+}
+
+/// `text` without its [`link_width`] marks, and how much longer jdtls's
+/// links in it are.
+fn without_link_widths(text: &str) -> (String, isize) {
+    if !text.contains(LINK_WIDTH) {
+        return (text.to_owned(), 0);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut longer = 0;
+    let mut parts = text.split(LINK_WIDTH);
+    out.push_str(parts.next().unwrap_or_default());
+    while let Some(mark) = parts.next() {
+        let amount: isize = mark.get(1..).and_then(|digits| digits.parse().ok()).unwrap_or(0);
+        longer += if mark.starts_with('m') { -amount } else { amount };
+        out.push_str(parts.next().unwrap_or_default());
+    }
+    (out, longer)
+}
+
+/// The mark around how much longer jdtls's link is ([`link_width`]).
+const LINK_WIDTH: char = '\u{e012}';
+
+/// The link jdtls writes to a declaration of the JDK, in a project built
+/// by Maven (m2e marks the JDK's entry `maven.pomderived`) on a JDK 11 or
+/// later (whose javadoc jdtls names by its version): its class file's
+/// handle (JDT's memento of the project, the JDK's `jrt-fs.jar` and
+/// module, the entry's attributes, the package and the class file) as the
+/// query of a `jdt://contents/<module>/<package>/<source file>` URI, and
+/// the line of the declaration's name as its fragment. `None` for
+/// any other project or JDK.
+#[allow(clippy::too_many_arguments)]
+pub fn jdtls_jdk_link(
+    project: &str,
+    maven: bool,
+    jdk_home: &str,
+    jdk_major: u32,
+    module: &str,
+    package: &str,
+    source_file: &str,
+    class_file: &str,
+    line: u32,
+) -> Option<String> {
+    if !maven || jdk_major < 11 {
+        return None;
+    }
+    let javadoc = format!("https://docs.oracle.com/en/java/javase/{jdk_major}/docs/api/");
+    let mut handle = String::from("=");
+    memento_escaped(&mut handle, project);
+    handle.push('/');
+    memento_escaped(&mut handle, &format!("{}/lib/jrt-fs.jar", jdk_home.trim_end_matches('/')));
+    handle.push('`');
+    memento_escaped(&mut handle, module);
+    for (name, value) in [("javadoc_location", javadoc.as_str()), ("maven.pomderived", "true")] {
+        handle.push_str("=/");
+        memento_escaped(&mut handle, name);
+        handle.push_str("=/");
+        memento_escaped(&mut handle, value);
+        handle.push_str("=/");
+    }
+    handle.push('<');
+    memento_escaped(&mut handle, package);
+    handle.push('(');
+    memento_escaped(&mut handle, class_file);
+    let mut uri = String::from("jdt://contents");
+    uri_quoted(&mut uri, &format!("/{module}/{package}/{source_file}"), ";/:@&=+$,");
+    uri.push('?');
+    uri_quoted(&mut uri, &handle, ";/?:@&=+$,[]");
+    // JDTUtils.cleanupURL: every `(` escaped, else every `)`.
+    let mut uri = if uri.contains('(') {
+        uri.replace('(', "%28")
+    } else {
+        uri.replace(')', "%29")
+    };
+    uri.push_str(&format!("#{line}"));
+    Some(uri)
+}
+
+/// `name` as JDT writes it in a handle: each delimiter of a handle after
+/// a `\\` (`MementoTokenizer.escape`).
+fn memento_escaped(out: &mut String, name: &str) {
+    for character in name.chars() {
+        if "!#%'(/<=@[\\]^`{|}~".contains(character) {
+            out.push('\\');
+        }
+        out.push(character);
+    }
+}
+
+/// `text` as `java.net.URI` quotes a part of a URI: a letter, a digit, a
+/// mark (`-_.!~*'()`) or one of `allowed` as it is, any other character
+/// as its UTF-8 bytes, `%` and two capital hex digits each.
+fn uri_quoted(out: &mut String, text: &str, allowed: &str) {
+    for character in text.chars() {
+        if character.is_ascii_alphanumeric() || "-_.!~*'()".contains(character) || allowed.contains(character) {
+            out.push(character);
+        } else {
+            let mut bytes = [0; 4];
+            for byte in character.encode_utf8(&mut bytes).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
 }
 
 /// The HTML elements javadoc is written with.
@@ -1680,6 +1804,9 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                     out.push_str(label.trim());
                 } else {
                     out.push_str(&link_text(target, label.trim(), resolve));
+                    if text.contains(TABLE_START) {
+                        out.push_str(&link_width(target, resolve));
+                    }
                 }
             }
             // `{@return the size}` is a sentence of its own.
@@ -2158,5 +2285,111 @@ mod inherited_hover_tests {
             javadoc_inherited(comment, &Unresolved, None, &names, &["IOException".to_owned()], false),
             "Visits.\n\n* **Parameters:**\n  * **n** the node\n* **Throws:**\n  * **IOException** - on failure"
         );
+    }
+}
+
+#[cfg(test)]
+mod jdtls_link_tests {
+    use super::*;
+
+    /// A link of jsoup (a Maven project) to `javax.xml.xpath`, on the JDK
+    /// at `/usr/lib/jvm/java-25-openjdk-amd64`.
+    fn xpath(class: &str, line: u32) -> Option<String> {
+        jdtls_jdk_link(
+            "jsoup",
+            true,
+            "/usr/lib/jvm/java-25-openjdk-amd64",
+            25,
+            "java.xml",
+            "javax.xml.xpath",
+            &format!("{class}.java"),
+            &format!("{class}.class"),
+            line,
+        )
+    }
+
+    /// What jdtls 1.63 answered for a hover of `XPathExpression` in jsoup.
+    #[test]
+    fn a_link_to_the_jdk_is_the_one_jdtls_writes() {
+        let jdtls = |class: &str, line: u32| {
+            format!(
+                "jdt://contents/java.xml/javax.xml.xpath/{class}.java?=jsoup/%5C/usr%5C/lib%5C/jvm%5C/java-25-openjdk-amd64%5C/lib%5C/jrt-fs.jar%60java.xml=/javadoc_location=/https:%5C/%5C/docs.oracle.com%5C/en%5C/java%5C/javase%5C/25%5C/docs%5C/api%5C/=/=/maven.pomderived=/true=/%3Cjavax.xml.xpath%28{class}.class#{line}"
+            )
+        };
+        for (class, line, length) in [
+            ("XPathVariableResolver", 44, 329),
+            ("XPathExpressionException", 35, 335),
+            ("XPathFunctionResolver", 52, 329),
+            ("XPathConstants", 38, 315),
+            ("XPathExpression", 102, 318),
+        ] {
+            let link = xpath(class, line).unwrap();
+            assert_eq!(link, jdtls(class, line));
+            assert_eq!(link.len(), length);
+        }
+    }
+
+    #[test]
+    fn a_nested_class_is_its_own_class_file_in_its_top_level_classs_file() {
+        let link = jdtls_jdk_link("app", true, "/jdk", 21, "java.base", "java.util", "Map.java", "Map$Entry.class", 7).unwrap();
+        assert!(link.starts_with("jdt://contents/java.base/java.util/Map.java?=app/"), "{link}");
+        assert!(link.ends_with("%3Cjava.util%28Map$Entry.class#7"), "{link}");
+    }
+
+    #[test]
+    fn a_path_is_escaped_as_jdt_and_java_net_uri_escape_it() {
+        let link = jdtls_jdk_link("my app", true, "/opt/jdk (21)", 21, "java.base", "java.util", "List.java", "List.class", 1).unwrap();
+        // A space is quoted; the memento's `\(` is quoted, its `(` then
+        // escaped by cleanupURL, and `)` left.
+        assert!(link.contains("=my%20app/%5C/opt%5C/jdk%20%5C%2821)%5C/lib"), "{link}");
+    }
+
+    #[test]
+    fn only_a_maven_project_on_a_jdk_11_or_later_is_known() {
+        assert_eq!(jdtls_jdk_link("app", false, "/jdk", 21, "java.base", "java.util", "List.java", "List.class", 1), None);
+        assert_eq!(jdtls_jdk_link("app", true, "/jdk", 8, "java.base", "java.util", "List.java", "List.class", 1), None);
+    }
+
+    /// Links whose jdtls links are 300 characters long.
+    struct LongLinks;
+
+    impl Resolve for LongLinks {
+        fn link(&self, target: &str) -> Option<String> {
+            Some(format!("<library>/{target}.java"))
+        }
+
+        fn value(&self, _target: &str) -> Option<(String, String)> {
+            None
+        }
+
+        fn link_length(&self, _target: &str) -> Option<usize> {
+            Some(300)
+        }
+    }
+
+    #[test]
+    fn a_column_is_as_wide_as_its_widest_cell_with_jdtlss_links() {
+        let markdown = javadoc_markdown(
+            "/** <table><tr><th>A</th><th>B</th></tr><tr><td>x</td><td>see {@link Foo}</td></tr></table> */",
+            &LongLinks,
+            None,
+        );
+        // ` see [Foo](<library>/Foo.java) `, its link 300 long.
+        let separator = markdown.lines().find(|line| line.starts_with("|-")).unwrap();
+        let widths: Vec<usize> = separator.trim_matches('|').split('|').map(str::len).collect();
+        assert_eq!(widths, vec![3, " see [Foo]() ".len() + 300]);
+        assert!(!markdown.contains(LINK_WIDTH), "{markdown:?}");
+        assert!(markdown.contains("| see [Foo](<library>/Foo.java) |"), "{markdown}");
+    }
+
+    #[test]
+    fn a_link_outside_a_table_has_no_mark() {
+        let markdown = javadoc_markdown(
+            "/** see {@link Foo}\n<table><tr><td>x</td></tr></table> */",
+            &LongLinks,
+            None,
+        );
+        assert!(!markdown.contains(LINK_WIDTH), "{markdown:?}");
+        assert!(markdown.starts_with("see [Foo](<library>/Foo.java)"), "{markdown}");
     }
 }

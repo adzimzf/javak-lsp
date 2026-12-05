@@ -1342,7 +1342,10 @@ impl LanguageServer for Backend {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let at = params.text_document_position_params;
-        let snapshot = self.indexer.snapshot();
+        let snapshot = self
+            .indexer
+            .snapshot()
+            .in_project(self.indexer.link_project_of(&at.text_document.uri));
         let Some(hover) = snapshot.hover_at(&at.text_document.uri, cursor(at.position)) else {
             // jdtls answers the `length` of an array with an empty text.
             if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
@@ -1671,7 +1674,10 @@ impl LanguageServer for Backend {
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
         let at = params.text_document_position;
-        let snapshot = self.indexer.snapshot();
+        let snapshot = self
+            .indexer
+            .snapshot()
+            .in_project(self.indexer.link_project_of(&at.text_document.uri));
         let Some(file) = snapshot.file(&at.text_document.uri) else {
             return Ok(None);
         };
