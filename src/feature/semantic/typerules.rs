@@ -3697,4 +3697,29 @@ mod parameter_types_in_their_own_file {
             "{messages:?}"
         );
     }
+
+    /// `Box<Foo>.put(T)`: `T` is `Foo` as the *caller's* file writes it,
+    /// while another `Foo` lives in the package of `Box`.
+    fn messages_of(caller: &str) -> Vec<String> {
+        let mut indexer = Indexer::new();
+        let files = [
+            ("file:///work/a/Box.java", "package a;\npublic class Box<T> {\n  public void put(T t) {}\n}\n".to_owned()),
+            ("file:///work/a/Foo.java", "package a;\npublic class Foo {}\n".to_owned()),
+            ("file:///work/b/Foo.java", "package b;\npublic class Foo {}\n".to_owned()),
+            ("file:///work/b/Caller.java", caller.to_owned()),
+        ];
+        for (uri, text) in files {
+            indexer.open(Url::parse(uri).unwrap(), text, Language::Java);
+        }
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&Url::parse("file:///work/b/Caller.java").unwrap()).unwrap();
+        snapshot.rule_reports(file).into_iter().map(|report| report.finding.message).collect()
+    }
+
+    #[test]
+    fn a_type_variable_bound_by_the_caller_is_the_callers_type() {
+        let header = "package b;\nimport a.Box;\nclass Caller {\n  void m(Box<Foo> box) {\n";
+        let fits = messages_of(&format!("{header}    box.put(new Foo());\n  }}\n}}\n"));
+        assert!(fits.iter().all(|message| !message.contains("not applicable")), "{fits:?}");
+    }
 }
