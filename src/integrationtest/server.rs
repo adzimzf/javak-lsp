@@ -297,14 +297,14 @@ impl Session {
     /// Opens the file at `path` (below the root) with `text`. Diagnostics
     /// published for it before are forgotten, so the next ones are fresh.
     pub(super) async fn open_document(&mut self, path: &str, text: &str) {
-        self.published.remove(self.uri(path).as_str());
+        self.published.remove(&self.key(path));
         self.did_open(path, text).await;
     }
 
     /// Replaces the open file's text, as an editor with full sync does.
     pub(super) async fn change_document(&mut self, path: &str, version: i32, text: &str) {
         let uri = self.uri(path);
-        self.published.remove(uri.as_str());
+        self.published.remove(&self.key(path));
         let params = json!({
             "textDocument": {"uri": uri, "version": version},
             "contentChanges": [{"text": text}],
@@ -316,7 +316,7 @@ impl Session {
         let document = json!({"uri": self.uri(path)});
         self.notify("textDocument/didClose", json!({"textDocument": document}))
             .await;
-        self.published.remove(self.uri(path).as_str());
+        self.published.remove(&self.key(path));
     }
 
     /// Asks the server to stop, without waiting long for it.
@@ -410,7 +410,7 @@ impl Session {
         path: &str,
         settled: impl Fn(&Value) -> bool,
     ) -> Value {
-        let uri = self.uri(path).to_string();
+        let uri = self.key(path);
         let deadline = Instant::now() + self.patience;
         let mut quiet_until = Instant::now() + QUIET;
         loop {
@@ -475,6 +475,12 @@ impl Session {
         if self.disk.is_some() {
             self.disk = Some(directory.to_owned());
         }
+    }
+
+    /// The key diagnostics for `path` are kept under: its URI with symlinks
+    /// resolved, as a JVM publishes it (see [`resolved`]).
+    fn key(&self, path: &str) -> String {
+        resolved(self.uri(path).as_str())
     }
 
     pub(super) fn uri(&self, path: &str) -> Url {
@@ -546,7 +552,7 @@ impl Session {
         let all_read = |session: &Self| {
             files
                 .iter()
-                .all(|file| session.diagnosed.contains(session.uri(&file.path).as_str()))
+                .all(|file| session.diagnosed.contains(&session.key(&file.path)))
         };
         while !all_read(self) {
             let Some(message) = self.receive(deadline).await else {
@@ -639,9 +645,10 @@ impl Session {
             .flatten()?;
         if message["method"] == "textDocument/publishDiagnostics" {
             if let Some(uri) = message["params"]["uri"].as_str() {
-                self.diagnosed.insert(uri.to_owned());
+                let uri = resolved(uri);
+                self.diagnosed.insert(uri.clone());
                 self.published
-                    .insert(uri.to_owned(), message["params"]["diagnostics"].clone());
+                    .insert(uri, message["params"]["diagnostics"].clone());
             }
         }
         Some(message)
@@ -1219,3 +1226,15 @@ fn java_runtimes() -> Value {
 
 /// How [`library_place`] starts, so a place in a library is told apart.
 pub(super) const LIBRARY: &str = "<library>";
+
+/// `uri` with the symlinks of a `file:` path resolved: jdtls publishes
+/// diagnostics for `/private/var/folders/…` to a file opened as
+/// `/var/folders/…`, and the two must meet. Anything else is left as is.
+fn resolved(uri: &str) -> String {
+    Url::parse(uri)
+        .ok()
+        .and_then(|url| url.to_file_path().ok())
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .and_then(|path| Url::from_file_path(path).ok())
+        .map_or_else(|| uri.to_owned(), Into::into)
+}
