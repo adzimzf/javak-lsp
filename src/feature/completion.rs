@@ -1262,6 +1262,16 @@ fn visible(
             ) {
                 continue;
             }
+            // A static method of an interface is not inherited (JLS 8.4.8):
+            // `String.compare` is no method, `CharSequence.compare` is.
+            if depth > 0
+                && is_static
+                && member.kind == "method_declaration"
+                && type_of.node.kind == "interface_declaration"
+                && type_of.file.language == Language::Java
+            {
+                continue;
+            }
             let says = |word: &str| {
                 member.first("modifiers").is_some_and(|modifiers| {
                     modifiers
