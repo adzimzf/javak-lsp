@@ -1475,6 +1475,18 @@ fn setext_headings(text: &str) -> String {
     out
 }
 
+/// Whether the paragraph that `before` ends in starts with a `<p>`
+/// ([`BLOCK_MARK`]).
+fn in_paragraph_element(before: &[char]) -> bool {
+    let start = before
+        .windows(2)
+        .rposition(|pair| pair == ['\n', '\n'])
+        .map_or(0, |at| at + 2);
+    before.get(start..).is_some_and(|paragraph| {
+        paragraph.first().is_some_and(|first| *first == BLOCK_MARK)
+    })
+}
+
 /// What jdtls's converter writes after the emphasis a closing tag leaves a
 /// mark of ([`inline_html_to_markdown`]): a space where punctuation follows
 /// (`*interrupted* .`); after `<i>` a full stop only where the line goes on.
@@ -1512,16 +1524,11 @@ fn spaced_before_punctuation(text: &str) -> String {
                     || rest.contains('\u{e002}');
                 characters.get(index + 2).is_some_and(|after| *after != '\n') && (!sentence_end || element_follows)
             }
-            // After other emphasis a full stop is spaced only where more
-            // markup follows in the paragraph: `<b>case sensitive</b>. By
-            // default` of a paragraph with none is left as it is.
-            Some('.') => {
-                let rest = rest_of_paragraph();
-                rest.contains("{@")
-                    || rest
-                        .chars()
-                        .any(|next| matches!(next, '\u{e000}' | '\u{e001}' | '\u{e002}' | '`'))
-            }
+            // After other emphasis a full stop is spaced, except in a `<p>`
+            // paragraph: jdtls writes `<b>case sensitive</b>. By default`
+            // of a `<p>` as it is, and `Test it. <b>Case insensitive</b>.`
+            // of a description with `**Case insensitive** .`.
+            Some('.') => !in_paragraph_element(&characters[..index]),
             Some(punctuation) => matches!(punctuation, ',' | ';' | ':' | ')'),
             None => false,
         };
@@ -1866,11 +1873,11 @@ mod tests {
     }
 
     #[test]
-    fn a_full_stop_after_bold_is_not_spaced_where_no_markup_follows() {
-        let comment = "/**\n * Names are generally <b>case sensitive</b>. By default for HTML,\n * they are lower-case.\n */";
+    fn a_full_stop_after_bold_is_spaced_except_in_a_paragraph_element() {
+        let comment = "/**\n * Test it. <b>Case insensitive</b>.\n * <p>\n * Names are generally <b>case sensitive</b>. By default for HTML,\n * they are lower-case.\n * </p>\n */";
         assert_eq!(
             markdown(comment),
-            "Names are generally **case sensitive**. By default for HTML, they are lower-case."
+            "Test it. **Case insensitive** .\n\n\nNames are generally **case sensitive**. By default for HTML,\nthey are lower-case."
         );
     }
 
