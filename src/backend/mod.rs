@@ -46,13 +46,35 @@ pub fn protocol(language: Language) -> &'static dyn LanguageProtocol {
 
 pub fn backend_over(indexer: Arc<Indexer>, client: Client) -> Backend {
     let indexer_for_debug = Arc::clone(&indexer);
+    let diagnostic_tags = Arc::new(AtomicBool::new(false));
+    let dependencies = Arc::new(DependencySync::default());
+    // What was said of the open files while the libraries were not indexed
+    // (an unknown supertype, a missing import) is said again once they are.
+    {
+        let (indexer, client, tags) = (Arc::clone(&indexer), client.clone(), Arc::clone(&diagnostic_tags));
+        dependencies.on_indexed(move || {
+            let (indexer, client, tags) = (Arc::clone(&indexer), client.clone(), Arc::clone(&tags));
+            tokio::spawn(async move {
+                for uri in indexer.open_uris() {
+                    let tagged = tags.load(Ordering::Relaxed);
+                    let found = {
+                        let (indexer, uri) = (Arc::clone(&indexer), uri.clone());
+                        tokio::task::spawn_blocking(move || diagnostics(&indexer, tagged, &uri)).await
+                    };
+                    if let Ok(found) = found {
+                        client.publish_diagnostics(uri, found, None).await;
+                    }
+                }
+            });
+        });
+    }
     Backend {
         indexer,
         client,
-        dependencies: Arc::new(DependencySync::default()),
+        dependencies,
         debug: Arc::new(DebugCommands::new(indexer_for_debug)),
         symbol_tags: AtomicBool::new(false),
-        diagnostic_tags: AtomicBool::new(false),
+        diagnostic_tags,
         renames_files: AtomicBool::new(false),
         work_done_progress: AtomicBool::new(false),
         completion_defaults: AtomicBool::new(false),
@@ -71,7 +93,7 @@ pub struct Backend {
     symbol_tags: AtomicBool,
     /// Whether the client reads a diagnostic's `unnecessary` tag
     /// (`publishDiagnostics.tagSupport`): jdtls tags only for one that does.
-    diagnostic_tags: AtomicBool,
+    diagnostic_tags: Arc<AtomicBool>,
     /// Whether the client takes a file's rename in a workspace edit
     /// (`documentChanges` with the `rename` resource operation): jdtls then
     /// moves a type's file with the type.
@@ -274,126 +296,7 @@ impl Backend {
     /// method of their name can take; and what else the Eclipse compiler
     /// says of its text ([`compiler::reports`]).
     fn diagnostics(&self, uri: &Url) -> Vec<Diagnostic> {
-        let Some(text) = self.indexer.text(uri) else {
-            return Vec::new();
-        };
-        let language = self.indexer.language(uri).unwrap_or(Language::Java);
-        let syntax = self.indexer.syntax(language);
-        let mut diagnostics = Vec::new();
-        if let Some(expected) = self.indexer.package_of_path(uri) {
-            diagnostics.extend(package_mismatch(
-                language,
-                &text,
-                syntax.package(&text),
-                &expected,
-                syntax.outline(&text).is_empty(),
-            ));
-        }
-        let mut findings = syntax.syntax_errors(&text);
-        let snapshot = self.indexer.snapshot();
-        let mut reports = Vec::new();
-        if let Some(file) = snapshot.file(uri) {
-            if let Some(level) = self.indexer.java_level_of(uri) {
-                findings.extend(syntax.above_java_level(&file.tree, level));
-            }
-            findings.extend(snapshot.inapplicable_calls(file));
-            let on_source_root = self.indexer.on_source_root(uri);
-            let mut rules = if on_source_root { snapshot.rule_reports(file) } else { Vec::new() };
-            if on_source_root {
-                rules.extend(snapshot.type_reports(file));
-            }
-            let rule_errors = rules.iter().any(|report| report.level == compiler::Level::Error);
-            // So far `diagnostics` holds the package mismatch alone.
-            let elsewhere = compiler::Errors {
-                any: !findings.is_empty() || !diagnostics.is_empty() || rule_errors,
-                wrong_package: !diagnostics.is_empty(),
-            };
-            reports = compiler::reports(file, on_source_root, elsewhere);
-            reports.extend(rules);
-            // An import that cannot be resolved is not also unused.
-            let unresolved: Vec<Position> = reports
-                .iter()
-                .filter(|report| report.finding.message.starts_with("The import ") && report.finding.message.ends_with(" cannot be resolved"))
-                .map(|report| report.finding.at)
-                .collect();
-            reports.retain(|report| !(report.finding.message.ends_with(" is never used") && unresolved.contains(&report.finding.at)));
-            let errors: Vec<Position> = findings
-                .iter()
-                .map(|finding| finding.at)
-                .chain(reports.iter().filter(|report| report.level == compiler::Level::Error).map(|report| report.finding.at))
-                .collect();
-            crate::feature::semantic::rules::quiet_unused_beside_errors(file, &mut reports, &errors);
-            // Eclipse weighs `@SuppressWarnings` only in a file without errors.
-            let has_errors = !findings.is_empty() || reports.iter().any(|report| report.level == compiler::Level::Error);
-            if has_errors {
-                reports.retain(|report| !report.finding.message.starts_with("At least one of the problems in category"));
-            }
-        }
-        findings.sort_by_key(|finding| finding.at);
-        diagnostics.extend(
-            findings
-                .into_iter()
-                .map(|finding| {
-                    let end = finding.end;
-                    let mut diagnostic = reported(finding.at, finding.message);
-                    if let Some(end) = end {
-                        diagnostic.range.end = lsp_position(end);
-                    }
-                    diagnostic
-                }),
-        );
-        let tags = self.diagnostic_tags.load(Ordering::Relaxed);
-        diagnostics.extend(reports.into_iter().map(|report| reported_by_compiler(report, tags)));
-        // Each with the number Eclipse files it under, as jdtls sends it.
-        if language == Language::Java {
-            // Eclipse names the version a deprecation is since only from Java 9
-            // on, where `@Deprecated` has one.
-            // Deprecations carry the version they are since only from Java 9
-            // on, and an import of a deprecated type is reported only below.
-            if diagnostics.iter().any(|diagnostic| diagnostic.message.contains(" is deprecated")) {
-                let old = self.indexer.compiler_level_of(uri).is_some_and(|level| level < 9);
-                let lines: Vec<&str> = text.lines().collect();
-                diagnostics.retain(|diagnostic| {
-                    old || !(diagnostic.message.starts_with("The type ")
-                        && diagnostic.message.ends_with(" is deprecated")
-                        && lines.get(diagnostic.range.start.line as usize).is_some_and(|line| line.trim_start().starts_with("import ")))
-                });
-                if old {
-                    for diagnostic in &mut diagnostics {
-                        if diagnostic.message.starts_with("The constructor ") {
-                            if let Some(at) = diagnostic.message.find(" is deprecated since version ") {
-                                diagnostic.message.truncate(at + " is deprecated".len());
-                            }
-                        }
-                    }
-                }
-            }
-            for diagnostic in &mut diagnostics {
-                diagnostic.code = compiler::problem_id(&diagnostic.message)
-                    .map(|id| NumberOrString::String(id.to_string()));
-                diagnostic.source = Some("Java".to_string());
-                // jdtls hands a blank final field's name on for its quick fixes.
-                if let Some(field) = diagnostic
-                    .message
-                    .strip_prefix("The blank final field ")
-                    .and_then(|rest| rest.strip_suffix(" may not have been initialized"))
-                {
-                    diagnostic.data = Some(serde_json::json!({ "arguments": [field] }));
-                }
-            }
-            // The same problem found by two rules is one problem.
-            let mut seen = std::collections::HashSet::new();
-            diagnostics.retain(|diagnostic| {
-                seen.insert((
-                    diagnostic.range.start.line,
-                    diagnostic.range.start.character,
-                    diagnostic.range.end.line,
-                    diagnostic.range.end.character,
-                    diagnostic.message.clone(),
-                ))
-            });
-        }
-        diagnostics
+        diagnostics(&self.indexer, self.diagnostic_tags.load(Ordering::Relaxed), uri)
     }
 
     /// A build file changed: its source level may have, and the
@@ -413,6 +316,129 @@ impl Backend {
             .publish_diagnostics(uri, diagnostics, None)
             .await;
     }
+}
+
+fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
+    let Some(text) = indexer.text(uri) else {
+        return Vec::new();
+    };
+    let language = indexer.language(uri).unwrap_or(Language::Java);
+    let syntax = indexer.syntax(language);
+    let mut diagnostics = Vec::new();
+    if let Some(expected) = indexer.package_of_path(uri) {
+        diagnostics.extend(package_mismatch(
+            language,
+            &text,
+            syntax.package(&text),
+            &expected,
+            syntax.outline(&text).is_empty(),
+        ));
+    }
+    let mut findings = syntax.syntax_errors(&text);
+    let snapshot = indexer.snapshot();
+    let mut reports = Vec::new();
+    if let Some(file) = snapshot.file(uri) {
+        if let Some(level) = indexer.java_level_of(uri) {
+            findings.extend(syntax.above_java_level(&file.tree, level));
+        }
+        findings.extend(snapshot.inapplicable_calls(file));
+        let on_source_root = indexer.on_source_root(uri);
+        let mut rules = if on_source_root { snapshot.rule_reports(file) } else { Vec::new() };
+        if on_source_root {
+            rules.extend(snapshot.type_reports(file));
+        }
+        let rule_errors = rules.iter().any(|report| report.level == compiler::Level::Error);
+        // So far `diagnostics` holds the package mismatch alone.
+        let elsewhere = compiler::Errors {
+            any: !findings.is_empty() || !diagnostics.is_empty() || rule_errors,
+            wrong_package: !diagnostics.is_empty(),
+        };
+        reports = compiler::reports(file, on_source_root, elsewhere);
+        reports.extend(rules);
+        // An import that cannot be resolved is not also unused.
+        let unresolved: Vec<Position> = reports
+            .iter()
+            .filter(|report| report.finding.message.starts_with("The import ") && report.finding.message.ends_with(" cannot be resolved"))
+            .map(|report| report.finding.at)
+            .collect();
+        reports.retain(|report| !(report.finding.message.ends_with(" is never used") && unresolved.contains(&report.finding.at)));
+        let errors: Vec<Position> = findings
+            .iter()
+            .map(|finding| finding.at)
+            .chain(reports.iter().filter(|report| report.level == compiler::Level::Error).map(|report| report.finding.at))
+            .collect();
+        crate::feature::semantic::rules::quiet_unused_beside_errors(file, &mut reports, &errors);
+        // Eclipse weighs `@SuppressWarnings` only in a file without errors.
+        let has_errors = !findings.is_empty() || reports.iter().any(|report| report.level == compiler::Level::Error);
+        if has_errors {
+            reports.retain(|report| !report.finding.message.starts_with("At least one of the problems in category"));
+        }
+    }
+    findings.sort_by_key(|finding| finding.at);
+    diagnostics.extend(
+        findings
+            .into_iter()
+            .map(|finding| {
+                let end = finding.end;
+                let mut diagnostic = reported(finding.at, finding.message);
+                if let Some(end) = end {
+                    diagnostic.range.end = lsp_position(end);
+                }
+                diagnostic
+            }),
+    );
+    let tags = tags;
+    diagnostics.extend(reports.into_iter().map(|report| reported_by_compiler(report, tags)));
+    // Each with the number Eclipse files it under, as jdtls sends it.
+    if language == Language::Java {
+        // Eclipse names the version a deprecation is since only from Java 9
+        // on, where `@Deprecated` has one.
+        // Deprecations carry the version they are since only from Java 9
+        // on, and an import of a deprecated type is reported only below.
+        if diagnostics.iter().any(|diagnostic| diagnostic.message.contains(" is deprecated")) {
+            let old = indexer.compiler_level_of(uri).is_some_and(|level| level < 9);
+            let lines: Vec<&str> = text.lines().collect();
+            diagnostics.retain(|diagnostic| {
+                old || !(diagnostic.message.starts_with("The type ")
+                    && diagnostic.message.ends_with(" is deprecated")
+                    && lines.get(diagnostic.range.start.line as usize).is_some_and(|line| line.trim_start().starts_with("import ")))
+            });
+            if old {
+                for diagnostic in &mut diagnostics {
+                    if diagnostic.message.starts_with("The constructor ") {
+                        if let Some(at) = diagnostic.message.find(" is deprecated since version ") {
+                            diagnostic.message.truncate(at + " is deprecated".len());
+                        }
+                    }
+                }
+            }
+        }
+        for diagnostic in &mut diagnostics {
+            diagnostic.code = compiler::problem_id(&diagnostic.message)
+                .map(|id| NumberOrString::String(id.to_string()));
+            diagnostic.source = Some("Java".to_string());
+            // jdtls hands a blank final field's name on for its quick fixes.
+            if let Some(field) = diagnostic
+                .message
+                .strip_prefix("The blank final field ")
+                .and_then(|rest| rest.strip_suffix(" may not have been initialized"))
+            {
+                diagnostic.data = Some(serde_json::json!({ "arguments": [field] }));
+            }
+        }
+        // The same problem found by two rules is one problem.
+        let mut seen = std::collections::HashSet::new();
+        diagnostics.retain(|diagnostic| {
+            seen.insert((
+                diagnostic.range.start.line,
+                diagnostic.range.start.character,
+                diagnostic.range.end.line,
+                diagnostic.range.end.character,
+                diagnostic.message.clone(),
+            ))
+        });
+    }
+    diagnostics
 }
 
 fn is_constructor(found: &crate::feature::semantic::Found<'_>) -> bool {

@@ -37,9 +37,31 @@ pub struct DependencySync {
     /// A sync is running; a request meanwhile runs one more after it.
     running: AtomicBool,
     again: AtomicBool,
+    /// Run each time the libraries are indexed: what the open files were
+    /// told while the index was incomplete may no longer hold.
+    on_indexed: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl DependencySync {
+    /// Sets what runs each time the libraries have been indexed.
+    pub fn on_indexed(&self, hook: impl Fn() + Send + Sync + 'static) {
+        let _ = self.on_indexed.set(Box::new(hook));
+    }
+
+    /// [`index_libraries`], then the `on_indexed` hook.
+    async fn index(
+        &self,
+        root: Option<PathBuf>,
+        indexer: Arc<Indexer>,
+        client: &Client,
+    ) -> Indexed {
+        let indexed = index_libraries(root, self.java_home(), indexer, client).await;
+        if let Some(hook) = self.on_indexed.get() {
+            hook();
+        }
+        indexed
+    }
+
     /// Reads the client's settings.
     pub fn configure(&self, options: Option<&Value>) {
         let Some(options) = options else {
@@ -108,9 +130,9 @@ impl DependencySync {
             .filter(|root| root.is_dir())
             .map(|root| dependency_sync::build_root(&root));
         let Some(root) = root else {
-            let java_home = self.java_home();
+            let this = Arc::clone(self);
             tokio::spawn(async move {
-                let indexed = index_libraries(None, java_home, indexer, &client).await;
+                let indexed = this.index(None, indexer, &client).await;
                 indexed.report(&client).await;
             });
             return;
@@ -134,13 +156,9 @@ impl DependencySync {
 
     async fn run(self: &Arc<Self>, root: &Path, indexer: &Arc<Indexer>, client: &Client) {
         let (mode, options) = self.settings();
-        let indexed = index_libraries(
-            Some(root.to_path_buf()),
-            self.java_home(),
-            Arc::clone(indexer),
-            client,
-        )
-        .await;
+        let indexed = self
+            .index(Some(root.to_path_buf()), Arc::clone(indexer), client)
+            .await;
         indexed.report(client).await;
         if mode == SyncMode::Off {
             return;
@@ -159,13 +177,9 @@ impl DependencySync {
                 sources,
                 decompiled,
             } => {
-                let indexed = index_libraries(
-                    Some(root.to_path_buf()),
-                    self.java_home(),
-                    Arc::clone(indexer),
-                    client,
-                )
-                .await;
+                let indexed = self
+                    .index(Some(root.to_path_buf()), Arc::clone(indexer), client)
+                    .await;
                 client
                     .log_message(
                         MessageType::INFO,
@@ -230,13 +244,9 @@ impl DependencySync {
             // holds what there is.
             return;
         };
-        let indexed = index_libraries(
-            Some(root.to_path_buf()),
-            self.java_home(),
-            Arc::clone(indexer),
-            client,
-        )
-        .await;
+        let indexed = self
+            .index(Some(root.to_path_buf()), Arc::clone(indexer), client)
+            .await;
         client
             .log_message(
                 MessageType::INFO,
