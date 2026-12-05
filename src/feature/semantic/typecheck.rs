@@ -651,9 +651,57 @@ impl Snapshot {
         None
     }
 
+    /// A cast of an `Object` to a parameterized type (`(Map<String, V>) o`):
+    /// the arguments cannot be checked at run time, unless every one is an
+    /// unbounded wildcard. jdtls writes the target without the space after
+    /// a comma, and says nothing under `@SuppressWarnings("unchecked")`.
+    fn unchecked_cast_to_parameterized(
+        &self,
+        file: &FileView,
+        cast: &Syn,
+        target: &Syn,
+    ) -> Option<Report> {
+        let arguments = target.first("type_arguments")?;
+        let unbounded = arguments
+            .children
+            .iter()
+            .all(|argument| !is_argument(argument) || argument.text.trim() == "?");
+        if unbounded {
+            return None;
+        }
+        let from = self.type_of_expression(cast.child("value")?, file)?;
+        if from.name != "Object"
+            || !from.arguments.is_empty()
+            || from.dimensions > 0
+            || from.wildcard.is_some()
+        {
+            return None;
+        }
+        let path = path_to(&file.tree, cast.start);
+        if path.iter().any(|node| suppresses_unchecked(node)) {
+            return None;
+        }
+        let written = target.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        Some(Report {
+            finding: Finding {
+                at: cast.start,
+                end: Some(cast.end),
+                message: format!(
+                    "Type safety: Unchecked cast from Object to {}",
+                    written.replace(", ", ",")
+                ),
+            },
+            level: Level::Warning,
+            unnecessary: false,
+        })
+    }
+
     /// A cast to a type variable of something that is not of it.
     fn unchecked_cast(&self, file: &FileView, cast: &Syn) -> Option<Report> {
         let target = cast.child("type")?;
+        if target.kind == "generic_type" {
+            return self.unchecked_cast_to_parameterized(file, cast, target);
+        }
         if target.kind != "type_identifier" {
             return None;
         }
@@ -717,6 +765,20 @@ impl Snapshot {
             unnecessary: false,
         })
     }
+}
+
+/// Whether a node of a type argument list is an argument, not `<`, `,`, `>`.
+fn is_argument(node: &Syn) -> bool {
+    !matches!(node.kind.as_str(), "<" | ">" | "," | "comment")
+}
+
+/// Whether a declaration carries `@SuppressWarnings` naming `unchecked` or
+/// `all`.
+fn suppresses_unchecked(declaration: &Syn) -> bool {
+    declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers.text.contains("SuppressWarnings")
+            && (modifiers.text.contains("\"unchecked\"") || modifiers.text.contains("\"all\""))
+    })
 }
 
 /// The names of the type variables a declaration declares.
@@ -983,4 +1045,52 @@ fn unused_not_analysed(file: &FileView) -> Vec<Report> {
         });
     }
     reports
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+
+    fn messages(source: &str) -> Vec<String> {
+        let mut indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        snapshot
+            .type_reports(file)
+            .into_iter()
+            .map(|report| report.finding.message)
+            .collect()
+    }
+
+    const HOLDER: &str = "import java.util.Map;\nclass Holder {\n  Object data() { return null; }\n";
+
+    #[test]
+    fn a_cast_of_an_object_to_a_parameterized_type_is_unchecked() {
+        let source = format!(
+            "{HOLDER}  void m() {{\n    Map<String, Holder.Inner> x = (Map<String, Holder.Inner>) data();\n  }}\n  class Inner {{}}\n}}\n"
+        );
+        assert_eq!(
+            messages(&source),
+            ["Type safety: Unchecked cast from Object to Map<String,Holder.Inner>"]
+        );
+    }
+
+    #[test]
+    fn an_unbounded_wildcard_cast_is_checked() {
+        let source = format!("{HOLDER}  void m() {{ Object x = (Map<?, ?>) data(); }}\n}}\n");
+        assert!(messages(&source).is_empty());
+    }
+
+    #[test]
+    fn suppressed_unchecked_says_nothing() {
+        let source = format!(
+            "{HOLDER}  @SuppressWarnings(\"unchecked\")\n  void m() {{ Object x = (Map<String, String>) data(); }}\n}}\n"
+        );
+        assert_eq!(messages(&source), Vec::<String>::new());
+    }
 }
