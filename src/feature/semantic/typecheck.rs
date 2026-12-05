@@ -490,6 +490,37 @@ impl Snapshot {
                 (method.node, method.file)
             }
             "object_creation_expression" | "cast_expression" => (expression, file),
+            // `XPathConstants.NODESET`: a field a type declares, the type
+            // being named in front, not a value.
+            "field_access" => {
+                let written: String = expression
+                    .child("object")?
+                    .text
+                    .split_whitespace()
+                    .collect();
+                let field = expression.child("field")?;
+                let first = written.split('.').next()?;
+                if !written.split('.').all(|part| {
+                    !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+                }) || self
+                    .name_in_scope(first, file, expression.start)
+                    .is_some_and(|found| !is_type_declaration(found.node))
+                {
+                    return None;
+                }
+                let owner = self
+                    .type_named(&written, file)
+                    .filter(|found| is_type_declaration(found.node))?;
+                let member = self.member(&owner, &field.text, None)?;
+                let path = path_to(&member.file.tree, member.name.start);
+                let declaration = path.iter().rev().find(|node| {
+                    matches!(node.kind.as_str(), "field_declaration" | "constant_declaration")
+                })?;
+                if member.node.child("dimensions").is_some() {
+                    return None;
+                }
+                (*declaration, member.file)
+            }
             "parenthesized_expression" => {
                 let inner = expression
                     .children
@@ -642,7 +673,11 @@ impl Snapshot {
         // A call, a variable: its type where the type is certain.
         if matches!(
             argument.kind.as_str(),
-            "method_invocation" | "identifier" | "object_creation_expression" | "cast_expression"
+            "method_invocation"
+                | "identifier"
+                | "field_access"
+                | "object_creation_expression"
+                | "cast_expression"
         ) {
             let (written, written_in, spread) = self.where_type_is_written(argument, file)?;
             let shown = self.rendered(written, written_in, written_in.uri == file.uri)?;
@@ -1065,6 +1100,29 @@ mod tests {
             .into_iter()
             .map(|report| report.finding.message)
             .collect()
+    }
+
+    #[test]
+    fn a_constant_of_another_type_is_an_argument_of_a_known_type() {
+        let mut indexer = Indexer::new();
+        let files = [
+            ("file:///work/java/lang/Object.java", "package java.lang;\npublic class Object {}\n"),
+            ("file:///work/java/lang/String.java", "package java.lang;\npublic final class String {}\n"),
+            ("file:///work/a/Consts.java", "package a;\npublic class Consts {\n  public static final String NAME = \"n\";\n}\n"),
+            ("file:///work/a/Expr.java", "package a;\npublic interface Expr {\n  Object eval(String name);\n}\n"),
+            (
+                "file:///work/b/Use.java",
+                "package b;\nimport a.Consts;\nimport a.Expr;\nclass Use {\n  void m(Expr e) {\n    e.evalMissing(Consts.NAME);\n  }\n}\n",
+            ),
+        ];
+        for (uri, text) in files {
+            indexer.open(Url::parse(uri).unwrap(), text.to_owned(), Language::Java);
+        }
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&Url::parse("file:///work/b/Use.java").unwrap()).unwrap();
+        let messages: Vec<String> =
+            snapshot.type_reports(file).into_iter().map(|report| report.finding.message).collect();
+        assert_eq!(messages, ["The method evalMissing(String) is undefined for the type Expr"]);
     }
 
     const HOLDER: &str = "import java.util.Map;\nclass Holder {\n  Object data() { return null; }\n";
