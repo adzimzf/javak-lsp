@@ -364,10 +364,19 @@ fn escaped_markdown(markdown: &str) -> String {
             out.push_str(&line.replace(STAR, "*").replace(BACKTICK, "`"));
             continue;
         }
-        for character in line.chars() {
+        let characters: Vec<char> = line.chars().collect();
+        for (at, &character) in characters.iter().enumerate() {
             match character {
                 '`' => in_code = !in_code,
                 '\\' | '*' if !in_code => out.push('\\'),
+                // `&lt;!DOCTYPE` is `\<!DOCTYPE`: a `<!` and a letter would
+                // open a declaration.
+                '<' if !in_code
+                    && characters.get(at + 1) == Some(&'!')
+                    && characters.get(at + 2).is_some_and(char::is_ascii_alphabetic) =>
+                {
+                    out.push('\\');
+                }
                 _ => {}
             }
             match character {
@@ -1333,6 +1342,9 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         ("</code>", "`"),
         ("<small>", ""),
         ("</small>", ""),
+        // jdtls writes what a citation says, with no mark around it.
+        ("<cite>", ""),
+        ("</cite>", ""),
         ("<tt>", "`"),
         ("</tt>", "`"),
         ("<b>", "\u{e002}\u{e002}"),
@@ -1834,6 +1846,22 @@ mod tests {
         assert_eq!(
             markdown(comment),
             "Is *notified* or *interrupted* . By default **true** , and *n* ; then. See *The Spec*.\n\n\nMore *The Spec* . Then."
+        );
+    }
+
+    #[test]
+    fn a_declaration_opening_written_as_an_entity_is_escaped() {
+        assert_eq!(
+            markdown("/**\n * The name following &lt;!DOCTYPE is <code>&lt;!x</code>, then &lt;p&gt;.\n */"),
+            "The name following \\<!DOCTYPE is `<!x`, then <p>."
+        );
+    }
+
+    #[test]
+    fn a_citation_is_written_without_its_tags() {
+        assert_eq!(
+            markdown("/**\n * As defined by <cite>The Spec</cite>. Then.\n */"),
+            "As defined by The Spec. Then."
         );
     }
 
