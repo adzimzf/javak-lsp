@@ -3289,6 +3289,20 @@ impl Snapshot {
     /// The declaration of the name at `at`, its signature as jdtls shows
     /// it there and its documentation.
     pub fn hover_at(&self, uri: &Url, at: Position) -> Option<HoverText<'_>> {
+        self.hover_at_with(uri, at, &|_| None)
+    }
+
+    /// [`Self::hover_at`], `java_level` giving the Java level of the project
+    /// a file is in. JDT parses a Javadoc comment at the level of the
+    /// project of the element it documents: the declaring file's for a
+    /// workspace one, the asking file's for a library's (its class file is
+    /// on that project's class path). An unknown level is the latest.
+    pub fn hover_at_with(
+        &self,
+        uri: &Url,
+        at: Position,
+        java_level: &dyn Fn(&Url) -> Option<u32>,
+    ) -> Option<HoverText<'_>> {
         let found = self.declaration_at(uri, at)?;
         // A type of the workspace in a `java` package (one only the JDK may
         // declare) is none JDT's search finds, and jdtls shows nothing.
@@ -3322,7 +3336,12 @@ impl Snapshot {
                 None => format!("{name}{}", &signature[found.name.text.len()..]),
             };
         }
-        let documentation = self.javadoc_of(&found);
+        // Asked only of a comment with a snippet: it reads the build file.
+        let snippet_tags = || {
+            java_level(if found.file.library { uri } else { &found.file.uri })
+                .is_none_or(|level| level >= SNIPPET_LEVEL)
+        };
+        let documentation = self.javadoc_with(&found, &snippet_tags);
         Some(HoverText {
             found,
             signature,
@@ -3389,6 +3408,12 @@ impl Snapshot {
     /// A method with none of its own (or only a `///` comment, which jdtls
     /// does not read) shows what the method it overrides says.
     pub fn javadoc_of(&self, found: &Found<'_>) -> Option<String> {
+        self.javadoc_with(found, &|| true)
+    }
+
+    /// [`Self::javadoc_of`], `snippet_tags` saying whether the level the
+    /// comment is read at knows `{@snippet}` ([`SNIPPET_LEVEL`]).
+    fn javadoc_with(&self, found: &Found<'_>, snippet_tags: &dyn Fn() -> bool) -> Option<String> {
         // jdtls shows a type parameter the Javadoc of what declares it.
         if found.file.language == Language::Java && found.node.kind == "type_parameter" {
             let owner = path_to(&found.file.tree, found.node.start)
@@ -3396,12 +3421,15 @@ impl Snapshot {
                 .rev()
                 .find(|node| is_type_declaration(node) || node.kind == "method_declaration")?;
             let name = owner.child("name")?;
-            return self.javadoc_of(&Found {
-                file: found.file,
-                node: owner,
-                name,
-                bindings: found.bindings.clone(),
-            });
+            return self.javadoc_with(
+                &Found {
+                    file: found.file,
+                    node: owner,
+                    name,
+                    bindings: found.bindings.clone(),
+                },
+                snippet_tags,
+            );
         }
         let is_method =
             found.file.language == Language::Java && found.node.kind == "method_declaration";
@@ -3458,6 +3486,7 @@ impl Snapshot {
                 &type_parameters,
                 &names,
                 &thrown,
+                !comment.contains("{@snippet") || snippet_tags(),
             );
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
@@ -3896,6 +3925,10 @@ impl Snapshot {
         })
     }
 }
+
+/// The Java level from which JDT's Javadoc parser reads `{@snippet}` as a
+/// tag; below it the snippet is text.
+pub const SNIPPET_LEVEL: u32 = 18;
 
 /// How a generic type is shown where it is used rather than declared: with
 /// the arguments written there (`java.util.Map<String, String>`), or none
@@ -6191,6 +6224,27 @@ mod hover_type_arguments {
         assert_eq!(hover(source, 6, 5), "<String> String Holder.get(String key, Class<String> type)");
         assert_eq!(hover(source, 7, 5), "<String> List<String> Holder.one(String o)");
         assert_eq!(hover(source, 8, 20), "<Integer> List<Integer> Holder.one(Integer o)");
+    }
+
+    /// A comment is read at the Java level of its project: below 18 a
+    /// snippet is text.
+    #[test]
+    fn a_snippet_is_text_below_java_18() {
+        let source = "class Holder {\n  /**\n   * Runs {@snippet :\n   * go();\n   * }\n   * @throws Error if bad\n   */\n  void run() throws Error {}\n}\n";
+        let mut indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        let documentation = |level: Option<u32>| {
+            snapshot
+                .hover_at_with(&uri, Position { line: 7, column: 8 }, &|_| level)
+                .and_then(|hover| hover.documentation)
+                .unwrap_or_default()
+        };
+        assert!(documentation(Some(8)).starts_with("Runs {@snippet : go(); }"), "{}", documentation(Some(8)));
+        assert!(documentation(Some(8)).contains("  * Error if bad\n  * **Error**"), "{}", documentation(Some(8)));
+        assert!(!documentation(Some(18)).contains("{@snippet"));
+        assert!(!documentation(None).contains("{@snippet"));
     }
 
     /// At its declaration a generic method shows its type parameters.

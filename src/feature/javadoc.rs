@@ -45,13 +45,15 @@ impl Resolve for Unresolved {
 /// A javadoc comment as markdown, as jdtls's hover renders one; `overriding`
 /// is what it says under the description of the method it overrides.
 pub fn javadoc_markdown(comment: &str, resolve: &dyn Resolve, overriding: Option<&str>) -> String {
-    javadoc_markdown_of_method(comment, resolve, overriding, &[], &[], &[])
+    javadoc_markdown_of_method(comment, resolve, overriding, &[], &[], &[], true)
 }
 
 /// [`javadoc_markdown`] of a method, `type_parameters`, `parameters` and
 /// `thrown` being what its signature declares: jdtls lists those the
 /// comment says nothing of too, under their headings, with nothing after
-/// the name.
+/// the name. `snippet_tags`: whether the comment is read at a Java level
+/// that knows `{@snippet}`; below it a snippet is text, and every
+/// `@throws` after one has no name ([`without_throws_names_after_snippet`]).
 pub fn javadoc_markdown_of_method(
     comment: &str,
     resolve: &dyn Resolve,
@@ -59,22 +61,26 @@ pub fn javadoc_markdown_of_method(
     type_parameters: &[String],
     parameters: &[String],
     thrown: &[String],
+    snippet_tags: bool,
 ) -> String {
     let (description, mut tags) = javadoc_parts(comment);
+    if !snippet_tags {
+        without_throws_names_after_snippet(&description, &mut tags);
+    }
     complete_with_signature(&mut tags, parameters, thrown);
     complete_with_type_parameters(&mut tags, type_parameters);
     // A `@deprecated` note comes first, before the description.
     let deprecated: Vec<String> = tags
         .iter()
         .filter(|(name, _)| name == "deprecated")
-        .map(|(_, text)| format!("**Deprecated.** *{}*", prose(&format!("<p>{text}"), resolve)))
+        .map(|(_, text)| format!("**Deprecated.** *{}*", description_prose(&format!("<p>{text}"), resolve, snippet_tags)))
         .collect();
     tags.retain(|(name, _)| name != "deprecated");
     // Behind the note the description is a paragraph of its own, its lines kept.
     let description = if deprecated.is_empty() || description.trim().is_empty() {
-        prose(&description, resolve)
+        description_prose(&description, resolve, snippet_tags)
     } else {
-        prose(&format!("<p>{description}"), resolve)
+        description_prose(&format!("<p>{description}"), resolve, snippet_tags)
     };
     let markdown = with_overriding(description, overriding);
     let rest = javadoc_with_tags(markdown, &tags, resolve);
@@ -176,6 +182,23 @@ fn complete_with_signature(tags: &mut Vec<(String, String)>, parameters: &[Strin
         }
     }
     *tags = result;
+}
+
+/// The mark of a `@throws` whose exception JDT did not read as a name.
+const NAMELESS: char = '\u{e013}';
+
+/// Below Java 18 JDT's Javadoc parser fails on a `{@snippet` and leaves its
+/// scanner reading white space as tokens, so the name of every `@throws`
+/// (`@exception`) after it is not read: the tag is text, which jdtls shows
+/// unlinked, and it documents no exception the signature declares.
+fn without_throws_names_after_snippet(description: &str, tags: &mut [(String, String)]) {
+    let mut after_snippet = description.contains("{@snippet");
+    for (name, text) in tags.iter_mut() {
+        if after_snippet && matches!(name.as_str(), "throws" | "exception") {
+            text.insert(0, NAMELESS);
+        }
+        after_snippet = after_snippet || text.contains("{@snippet");
+    }
 }
 
 /// `tags` with a `@param <T>` for each of `type_parameters` they have none
@@ -313,6 +336,20 @@ fn prose(text: &str, resolve: &dyn Resolve) -> String {
 fn tag_prose(text: &str, resolve: &dyn Resolve) -> String {
     prose_with(text, resolve, false)
 }
+
+/// The prose of a description: with its `{@snippet}`s as code where the
+/// level knows the tag, else as the text they are written as, the rest of
+/// the prose around them.
+fn description_prose(text: &str, resolve: &dyn Resolve, snippet_tags: bool) -> String {
+    if snippet_tags || !text.contains("{@snippet") {
+        return prose(text, resolve);
+    }
+    let shielded = text.replace("{@snippet", &format!("{SNIPPET_TEXT}@snippet"));
+    prose_with(&shielded, resolve, false).replace(SNIPPET_TEXT, "{")
+}
+
+/// The `{` of a `{@snippet` that is text, not a tag.
+const SNIPPET_TEXT: char = '\u{e014}';
 
 fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String {
     // A backtick of the text is not the markup's.
@@ -586,6 +623,16 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
                         format!("**{first}** {}", tag_prose(rest, resolve))
                             .trim_end()
                             .to_owned()
+                    }
+                    // A tag with no name: its first line as text, then
+                        // the rest after the ` - ` jdtls puts after a name.
+                    "throws" | "exception" if text.starts_with(NAMELESS) => {
+                        let nameless = &text[NAMELESS.len_utf8()..];
+                        let (first, rest) = nameless.split_once('\n').unwrap_or((nameless, ""));
+                        match tag_prose(rest, resolve) {
+                            described if described.is_empty() => tag_prose(first, resolve),
+                            described => format!("{} - {described}", tag_prose(first, resolve)),
+                        }
                     }
                     "throws" | "exception" => {
                         let (first, rest) =
@@ -2319,7 +2366,7 @@ mod inherited_hover_tests {
         let names = vec!["max".to_owned()];
         let thrown = vec!["IOException".to_owned()];
         assert_eq!(
-            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &thrown),
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &thrown, true),
             "Reads.\n\n* **Parameters:**\n  * **max**\n* **Throws:**\n  * **IOException**"
         );
     }
@@ -2339,11 +2386,41 @@ mod inherited_hover_tests {
         let types = vec!["K".to_owned(), "V".to_owned()];
         let names = vec!["key".to_owned()];
         assert_eq!(
-            javadoc_markdown_of_method("/**\n * Gets.\n * @param <V> the value\n * @return it\n */", &Unresolved, None, &types, &names, &[]),
+            javadoc_markdown_of_method("/**\n * Gets.\n * @param <V> the value\n * @return it\n */", &Unresolved, None, &types, &names, &[], true),
             "Gets.\n\n* **Type Parameters:**\n  * **\\<V\\>** the value\n\n  <!-- -->\n\n  * **\\<K\\>**\n* **Parameters:**\n  * **key**\n* **Returns:**\n  * it"
         );
         // Type parameters alone do not make jdtls list the tags.
-        assert_eq!(javadoc_markdown_of_method("/** Gets. */", &Unresolved, None, &types, &[], &[]), "Gets.");
+        assert_eq!(javadoc_markdown_of_method("/** Gets. */", &Unresolved, None, &types, &[], &[], true), "Gets.");
+    }
+
+    /// Below Java 18 (`Class.forName` hovered in a Java 8 project), a
+    /// snippet is text, run together or kept on its lines as the text
+    /// around it is, and the `@throws` after it have no name: as text,
+    /// ` - ` after their first line, the exception the method declares
+    /// listed again on its own.
+    #[test]
+    fn below_java_18_a_snippet_is_text_and_the_throws_after_it_have_no_name() {
+        let comment = "/**\n * Is equivalent to:\n *\n * {@snippet lang=\"java\" :\n * forName(name)\n * }\n *\n * <p> For example:\n *\n * {@snippet lang=\"java\" :\n * Class<?> t = forName(\"T\");\n * }\n * <p>\n * Done.\n *\n * @param name the name\n * @throws LinkageError if the linkage fails\n * @throws ExceptionInInitializerError if it\n *         fails\n * @throws ClassNotFoundException if absent\n */";
+        let names = vec!["name".to_owned()];
+        let thrown = vec!["ClassNotFoundException".to_owned()];
+        assert_eq!(
+            javadoc_markdown_of_method(comment, &Unresolved, None, &[], &names, &thrown, false),
+            "Is equivalent to: {@snippet lang=\"java\" : forName(name) }\n\nFor example:\n\n{@snippet lang=\"java\" :\nClass t = forName(\"T\");\n}\n\n\nDone.\n\n* **Parameters:**\n  * **name** the name\n* **Throws:**\n  * LinkageError if the linkage fails\n  * ExceptionInInitializerError if it - fails\n  * ClassNotFoundException if absent\n  * **ClassNotFoundException**"
+        );
+        // From Java 18 the snippet is code and the names are read.
+        let read = javadoc_markdown_of_method(comment, &Unresolved, None, &[], &names, &thrown, true);
+        assert!(read.contains("* **ClassNotFoundException** - if absent"), "{read}");
+        assert!(!read.contains("{@snippet"), "{read}");
+    }
+
+    /// A `@throws` before the snippet keeps its name.
+    #[test]
+    fn a_throws_before_a_snippet_keeps_its_name() {
+        let comment = "/**\n * Reads.\n * @throws LinkageError if {@snippet : x}\n * @throws Error if bad\n */";
+        assert_eq!(
+            javadoc_markdown_of_method(comment, &Unresolved, None, &[], &[], &[], false),
+            "Reads.\n\n* **Throws:**\n  * **LinkageError** - if {@snippet : x}\n  * Error if bad"
+        );
     }
 
     /// jsoup, which jdtls reads the HTML with, drops a `<?…>` as a bogus
@@ -2358,7 +2435,7 @@ mod inherited_hover_tests {
     fn two_parameters_with_nothing_said_are_lists_of_their_own() {
         let names = vec!["in".to_owned(), "max".to_owned()];
         assert_eq!(
-            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &[]),
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &[], true),
             "Reads.\n\n* **Parameters:**\n  * **in**\n\n  <!-- -->\n\n  * **max**"
         );
     }

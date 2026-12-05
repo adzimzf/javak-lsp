@@ -1346,7 +1346,9 @@ impl LanguageServer for Backend {
             .indexer
             .snapshot()
             .in_project(self.indexer.link_project_of(&at.text_document.uri));
-        let Some(hover) = snapshot.hover_at(&at.text_document.uri, cursor(at.position)) else {
+        // A comment is read at the Java level its project compiles with.
+        let java_level = |uri: &Url| self.indexer.compiler_level_of(uri);
+        let Some(hover) = snapshot.hover_at_with(&at.text_document.uri, cursor(at.position), &java_level) else {
             // jdtls answers the `length` of an array with an empty text.
             if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
                 return Ok(Some(Hover {
