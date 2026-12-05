@@ -888,6 +888,16 @@ fn a_library_place_is_named_the_same_for_both_servers() {
 }
 
 #[test]
+fn a_jar_place_names_the_jar() {
+    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
+    let javak = "file:///tmp/x/sources/spring-web-5.3.39-sources-0123456789abcdef/org/springframework/web/Foo.java";
+    assert_eq!(
+        libraries_named(javak, &prefixes),
+        "<library>/spring-web-5.3.39.jar/org/springframework/web/Foo.java"
+    );
+}
+
+#[test]
 fn a_fixture_place_is_not_a_library_place() {
     let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
     let fixture = "file:///tmp/case/com/demo/sources/src-1/Main.java";
@@ -1161,7 +1171,14 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
     }
     let path = uri.strip_prefix("file://")?;
     let (_, extracted) = path.split_once("/sources/")?;
-    let (_, inside) = extracted.split_once('/')?;
+    let (folder, inside) = extracted.split_once('/')?;
+    // A jar's folder is `<name>-sources-<16 hex digits>`; jdtls names the
+    // jar (`spring-web-5.3.39.jar`) where the JDK has its module.
+    if let Some((name, hash)) = folder.rsplit_once("-sources-") {
+        if !name.is_empty() && hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(format!("{LIBRARY}/{name}.jar/{inside}"));
+        }
+    }
     Some(format!("{LIBRARY}/{inside}"))
 }
 

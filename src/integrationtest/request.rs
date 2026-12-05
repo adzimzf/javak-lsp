@@ -278,6 +278,18 @@ impl Kind {
             {
                 None
             }
+            // On a real project jdtls answers "nothing" as `[]` (an array's
+            // `length`) or `{"contents":""}` where javak-lsp says `null`:
+            // the same nothing. The cases keep to the exact answer.
+            Self::Definition
+            | Self::Declaration
+            | Self::TypeDefinition
+            | Self::Implementation
+            | Self::Hover
+                if whole_jdk && says_nothing(expected) && says_nothing(actual) =>
+            {
+                None
+            }
             Self::Diagnostics
                 if diagnostic_set(expected)
                     .is_some_and(|expected| diagnostic_set(actual) == Some(expected)) =>
@@ -292,6 +304,21 @@ impl Kind {
                 )
             }),
         }
+    }
+}
+
+/// Whether an answer is `null`, `[]` or a hover with empty contents.
+fn says_nothing(answer: &str) -> bool {
+    match serde_json::from_str::<Value>(answer.trim()) {
+        Ok(Value::Null) => true,
+        Ok(Value::Array(items)) => items.is_empty(),
+        Ok(Value::Object(fields)) => fields.len() == 1
+            && fields.get("contents").is_some_and(|contents| match contents {
+                Value::String(text) => text.is_empty(),
+                Value::Array(parts) => parts.is_empty(),
+                _ => false,
+            }),
+        _ => false,
     }
 }
 
@@ -427,6 +454,18 @@ mod tests {
         Kind::Diagnostics
             .difference(expected, actual, &fixture)
             .is_none()
+    }
+
+    #[test]
+    fn on_a_real_project_every_nothing_is_the_same_nothing() {
+        let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n");
+        for kind in [Kind::Definition, Kind::Hover] {
+            for (a, b) in [("null\n", "[]\n"), ("null\n", "{\"contents\":\"\"}\n")] {
+                assert!(kind.difference_in(a, b, &fixture, true).is_none());
+                assert!(kind.difference_in(a, b, &fixture, false).is_some());
+            }
+        }
+        assert!(Kind::Definition.difference_in("null\n", "[1]\n", &fixture, true).is_some());
     }
 
     /// The LSP gives diagnostics no order, and "none" is `null` or `[]`.
