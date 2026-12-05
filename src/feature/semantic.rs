@@ -3835,7 +3835,13 @@ impl Snapshot {
                     .java_owner(found)
                     .map(|owner| format!("{owner}."))
                     .unwrap_or_default();
-                Some(format!("{owner}{}({})", found.name.text, parameters.join(", ")))
+                // jdtls lists what a constructor throws, as for a method.
+                let thrown = node
+                    .first("throws")
+                    .filter(|_| found.file.language == Language::Java)
+                    .map(|throws| format!(" {}", throws.text.split_whitespace().collect::<Vec<_>>().join(" ")))
+                    .unwrap_or_default();
+                Some(format!("{owner}{}({}){thrown}", found.name.text, parameters.join(", ")))
             }
             "class_declaration" | "record_declaration" | "interface_declaration"
             | "enum_declaration" | "annotation_type_declaration" => {
@@ -5959,6 +5965,15 @@ mod hover_type_arguments {
     fn a_nested_type_argument_is_named_by_its_simple_name() {
         let source = "class Holder {\n  class Item {}\n  class Box<T> {}\n  void m() {\n    Box<Holder.Item> b = null;\n  }\n}\n";
         assert_eq!(hover(source, 4, 5), "Holder.Box<Item>");
+    }
+
+    #[test]
+    fn a_constructor_hover_lists_what_it_throws() {
+        let source = "class Holder {\n  Holder(int n) throws java.io.IOException, IllegalStateException {}\n  void m() throws Exception { new Holder(1); }\n}\n";
+        assert_eq!(
+            hover(source, 2, 38),
+            "Holder.Holder(int n) throws java.io.IOException, IllegalStateException"
+        );
     }
 
     #[test]
