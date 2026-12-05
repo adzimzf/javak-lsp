@@ -45,21 +45,24 @@ impl Resolve for Unresolved {
 /// A javadoc comment as markdown, as jdtls's hover renders one; `overriding`
 /// is what it says under the description of the method it overrides.
 pub fn javadoc_markdown(comment: &str, resolve: &dyn Resolve, overriding: Option<&str>) -> String {
-    javadoc_markdown_of_method(comment, resolve, overriding, &[], &[])
+    javadoc_markdown_of_method(comment, resolve, overriding, &[], &[], &[])
 }
 
-/// [`javadoc_markdown`] of a method, `parameters` and `thrown` being what
-/// its signature declares: jdtls lists those the comment says nothing of
-/// too, under their headings, with nothing after the name.
+/// [`javadoc_markdown`] of a method, `type_parameters`, `parameters` and
+/// `thrown` being what its signature declares: jdtls lists those the
+/// comment says nothing of too, under their headings, with nothing after
+/// the name.
 pub fn javadoc_markdown_of_method(
     comment: &str,
     resolve: &dyn Resolve,
     overriding: Option<&str>,
+    type_parameters: &[String],
     parameters: &[String],
     thrown: &[String],
 ) -> String {
     let (description, mut tags) = javadoc_parts(comment);
     complete_with_signature(&mut tags, parameters, thrown);
+    complete_with_type_parameters(&mut tags, type_parameters);
     // A `@deprecated` note comes first, before the description.
     let deprecated: Vec<String> = tags
         .iter()
@@ -173,6 +176,24 @@ fn complete_with_signature(tags: &mut Vec<(String, String)>, parameters: &[Strin
         }
     }
     *tags = result;
+}
+
+/// `tags` with a `@param <T>` for each of `type_parameters` they have none
+/// of, after those they have. jdtls lists a method's type parameters only
+/// where it lists its tags at all: they alone do not make it do so.
+fn complete_with_type_parameters(tags: &mut Vec<(String, String)>, type_parameters: &[String]) {
+    if !tags.iter().any(|(tag, _)| tag != "deprecated") {
+        return;
+    }
+    for name in type_parameters {
+        let written = format!("<{name}>");
+        let documented = tags
+            .iter()
+            .any(|(tag, text)| tag == "param" && text.split_whitespace().next() == Some(written.as_str()));
+        if !documented {
+            tags.push(("param".to_owned(), written));
+        }
+    }
 }
 
 /// `description` followed, on a line of its own, by `overriding`.
@@ -620,7 +641,8 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
         // jdtls splits two parameters into lists of their own when one of
         // them has nothing said: `<!-- -->` stands between them.
         let bare = |entry: &String| entry.starts_with("**") && entry.ends_with("**") && !entry.contains(' ');
-        let parameters = heading == "**Parameters:**";
+        // The same markup lists the type parameters.
+        let parameters = heading == "**Parameters:**" || heading == "**Type Parameters:**";
         for (at, entry) in entries.iter().enumerate() {
             if parameters && at > 0 && (bare(entry) || bare(&entries[at - 1])) {
                 lines.push(String::new());
@@ -2213,7 +2235,7 @@ mod inherited_hover_tests {
         let names = vec!["max".to_owned()];
         let thrown = vec!["IOException".to_owned()];
         assert_eq!(
-            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &names, &thrown),
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &thrown),
             "Reads.\n\n* **Parameters:**\n  * **max**\n* **Throws:**\n  * **IOException**"
         );
     }
@@ -2226,11 +2248,25 @@ mod inherited_hover_tests {
         );
     }
 
+    /// jdtls lists a type parameter the comment says nothing of after
+    /// those it documents, as it does a parameter.
+    #[test]
+    fn a_type_parameter_with_nothing_said_is_listed_bare() {
+        let types = vec!["K".to_owned(), "V".to_owned()];
+        let names = vec!["key".to_owned()];
+        assert_eq!(
+            javadoc_markdown_of_method("/**\n * Gets.\n * @param <V> the value\n * @return it\n */", &Unresolved, None, &types, &names, &[]),
+            "Gets.\n\n* **Type Parameters:**\n  * **\\<V\\>** the value\n\n  <!-- -->\n\n  * **\\<K\\>**\n* **Parameters:**\n  * **key**\n* **Returns:**\n  * it"
+        );
+        // Type parameters alone do not make jdtls list the tags.
+        assert_eq!(javadoc_markdown_of_method("/** Gets. */", &Unresolved, None, &types, &[], &[]), "Gets.");
+    }
+
     #[test]
     fn two_parameters_with_nothing_said_are_lists_of_their_own() {
         let names = vec!["in".to_owned(), "max".to_owned()];
         assert_eq!(
-            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &names, &[]),
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &[], &names, &[]),
             "Reads.\n\n* **Parameters:**\n  * **in**\n\n  <!-- -->\n\n  * **max**"
         );
     }

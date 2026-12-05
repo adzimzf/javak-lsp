@@ -3425,6 +3425,7 @@ impl Snapshot {
             let comment = inherited.as_deref().unwrap_or(comment);
             // What the signature declares jdtls lists too, whatever the
             // comment says of it.
+            let type_parameters = if is_method { type_parameter_names(found.node) } else { Vec::new() };
             let (names, thrown): (Vec<String>, Vec<String>) = if is_method {
                 (
                     parameters(found.node, &Bindings::new())
@@ -3454,6 +3455,7 @@ impl Snapshot {
                     from: found,
                 },
                 relation.as_deref(),
+                &type_parameters,
                 &names,
                 &thrown,
             );
