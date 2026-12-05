@@ -678,12 +678,17 @@ fn see(text: &str, resolve: &dyn Resolve) -> String {
 }
 
 /// What follows the page of a link to one of its anchors (`##stdout.encoding
-/// stdout.encoding`): the part of the anchor after its first dot, a space and
-/// the label; the label alone where the anchor has no dot.
+/// stdout.encoding`): what of the anchor follows the name it starts with
+/// (`.encoding`, `-name` of `binary-name`), a space and the label; the label
+/// alone where the anchor is one name. JDT reads `#` and the name after it
+/// as a member and the rest as text.
 fn after_anchor(anchor: &str, label: &str) -> String {
-    match anchor.split_once('.') {
-        Some((_, tail)) => format!(".{tail} {label}").trim_end().to_owned(),
-        None => label.to_owned(),
+    let name_end = anchor
+        .find(|character: char| !(character.is_alphanumeric() || character == '_' || character == '$'))
+        .unwrap_or(anchor.len());
+    match &anchor[name_end..] {
+        "" => label.to_owned(),
+        tail => format!("{tail} {label}").trim_end().to_owned(),
     }
 }
 
@@ -1980,6 +1985,10 @@ mod tests {
         assert_eq!(markdown(broken), "Two \\* java.langwrapper class end.");
         let unlabelled = "/** Five {@linkplain String##x} end. */";
         assert_eq!(markdown(unlabelled), "Five String end.");
+        // jdtls on `Class.forName`: the name the anchor starts with goes,
+        // what follows it stays.
+        let hyphenated = "/** the {@linkplain ClassLoader##binary-name binary name} of it */";
+        assert_eq!(markdown(hyphenated), "the ClassLoader-name binary name of it");
     }
 
     #[test]
