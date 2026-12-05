@@ -853,3 +853,17 @@ fn switching_between_the_modes_that_decompile_needs_no_new_sync() {
         fingerprint(DecompileMode::Off)
     );
 }
+
+#[test]
+fn the_build_runs_in_the_one_folder_that_holds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "web/package.json", "{}");
+    write(dir.path(), "backend/pom.xml", "<project/>");
+    assert_eq!(build_root(dir.path()), dir.path().join("backend"));
+
+    // Two projects: none is the one; a build at the root wins.
+    write(dir.path(), "other/pom.xml", "<project/>");
+    assert_eq!(build_root(dir.path()), dir.path());
+    write(dir.path(), "pom.xml", "<project/>");
+    assert_eq!(build_root(dir.path()), dir.path());
+}

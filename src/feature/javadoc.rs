@@ -205,20 +205,23 @@ pub fn javadoc_inherited(
     comment: &str,
     resolve: &dyn Resolve,
     overriding: Option<&str>,
-    parameters: &[String],
+    parameters: &[(String, String)],
+    thrown: &[String],
     returns: bool,
 ) -> String {
     let (description, tags) = javadoc_parts(comment);
     let markdown = with_overriding(prose(&description, resolve), overriding);
+    // The method's own names, what the overridden one says of the name at
+    // the same place.
     let entries: Vec<String> = parameters
         .iter()
-        .map(|name| {
+        .map(|(name, overridden_name)| {
             let documented = tags
                 .iter()
                 .filter(|(tag, _)| tag == "param")
                 .find_map(|(_, text)| {
                     let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
-                    (first == name).then_some(rest)
+                    (first == overridden_name).then_some(rest)
                 });
             match documented
                 .map(|text| prose(text, resolve))
@@ -238,6 +241,31 @@ pub fn javadoc_inherited(
     }
     if returns {
         lists.push("* **Returns:**".to_owned());
+    }
+    if !thrown.is_empty() {
+        let items: Vec<String> = thrown
+            .iter()
+            .map(|name| {
+                let said = tags
+                    .iter()
+                    .filter(|(tag, _)| tag == "throws" || tag == "exception")
+                    .find_map(|(_, text)| {
+                        let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+                        (first == name).then_some(rest)
+                    })
+                    .map(|text| prose(text, resolve))
+                    .filter(|text| !text.is_empty());
+                let shown = match resolve.link(name) {
+                    Some(at) => format!("[{name}]({at})"),
+                    None => format!("**{name}**"),
+                };
+                match said {
+                    Some(text) => format!("{shown} - {text}"),
+                    None => shown,
+                }
+            })
+            .collect();
+        lists.push(format!("* **Throws:**\n  * {}", items.join("\n  * ")));
     }
     let lists = lists.join("\n");
     finished(match (markdown.is_empty(), lists.is_empty()) {
@@ -268,7 +296,7 @@ fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String 
         (text, Vec::new())
     };
     let text = marked_broken_anchor_links(&text);
-    let mut markdown = escaped_markdown(&inline_tags(&html_to_markdown(&text), resolve))
+    let mut markdown = laid_out_tables(&escaped_markdown(&inline_tags(&html_to_markdown(&text), resolve)))
         .replace(ESCAPED_STAR, "\\*")
         .replace(KEPT_BACKSLASH, "\\");
     for (index, block) in blocks.iter().enumerate() {
@@ -573,7 +601,18 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
             continue;
         }
         lines.push(format!("* {heading}"));
-        lines.extend(entries.iter().map(|entry| format!("  * {entry}")));
+        // jdtls splits two parameters into lists of their own when one of
+        // them has nothing said: `<!-- -->` stands between them.
+        let bare = |entry: &String| entry.starts_with("**") && entry.ends_with("**") && !entry.contains(' ');
+        let parameters = heading == "**Parameters:**";
+        for (at, entry) in entries.iter().enumerate() {
+            if parameters && at > 0 && (bare(entry) || bare(&entries[at - 1])) {
+                lines.push(String::new());
+                lines.push("  <!-- -->".to_owned());
+                lines.push(String::new());
+            }
+            lines.push(format!("  * {entry}"));
+        }
     }
     if !markdown.is_empty() && !lines.is_empty() {
         markdown.push_str("\n\n");
@@ -637,6 +676,7 @@ fn link_text(target: &str, label: &str, resolve: &dyn Resolve) -> String {
         target
             .trim_start_matches('#')
             .replace('#', ".")
+            .replace("...", "")
             .replace("[]", " \\[\\]")
     } else {
         label.to_owned()
@@ -720,24 +760,34 @@ fn closing_brace(text: &str) -> Option<usize> {
 /// keeps its lines, fenced, and a `<blockquote>` is quoted with `> `, as
 /// jdtls's converter writes them: a fence is never on a line of prose.
 pub(crate) fn html_to_markdown(text: &str) -> String {
-    let lowered = lowercase_tags(text);
+    let lowered = without_quote_of_inline(&without_attributes(&lowercase_tags(text)));
     // jdtls writes the code of a `<code><pre>` as the `<pre>` alone.
     let lowered = lowered
         .replace("<code><pre>", "<pre>")
         .replace("</pre></code>", "</pre>");
+    // jdtls writes the code of a `<code><b>` as the bold alone.
+    // No space is put between it and the punctuation after it.
+    let lowered = ["b", "strong"].iter().fold(lowered, |text, tag| {
+        text.replace(&format!("<code><{tag}>"), &format!("<{tag}>"))
+            .replace(&format!("</{tag}></code>"), "</bold-in-code>")
+    });
     let text = lowered.as_str();
-    const BLOCK_TAGS: [&str; 4] = ["<pre>", "</pre>", "<blockquote>", "</blockquote>"];
+    const BLOCK_TAGS: [&str; 5] = ["<pre>", "</pre>", "<blockquote>", "</blockquote>", "<table>"];
     // What a block is, as jdtls writes it, and how it follows the one before.
     enum Block {
         Text(String),
         Quoted(String),
         /// The code of a `<pre>` in a `<blockquote>`, written quoted.
-        QuotedCode(String),
+        QuotedCode(String, bool),
         Code(String),
+        /// A table, its cells still as the text of the javadoc says them.
+        Table(String),
     }
     let mut blocks: Vec<Block> = Vec::new();
     let mut in_pre = false;
     let mut quoted = 0usize;
+    // Whether the text before the quote ended on a blank line.
+    let mut blank_before = false;
     let mut rest = text;
     loop {
         let next = BLOCK_TAGS
@@ -749,18 +799,27 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
             None => (rest, None),
         };
         if in_pre {
-            let code = preformatted(segment);
+            // The links of a `<pre>` are the words they show.
+            let code = preformatted(&plain_links(segment));
             if quoted > 0 {
                 let lines: Vec<String> = code.split('\n').map(|line| format!("> {line}")).collect();
-                blocks.push(Block::QuotedCode(format!(
-                    ">\n> ```\n{}\n> ```",
-                    lines.join("\n")
-                )));
+                blocks.push(Block::QuotedCode(
+                    format!("> ```\n{}\n> ```", lines.join("\n")),
+                    blank_before,
+                ));
             } else if !code.is_empty() {
                 blocks.push(Block::Code(format!("```\n{code}\n```")));
             }
         } else {
+            if !segment.trim().is_empty() {
+                blank_before = segment.trim_end_matches([' ', '\t']).ends_with("\n\n");
+            }
             for paragraph in inline_html_to_markdown(segment) {
+                let paragraph = if quoted > 0 {
+                    paragraph.replace(LINE_AFTER_PARAGRAPH, "")
+                } else {
+                    paragraph
+                };
                 blocks.push(if quoted > 0 {
                     Block::Quoted(paragraph)
                 } else {
@@ -769,6 +828,14 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
             }
         }
         let Some(tag) = tag else { break };
+        if tag == "<table>" {
+            let after = &rest[segment.len() + tag.len()..];
+            let end = after.find("</table>").unwrap_or(after.len());
+            blocks.push(Block::Table(raw_table(&after[..end], quoted > 0)));
+            blank_before = true;
+            rest = after.get(end + "</table>".len()..).unwrap_or_default();
+            continue;
+        }
         match tag {
             "<pre>" => in_pre = true,
             "</pre>" => in_pre = false,
@@ -780,7 +847,11 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
     let mut markdown = String::new();
     for block in blocks {
         let (separator, text) = match block {
-            Block::Text(text) | Block::Code(text) => ("\n\n", text),
+            Block::Text(text) => match text.strip_prefix(LINE_AFTER_PARAGRAPH) {
+                Some(rest) => ("\n", rest.to_owned()),
+                None => ("\n\n", text),
+            },
+            Block::Code(text) | Block::Table(text) => ("\n\n", text),
             Block::Quoted(text) => (
                 "\n\n",
                 text.lines()
@@ -789,7 +860,8 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
                     .join("\n"),
             ),
             // The line of the text before it, then the quote.
-            Block::QuotedCode(text) => ("\n", text),
+            Block::QuotedCode(text, true) => ("\n\n", text),
+            Block::QuotedCode(text, false) => ("\n", format!(">\n{text}")),
         };
         if !markdown.is_empty() {
             markdown.push_str(separator);
@@ -799,12 +871,328 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
     markdown
 }
 
+/// The marks of a table before its layout: where it starts (and whether a
+/// quote holds it), and what ends a cell, a cell of a header, a cell that
+/// spans more columns, and a row.
+const TABLE_START: char = '\u{e00a}';
+const TABLE_CELL: char = '\u{e00b}';
+const TABLE_ROW: char = '\u{e00c}';
+const TABLE_SPAN: char = '\u{e00d}';
+const TABLE_HEADER: char = '\u{e00f}';
+const TABLE_CAPTION: char = '\u{e010}';
+
+/// What is in `table` (between `<table>` and `</table>`), as marks for
+/// [`laid_out_tables`]: header rows, body rows (`<th>` bold there), the
+/// caption.
+fn raw_table(table: &str, quoted: bool) -> String {
+    let mut out = String::new();
+    out.push(TABLE_START);
+    out.push(if quoted { 'q' } else { 'p' });
+    if let Some(start) = table.find("<caption>") {
+        let caption = &table[start + "<caption>".len()..];
+        let caption = &caption[..caption.find("</caption>").unwrap_or(caption.len())];
+        out.push(TABLE_CAPTION);
+        out.push_str(&table_cell_text(caption, false));
+        out.push(TABLE_CAPTION);
+    }
+    let head_end = table.find("</thead>");
+    let mut rest = table;
+    let mut first = true;
+    while let Some(row) = rest.find("<tr") {
+        let after = &rest[row..];
+        let Some(open_end) = after.find('>') else { break };
+        let end = after.find("</tr>").unwrap_or(after.len());
+        let body = &after[open_end + 1..end.max(open_end + 1)];
+        let in_head = head_end.is_some_and(|head| table.len() - rest.len() + row < head)
+            || (head_end.is_none() && first);
+        first = false;
+        let mut cells = body;
+        let mut line = String::new();
+        while let Some(cell) = ["<th", "<td"]
+            .iter()
+            .filter_map(|tag| cells.find(tag).map(|at| (at, *tag)))
+            .filter(|(at, tag)| {
+                cells[at + tag.len()..].starts_with(|c: char| c == '>' || c.is_ascii_whitespace())
+            })
+            .min()
+        {
+            let (at, tag) = cell;
+            let from = &cells[at..];
+            let Some(tag_end) = from.find('>') else { break };
+            let attributes = &from[..tag_end];
+            let close = format!("</{}>", &tag[1..]);
+            let content_end = from.find(&close).unwrap_or(from.len());
+            let content = &from[tag_end + 1..content_end.max(tag_end + 1)];
+            let bold = tag == "<th" && !in_head;
+            let spans = attributes
+                .split("colspan=")
+                .nth(1)
+                .and_then(|value| {
+                    value
+                        .trim_start_matches(['"', '\''])
+                        .split(|c: char| !c.is_ascii_digit())
+                        .next()
+                        .and_then(|digits| digits.parse::<usize>().ok())
+                })
+                .unwrap_or(1);
+            line.push_str(&table_cell_text(content, bold));
+            for _ in 1..spans {
+                line.push(TABLE_SPAN);
+            }
+            line.push(TABLE_CELL);
+            cells = from.get(content_end + close.len()..).unwrap_or_default();
+        }
+        if in_head {
+            line.push(TABLE_HEADER);
+        }
+        out.push_str(&line);
+        out.push(TABLE_ROW);
+        rest = &after[end.min(after.len())..];
+        if rest.starts_with("</tr>") {
+            rest = &rest["</tr>".len()..];
+        }
+    }
+    out
+}
+
+/// A table cell as Markdown, on one line.
+fn table_cell_text(content: &str, bold: bool) -> String {
+    let content = if bold && !content.trim().is_empty() {
+        format!("<b>{}</b>", content.trim())
+    } else {
+        content.to_owned()
+    };
+    let text = inline_html_to_markdown(&content).join(" ");
+    let text = text.replace('\u{e000}', "").replace('\u{e001}', "");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    text.replace('|', "\\|")
+}
+
+/// The tables of `markdown` (see [`raw_table`]) as Markdown tables: rows of
+/// `| cell |`, the dashes under the header as wide as the widest cell of
+/// the column and two more, the caption in brackets after it, each line
+/// quoted where a quote held the table.
+fn laid_out_tables(markdown: &str) -> String {
+    if !markdown.contains(TABLE_START) {
+        return markdown.to_owned();
+    }
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(start) = rest.find(TABLE_START) {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + TABLE_START.len_utf8()..];
+        let quoted = after.starts_with('q');
+        let after = &after[1..];
+        let end = after.rfind(TABLE_ROW).map_or(0, |at| at + TABLE_ROW.len_utf8());
+        let (table, tail) = after.split_at(end);
+        rest = tail;
+        let (caption, table) = match table.strip_prefix(TABLE_CAPTION) {
+            Some(inner) => {
+                let close = inner.find(TABLE_CAPTION).unwrap_or(inner.len());
+                (
+                    Some(inner[..close].to_owned()),
+                    inner.get(close + TABLE_CAPTION.len_utf8()..).unwrap_or_default(),
+                )
+            }
+            None => (None, table),
+        };
+        // A row: its cells (the empty cells of a spanning cell are the
+        // marks), and whether it is a header.
+        let rows: Vec<(Vec<String>, bool)> = table
+            .split(TABLE_ROW)
+            .filter(|row| !row.is_empty())
+            .map(|row| {
+                let header = row.ends_with(TABLE_HEADER);
+                let row = row.trim_end_matches(TABLE_HEADER);
+                let cells = row
+                    .split(TABLE_CELL)
+                    .filter(|cell| !cell.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                (cells, header)
+            })
+            .collect();
+        let mut widths: Vec<usize> = Vec::new();
+        for (cells, _) in &rows {
+            for (column, cell) in cells.iter().enumerate() {
+                if cell.contains(TABLE_SPAN) {
+                    continue;
+                }
+                let length = cell.chars().count() + 2;
+                if widths.len() <= column {
+                    widths.resize(column + 1, 3);
+                }
+                widths[column] = widths[column].max(length);
+            }
+        }
+        let prefix = if quoted { "> " } else { "" };
+        let mut lines: Vec<String> = Vec::new();
+        let mut separated = false;
+        for (index, (cells, header)) in rows.iter().enumerate() {
+            let mut line = String::from("|");
+            for cell in cells {
+                let spans = cell.matches(TABLE_SPAN).count();
+                line.push_str(&format!(" {} |", cell.replace(TABLE_SPAN, "")));
+                line.push_str(&"|".repeat(spans));
+            }
+            lines.push(format!("{prefix}{line}"));
+            if (*header || index == 0) && !separated {
+                separated = true;
+                let dashes: Vec<String> = widths.iter().map(|width| "-".repeat(*width)).collect();
+                lines.push(format!("{prefix}|{}|", dashes.join("|")));
+            }
+        }
+        if let Some(caption) = caption {
+            lines.push(format!("{prefix}[{caption}]"));
+        }
+        out.push_str(&lines.join("\n"));
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The HTML elements javadoc is written with.
 const HTML_TAGS: &[&str] = &[
     "a", "b", "i", "p", "br", "em", "tt", "ul", "ol", "li", "dl", "dt", "dd", "pre", "code",
     "dfn", "strong", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "td", "th",
     "hr", "sub", "sup", "span", "div", "small", "var", "kbd", "samp", "cite",
 ];
+
+/// What marks a heading that two blank lines came before.
+const MORE_SPACE: char = '\u{e009}';
+
+/// `text` with a [`MORE_SPACE`] in the first and second level headings
+/// that follow two blank lines.
+fn marked_headings(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = ["<h1>", "<h2>"].iter().filter_map(|tag| rest.find(tag)).min() {
+        out.push_str(&rest[..at]);
+        let before = out.trim_end_matches([' ', '\t', '\r']);
+        let two_blank_lines = before.ends_with("\n\n\n") || {
+            // Lines that hold only spaces are blank too.
+            let tail: String = out.chars().rev().take_while(|c| c.is_whitespace()).collect();
+            tail.matches('\n').count() >= 3
+        };
+        out.push_str(&rest[at..at + 4]);
+        if two_blank_lines {
+            out.push(MORE_SPACE);
+        }
+        rest = &rest[at + 4..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The spaces of a `<br>`: two, or three where a space came before it.
+const HARD_BREAK: char = '\u{e007}';
+const HARD_BREAK_AFTER_SPACE: char = '\u{e008}';
+
+/// A blank line a paragraph's text goes on after is kept, in a paragraph a
+/// block element opened: jdtls leaves it in. Any other blank line is none.
+const KEPT_BLANK: char = '\u{e006}';
+
+/// `text` without its blank lines, but for [`KEPT_BLANK`]s.
+fn without_blank_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept: Vec<String> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if !line.trim().is_empty() {
+            kept.push((*line).to_owned());
+            continue;
+        }
+        let before = kept.last().map(|line| line.trim_end());
+        let after = lines[at..].iter().find(|line| !line.trim().is_empty()).map(|line| line.trim_start());
+        let text_both_sides = before.is_some_and(|line| !line.ends_with('>') && line != KEPT_BLANK.to_string())
+            && after.is_some_and(|line| !line.starts_with('<'));
+        if text_both_sides {
+            kept.push(KEPT_BLANK.to_string());
+        }
+    }
+    kept.join("\n")
+}
+
+/// `</p>`, a line break and then text that is no tag: the text is marked
+/// to start on the next line.
+fn text_after_paragraph_end(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("</p>\n") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + "</p>\n".len()..];
+        let closing_at = out.len();
+        out.push_str("</p>");
+        let next = after.trim_start_matches([' ', '\t']);
+        let after_snippet = out[..closing_at].ends_with(SNIPPET_CLOSE);
+        let loose = !after_snippet
+            && next.chars().next().is_some_and(|character| !matches!(character, '<' | '\n'));
+        if loose {
+            out.push_str("\n\n");
+            out.push(LINE_AFTER_PARAGRAPH);
+        } else {
+            out.push('\n');
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A `<blockquote>` with no `<pre>` in it quotes nothing for jdtls: its
+/// text goes on as the text before it.
+fn without_quote_of_inline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find("<blockquote>") {
+        let after = &rest[open + "<blockquote>".len()..];
+        let Some(close) = after.find("</blockquote>") else { break };
+        out.push_str(&rest[..open]);
+        let inner = &after[..close];
+        if inner.contains("<pre>") || inner.contains("<table>") || inner.contains("<blockquote>") {
+            out.push_str("<blockquote>");
+            out.push_str(inner);
+            out.push_str("</blockquote>");
+        } else {
+            out.push_str(inner);
+        }
+        rest = &after[close + "</blockquote>".len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The tags of text that jdtls reads without what they carry:
+/// `<p id="x">` is `<p>` and `<pre class="code">` is `<pre>`.
+fn without_attributes(text: &str) -> String {
+    const PLAIN: &[&str] = &[
+        "p", "pre", "code", "tt", "i", "b", "em", "strong", "ul", "ol", "li", "dl", "dt", "dd",
+        "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "caption",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    'scan: while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        rest = &rest[open..];
+        for name in PLAIN {
+            let tag = &rest[1..];
+            if tag.starts_with(name)
+                && tag[name.len()..].starts_with(|character: char| character.is_ascii_whitespace())
+            {
+                if let Some(close) = rest.find('>') {
+                    out.push('<');
+                    out.push_str(name);
+                    out.push('>');
+                    rest = &rest[close + 1..];
+                    continue 'scan;
+                }
+            }
+        }
+        out.push('<');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
+}
 
 /// `text` with each HTML tag's name in lower case (`<PRE>` is `<pre>`):
 /// HTML does not tell them apart, and older javadoc writes them in capitals.
@@ -835,6 +1223,27 @@ fn lowercase_tags(text: &str) -> String {
 
 /// The lines of a `<pre>` block as written, but for the line break after
 /// the tag.
+/// `{@link #compile compile}` as `compile`, `{@link Matcher}` as `Matcher`:
+/// what a `<pre>` shows of a link.
+fn plain_links(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{@link") {
+        out.push_str(&rest[..start]);
+        let inside = &rest[start + "{@link".len()..];
+        let Some(end) = inside.find('}') else { break };
+        let body = inside[..end].trim_start_matches("plain").trim();
+        let shown = match body.split_once(char::is_whitespace) {
+            Some((_, label)) => label.trim(),
+            None => body.trim_start_matches('#'),
+        };
+        out.push_str(shown);
+        rest = &inside[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn preformatted(text: &str) -> String {
     let text = text.strip_prefix('\n').unwrap_or(text);
     if text.trim().is_empty() {
@@ -851,14 +1260,49 @@ fn decode_entities(text: &str) -> String {
         .replace("&ndash;", "\u{2013}")
         .replace("&quot;", "\"")
         .replace("&amp;", "&")
+        .pipe_numeric_entities()
+}
+
+trait NumericEntities {
+    fn pipe_numeric_entities(self) -> String;
+}
+
+impl NumericEntities for String {
+    /// `&#64;` and `&#x40;` are the character they number.
+    fn pipe_numeric_entities(self) -> String {
+        let mut out = String::with_capacity(self.len());
+        let mut rest = self.as_str();
+        while let Some(at) = rest.find("&#") {
+            out.push_str(&rest[..at]);
+            let after = &rest[at + 2..];
+            let decoded = after.split_once(';').and_then(|(number, tail)| {
+                let value = match number.strip_prefix(['x', 'X']) {
+                    Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                    None => number.parse::<u32>().ok(),
+                }?;
+                Some((char::from_u32(value)?, tail))
+            });
+            match decoded {
+                Some((character, tail)) => {
+                    out.push(character);
+                    rest = tail;
+                }
+                None => {
+                    out.push_str("&#");
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
 }
 
 /// Prose with its inline HTML as markdown, one string a paragraph, its
 /// lines as written.
 fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // A blank line is no break in HTML: only an element starts a paragraph.
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
-    let text = lines.join("\n");
+    let text = without_blank_lines(&marked_headings(text));
     let mut out = anchors(&text);
     // jdtls underlines a first and a second level heading, the others it
     // marks with `#`s.
@@ -874,15 +1318,26 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // A `<p>` alone on its line keeps the line break after it: a blank line
     // more than one that starts on text.
     out = out.replace("<p>\n", &format!("{BLOCK}{LINE_AFTER_BLOCK}"));
+    out = text_after_paragraph_end(&out);
+    // A `<br>` is a hard break jdtls writes as two spaces and a line break,
+    // the space before it kept.
+    for tag in ["<br>", "<br/>", "<br />"] {
+        out = out
+            .replace(&format!(" {tag}"), &format!("{HARD_BREAK_AFTER_SPACE}\n"))
+            .replace(tag, &format!("{HARD_BREAK}\n"));
+    }
     for (tag, replacement) in [
         ("<p>", BLOCK),
         ("</p>", "\n\n"),
-        ("<br>", "\n"),
-        ("<br/>", "\n"),
         ("<code>", "`"),
         ("</code>", "`"),
+        ("<small>", ""),
+        ("</small>", ""),
+        ("<tt>", "`"),
+        ("</tt>", "`"),
         ("<b>", "\u{e002}\u{e002}"),
         ("</b>", "\u{e002}\u{e002}\u{e000}"),
+        ("</bold-in-code>", "\u{e002}\u{e002}"),
         ("<strong>", "\u{e002}\u{e002}"),
         ("</strong>", "\u{e002}\u{e002}\u{e000}"),
         ("<i>", "\u{e002}"),
@@ -907,8 +1362,13 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     let out = spaced_before_punctuation(&decode_entities(&out));
     let mut paragraphs = Vec::new();
     let mut opened = false;
+    let mut after_hard_break = false;
     for paragraph in out.split("\n\n") {
         let (block, paragraph) = match paragraph.trim_start().strip_prefix(BLOCK_MARK) {
+            Some(rest) => (true, rest),
+            None => (false, paragraph),
+        };
+        let (follows_line, paragraph) = match paragraph.trim_start().strip_prefix(LINE_AFTER_PARAGRAPH) {
             Some(rest) => (true, rest),
             None => (false, paragraph),
         };
@@ -916,12 +1376,14 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
             Some(rest) => (true, rest),
             None => (false, paragraph),
         };
-        // A block element's paragraph ends where the next starts.
-        let block = block || (opened && paragraph.trim().is_empty());
+        // A block element's paragraph ends where the next starts; a hard
+        // break does not end it.
+        let block = block || (opened && paragraph.trim().is_empty()) || after_hard_break;
+        after_hard_break = paragraph.trim_end().ends_with([HARD_BREAK, HARD_BREAK_AFTER_SPACE]);
         let lines: Vec<String> = paragraph
             .lines()
             .map(|line| line.replace(BLOCK_MARK, "").split_whitespace().collect::<Vec<_>>().join(" "))
-            .filter(|line| !line.is_empty())
+            .filter(|line| !line.is_empty() && (block || *line != KEPT_BLANK.to_string()))
             .collect();
         if lines.is_empty() {
             opened = block;
@@ -929,15 +1391,37 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         }
         opened = false;
         let mut joined = String::new();
+        let heading = lines.len() == 2
+            && lines[1].len() >= 3
+            && (lines[1].chars().all(|c| c == '-') || lines[1].chars().all(|c| c == '='));
         for line in lines {
+            if line == KEPT_BLANK.to_string() {
+                if !joined.is_empty() {
+                    joined.push('\n');
+                }
+                continue;
+            }
             if !joined.is_empty() {
                 let underline = line.len() >= 3 && (line.chars().all(|c| c == '-') || line.chars().all(|c| c == '='));
                 let starts_item = line.starts_with(&format!("{STAR} ")) || line.starts_with('#') || underline;
-                joined.push(if block || starts_item { '\n' } else { ' ' });
+                let hard = joined.ends_with([HARD_BREAK, HARD_BREAK_AFTER_SPACE]);
+                joined.push(if block || starts_item || hard { '\n' } else { ' ' });
             }
             joined.push_str(&line);
         }
         let joined = joined.replace(KEPT_BREAK, "\n");
+        let joined = joined.trim_end_matches('\n').to_owned();
+        let joined = joined
+            .replace(HARD_BREAK_AFTER_SPACE, "   ")
+            .replace(HARD_BREAK, "  ");
+        // A heading after two blank lines has a blank line more.
+        let spaced = spaced || (heading && joined.starts_with(MORE_SPACE));
+        let joined = joined.trim_start_matches(MORE_SPACE).to_owned();
+        let joined = if follows_line {
+            format!("{LINE_AFTER_PARAGRAPH}{joined}")
+        } else {
+            joined
+        };
         paragraphs.push(if spaced {
             format!("\n{joined}")
         } else {
@@ -969,7 +1453,7 @@ fn setext_headings(text: &str) -> String {
                     _ => {}
                 }
             }
-            let width = decode_entities(&plain).split_whitespace().collect::<Vec<_>>().join(" ").chars().count();
+            let width = decode_entities(&plain.replace(MORE_SPACE, "")).split_whitespace().collect::<Vec<_>>().join(" ").chars().count();
             result.push_str(&format!("\n\n{inner}\n{}\n\n", mark.to_string().repeat(width.max(3))));
             rest = &rest[end + close.len()..];
         }
@@ -992,9 +1476,26 @@ fn spaced_before_punctuation(text: &str) -> String {
         }
         let next = characters.get(index + 1).copied();
         let spaced = match next {
-            Some('.') if *character == '\u{e001}' => characters
-                .get(index + 2)
-                .is_some_and(|after| *after != '\n'),
+            // A full stop after an `<i>` is spaced unless the line ends there
+            // or it is followed by two spaces (a sentence's end).
+            // jdtls's converter puts the space where an element follows the
+            // `<i>` in its parent: here, a link, code or more emphasis later
+            // in the paragraph.
+            Some('.') if *character == '\u{e001}' => {
+                let sentence_end = characters.get(index + 2) == Some(&' ') && characters.get(index + 3) == Some(&' ');
+                let rest_of_paragraph: String = characters[index + 1..]
+                    .iter()
+                    .collect::<String>()
+                    .split("\n\n")
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                let element_follows = rest_of_paragraph.contains("{@")
+                    || rest_of_paragraph.contains('`')
+                    || rest_of_paragraph.contains("](")
+                    || rest_of_paragraph.contains('\u{e002}');
+                characters.get(index + 2).is_some_and(|after| *after != '\n') && (!sentence_end || element_follows)
+            }
             Some(punctuation) => matches!(punctuation, '.' | ',' | ';' | ':' | ')'),
             None => false,
         };
@@ -1025,12 +1526,16 @@ const BLOCK: &str = "\n\n\u{1}";
 const BLOCK_MARK: char = '\u{1}';
 /// What marks a block element that was followed by a line break.
 const LINE_AFTER_BLOCK: char = '\u{4}';
+/// What marks loose text that follows a `</p>` on the next line: jdtls
+/// starts it on the line after, not after a blank one.
+const LINE_AFTER_PARAGRAPH: char = '\u{e005}';
 
 /// `<a href="u">text</a>` as `[text](u)`; an anchor without a target
 /// (`<a id="…">`) as its text.
 fn anchors(text: &str) -> String {
+    let spaced = text.replace("<a\n", "<a ").replace("<A\n", "<a ");
     let mut out = String::new();
-    let mut rest = text;
+    let mut rest = spaced.as_str();
     while let Some(open) = rest.find("<a ") {
         let Some(close) = rest[open..].find('>').map(|at| open + at) else { break };
         let Some(end) = rest[close..].find("</a>").map(|at| close + at) else { break };
@@ -1082,6 +1587,10 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
         match name {
             // jdtls writes a `{@literal ->}` as `-\>`.
             "literal" if argument == "->" => out.push_str(&format!("-{KEPT_BACKSLASH}>")),
+            // A `{@literal No. 1}` of plain words is the words, as jdtls writes it.
+            "literal" if !argument.contains(['<', '>', '&', '*', '_', '`', '\\', '[', ']']) => {
+                out.push_str(argument)
+            }
             "code" | "literal" => out.push_str(&format!("`{argument}`")),
             "value" => match resolve.value(argument) {
                 Some((value, at)) => out.push_str(&format!("[{value}]({at})")),
@@ -1170,6 +1679,17 @@ mod tests {
 
     fn markdown(comment: &str) -> String {
         javadoc_markdown(comment, &Unresolved, None)
+    }
+
+    #[test]
+    fn a_table_is_written_as_a_markdown_table() {
+        // The table of `Charset`, as jdtls renders it: quoted, the dashes
+        // two wider than the widest cell, the caption in brackets.
+        let comment = "/**\n * Intro.\n *\n * <blockquote><table class=\"striped\" style=\"width:80%\">\n * <caption style=\"display:none\">Standard charsets</caption>\n * <thead>\n * <tr><th scope=\"col\">Charset</th><th scope=\"col\">Description</th></tr>\n * </thead>\n * <tbody>\n * <tr><th scope=\"row\">{@code US-ASCII}</th>\n *     <td>Seven-bit ASCII,\n *         a.k.a. {@code ISO646-US}</td></tr>\n * <tr><th scope=\"row\"><code>ISO-8859-1&nbsp;&nbsp;</code></th>\n *     <td>Latin</td></tr>\n * </tbody>\n * </table></blockquote>\n */";
+        assert_eq!(
+            markdown(comment),
+            "Intro.\n\n> | Charset | Description |\n> |-------------------|-------------------------------------|\n> | **`US-ASCII`** | Seven-bit ASCII, a.k.a. `ISO646-US` |\n> | **`ISO-8859-1 `** | Latin |\n> [Standard charsets]"
+        );
     }
 
     #[test]
@@ -1373,19 +1893,20 @@ mod tests {
     #[test]
     fn a_method_without_javadoc_shows_the_description_and_its_parameters_of_the_one_it_overrides() {
         let comment = "/**\n * Visits.\n * @param node the node\n * @return ignored\n * @throws IOException no\n */";
-        let names = ["node".to_owned(), "depth".to_owned()];
+        let names = [("node".to_owned(), "node".to_owned()), ("depth".to_owned(), "depth".to_owned())];
         assert_eq!(
             javadoc_inherited(
                 comment,
                 &Unresolved,
                 Some("**Specified by:** head(...) in V"),
                 &names,
+                &[],
                 true
             ),
             "Visits.  \n**Specified by:** head(...) in V\n\n* **Parameters:**\n  * **node** the node\n\n  <!-- -->\n\n  * **depth**\n* **Returns:**"
         );
         assert_eq!(
-            javadoc_inherited(comment, &Unresolved, None, &[], false),
+            javadoc_inherited(comment, &Unresolved, None, &[], &[], false),
             "Visits."
         );
     }
@@ -1448,6 +1969,11 @@ mod inherited_hover_tests {
     }
 
     #[test]
+    fn a_literal_of_plain_words_is_the_words() {
+        assert_eq!(markdown("/** Alphabet {@literal No. 1}, also. */"), "Alphabet No. 1, also.");
+    }
+
+    #[test]
     fn a_literal_arrow_is_escaped() {
         assert_eq!(markdown("/** name {@literal ->} value */"), "name -\\> value");
     }
@@ -1475,6 +2001,67 @@ mod inherited_hover_tests {
         assert_eq!(
             markdown("/**\n * One\n * two.\n * @deprecated use it\n */"),
             "**Deprecated.** *use it*\n\nOne\ntwo."
+        );
+    }
+
+    #[test]
+    fn two_parameters_with_nothing_said_are_lists_of_their_own() {
+        let names = vec!["in".to_owned(), "max".to_owned()];
+        assert_eq!(
+            javadoc_markdown_of_method("/** Reads. */", &Unresolved, None, &names, &[]),
+            "Reads.\n\n* **Parameters:**\n  * **in**\n\n  <!-- -->\n\n  * **max**"
+        );
+    }
+
+    #[test]
+    fn text_after_a_closed_paragraph_starts_on_the_next_line() {
+        assert_eq!(
+            markdown("/**\n * Intro.\n * <p>\n * Key with <code><b>abs:</b></code>,\n * use it.\n * </p>\n * E.g.:\n * <blockquote><code>a.attr(\"x\");</code></blockquote>\n */"),
+            "Intro.\n\n\nKey with **abs:**,\nuse it.\nE.g.: `a.attr(\"x\");`"
+        );
+    }
+
+    #[test]
+    fn a_tag_with_attributes_is_the_tag() {
+        assert_eq!(html_to_markdown("<p id=\"x\">One\ntwo <tt>three</tt>"), "One\ntwo `three`");
+    }
+
+    #[test]
+    fn a_quote_after_a_blank_line_has_no_line_of_its_own_and_its_links_are_words() {
+        let comment = "/**\n * Is thus\n *\n * <blockquote><pre>\n * Pattern.{@link #compile compile}(\"a\");</pre></blockquote>\n */";
+        assert_eq!(
+            markdown(comment),
+            "Is thus\n\n> ```\n>  Pattern.compile(\"a\");\n> ```"
+        );
+    }
+
+    #[test]
+    fn small_text_is_the_text() {
+        assert_eq!(markdown("/** A (<small>HYPHEN-MINUS</small>). */"), "A (HYPHEN-MINUS).");
+    }
+
+    #[test]
+    fn a_blank_line_inside_a_paragraph_stays_and_a_heading_after_one_has_a_line_more() {
+        let comment = "/**\n * <p> One\n * two.\n *\n * Three.\n *\n *\n * <h2>Names</h2>\n * Text.\n */";
+        assert_eq!(markdown(comment), "One\ntwo.\n\nThree.\n\n\nNames\n-----\n\nText.");
+    }
+
+    #[test]
+    fn a_br_is_a_hard_break_and_keeps_the_lines_of_its_paragraph() {
+        let comment = "/**\n * Intro.\n * <p>\n * Pattern: <br>\n * 1. One<br>\n * 2. Two\n * wraps <br>\n * 3. Three\n */";
+        assert_eq!(
+            markdown(comment),
+            "Intro.\n\n\nPattern:   \n\n1. One  \n\n2. Two\nwraps   \n\n3. Three"
+        );
+    }
+
+    #[test]
+    fn an_override_shows_its_own_names_with_what_the_overridden_says_at_their_places() {
+        let comment = "/**\n * Visits.\n * @param node the node\n * @throws IOException on failure\n */";
+        let names = [("n".to_owned(), "node".to_owned())];
+        assert_eq!(
+            javadoc_inherited(comment, &Unresolved, None, &names, &["IOException".to_owned()], false),
+            "Visits.\n\n* **Parameters:**\n  * **n** the node\n* **Throws:**\n  * **IOException** - on failure"
         );
     }
 }

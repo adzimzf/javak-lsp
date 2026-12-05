@@ -3379,10 +3379,33 @@ impl Snapshot {
             snapshot: self,
             from: &overridden,
         };
-        let names: Vec<String> = parameters(overridden.node, &Bindings::new())
+        let overridden_names: Vec<String> = parameters(overridden.node, &Bindings::new())
             .into_iter()
             .map(|parameter| parameter.name)
             .collect();
+        // jdtls names the parameters as this method does, and lists what it
+        // declares to throw.
+        let own_names: Vec<String> = parameters(found.node, &Bindings::new())
+            .into_iter()
+            .map(|parameter| parameter.name)
+            .collect();
+        let names: Vec<(String, String)> = if own_names.len() == overridden_names.len() {
+            own_names.into_iter().zip(overridden_names).collect()
+        } else {
+            overridden_names.into_iter().map(|name| (name.clone(), name)).collect()
+        };
+        let thrown: Vec<String> = found
+            .node
+            .first("throws")
+            .map(|throws| {
+                throws
+                    .children
+                    .iter()
+                    .filter(|child| child.kind != "throws" && child.kind != ",")
+                    .map(|child| child.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
         let returns = overridden
             .node
             .child("type")
@@ -3392,6 +3415,7 @@ impl Snapshot {
             &linker,
             relation.as_deref(),
             &names,
+            &thrown,
             returns,
         );
         Some(markdown).filter(|markdown| !markdown.is_empty())

@@ -105,7 +105,8 @@ impl DependencySync {
             .workspace_root
             .get()
             .cloned()
-            .filter(|root| root.is_dir());
+            .filter(|root| root.is_dir())
+            .map(|root| dependency_sync::build_root(&root));
         let Some(root) = root else {
             let java_home = self.java_home();
             tokio::spawn(async move {
