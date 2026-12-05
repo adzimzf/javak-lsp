@@ -133,10 +133,13 @@ impl Snapshot {
             }
             let Some(superclass) = at.node.child("superclass") else {
                 // Every class but Object extends Object.
-                if at.name.text != "Object"
-                    && let Some(object) = self.type_named("java.lang.Object", at.file)
-                {
-                    classes.push(object);
+                // While the JDK is not indexed, Object is not known, and
+                // what it declares (`toString`, `equals`…) is not either.
+                if at.name.text != "Object" {
+                    match self.type_named("java.lang.Object", at.file) {
+                        Some(object) => classes.push(object),
+                        None => complete = false,
+                    }
                 }
                 break;
             };
