@@ -868,6 +868,32 @@ const HTML_TAGS: &[&str] = &[
     "hr", "sub", "sup", "span", "div", "small", "var", "kbd", "samp", "cite",
 ];
 
+/// What marks a heading that two blank lines came before.
+const MORE_SPACE: char = '\u{e009}';
+
+/// `text` with a [`MORE_SPACE`] in the first and second level headings
+/// that follow two blank lines.
+fn marked_headings(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = ["<h1>", "<h2>"].iter().filter_map(|tag| rest.find(tag)).min() {
+        out.push_str(&rest[..at]);
+        let before = out.trim_end_matches([' ', '\t', '\r']);
+        let two_blank_lines = before.ends_with("\n\n\n") || {
+            // Lines that hold only spaces are blank too.
+            let tail: String = out.chars().rev().take_while(|c| c.is_whitespace()).collect();
+            tail.matches('\n').count() >= 3
+        };
+        out.push_str(&rest[at..at + 4]);
+        if two_blank_lines {
+            out.push(MORE_SPACE);
+        }
+        rest = &rest[at + 4..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The spaces of a `<br>`: two, or three where a space came before it.
 const HARD_BREAK: char = '\u{e007}';
 const HARD_BREAK_AFTER_SPACE: char = '\u{e008}';
@@ -1086,7 +1112,7 @@ impl NumericEntities for String {
 /// lines as written.
 fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // A blank line is no break in HTML: only an element starts a paragraph.
-    let text = without_blank_lines(text);
+    let text = without_blank_lines(&marked_headings(text));
     let mut out = anchors(&text);
     // jdtls underlines a first and a second level heading, the others it
     // marks with `#`s.
@@ -1146,7 +1172,6 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     let out = spaced_before_punctuation(&decode_entities(&out));
     let mut paragraphs = Vec::new();
     let mut opened = false;
-    let mut after_block = false;
     let mut after_hard_break = false;
     for paragraph in out.split("\n\n") {
         let (block, paragraph) = match paragraph.trim_start().strip_prefix(BLOCK_MARK) {
@@ -1199,9 +1224,9 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         let joined = joined
             .replace(HARD_BREAK_AFTER_SPACE, "   ")
             .replace(HARD_BREAK, "  ");
-        // A heading after a paragraph a block element opened has a blank line more.
-        let spaced = spaced || (heading && after_block);
-        after_block = block;
+        // A heading after two blank lines has a blank line more.
+        let spaced = spaced || (heading && joined.starts_with(MORE_SPACE));
+        let joined = joined.trim_start_matches(MORE_SPACE).to_owned();
         let joined = if follows_line {
             format!("{LINE_AFTER_PARAGRAPH}{joined}")
         } else {
@@ -1238,7 +1263,7 @@ fn setext_headings(text: &str) -> String {
                     _ => {}
                 }
             }
-            let width = decode_entities(&plain).split_whitespace().collect::<Vec<_>>().join(" ").chars().count();
+            let width = decode_entities(&plain.replace(MORE_SPACE, "")).split_whitespace().collect::<Vec<_>>().join(" ").chars().count();
             result.push_str(&format!("\n\n{inner}\n{}\n\n", mark.to_string().repeat(width.max(3))));
             rest = &rest[end + close.len()..];
         }
@@ -1802,7 +1827,7 @@ mod inherited_hover_tests {
 
     #[test]
     fn a_blank_line_inside_a_paragraph_stays_and_a_heading_after_one_has_a_line_more() {
-        let comment = "/**\n * <p> One\n * two.\n *\n * Three.\n *\n * <h2>Names</h2>\n * Text.\n */";
+        let comment = "/**\n * <p> One\n * two.\n *\n * Three.\n *\n *\n * <h2>Names</h2>\n * Text.\n */";
         assert_eq!(markdown(comment), "One\ntwo.\n\nThree.\n\n\nNames\n-----\n\nText.");
     }
 
