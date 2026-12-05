@@ -803,7 +803,8 @@ fn closing_brace(text: &str) -> Option<usize> {
 /// keeps its lines, fenced, and a `<blockquote>` is quoted with `> `, as
 /// jdtls's converter writes them: a fence is never on a line of prose.
 pub(crate) fn html_to_markdown(text: &str) -> String {
-    let lowered = without_quote_of_inline(&without_attributes(&lowercase_tags(text)));
+    let text = without_bogus_comments(text);
+    let lowered = without_quote_of_inline(&without_attributes(&lowercase_tags(&text)));
     // jdtls writes the code of a `<code><pre>` as the `<pre>` alone.
     let lowered = lowered
         .replace("<code><pre>", "<pre>")
@@ -1210,6 +1211,29 @@ fn uri_quoted(out: &mut String, text: &str, allowed: &str) {
             }
         }
     }
+}
+
+/// `text` without what an HTML parser takes for a bogus comment and drops:
+/// a `<?` up to the `>` after it (`Class<?>` is `Class`, as jsoup reads it
+/// for jdtls). The `<` of code is shielded before ([`shielded_code_markup`]).
+fn without_bogus_comments(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("<?") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<?") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find('>') {
+            Some(end) => rest = &rest[start + end + 1..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
 }
 
 /// The HTML elements javadoc is written with.
@@ -2320,6 +2344,14 @@ mod inherited_hover_tests {
         );
         // Type parameters alone do not make jdtls list the tags.
         assert_eq!(javadoc_markdown_of_method("/** Gets. */", &Unresolved, None, &types, &[], &[]), "Gets.");
+    }
+
+    /// jsoup, which jdtls reads the HTML with, drops a `<?…>` as a bogus
+    /// comment.
+    #[test]
+    fn a_question_mark_tag_is_dropped() {
+        assert_eq!(markdown("/** A <code>List</code> of Class<?> values. */"), "A `List` of Class values.");
+        assert_eq!(markdown("/** A {@code Class<?>} value. */"), "A `Class<?>` value.");
     }
 
     #[test]
