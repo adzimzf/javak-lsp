@@ -3875,7 +3875,11 @@ impl Snapshot {
         let value = assigned_value(node, &found.name.text);
         let is_constant = is_compile_time_constant(node, &found.name.text, &written);
         match value.filter(|_| is_constant) {
-            Some(value) => Some(format!("{written} {} = {value}", found.name.text)),
+            Some(value) => Some(format!(
+                "{written} {} = {}",
+                found.name.text,
+                decoded_unicode_escapes(value)
+            )),
             None => Some(format!("{written} {}", found.name.text)),
         }
     }
@@ -4127,6 +4131,62 @@ fn is_compile_time_constant(declaration: &Syn, name: &str, written: &str) -> boo
         )
     });
     is_final && constant_type && !computed
+}
+
+/// A constant's value with its `\uXXXX` escapes read, as jdtls shows it:
+/// Java reads them before anything else (JLS 3.3), so `'\uFFFD'` is the
+/// character itself. A backslash an odd number of backslashes before is
+/// itself escaped, and an escape of half a surrogate pair is left written.
+fn decoded_unicode_escapes(value: &str) -> String {
+    if !value.contains("\\u") {
+        return value.to_owned();
+    }
+    let characters: Vec<char> = value.chars().collect();
+    let mut out = String::with_capacity(value.len());
+    let mut index = 0;
+    let mut backslashes = 0;
+    // The code unit of an escape at `at` (a `\`), and where it ends.
+    let escape = |at: usize| -> Option<(u32, usize)> {
+        let mut cursor = at + 1;
+        while characters.get(cursor) == Some(&'u') {
+            cursor += 1;
+        }
+        let digits: String = characters.get(cursor..cursor + 4)?.iter().collect();
+        if cursor == at + 1 || !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+            return None;
+        }
+        Some((u32::from_str_radix(&digits, 16).ok()?, cursor + 4))
+    };
+    while index < characters.len() {
+        let character = characters[index];
+        if character == '\\' && backslashes % 2 == 0 {
+            if let Some((unit, end)) = escape(index) {
+                let (decoded, end) = match unit {
+                    0xD800..=0xDBFF => match characters.get(end) == Some(&'\\') {
+                        true => match escape(end) {
+                            Some((low @ 0xDC00..=0xDFFF, after)) => (
+                                char::from_u32(0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)),
+                                after,
+                            ),
+                            _ => (None, end),
+                        },
+                        false => (None, end),
+                    },
+                    _ => (char::from_u32(unit), end),
+                };
+                if let Some(decoded) = decoded {
+                    out.push(decoded);
+                    index = end;
+                    backslashes = 0;
+                    continue;
+                }
+            }
+        }
+        backslashes = if character == '\\' { backslashes + 1 } else { 0 };
+        out.push(character);
+        index += 1;
+    }
+    out
 }
 
 /// What a field declaration assigns `name`, as written.
@@ -5806,7 +5866,19 @@ fn is_primitive(name: &str) -> bool {
 
 #[cfg(test)]
 mod library_search_tests {
-    use super::{labels_case, writes_word};
+    use super::{decoded_unicode_escapes, labels_case, writes_word};
+
+    #[test]
+    fn a_unicode_escape_of_a_constant_is_the_character() {
+        assert_eq!(decoded_unicode_escapes("'\\uFFFD'"), "'\u{fffd}'");
+        assert_eq!(decoded_unicode_escapes("\"\\uuu0041b\""), "\"Ab\"");
+        assert_eq!(decoded_unicode_escapes("\"\\uD83D\\uDE00\""), "\"\u{1F600}\"");
+        // Escaped backslash, a lone surrogate, other escapes and plain text.
+        assert_eq!(decoded_unicode_escapes("\"\\\\u0041\""), "\"\\\\u0041\"");
+        assert_eq!(decoded_unicode_escapes("'\\uD83D'"), "'\\uD83D'");
+        assert_eq!(decoded_unicode_escapes("'\\n' + 1"), "'\\n' + 1");
+        assert_eq!(decoded_unicode_escapes("\"\\u00zz\""), "\"\\u00zz\"");
+    }
 
     #[test]
     fn a_case_label_names_its_constant() {
