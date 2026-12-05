@@ -5273,6 +5273,50 @@ impl Snapshot {
     /// A method's parameter types with their arguments dropped, and a type
     /// variable of the method or its type as `?`: what two overriding
     /// declarations agree on however each names its type parameters.
+    /// [`Self::erased_parameter_types`], but a type variable the method
+    /// declares itself is its bound (`Appendable` of `<T extends Appendable>
+    /// T html(T a)`, `Object` without one): what a method's signature is
+    /// after erasure, which `html(String)` is not an override of.
+    pub(crate) fn erased_parameter_types_by_bound(&self, method: &Found<'_>) -> Vec<String> {
+        let own: Vec<(String, String)> = method
+            .node
+            .child("type_parameters")
+            .map(|parameters| {
+                parameters
+                    .all("type_parameter")
+                    .filter_map(|parameter| {
+                        let name = parameter.first("type_identifier")?.text.clone();
+                        let bound = parameter
+                            .first("type_bound")
+                            .and_then(|bound| {
+                                bound.children.iter().find(|child| !matches!(child.kind.as_str(), "extends" | "&"))
+                            })
+                            .map_or_else(|| "Object".to_owned(), |bound| type_of_node(bound).name);
+                        Some((name, bound))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let by_variable = self.erased_parameter_types(method);
+        let written = parameters(method.node, &Bindings::new());
+        by_variable
+            .into_iter()
+            .zip(written)
+            .map(|(erased, parameter)| {
+                let raw = parameter.written.split('<').next().unwrap_or_default();
+                let raw = raw.trim_end_matches("[]");
+                match own.iter().find(|(name, _)| name == raw) {
+                    Some((_, bound)) => format!(
+                        "{bound}{}{}",
+                        "[]".repeat(parameter.written.matches("[]").count()),
+                        if parameter.spread { "..." } else { "" }
+                    ),
+                    None => erased,
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn erased_parameter_types(&self, method: &Found<'_>) -> Vec<String> {
         let mut variables = type_parameter_names(method.node);
         if let Some(owner) = self.owning_type(method) {

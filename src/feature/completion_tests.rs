@@ -105,3 +105,37 @@ fn an_offer_without_relevance_keeps_the_server_s_own_order() {
         .collect();
     assert_eq!(sorts, ["0000", "0001"]);
 }
+
+/// `Element.html(String)` is not an override of `Node.html(T)`, `T` being
+/// the method's own variable (an `Appendable` once erased): both are
+/// offered, and the override of `html(T)` once.
+#[test]
+fn an_overload_is_not_an_override_of_a_method_with_a_type_variable_of_its_own() {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let mut indexer = Indexer::new();
+    let files = [
+        (
+            "file:///work/p/Node.java",
+            "package p;\npublic abstract class Node {\n  public <T extends Appendable> T html(T appendable) { return appendable; }\n}\n",
+        ),
+        (
+            "file:///work/p/Element.java",
+            "package p;\npublic class Element extends Node {\n  public String html() { return \"\"; }\n  public Element html(String html) { return this; }\n  @Override public <T extends Appendable> T html(T appendable) { return appendable; }\n}\n",
+        ),
+        (
+            "file:///work/p/Use.java",
+            "package p;\nclass Use {\n  void m(Element e) {\n    e.h\n  }\n}\n",
+        ),
+    ];
+    for (uri, text) in files {
+        indexer.open(Url::parse(uri).unwrap(), text.to_owned(), Language::Java);
+    }
+    let snapshot = indexer.snapshot();
+    let file = snapshot
+        .file(&Url::parse("file:///work/p/Use.java").unwrap())
+        .unwrap();
+    let offers = offers(&snapshot, file, Position { line: 3, column: 7 }, None);
+    let html = offers.iter().find(|offer| offer.name == "html").expect("html is offered");
+    assert_eq!(html.declarations.len(), 3);
+}

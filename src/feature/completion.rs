@@ -1295,7 +1295,7 @@ fn visible(
                 bindings: type_of.bindings.clone(),
             };
             let signature = if is_method {
-                snapshot.erased_parameter_types(&found)
+                snapshot.erased_parameter_types_by_bound(&found)
             } else {
                 Vec::new()
             };
