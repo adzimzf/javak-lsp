@@ -296,6 +296,7 @@ fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String 
         (text, Vec::new())
     };
     let text = marked_broken_anchor_links(&text);
+    let text = shielded_code_markup(&text);
     let mut markdown = laid_out_tables(&escaped_markdown(&inline_tags(&html_to_markdown(&text), resolve)))
         .replace(ESCAPED_STAR, "\\*")
         .replace(KEPT_BACKSLASH, "\\");
@@ -1600,12 +1601,40 @@ fn anchors(text: &str) -> String {
     out
 }
 
+/// A `<` inside a `{@code}` or `{@literal}`, kept from the HTML pass that
+/// would read `<p>` of `{@code <p>}` as a paragraph: [`inline_tags`] writes
+/// it back.
+const SHIELDED_TAG_OPEN: char = '\u{e011}';
+
+/// `text` with the `<` of its `{@code}` and `{@literal}` tags shielded.
+fn shielded_code_markup(text: &str) -> String {
+    if !text.contains("{@code") && !text.contains("{@literal") {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = ["{@code", "{@literal"]
+        .iter()
+        .filter_map(|tag| rest.find(tag))
+        .min()
+    {
+        let after = &rest[start..];
+        let Some(end) = closing_brace(&after[2..]) else { break };
+        out.push_str(&rest[..start]);
+        out.push_str(&after[..end + 3].replace('<', &SHIELDED_TAG_OPEN.to_string()));
+        rest = &after[end + 3..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The inline tags of javadoc prose: `{@code}` and `{@literal}` as code,
 /// `{@link}` as [`link_text`], `{@value}` as the constant's value linked
 /// to it, the others as their text.
 fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
+    let text = text.replace(SHIELDED_TAG_OPEN, "<");
     let mut out = String::new();
-    let mut rest = text;
+    let mut rest = text.as_str();
     while let Some(start) = rest.find("{@") {
         out.push_str(&rest[..start]);
         let inside = &rest[start + 2..];
@@ -1861,6 +1890,14 @@ mod tests {
         assert_eq!(
             markdown("/**\n * The name following &lt;!DOCTYPE is <code>&lt;!x</code>, then &lt;p&gt;.\n */"),
             "The name following \\<!DOCTYPE is `<!x`, then <p>."
+        );
+    }
+
+    #[test]
+    fn markup_in_a_code_tag_is_written_as_it_is() {
+        assert_eq!(
+            markdown("/**\n * On a {@code <div>} with an empty {@code <p>}, return\n * {@code <p></p>} or {@literal <i>x</i>}.\n */"),
+            "On a `<div>` with an empty `<p>`, return `<p></p>` or `<i>x</i>`."
         );
     }
 
