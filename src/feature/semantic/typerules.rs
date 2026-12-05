@@ -27,7 +27,7 @@ fn is_primitive(written: &Type) -> bool {
 }
 
 /// The wrapper class of a primitive type.
-fn boxed(primitive: &str) -> Option<&'static str> {
+pub(super) fn boxed(primitive: &str) -> Option<&'static str> {
     Some(match primitive {
         "byte" => "Byte",
         "short" => "Short",

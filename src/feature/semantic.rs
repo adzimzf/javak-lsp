@@ -1150,10 +1150,21 @@ impl Snapshot {
         call: &Syn,
         from: &FileView,
     ) -> Option<Type> {
-        let introduced = type_parameter_names(method.node);
-        if !mentions(returned, &introduced) {
+        if !mentions(returned, &type_parameter_names(method.node)) {
             return None;
         }
+        let bindings = self.bound_by_arguments(method, call, from)?;
+        if bindings.is_empty() {
+            return None;
+        }
+        Some(substituted(returned.clone(), &bindings))
+    }
+
+    /// The type parameters of a generic method that the arguments of a
+    /// call to it bind: `<T> T unwrap(T value)` called with a `Dog` binds
+    /// `T` to `Dog`.
+    fn bound_by_arguments(&self, method: &Found<'_>, call: &Syn, from: &FileView) -> Option<Bindings> {
+        let introduced = type_parameter_names(method.node);
         let passed: Vec<&Syn> = call
             .child("arguments")?
             .children
@@ -1207,10 +1218,7 @@ impl Snapshot {
             }
             unify(&written, &given, &introduced, &mut bindings);
         }
-        if bindings.is_empty() {
-            return None;
-        }
-        Some(substituted(returned.clone(), &bindings))
+        Some(bindings)
     }
 
     /// What the single abstract method of the functional interface
@@ -3293,7 +3301,15 @@ impl Snapshot {
         {
             return None;
         }
-        let mut signature = self.signature_of(&found)?;
+        // Where a generic Java method is called, jdtls shows it with its
+        // type parameters as the call binds them.
+        let arguments = self
+            .file(uri)
+            .and_then(|file| self.type_arguments_of_call(&found, file, at));
+        let mut signature = match &arguments {
+            Some(arguments) => self.method_signature(&found, Some(arguments)),
+            None => self.signature_of(&found)?,
+        };
         // jdtls names a Java type with its package and the types it is in,
         // and where it is used, with the type arguments written there.
         if found.file.language == Language::Java && is_type_declaration(found.node) {
@@ -3316,6 +3332,59 @@ impl Snapshot {
 }
 
 impl Snapshot {
+    /// What the call of a generic Java method at `at` binds each of the
+    /// method's type parameters to: the type arguments written in the call
+    /// (`Collections.<String>emptyList()`), else what its arguments give
+    /// (`singletonList(name)` binds `T` to `String`), a primitive boxed.
+    /// `None` at the declaration, for a method with no type parameters of
+    /// its own, and where the arguments leave one unbound or bind it to a
+    /// wildcard: there the declaration's own form stands.
+    fn type_arguments_of_call(&self, method: &Found<'_>, file: &FileView, at: Position) -> Option<Bindings> {
+        if method.file.language != Language::Java || file.language != Language::Java || method.node.kind != "method_declaration" {
+            return None;
+        }
+        let introduced = type_parameter_names(method.node);
+        if introduced.is_empty() {
+            return None;
+        }
+        let name = identifier_at(&file.tree, at)?;
+        let path = path_to(&file.tree, name.start);
+        let call = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "method_invocation")
+            .filter(|call| call.child("name").is_some_and(|named| named.start == name.start && named.end == name.end))?;
+        let bindings = match call.child("type_arguments") {
+            Some(written) => {
+                let arguments: Vec<Type> = written
+                    .children
+                    .iter()
+                    .filter(|child| !matches!(child.kind.as_str(), "<" | ">" | "," | "comment"))
+                    .map(type_of_node)
+                    .collect();
+                if arguments.len() != introduced.len() {
+                    return None;
+                }
+                introduced.iter().cloned().zip(arguments).collect()
+            }
+            None => self.bound_by_arguments(method, call, file)?,
+        };
+        introduced
+            .iter()
+            .map(|parameter| {
+                let bound = bindings.get(parameter)?;
+                if bound.wildcard.is_some() || bound.name == "?" || mentions(bound, &["?".to_owned()]) {
+                    return None;
+                }
+                let boxed = (bound.dimensions == 0)
+                    .then(|| typerules::boxed(&bound.name))
+                    .flatten()
+                    .map(Type::named);
+                Some((parameter.clone(), boxed.unwrap_or_else(|| bound.clone())))
+            })
+            .collect()
+    }
+
     /// A Java declaration's Javadoc as Markdown, as jdtls's hover shows it.
     /// A method with none of its own (or only a `///` comment, which jdtls
     /// does not read) shows what the method it overrides says.
@@ -3887,7 +3956,7 @@ impl Snapshot {
         let node = found.node;
         match node.kind.as_str() {
             "method_declaration" | "annotation_type_element_declaration" => {
-                Some(self.method_signature(found))
+                Some(self.method_signature(found, None))
             }
             "constructor_declaration" | "compact_constructor_declaration" => {
                 let language = features(found.file.language);
@@ -3967,7 +4036,10 @@ impl Snapshot {
         }
     }
 
-    fn method_signature(&self, found: &Found<'_>) -> String {
+    /// `arguments`: what a call binds the method's own type parameters
+    /// to, shown in their place as jdtls does where the method is called:
+    /// `<String> List<String> java.util.Collections.singletonList(String o)`.
+    fn method_signature(&self, found: &Found<'_>, arguments: Option<&Bindings>) -> String {
         let node = found.node;
         // jdtls qualifies a Java method with the type that declares it:
         // `int com.demo.Main.sum(int a, int b)`.
@@ -3992,9 +4064,22 @@ impl Snapshot {
                 )
             })
             .collect();
+        let (bindings, type_parameters) = match arguments {
+            Some(arguments) => {
+                let mut bindings = bindings;
+                bindings.extend(arguments.iter().map(|(name, bound)| (name.clone(), bound.clone())));
+                let written = type_parameter_names(node)
+                    .iter()
+                    .filter_map(|name| arguments.get(name))
+                    .map(Type::written)
+                    .collect();
+                (bindings, written)
+            }
+            None => (bindings, type_parameters_of(node)),
+        };
         let shape = MethodShape {
             name,
-            type_parameters: type_parameters_of(node),
+            type_parameters,
             returns: node
                 .child("type")
                 .map(|written| substituted(type_of_node(written), &bindings).written()),
@@ -6090,9 +6175,27 @@ mod hover_type_arguments {
     fn a_qualified_bound_of_a_type_parameter_is_its_simple_name() {
         let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  void n() { m(1); }\n}\n";
         assert_eq!(
-            hover(source, 2, 14),
+            hover(source, 1, 59),
             "<T extends Number & Comparable<T>> T Holder.m(T t)"
         );
+    }
+
+    /// Where a generic method is called, jdtls shows the type arguments the
+    /// call binds in place of its type parameters, a primitive boxed.
+    #[test]
+    fn a_call_shows_the_type_arguments_it_binds() {
+        let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  <T> T get(String key, Class<T> type) { return null; }\n  <T> java.util.List<T> one(T o) { return null; }\n  void n(String s) {\n    m(1);\n    get(s, String.class);\n    one(s);\n    this.<Integer>one(null);\n  }\n}\n";
+        assert_eq!(hover(source, 5, 4), "<Integer> Integer Holder.m(Integer t)");
+        assert_eq!(hover(source, 6, 5), "<String> String Holder.get(String key, Class<String> type)");
+        assert_eq!(hover(source, 7, 5), "<String> List<String> Holder.one(String o)");
+        assert_eq!(hover(source, 8, 20), "<Integer> List<Integer> Holder.one(Integer o)");
+    }
+
+    /// At its declaration a generic method shows its type parameters.
+    #[test]
+    fn the_declaration_shows_its_type_parameters() {
+        let source = "class Holder {\n  <T> java.util.List<T> one(T o) { return null; }\n  void n(String s) {\n    one(s);\n  }\n}\n";
+        assert_eq!(hover(source, 1, 25), "<T> List<T> Holder.one(T o)");
     }
 
     #[test]
