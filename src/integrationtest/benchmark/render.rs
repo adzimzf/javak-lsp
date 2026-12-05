@@ -317,8 +317,15 @@ fn is_empty(answer: &Value) -> bool {
     match answer {
         Value::Null => true,
         Value::Array(items) => items.is_empty(),
+        // jdtls answers a hover with nothing to say as `{"contents":""}`.
         Value::Object(map) => {
-            map.is_empty() || map.get("items").and_then(Value::as_array).is_some_and(Vec::is_empty)
+            map.is_empty()
+                || map.get("items").and_then(Value::as_array).is_some_and(Vec::is_empty)
+                || map.get("contents").is_some_and(|contents| match contents {
+                    Value::String(text) => text.is_empty(),
+                    Value::Array(parts) => parts.is_empty(),
+                    _ => false,
+                })
         }
         _ => false,
     }
@@ -542,6 +549,13 @@ mod tests {
             "```java\nString greet(int times)\n```\n---\nSays hello."}});
         assert_eq!(hover(&jdtls), hover(&javak));
         assert_eq!(hover(&javak), ["String greet(int times)", "(with documentation)"]);
+    }
+
+    #[test]
+    fn an_empty_answer_is_a_null_answer() {
+        for answer in [json!(null), json!([]), json!({"contents": ""})] {
+            assert!(is_empty(&answer));
+        }
     }
 
     #[test]

@@ -61,6 +61,8 @@ pub(super) fn clone(repo: &Repo, destination: &Path) -> String {
 /// neither server is the one that pays for the download. A failure is
 /// reported and not fatal: each server still imports what it can.
 pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
+    let nested = build_directory(repo, project);
+    let project = nested.as_path();
     let started = std::time::Instant::now();
     let outcome = match repo.build {
         Build::Maven => {
@@ -101,6 +103,30 @@ pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
     match outcome {
         Ok(()) => eprintln!("  libraries fetched in {:.1}s", started.elapsed().as_secs_f64()),
         Err(error) => eprintln!("{}: fetching libraries failed, going on: {error}", repo.name),
+    }
+}
+
+/// Where the build is: `project`, or the one folder below it that holds a
+/// build when the root has none (eladmin keeps its backend in `eladmin/`),
+/// as the servers find it themselves.
+fn build_directory(repo: &Repo, project: &Path) -> PathBuf {
+    let files: &[&str] = match repo.build {
+        Build::Maven => &["pom.xml"],
+        Build::Gradle => &["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+    };
+    let holds_build = |directory: &Path| files.iter().any(|file| directory.join(file).is_file());
+    if holds_build(project) {
+        return project.to_owned();
+    }
+    let mut holders = std::fs::read_dir(project)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && holds_build(path));
+    match (holders.next(), holders.next()) {
+        (Some(only), None) => only,
+        _ => project.to_owned(),
     }
 }
 
