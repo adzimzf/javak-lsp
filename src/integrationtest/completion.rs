@@ -34,7 +34,7 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::fixture::Fixture;
 use super::server::{OnError, Session};
@@ -81,8 +81,13 @@ pub(super) async fn resolved(session: &mut Session, answer: Value) -> Value {
 
 /// `None` when `expected` and `actual` (two recorded answers) show the same,
 /// otherwise both as an editor shows them, with the lines that differ marked.
-pub(super) fn difference(expected: &str, actual: &str, fixture: &Fixture) -> Option<String> {
-    let world = World::of(fixture);
+pub(super) fn difference(
+    expected: &str,
+    actual: &str,
+    fixture: &Fixture,
+    whole_jdk: bool,
+) -> Option<String> {
+    let world = World::of(fixture, whole_jdk);
     let expected = Shown::of(&parse(expected), fixture, &world);
     let mut actual = Shown::of(&parse(actual), fixture, &world);
     if expected.cut_short {
@@ -95,7 +100,7 @@ pub(super) fn difference(expected: &str, actual: &str, fixture: &Fixture) -> Opt
 /// The answer as one editor would show it, one item after another, best
 /// first: what [`difference`] compares, and what a failing case prints.
 pub(super) fn shown(answer: &str, fixture: &Fixture) -> String {
-    Shown::of(&parse(answer), fixture, &World::of(fixture)).text()
+    Shown::of(&parse(answer), fixture, &World::of(fixture, false)).text()
 }
 
 fn parse(answer: &str) -> Value {
@@ -139,8 +144,10 @@ impl Shown {
             })
             .collect();
         ranked.sort();
-        let mut items: Vec<(String, String)> =
-            ranked.into_iter().map(|(_, _, key, text)| (key, text)).collect();
+        let mut items: Vec<(String, String)> = ranked
+            .into_iter()
+            .map(|(_, _, key, text)| (key, text))
+            .collect();
         items.dedup();
         Self {
             items,
@@ -152,7 +159,11 @@ impl Shown {
     /// `reference` does not list: what it would have shown had it not been
     /// cut short.
     fn drop_unlisted_tail(&mut self, reference: &Self) {
-        let listed: HashSet<&str> = reference.items.iter().map(|(key, _)| key.as_str()).collect();
+        let listed: HashSet<&str> = reference
+            .items
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect();
         let Some(last_shared) = self
             .items
             .iter()
@@ -242,7 +253,11 @@ fn shown_item(item: &Value, defaults: &Value, fixture: &Fixture) -> String {
         }
     ));
 
-    if let Some(detail) = item["detail"].as_str().map(str::trim).filter(|detail| !detail.is_empty()) {
+    if let Some(detail) = item["detail"]
+        .as_str()
+        .map(str::trim)
+        .filter(|detail| !detail.is_empty())
+    {
         lines.push(format!("  detail {}", one_line(detail)));
     }
     let documentation = match &item["documentation"] {
@@ -392,7 +407,9 @@ fn cursor_file_text(fixture: &Fixture, range: &Value) -> String {
         byte_offset(text, &range["start"]),
         byte_offset(text, &range["end"]),
     );
-    text.get(start..end.max(start)).unwrap_or_default().to_owned()
+    text.get(start..end.max(start))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// The byte offset in `text` of an LSP position, which counts UTF-16 units.
@@ -452,15 +469,19 @@ fn completion_kind(kind: Option<u64>) -> &'static str {
 /// thousands more.
 struct World<'a> {
     fixture: &'a Fixture,
+    /// Both servers read a whole JDK and the project's libraries (a
+    /// benchmark): nothing is out of reach.
+    everything: bool,
     /// Each harness JDK file as a path below its module, without `.java`:
     /// `java/lang/String`.
     jdk_types: &'static HashSet<String>,
 }
 
 impl<'a> World<'a> {
-    fn of(fixture: &'a Fixture) -> Self {
+    fn of(fixture: &'a Fixture, everything: bool) -> Self {
         Self {
             fixture,
+            everything,
             jdk_types: harness_jdk_types(),
         }
     }
@@ -469,15 +490,18 @@ impl<'a> World<'a> {
     /// its qualified name in `detail`, or a package (`module`) can be from
     /// outside it; a member is only reached through its type.
     fn holds(&self, item: &Value) -> bool {
+        if self.everything {
+            return true;
+        }
         let qualified = match item["kind"].as_u64() {
             Some(7 | 8 | 13 | 22) => item["detail"].as_str().unwrap_or_default(),
             Some(9) => return self.has_package(item["label"].as_str().unwrap_or_default()),
             _ => return true,
         };
         let is_qualified_name = qualified.contains('.')
-            && qualified
-                .chars()
-                .all(|character| character.is_alphanumeric() || matches!(character, '.' | '_' | '$'));
+            && qualified.chars().all(|character| {
+                character.is_alphanumeric() || matches!(character, '.' | '_' | '$')
+            });
         if !is_qualified_name {
             return true;
         }
@@ -500,7 +524,9 @@ impl<'a> World<'a> {
 
     fn has_package(&self, package: &str) -> bool {
         let directory = format!("{}/", package.replace('.', "/"));
-        self.jdk_types.iter().any(|path| path.starts_with(&directory))
+        self.jdk_types
+            .iter()
+            .any(|path| path.starts_with(&directory))
             || self.fixture.files.iter().any(|file| {
                 file.path.starts_with(&directory)
                     || file.text.contains(&format!("package {package}"))
@@ -632,8 +658,12 @@ mod tests {
                 "data": {"index": 7},
             })
         };
-        let other = json!({"isIncomplete": true, "items": [item("isEmpty", "b"), item("isReady", "a")]});
-        assert_eq!(difference(&jdtls, &other.to_string(), &fixture()), None);
+        let other =
+            json!({"isIncomplete": true, "items": [item("isEmpty", "b"), item("isReady", "a")]});
+        assert_eq!(
+            difference(&jdtls, &other.to_string(), &fixture(), false),
+            None
+        );
     }
 
     #[test]
@@ -659,9 +689,12 @@ mod tests {
             ]),
             range(),
         );
-        let missing = jdtls_list(json!([jdtls_item("isReady", "1", "0", "1", "isReady()")]), range());
+        let missing = jdtls_list(
+            json!([jdtls_item("isReady", "1", "0", "1", "isReady()")]),
+            range(),
+        );
         for other in [wrong_text, wrong_order, missing] {
-            let diff = difference(&jdtls, &other, &fixture()).expect("a difference");
+            let diff = difference(&jdtls, &other, &fixture(), false).expect("a difference");
             assert!(diff.lines().any(|line| line.starts_with('-')), "{diff}");
         }
     }
@@ -669,13 +702,18 @@ mod tests {
     #[test]
     fn an_import_or_a_command_is_compared_after_resolve() {
         let mut with_import = jdtls_item("isReady", "1", "0", "1", "isReady()");
-        with_import["additionalTextEdits"] = json!([{"range": range(), "newText": "import a.B;\n"}]);
+        with_import["additionalTextEdits"] =
+            json!([{"range": range(), "newText": "import a.B;\n"}]);
         let mut with_hints = jdtls_item("isReady", "1", "0", "1", "isReady()");
-        with_hints["command"] = json!({"title": "", "command": "editor.action.triggerParameterHints"});
-        let plain = jdtls_list(json!([jdtls_item("isReady", "1", "0", "1", "isReady()")]), range());
+        with_hints["command"] =
+            json!({"title": "", "command": "editor.action.triggerParameterHints"});
+        let plain = jdtls_list(
+            json!([jdtls_item("isReady", "1", "0", "1", "isReady()")]),
+            range(),
+        );
         for other in [with_import, with_hints] {
             let other = jdtls_list(json!([other]), range());
-            assert!(difference(&plain, &other, &fixture()).is_some());
+            assert!(difference(&plain, &other, &fixture(), false).is_some());
         }
     }
 
@@ -689,11 +727,13 @@ mod tests {
     #[test]
     fn a_type_outside_the_harness_jdk_and_the_fixture_is_left_out() {
         let fixture = fixture();
-        let world = World::of(&fixture);
+        let world = World::of(&fixture, false);
         let class = |detail: &str| json!({"label": "X", "kind": 7, "detail": detail});
         assert!(!world.holds(&class("sun.nio.cs.ISO_8859_1")));
         assert!(world.holds(&class("java.lang.String")));
-        assert!(world.holds(&class("java.util.Map.Entry")) == world.jdk_types.contains("java/util/Map"));
+        assert!(
+            world.holds(&class("java.util.Map.Entry")) == world.jdk_types.contains("java/util/Map")
+        );
         assert!(world.holds(&class("Foo")));
         assert!(world.holds(&json!({"label": "isReady", "kind": 2, "detail": "x.y.Z"})));
         assert!(!world.holds(&json!({"label": "com.sun.nio", "kind": 9})));
@@ -715,9 +755,12 @@ mod tests {
         );
         let jdtls = jdtls.to_string().replace(
             "\"items\"",
-            &format!("\"itemDefaults\":{},\"items\"", json!({"editRange": {"insert": range(), "replace": range()}, "insertTextFormat": 2})),
+            &format!(
+                "\"itemDefaults\":{},\"items\"",
+                json!({"editRange": {"insert": range(), "replace": range()}, "insertTextFormat": 2})
+            ),
         );
-        assert_eq!(difference(&jdtls, &longer, &fixture()), None);
+        assert_eq!(difference(&jdtls, &longer, &fixture(), false), None);
         let reordered = jdtls_list(
             json!([
                 jdtls_item("isReady", "1", "0", "2", "isReady()"),
@@ -725,6 +768,9 @@ mod tests {
             ]),
             range(),
         );
-        assert!(difference(&jdtls, &reordered, &fixture()).is_some(), "ranked above its end");
+        assert!(
+            difference(&jdtls, &reordered, &fixture(), false).is_some(),
+            "ranked above its end"
+        );
     }
 }

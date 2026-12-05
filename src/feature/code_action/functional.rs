@@ -8,8 +8,10 @@
 //!   missing method 'm' to class 'C'` where nothing of its name is there.
 
 use super::assists::Selection;
-use super::{indentation, single, Action, Edit, QUICK_ASSIST};
-use crate::feature::semantic::{is_anonymous_class, members_of, parameters_of, path_to, type_of_node, FileView, Found, Snapshot};
+use super::{Action, Edit, QUICK_ASSIST, indentation, single};
+use crate::feature::semantic::{
+    FileView, Found, Snapshot, is_anonymous_class, members_of, parameters_of, path_to, type_of_node,
+};
 use crate::parser::{Position, Syn};
 
 pub fn actions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> Vec<Action> {
@@ -19,14 +21,24 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
         actions.extend(anonymous_to_lambda(snapshot, file, anonymous));
         actions.extend(anonymous_to_nested(snapshot, file, anonymous, &path));
     }
-    if let Some(lambda) = path.iter().rev().find(|node| node.kind == "lambda_expression") {
+    if let Some(lambda) = path
+        .iter()
+        .rev()
+        .find(|node| node.kind == "lambda_expression")
+    {
         // In its parameters or at its arrow, not in its body.
-        let before_body = lambda.child("body").is_some_and(|body| selection.end <= body.start);
+        let before_body = lambda
+            .child("body")
+            .is_some_and(|body| selection.end <= body.start);
         if before_body {
             actions.extend(lambda_to_anonymous(snapshot, file, lambda));
         }
     }
-    if let Some(reference) = path.iter().rev().find(|node| node.kind == "method_reference") {
+    if let Some(reference) = path
+        .iter()
+        .rev()
+        .find(|node| node.kind == "method_reference")
+    {
         actions.extend(reference_actions(snapshot, file, reference, &path));
     }
     actions
@@ -45,7 +57,11 @@ fn parameter_names(method: &Syn) -> Vec<String> {
         .filter_map(|parameter| {
             parameter
                 .child("name")
-                .or_else(|| parameter.first("variable_declarator").and_then(|declarator| declarator.child("name")))
+                .or_else(|| {
+                    parameter
+                        .first("variable_declarator")
+                        .and_then(|declarator| declarator.child("name"))
+                })
                 .map(|name| name.text.clone())
         })
         .collect()
@@ -71,19 +87,27 @@ fn single_method<'a>(snapshot: &Snapshot, file: &FileView, anonymous: &'a Syn) -
         .filter(|(member, _)| {
             member.kind == "method_declaration"
                 && member.child("body").is_none()
-                && !member
-                    .first("modifiers")
-                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| matches!(word, "static" | "default")))
+                && !member.first("modifiers").is_some_and(|modifiers| {
+                    modifiers
+                        .text
+                        .split_whitespace()
+                        .any(|word| matches!(word, "static" | "default"))
+                })
         })
         .count();
     if abstract_methods != 1 {
         return None;
     }
-    let body = anonymous.children.iter().find(|child| child.kind == "class_body")?;
+    let body = anonymous
+        .children
+        .iter()
+        .find(|child| child.kind == "class_body")?;
     let members: Vec<&Syn> = body
         .children
         .iter()
-        .filter(|child| !matches!(child.kind.as_str(), "{" | "}") && !child.kind.ends_with("comment"))
+        .filter(|child| {
+            !matches!(child.kind.as_str(), "{" | "}") && !child.kind.ends_with("comment")
+        })
         .collect();
     match members.as_slice() {
         [method] if method.kind == "method_declaration" => Some(method),
@@ -97,13 +121,23 @@ fn lambda_body(file: &FileView, block: &Syn) -> String {
     let statements: Vec<&Syn> = block
         .children
         .iter()
-        .filter(|child| !matches!(child.kind.as_str(), "{" | "}") && !child.kind.ends_with("comment"))
+        .filter(|child| {
+            !matches!(child.kind.as_str(), "{" | "}") && !child.kind.ends_with("comment")
+        })
         .collect();
-    let has_comment = block.children.iter().any(|child| child.kind.ends_with("comment"));
+    let has_comment = block
+        .children
+        .iter()
+        .any(|child| child.kind.ends_with("comment"));
     if let ([statement], false) = (statements.as_slice(), has_comment) {
-        let expression = statement.children.iter().find(|child| !matches!(child.kind.as_str(), "return" | ";"));
-        if matches!(statement.kind.as_str(), "return_statement" | "expression_statement")
-            && let Some(expression) = expression
+        let expression = statement
+            .children
+            .iter()
+            .find(|child| !matches!(child.kind.as_str(), "return" | ";"));
+        if matches!(
+            statement.kind.as_str(),
+            "return_statement" | "expression_statement"
+        ) && let Some(expression) = expression
         {
             return file.text_between(expression.start, expression.end);
         }
@@ -114,34 +148,69 @@ fn lambda_body(file: &FileView, block: &Syn) -> String {
 fn anonymous_to_lambda(snapshot: &Snapshot, file: &FileView, anonymous: &Syn) -> Option<Action> {
     let method = single_method(snapshot, file, anonymous)?;
     let body = method.child("body")?;
-    let text = format!("{} -> {}", lambda_parameters(&parameter_names(method)), lambda_body(file, body));
+    let text = format!(
+        "{} -> {}",
+        lambda_parameters(&parameter_names(method)),
+        lambda_body(file, body)
+    );
     Some(single(
         file,
         "Convert to lambda expression",
         super::REFACTOR,
-        vec![Edit { start: anonymous.start, end: anonymous.end, text }],
+        vec![Edit {
+            start: anonymous.start,
+            end: anonymous.end,
+            text,
+        }],
     ))
 }
 
 /// The class body member around `path`'s end, and the class body.
 fn top_member<'a>(path: &[&'a Syn], inside: &Syn) -> Option<&'a Syn> {
     // The member of the class that holds the anonymous class.
-    let index = path
-        .iter()
-        .rposition(|node| matches!(node.kind.as_str(), "class_body" | "enum_body" | "enum_body_declarations") && node.start < inside.start && inside.end <= node.end && !std::ptr::eq(*node, inside))?;
+    let index = path.iter().rposition(|node| {
+        matches!(
+            node.kind.as_str(),
+            "class_body" | "enum_body" | "enum_body_declarations"
+        ) && node.start < inside.start
+            && inside.end <= node.end
+            && !std::ptr::eq(*node, inside)
+    })?;
     path.get(index + 1).copied()
 }
 
-fn anonymous_to_nested(snapshot: &Snapshot, file: &FileView, anonymous: &Syn, path: &[&Syn]) -> Option<Action> {
+fn anonymous_to_nested(
+    snapshot: &Snapshot,
+    file: &FileView,
+    anonymous: &Syn,
+    path: &[&Syn],
+) -> Option<Action> {
     let created = anonymous.child("type")?;
     let declaration = snapshot.of_type(&type_of_node(created), file)?;
-    let relation = if declaration.node.kind == "interface_declaration" { "implements" } else { "extends" };
-    let body = anonymous.children.iter().find(|child| child.kind == "class_body")?;
+    let relation = if declaration.node.kind == "interface_declaration" {
+        "implements"
+    } else {
+        "extends"
+    };
+    let body = anonymous
+        .children
+        .iter()
+        .find(|child| child.kind == "class_body")?;
     let member = top_member(path, anonymous)?;
-    let is_static = member
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static"));
-    let simple = created.text.split('<').next().unwrap_or_default().rsplit('.').next().unwrap_or_default();
+    let is_static = member.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| word == "static")
+    });
+    let simple = created
+        .text
+        .split('<')
+        .next()
+        .unwrap_or_default()
+        .rsplit('.')
+        .next()
+        .unwrap_or_default();
     let name = format!("{simple}Implementation");
     let indent = indentation(file, member.start.line);
     // The anonymous class's body, re-indented to its new place.
@@ -154,16 +223,24 @@ fn anonymous_to_nested(snapshot: &Snapshot, file: &FileView, anonymous: &Syn, pa
             if index == 0 {
                 line.to_owned()
             } else {
-                format!("{indent}{}", line.strip_prefix(body_indent.as_str()).unwrap_or(line.trim_start()))
+                format!(
+                    "{indent}{}",
+                    line.strip_prefix(body_indent.as_str())
+                        .unwrap_or(line.trim_start())
+                )
             }
         })
         .collect::<Vec<_>>()
         .join("\n");
     let statically = if is_static { "static " } else { "" };
-    let class = format!("\n\n{indent}private {statically}final class {name} {relation} {} {body_text}", created.text);
-    let arguments = anonymous
-        .child("arguments")
-        .map_or_else(|| "()".to_owned(), |arguments| file.text_between(arguments.start, arguments.end));
+    let class = format!(
+        "\n\n{indent}private {statically}final class {name} {relation} {} {body_text}",
+        created.text
+    );
+    let arguments = anonymous.child("arguments").map_or_else(
+        || "()".to_owned(),
+        |arguments| file.text_between(arguments.start, arguments.end),
+    );
     Some(single(
         file,
         "Convert anonymous to nested class",
@@ -186,7 +263,9 @@ fn anonymous_to_nested(snapshot: &Snapshot, file: &FileView, anonymous: &Syn, pa
 fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Option<Action> {
     let method = implemented(snapshot, file, lambda)?;
     let interface = snapshot.expected_type_of(lambda, file)?.written();
-    let returns = snapshot.return_written(&method).unwrap_or_else(|| "void".to_owned());
+    let returns = snapshot
+        .return_written(&method)
+        .unwrap_or_else(|| "void".to_owned());
     // The lambda's own names for the parameters, the interface's types.
     let written_names: Vec<String> = lambda
         .child("parameters")
@@ -206,7 +285,12 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
     let parameters: Vec<String> = snapshot
         .parameters_written(&method)
         .iter()
-        .zip(written_names.iter().map(Some).chain(std::iter::repeat(None)))
+        .zip(
+            written_names
+                .iter()
+                .map(Some)
+                .chain(std::iter::repeat(None)),
+        )
         .map(|(declared, own)| match (declared.rsplit_once(' '), own) {
             (Some((written, _)), Some(own)) => format!("{written} {own}"),
             _ => declared.clone(),
@@ -214,16 +298,32 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
         .collect();
     let body = lambda.child("body")?;
     let indent = indentation(file, lambda.start.line);
-    let unit = if indent.contains('\t') || indent.is_empty() { "\t" } else { "    " };
+    let unit = if indent.contains('\t') || indent.is_empty() {
+        "\t"
+    } else {
+        "    "
+    };
     let block = if body.kind == "block" {
         file.text_between(body.start, body.end)
     } else {
         let expression = file.text_between(body.start, body.end);
-        let statement = if returns == "void" { format!("{expression};") } else { format!("return {expression};") };
+        let statement = if returns == "void" {
+            format!("{expression};")
+        } else {
+            format!("return {expression};")
+        };
         format!("{{\n{indent}{unit}{unit}{statement}\n{indent}{unit}}}")
     };
-    let modifiers = method.node.first("modifiers").map(|modifiers| modifiers.text.clone()).unwrap_or_default();
-    let visibility = if modifiers.contains("public") || method_in_interface(&method) { "public " } else { "" };
+    let modifiers = method
+        .node
+        .first("modifiers")
+        .map(|modifiers| modifiers.text.clone())
+        .unwrap_or_default();
+    let visibility = if modifiers.contains("public") || method_in_interface(&method) {
+        "public "
+    } else {
+        ""
+    };
     let text = format!(
         "new {interface}() {{\n{indent}{unit}@Override\n{indent}{unit}{visibility}{returns} {}({}) {block}\n{indent}}}",
         method.name.text,
@@ -233,7 +333,11 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
         file,
         "Convert to anonymous class creation",
         super::REFACTOR,
-        vec![Edit { start: lambda.start, end: lambda.end, text }],
+        vec![Edit {
+            start: lambda.start,
+            end: lambda.end,
+            text,
+        }],
     ))
 }
 
@@ -252,19 +356,29 @@ fn default_value(written: &str) -> &'static str {
     }
 }
 
-fn reference_actions(snapshot: &Snapshot, file: &FileView, reference: &Syn, path: &[&Syn]) -> Vec<Action> {
+fn reference_actions(
+    snapshot: &Snapshot,
+    file: &FileView,
+    reference: &Syn,
+    path: &[&Syn],
+) -> Vec<Action> {
     let mut actions = Vec::new();
     let Some(method) = implemented(snapshot, file, reference) else {
         return actions;
     };
-    let (Some(receiver), Some(name)) = (reference.children.first(), reference.children.last()) else {
+    let (Some(receiver), Some(name)) = (reference.children.first(), reference.children.last())
+    else {
         return actions;
     };
     if name.kind != "identifier" {
         return actions;
     }
     let names = parameter_names(method.node);
-    let call_on = if receiver.kind == "this" { String::new() } else { format!("{}.", receiver.text) };
+    let call_on = if receiver.kind == "this" {
+        String::new()
+    } else {
+        format!("{}.", receiver.text)
+    };
     actions.push(single(
         file,
         "Convert to lambda expression",
@@ -272,7 +386,12 @@ fn reference_actions(snapshot: &Snapshot, file: &FileView, reference: &Syn, path
         vec![Edit {
             start: reference.start,
             end: reference.end,
-            text: format!("{} -> {call_on}{}({})", lambda_parameters(&names), name.text, names.join(", ")),
+            text: format!(
+                "{} -> {call_on}{}({})",
+                lambda_parameters(&names),
+                name.text,
+                names.join(", ")
+            ),
         }],
     ));
     // `this::action` of a class without an `action`: one that fits.
@@ -290,10 +409,20 @@ fn reference_actions(snapshot: &Snapshot, file: &FileView, reference: &Syn, path
     let Some(member) = top_member(path, reference) else {
         return actions;
     };
-    let returns = snapshot.return_written(&method).unwrap_or_else(|| "void".to_owned());
+    let returns = snapshot
+        .return_written(&method)
+        .unwrap_or_else(|| "void".to_owned());
     let indent = indentation(file, member.start.line);
-    let unit = if indent.contains('\t') || indent.is_empty() { "\t" } else { "    " };
-    let statically = if receiver.kind == "this" { "" } else { "static " };
+    let unit = if indent.contains('\t') || indent.is_empty() {
+        "\t"
+    } else {
+        "    "
+    };
+    let statically = if receiver.kind == "this" {
+        ""
+    } else {
+        "static "
+    };
     let body = if returns == "void" {
         String::new()
     } else {
@@ -303,12 +432,18 @@ fn reference_actions(snapshot: &Snapshot, file: &FileView, reference: &Syn, path
     let at: Position = member.end;
     actions.push(single(
         file,
-        format!("Add missing method '{}' to class '{}'", name.text, class.name.text),
+        format!(
+            "Add missing method '{}' to class '{}'",
+            name.text, class.name.text
+        ),
         QUICK_ASSIST,
         vec![Edit {
             start: at,
             end: at,
-            text: format!("\n\n{indent}private {statically}{returns} {}({parameters}) {{{body}\n{indent}}}", name.text),
+            text: format!(
+                "\n\n{indent}private {statically}{returns} {}({parameters}) {{{body}\n{indent}}}",
+                name.text
+            ),
         }],
     ));
     actions

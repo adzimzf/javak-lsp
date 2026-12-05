@@ -22,17 +22,18 @@ integration cases="":
 #   just benchmark jsoup,javapoet   only those projects
 #   just benchmark "" random        random questions; the seed is printed
 #   just benchmark jsoup 42         replay the random questions of seed 42
+#   just benchmark "" "" P0         only P0 requests (P0,P1 for several; default all)
 #
 # javak-lsp vs jdtls on real projects; only the answers that differ are shown.
-benchmark repos="" seed="":
+benchmark repos="" seed="" priority="":
     cargo build --release
-    JDTLS_COMPAT=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" \
+    JDTLS_COMPAT=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \
         cargo test --release --lib {{benchmark_test}} -- --nocapture --test-threads=1
 
 # The same, asking jdtls again only when the project or the questions changed.
-benchmark-quick repos="" seed="":
+benchmark-quick repos="" seed="" priority="":
     cargo build --release
-    JDTLS_COMPAT=1 JDTLS_COMPAT_REUSE=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" \
+    JDTLS_COMPAT=1 JDTLS_COMPAT_REUSE=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \
         cargo test --release --lib {{benchmark_test}} -- --nocapture --test-threads=1
 
 #   just jdtls                      every Java case

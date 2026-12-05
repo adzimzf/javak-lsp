@@ -181,7 +181,8 @@ impl DebugCommands {
             RESOLVE_MAIN_METHOD => {
                 let uri = string_argument(arguments, 0).and_then(|uri| Url::parse(uri).ok());
                 let indexer = Arc::clone(&self.indexer);
-                let found = blocking(move || uri.map(|uri| resolve_main_method(&indexer, &uri))).await;
+                let found =
+                    blocking(move || uri.map(|uri| resolve_main_method(&indexer, &uri))).await;
                 CommandOutcome::Answered(Value::Array(found.unwrap_or_default()))
             }
             BUILD_WORKSPACE => {
@@ -264,20 +265,28 @@ fn resolve_main_method(indexer: &Indexer, uri: &Url) -> Vec<Value> {
     let Ok(path) = uri.to_file_path() else {
         return Vec::new();
     };
-    let project_name = indexer.workspace_root.get().map_or_else(String::new, |root| {
-        launch::project_name(&launch::module_dir_of(&path, root), root)
-    });
+    let project_name = indexer
+        .workspace_root
+        .get()
+        .map_or_else(String::new, |root| {
+            launch::project_name(&launch::module_dir_of(&path, root), root)
+        });
     let position = |at: crate::parser::Position| serde_json::json!({ "line": at.line, "character": at.column });
-    main_methods(file.language, &path.to_string_lossy(), &file.text, &file.tree)
-        .into_iter()
-        .map(|method| {
-            serde_json::json!({
-                "range": { "start": position(method.name_start), "end": position(method.name_end) },
-                "mainClass": method.class_name,
-                "projectName": project_name,
-            })
+    main_methods(
+        file.language,
+        &path.to_string_lossy(),
+        &file.text,
+        &file.tree,
+    )
+    .into_iter()
+    .map(|method| {
+        serde_json::json!({
+            "range": { "start": position(method.name_start), "end": position(method.name_end) },
+            "mainClass": method.class_name,
+            "projectName": project_name,
         })
-        .collect()
+    })
+    .collect()
 }
 
 /// jdtls prefixes a main class with its Java module (`my.module/com.Main`).

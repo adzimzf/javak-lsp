@@ -10,8 +10,8 @@
 use std::collections::HashMap;
 
 use super::{
-    is_anonymous_class, is_type_declaration, parameters, parameters_of, path_to, Bindings,
-    FileView, Found, Snapshot,
+    Bindings, FileView, Found, Snapshot, is_anonymous_class, is_type_declaration, parameters,
+    parameters_of, path_to,
 };
 use crate::language::Language;
 use crate::parser::{Finding, Syn};
@@ -52,14 +52,19 @@ impl Snapshot {
         let mut callers: HashMap<usize, Option<Methods<'_>>> = HashMap::new();
         // Calls on a value are checked only against Kotlin classes: no
         // call is typed in a workspace without Kotlin sources.
-        let has_kotlin = self.every_file().any(|other| other.language == Language::Kotlin && !other.library);
+        let has_kotlin = self
+            .every_file()
+            .any(|other| other.language == Language::Kotlin && !other.library);
         file.tree
             .walk()
             .into_iter()
             .filter(|node| node.kind == "method_invocation")
             .filter_map(|call| {
                 let name = call.child("name")?;
-                if let Some(object) = call.child("object").filter(|object| !matches!(object.kind.as_str(), "this" | "super")) {
+                if let Some(object) = call
+                    .child("object")
+                    .filter(|object| !matches!(object.kind.as_str(), "this" | "super"))
+                {
                     if !has_kotlin {
                         return None;
                     }
@@ -68,7 +73,10 @@ impl Snapshot {
                     // signature it compiles to.
                     let receiver = self.type_of_expression(object, file)?;
                     let class = self.of_type(&receiver, file)?;
-                    if class.file.language != Language::Kotlin || class.file.library || class.node.kind != "class_declaration" {
+                    if class.file.language != Language::Kotlin
+                        || class.file.library
+                        || class.node.kind != "class_declaration"
+                    {
                         return None;
                     }
                     let methods = callers
@@ -93,7 +101,11 @@ impl Snapshot {
     /// The methods a class and the classes above it declare, by name, for
     /// a class whose whole hierarchy is known. Inside an anonymous class a
     /// name may be the enclosing class's: not followed.
-    pub(super) fn methods_of_caller<'a>(&'a self, class: &'a Syn, file: &'a FileView) -> Option<Methods<'a>> {
+    pub(super) fn methods_of_caller<'a>(
+        &'a self,
+        class: &'a Syn,
+        file: &'a FileView,
+    ) -> Option<Methods<'a>> {
         if !is_type_declaration(class) {
             return None;
         }
@@ -111,7 +123,9 @@ impl Snapshot {
             // generates is always the type's own, and sits at its
             // annotation, where a builder's members sit in the class.
             let declared_by = declaring_body(member.file, member.name);
-            if member.node.kind == "method_declaration" && (member.node.is_generated() || hierarchy.contains(&declared_by)) {
+            if member.node.kind == "method_declaration"
+                && (member.node.is_generated() || hierarchy.contains(&declared_by))
+            {
                 methods
                     .entry(member.name.text.clone())
                     .or_default()
@@ -171,8 +185,12 @@ impl Snapshot {
         let kotlin = method.file.language == Language::Kotlin;
         // A Kotlin default value or `@JvmOverloads` gives Java more than one
         // signature, a `vararg` or an extension another one.
-        if kotlin && (method.node.text.contains("@JvmOverloads") || method.node.child("receiver").is_some()
-            || declared.iter().any(|parameter| parameter.text.contains('=') || parameter.text.contains("vararg")))
+        if kotlin
+            && (method.node.text.contains("@JvmOverloads")
+                || method.node.child("receiver").is_some()
+                || declared.iter().any(|parameter| {
+                    parameter.text.contains('=') || parameter.text.contains("vararg")
+                }))
         {
             return None;
         }
@@ -180,7 +198,11 @@ impl Snapshot {
         let wanted: Vec<String> = parameters(method.node, &Bindings::new())
             .into_iter()
             .map(|parameter| {
-                let written = if kotlin { java_type_of_kotlin(&parameter.written) } else { parameter.written };
+                let written = if kotlin {
+                    java_type_of_kotlin(&parameter.written)
+                } else {
+                    parameter.written
+                };
                 if parameter.spread {
                     format!("{written}...")
                 } else {
@@ -247,7 +269,11 @@ impl Snapshot {
 
     /// The type of an argument as the compiler writes it in a message, for
     /// the expressions whose type the sources say for certain.
-    pub(super) fn argument_type_for_message(&self, argument: &Syn, file: &FileView) -> Option<String> {
+    pub(super) fn argument_type_for_message(
+        &self,
+        argument: &Syn,
+        file: &FileView,
+    ) -> Option<String> {
         let certain = matches!(
             argument.kind.as_str(),
             "identifier"
@@ -313,7 +339,13 @@ fn java_type_of_kotlin(written: &str) -> String {
         "Any" => "Object".to_owned(),
         "String" => "String".to_owned(),
         _ if base.contains("->") || base.contains('(') => String::new(),
-        _ if base.starts_with(char::is_uppercase) && !base.contains('<') && !base.contains('.') && !base.starts_with("Array") => base.to_owned(),
+        _ if base.starts_with(char::is_uppercase)
+            && !base.contains('<')
+            && !base.contains('.')
+            && !base.starts_with("Array") =>
+        {
+            base.to_owned()
+        }
         _ => String::new(),
     }
 }
@@ -346,9 +378,13 @@ fn written_supertypes(declaration: &Syn) -> usize {
         })
         // The types each list names, not the type arguments inside them.
         .flat_map(|list| {
-            list.children
-                .iter()
-                .flat_map(|child| if child.kind == "type_list" { child.children.iter().collect::<Vec<_>>() } else { vec![child] })
+            list.children.iter().flat_map(|child| {
+                if child.kind == "type_list" {
+                    child.children.iter().collect::<Vec<_>>()
+                } else {
+                    vec![child]
+                }
+            })
         })
         .filter(|named| {
             matches!(

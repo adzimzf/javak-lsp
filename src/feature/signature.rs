@@ -1,10 +1,10 @@
 //! What `textDocument/signatureHelp` answers: the signature of the call
 //! the cursor is in, and which parameter it is at.
 
-use crate::parser::{Position, Syn};
 use crate::feature::semantic::{
-    is_identifier, members_of, parameters_of, path_to, FileView, Found, Snapshot,
+    FileView, Found, Snapshot, is_identifier, members_of, parameters_of, path_to,
 };
+use crate::parser::{Position, Syn};
 
 pub struct Help {
     /// `print` of `print(String text, int copies)`.
@@ -36,18 +36,29 @@ pub fn help_at(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Hel
     let path = path_to(&file.tree, at);
     // A call the parser could not close (`println( }`) is read as it reads
     // once closed where the cursor is, as JDT's recovery reads it.
-    let unclosed = !path.iter().any(|node| node.kind == "argument_list" && node.start < at && at < node.end);
-    if unclosed && file.language == crate::language::Language::Java && open_parenthesis_before(&file.text, at).is_some() {
+    let unclosed = !path
+        .iter()
+        .any(|node| node.kind == "argument_list" && node.start < at && at < node.end);
+    if unclosed
+        && file.language == crate::language::Language::Java
+        && open_parenthesis_before(&file.text, at).is_some()
+    {
         // Closed where the text does not close it, else given an argument
         // where the one being typed is still missing (`f("t", )`).
-        let patch = if commas_after(&file.text, at).is_some() { "null" } else { ");" };
+        let patch = if commas_after(&file.text, at).is_some() {
+            "null"
+        } else {
+            ");"
+        };
         if let Some(closed) = closed_at(file, at, patch) {
             // The declarations are read from the closed file too: the
             // parser may have put those after the call in its error.
             let world = snapshot.with_file(closed);
             let closed = world.file(&file.uri)?;
             let closed_path = path_to(&closed.tree, at);
-            if closed_path.iter().any(|node| node.kind == "argument_list" && node.start < at && at < node.end)
+            if closed_path
+                .iter()
+                .any(|node| node.kind == "argument_list" && node.start < at && at < node.end)
                 && let Some(help) = help_in(&world, closed, at, &closed_path)
             {
                 return Some(help);
@@ -124,7 +135,11 @@ fn help_in(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn]) ->
     let java = file.language == crate::language::Language::Java;
     let mut help = help_on_path(snapshot, file, at, path)?;
     if java {
-        help.parameters = help.parameters.iter().map(|parameter| jdt_written(parameter)).collect();
+        help.parameters = help
+            .parameters
+            .iter()
+            .map(|parameter| jdt_written(parameter))
+            .collect();
     }
     Some(help)
 }
@@ -134,7 +149,13 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
         Some((call, index)) => {
             let candidates = candidates_of(snapshot, file, call, at)?;
             // The commas after the cursor count too: `String($0,)` has two.
-            let written = commas_after(&file.text, at).map_or(0, |after| if index + after > 0 { index + after + 1 } else { 0 });
+            let written = commas_after(&file.text, at).map_or(0, |after| {
+                if index + after > 0 {
+                    index + after + 1
+                } else {
+                    0
+                }
+            });
             let chosen = chosen(snapshot, file, &candidates, call, index, written)?;
             let parameters = substituted_parameters(snapshot, chosen);
             let active = active_parameter(index, &parameters, chosen.node);
@@ -168,10 +189,12 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
 /// Inside a javadoc's `{@link String#substring(…)}` or `@see Type#name(`:
 /// the member it names, at the parameter the cursor is at.
 fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help> {
-    let comment = path_to(&file.tree, at)
-        .into_iter()
-        .rev()
-        .find(|node| node.kind.ends_with("comment") && node.text.starts_with("/**") && node.start < at && at < node.end)?;
+    let comment = path_to(&file.tree, at).into_iter().rev().find(|node| {
+        node.kind.ends_with("comment")
+            && node.text.starts_with("/**")
+            && node.start < at
+            && at < node.end
+    })?;
     let before = file.text_between(comment.start, at);
     let open = before.rfind('(')?;
     let inside = &before[open + 1..];
@@ -180,12 +203,16 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
     }
     let head = &before[..open];
     let name_start = head
-        .rfind(|character: char| !(character.is_alphanumeric() || character == '_' || character == '$'))
+        .rfind(|character: char| {
+            !(character.is_alphanumeric() || character == '_' || character == '$')
+        })
         .map_or(0, |at| at + 1);
     let name = &head[name_start..];
     let reference = head[..name_start].strip_suffix('#')?;
     let type_start = reference
-        .rfind(|character: char| !(character.is_alphanumeric() || matches!(character, '_' | '$' | '.')))
+        .rfind(|character: char| {
+            !(character.is_alphanumeric() || matches!(character, '_' | '$' | '.'))
+        })
         .map_or(0, |at| at + 1);
     let type_name = &reference[type_start..];
     if name.is_empty() {
@@ -209,7 +236,10 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
     let (overloads, active_overload) = overloads(snapshot, &candidates, chosen);
     Some(Help {
         name: called_name(chosen),
-        parameters: parameters.iter().map(|parameter| jdt_written(parameter)).collect(),
+        parameters: parameters
+            .iter()
+            .map(|parameter| jdt_written(parameter))
+            .collect(),
         active,
         overloads,
         active_overload,
@@ -239,22 +269,22 @@ pub(crate) fn jdt_written(parameter: &str) -> String {
 
 /// Whether the parser had to recover anywhere below `node`.
 fn has_error(node: &Syn) -> bool {
-    node.walk().into_iter().any(|below| below.kind == "ERROR" || below.text.is_empty())
+    node.walk()
+        .into_iter()
+        .any(|below| below.kind == "ERROR" || below.text.is_empty())
 }
 
 /// The argument list the cursor is inside, and which argument it is at.
 /// The count is taken from the source between the opening parenthesis and
 /// the cursor, not from the tree: a call still being typed is a syntax
 /// error, and its commas end up wherever the parser could put them.
-fn being_typed<'a>(
-    path: &[&'a Syn],
-    file: &'a FileView,
-    at: Position,
-) -> Option<(&'a Syn, usize)> {
+fn being_typed<'a>(path: &[&'a Syn], file: &'a FileView, at: Position) -> Option<(&'a Syn, usize)> {
     let open = open_parenthesis_before(&file.text, at)?;
     // The parameters of a declaration are no call.
     let declares = path.iter().any(|node| {
-        node.kind == "formal_parameters" && node.start.line == open.line && node.start.column + 1 == open.column
+        node.kind == "formal_parameters"
+            && node.start.line == open.line
+            && node.start.column + 1 == open.column
     });
     if declares {
         return None;
@@ -268,7 +298,8 @@ fn being_typed<'a>(
         // A list the parser read whole says where its arguments part: a
         // comma between type arguments (`new HashMap<String, String>()`) is
         // none of its own.
-        let is_this_list = arguments.start.line == open.line && arguments.start.column + 1 == open.column;
+        let is_this_list =
+            arguments.start.line == open.line && arguments.start.column + 1 == open.column;
         if is_this_list && !has_error(arguments) {
             index = arguments
                 .children
@@ -466,12 +497,19 @@ fn candidates_of<'a>(
     match call.kind.as_str() {
         "identifier" | "field_identifier" => {
             let owner = snapshot.enclosing(file, at)?;
-            Some(callable_here(file, at, snapshot.members_called(&owner, &call.text)))
+            Some(callable_here(
+                file,
+                at,
+                snapshot.members_called(&owner, &call.text),
+            ))
         }
         "method_invocation" => {
             let name = call.child("name")?;
             // `E.super.equals(…)`: the supertype of the type named.
-            let through_super = call.children.iter().any(|child| child.kind == "super" && child.field.is_none());
+            let through_super = call
+                .children
+                .iter()
+                .any(|child| child.kind == "super" && child.field.is_none());
             let owner = match call.child("object") {
                 Some(object) if through_super => {
                     let named = snapshot.type_named(&object.text, file)?;
@@ -490,7 +528,9 @@ fn candidates_of<'a>(
             called.retain(|candidate| snapshot.library_member_accessible(candidate, file));
             // `((G) f).foo(…)`: jdtls offers the methods of that name the
             // class around the call declares too.
-            if call.child("object").is_some_and(|object| object.kind == "parenthesized_expression")
+            if call
+                .child("object")
+                .is_some_and(|object| object.kind == "parenthesized_expression")
                 && let Some(enclosing) = snapshot.enclosing(file, at)
             {
                 called.extend(snapshot.members_called(&enclosing, &name.text));
@@ -532,21 +572,34 @@ fn callable_here<'a>(file: &FileView, at: Position, candidates: Vec<Found<'a>>) 
     let in_static = path
         .iter()
         .rev()
-        .find(|node| matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "lambda_expression" | "class_body"))
+        .find(|node| {
+            matches!(
+                node.kind.as_str(),
+                "method_declaration"
+                    | "constructor_declaration"
+                    | "lambda_expression"
+                    | "class_body"
+            )
+        })
         .is_some_and(|member| member.kind == "method_declaration" && is_static(member));
     if !in_static {
         return candidates;
     }
     candidates
         .into_iter()
-        .filter(|candidate| candidate.node.kind != "method_declaration" || is_static(candidate.node))
+        .filter(|candidate| {
+            candidate.node.kind != "method_declaration" || is_static(candidate.node)
+        })
         .collect()
 }
 
 fn is_static(declaration: &Syn) -> bool {
-    declaration
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static"))
+    declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| word == "static")
+    })
 }
 
 /// The candidate a call with this many arguments means: one that has room
@@ -569,10 +622,21 @@ fn chosen<'a>(
             let given = arguments
                 .children
                 .iter()
-                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment"))
+                .filter(|child| {
+                    !matches!(child.kind.as_str(), "(" | ")" | ",")
+                        && !child.kind.ends_with("comment")
+                })
                 .count();
-            let commas = arguments.children.iter().filter(|child| child.kind == ",").count();
-            if commas > 0 { given.max(commas + 1) } else { given }
+            let commas = arguments
+                .children
+                .iter()
+                .filter(|child| child.kind == ",")
+                .count();
+            if commas > 0 {
+                given.max(commas + 1)
+            } else {
+                given
+            }
         })
         .unwrap_or(0)
         .max(written_in_text);
@@ -581,7 +645,10 @@ fn chosen<'a>(
     let wanted = if written == 0
         && candidates.iter().any(|candidate| {
             parameters_of(candidate.node).is_empty()
-                && matches!(candidate.node.kind.as_str(), "method_declaration" | "constructor_declaration")
+                && matches!(
+                    candidate.node.kind.as_str(),
+                    "method_declaration" | "constructor_declaration"
+                )
         }) {
         0
     } else {
@@ -622,20 +689,32 @@ fn chosen<'a>(
             best = Some((candidate, score));
         }
     }
-    best.map(|(candidate, _)| candidate).or_else(|| considered.first().copied())
+    best.map(|(candidate, _)| candidate)
+        .or_else(|| considered.first().copied())
 }
 
 /// How well the arguments already written fit a candidate's parameters:
 /// `None` where one does not fit, else two for each of the very type a
 /// parameter wants and one for each it fits otherwise.
-fn fit_score(snapshot: &Snapshot, file: &FileView, candidate: &Found<'_>, call: &Syn) -> Option<usize> {
-    let Some(arguments) = call.children.iter().find(|child| child.kind == "argument_list") else {
+fn fit_score(
+    snapshot: &Snapshot,
+    file: &FileView,
+    candidate: &Found<'_>,
+    call: &Syn,
+) -> Option<usize> {
+    let Some(arguments) = call
+        .children
+        .iter()
+        .find(|child| child.kind == "argument_list")
+    else {
         return Some(0);
     };
     let passed: Vec<&Syn> = arguments
         .children
         .iter()
-        .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment"))
+        .filter(|child| {
+            !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment")
+        })
         .collect();
     let parameters = parameters_of(candidate.node);
     let mut score = 0;
@@ -663,7 +742,9 @@ fn fit_score(snapshot: &Snapshot, file: &FileView, candidate: &Found<'_>, call: 
                 }
                 if wanted.name == given.name && wanted.dimensions == given.dimensions {
                     score += 2;
-                } else if wanted.name == "Object" && wanted.dimensions <= given.dimensions || wanted.name == given.name {
+                } else if wanted.name == "Object" && wanted.dimensions <= given.dimensions
+                    || wanted.name == given.name
+                {
                     score += 1;
                 } else {
                     return None;
@@ -698,7 +779,11 @@ fn is_varargs(declaration: &Syn) -> bool {
 /// is among them. A method overridden lower in the hierarchy is listed
 /// once, as the nearest type declares it. jdtls lists the fewest
 /// parameters first, and those of one count last declared first.
-fn overloads(snapshot: &Snapshot, candidates: &[Found<'_>], chosen: &Found<'_>) -> (Vec<Overload>, usize) {
+fn overloads(
+    snapshot: &Snapshot,
+    candidates: &[Found<'_>],
+    chosen: &Found<'_>,
+) -> (Vec<Overload>, usize) {
     let mut kept: Vec<(&Found<'_>, Vec<String>)> = Vec::new();
     for candidate in candidates {
         // A field of the same name is no overload.

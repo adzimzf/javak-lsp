@@ -346,10 +346,40 @@ impl Backend {
         diagnostics.extend(reports.into_iter().map(|report| reported_by_compiler(report, tags)));
         // Each with the number Eclipse files it under, as jdtls sends it.
         if language == Language::Java {
+            // Eclipse names the version a deprecation is since only from Java 9
+            // on, where `@Deprecated` has one.
+            // Deprecations carry the version they are since only from Java 9
+            // on, and an import of a deprecated type is reported only below.
+            if diagnostics.iter().any(|diagnostic| diagnostic.message.contains(" is deprecated")) {
+                let old = self.indexer.compiler_level_of(uri).is_some_and(|level| level < 9);
+                let lines: Vec<&str> = text.lines().collect();
+                diagnostics.retain(|diagnostic| {
+                    old || !(diagnostic.message.starts_with("The type ")
+                        && diagnostic.message.ends_with(" is deprecated")
+                        && lines.get(diagnostic.range.start.line as usize).is_some_and(|line| line.trim_start().starts_with("import ")))
+                });
+                if old {
+                    for diagnostic in &mut diagnostics {
+                        if diagnostic.message.starts_with("The constructor ") {
+                            if let Some(at) = diagnostic.message.find(" is deprecated since version ") {
+                                diagnostic.message.truncate(at + " is deprecated".len());
+                            }
+                        }
+                    }
+                }
+            }
             for diagnostic in &mut diagnostics {
                 diagnostic.code = compiler::problem_id(&diagnostic.message)
                     .map(|id| NumberOrString::String(id.to_string()));
                 diagnostic.source = Some("Java".to_string());
+                // jdtls hands a blank final field's name on for its quick fixes.
+                if let Some(field) = diagnostic
+                    .message
+                    .strip_prefix("The blank final field ")
+                    .and_then(|rest| rest.strip_suffix(" may not have been initialized"))
+                {
+                    diagnostic.data = Some(serde_json::json!({ "arguments": [field] }));
+                }
             }
             // The same problem found by two rules is one problem.
             let mut seen = std::collections::HashSet::new();
@@ -1309,25 +1339,39 @@ impl LanguageServer for Backend {
                 range: None,
             }));
         }
-        // jdtls follows the signature with the javadoc; a declaration in
-        // the workspace's sources says nothing of where it is.
+        // jdtls follows the signature with the javadoc, then says where the
+        // declaration is from, apart from it.
         let mut parts = vec![signature];
-        // A JDK declaration says which JDK and module it is from.
-        let source = hover
-            .found
-            .file
-            .library
-            .then(|| crate::feature::inlay::jdk_module(&hover.found.file.uri))
-            .flatten()
-            .zip(snapshot.libraries().and_then(|libraries| libraries.jdk_version()))
-            .map(|(module, version)| format!("Source: *[Java {version} (module: {module})]({})*", hover.found.file.uri));
-        let documentation = match (hover.documentation, source) {
-            (Some(documentation), Some(source)) => Some(format!("{documentation}\n\n{source}")),
-            (documentation, source) => documentation.or(source),
-        };
-        if let Some(documentation) = documentation {
+        if let Some(documentation) = hover.documentation {
             parts.push(MarkedString::String(documentation));
         }
+        let file = hover.found.file;
+        let source = if file.library {
+            // A JDK declaration says which JDK and module it is from.
+            crate::feature::inlay::jdk_module(&file.uri)
+                .zip(
+                    snapshot
+                        .libraries()
+                        .and_then(|libraries| libraries.jdk_version()),
+                )
+                .map(|(module, version)| {
+                    format!(
+                        "Source: *[Java {version} (module: {module})]({})*",
+                        file.uri
+                    )
+                })
+        } else {
+            // A declaration of the workspace, the project it is in and the
+            // line it is on.
+            self.indexer.project_name_of(&file.uri).map(|project| {
+                format!(
+                    "Source: *[{project}]({}#{})*",
+                    file.uri,
+                    hover.found.name.start.line + 1
+                )
+            })
+        };
+        parts.extend(source.map(MarkedString::String));
         Ok(Some(Hover {
             contents: HoverContents::Array(parts),
             range: None,

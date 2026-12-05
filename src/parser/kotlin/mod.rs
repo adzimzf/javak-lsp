@@ -5,7 +5,7 @@
 mod lower;
 mod outline;
 
-use super::treesitter::{empty_tree, FoldKinds, Grammar};
+use super::treesitter::{FoldKinds, Grammar, empty_tree};
 use super::{Finding, Fold, Name, Outline, Position, Syn, Syntax};
 
 pub struct Kotlin;

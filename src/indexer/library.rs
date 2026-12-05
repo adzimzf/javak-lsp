@@ -20,7 +20,7 @@ use tower_lsp::lsp_types::Url;
 use super::layout;
 use super::words::WordIndex;
 use crate::language::Language;
-use crate::parser::{syntax, Syn};
+use crate::parser::{Syn, syntax};
 
 /// Whether a type's name is an anonymous class's binary name
 /// (`StringModel$1`): a decompiler writes one out as a class of its own
@@ -128,7 +128,9 @@ impl Libraries {
                 entries
             }
         };
-        unshipped.binary_search_by(|hidden| hidden.as_str().cmp(entry)).is_err()
+        unshipped
+            .binary_search_by(|hidden| hidden.as_str().cmp(entry))
+            .is_err()
     }
 
     /// Index these sources jars, replacing what was indexed before.
@@ -140,7 +142,11 @@ impl Libraries {
                 log::warn!("libraries: cannot read {}: {error}", jar.display());
             }
         }
-        for files in listing.types.values_mut().chain(listing.functions.values_mut()) {
+        for files in listing
+            .types
+            .values_mut()
+            .chain(listing.functions.values_mut())
+        {
             files.sort_by_key(|file| file.rank);
         }
         let count = listing.types.values().map(Vec::len).sum();
@@ -160,7 +166,9 @@ impl Libraries {
     /// `release` file names it (`25.0.5.1`).
     pub fn jdk_version(&self) -> Option<String> {
         let jars = self.jars.read().ok()?;
-        let sources = jars.iter().find(|jar| jar.file_name().is_some_and(|name| name == "src.zip"))?;
+        let sources = jars
+            .iter()
+            .find(|jar| jar.file_name().is_some_and(|name| name == "src.zip"))?;
         let release = std::fs::read_to_string(sources.parent()?.parent()?.join("release")).ok()?;
         release.lines().find_map(|line| {
             let value = line.strip_prefix("JAVA_VERSION=")?;
@@ -183,7 +191,10 @@ impl Libraries {
             Err(_) => {
                 let index = WordIndex::build(jar).ok()?;
                 if let Err(error) = index.save(&cached) {
-                    log::warn!("libraries: cannot keep the words of {}: {error}", jar.display());
+                    log::warn!(
+                        "libraries: cannot keep the words of {}: {error}",
+                        jar.display()
+                    );
                 }
                 index
             }
@@ -196,7 +207,11 @@ impl Libraries {
     /// Builds (or reads) the word index of every jar, so the first search
     /// does not wait for it.
     pub fn warm_word_indexes(&self) {
-        let jars = self.jars.read().map(|jars| jars.clone()).unwrap_or_default();
+        let jars = self
+            .jars
+            .read()
+            .map(|jars| jars.clone())
+            .unwrap_or_default();
         for jar in jars {
             let _ = self.word_index(&jar);
         }
@@ -220,8 +235,15 @@ impl Libraries {
         self.files_where(|index| index.entries_extending(name))
     }
 
-    fn files_where(&self, entries_of: impl Fn(&WordIndex) -> Vec<&str>) -> Vec<(LibraryFile, String)> {
-        let jars = self.jars.read().map(|jars| jars.clone()).unwrap_or_default();
+    fn files_where(
+        &self,
+        entries_of: impl Fn(&WordIndex) -> Vec<&str>,
+    ) -> Vec<(LibraryFile, String)> {
+        let jars = self
+            .jars
+            .read()
+            .map(|jars| jars.clone())
+            .unwrap_or_default();
         let mut found = Vec::new();
         for jar in jars {
             let Some(index) = self.word_index(&jar) else {
@@ -237,7 +259,10 @@ impl Libraries {
                 };
                 // Examples kept beside the JDK's documentation, never
                 // compiled: no class of theirs is searched.
-                if entry.contains("/snippet-files/") || entry.contains("/doc-files/") || !self.ships(&jar, entry) {
+                if entry.contains("/snippet-files/")
+                    || entry.contains("/doc-files/")
+                    || !self.ships(&jar, entry)
+                {
                     continue;
                 }
                 let Some(text) = self.read_entry(&jar, entry) else {
@@ -260,7 +285,11 @@ impl Libraries {
     /// `query` matches, each extracted so a client can open it: what jdtls
     /// lists of the libraries.
     pub fn types_matching(&self, query: &str) -> Vec<LibraryType> {
-        let jars = self.jars.read().map(|jars| jars.clone()).unwrap_or_default();
+        let jars = self
+            .jars
+            .read()
+            .map(|jars| jars.clone())
+            .unwrap_or_default();
         let mut found = Vec::new();
         for jar in jars {
             let Some(index) = self.word_index(&jar) else {
@@ -282,7 +311,9 @@ impl Libraries {
                 };
                 if !path.is_file() {
                     let archive = archive.get_or_insert_with(|| {
-                        std::fs::File::open(&jar).ok().and_then(|file| zip::ZipArchive::new(file).ok())
+                        std::fs::File::open(&jar)
+                            .ok()
+                            .and_then(|file| zip::ZipArchive::new(file).ok())
                     });
                     let mut text = String::new();
                     let read = archive
@@ -324,10 +355,18 @@ impl Libraries {
     /// (`ListableBeanFactoryExtensions.kt` into
     /// `ListableBeanFactoryExtensionsKt`), whose names match `query`: Java
     /// code calls them by that name, and jdtls lists them as classes.
-    fn kotlin_facades_matching(&self, jar: &Path, index: &WordIndex, query: &str) -> Vec<LibraryType> {
+    fn kotlin_facades_matching(
+        &self,
+        jar: &Path,
+        index: &WordIndex,
+        query: &str,
+    ) -> Vec<LibraryType> {
         let mut found = Vec::new();
         for entry in index.entries().filter(|entry| entry.ends_with(".kt")) {
-            let stem = Path::new(entry).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            let stem = Path::new(entry)
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let facade = format!("{stem}Kt");
             if !crate::feature::query::matches(query, &facade) || !self.ships(jar, entry) {
                 continue;
@@ -336,7 +375,9 @@ impl Libraries {
                 continue;
             };
             // `@file:JvmName("…")` names the class otherwise.
-            if text.contains("@file:JvmName") || layout(Language::Kotlin).library_functions(&text).is_empty() {
+            if text.contains("@file:JvmName")
+                || layout(Language::Kotlin).library_functions(&text).is_empty()
+            {
                 continue;
             }
             let file = LibraryFile {
@@ -386,7 +427,10 @@ impl Libraries {
     /// The extracted copy a client opens is rewritten with it.
     pub fn reread(&self, file: &LibraryFile) {
         self.loaded.remove(file);
-        if let (Some(text), Some(path)) = (self.read_entry(&file.jar, &file.entry), self.extracted_path(&file.jar, &file.entry)) {
+        if let (Some(text), Some(path)) = (
+            self.read_entry(&file.jar, &file.entry),
+            self.extracted_path(&file.jar, &file.entry),
+        ) {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
@@ -430,7 +474,10 @@ impl Libraries {
     /// The simple names of the types whose name starts with `prefix`,
     /// whatever their case, sorted.
     pub fn types_starting(&self, prefix: &str) -> Vec<String> {
-        self.types_starting_in_packages(prefix).into_iter().map(|(name, _)| name).collect()
+        self.types_starting_in_packages(prefix)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
     }
 
     /// [`Self::types_starting`], each name with the packages declaring a
@@ -490,14 +537,18 @@ impl Libraries {
             if !modules.contains(&module) {
                 modules.push(module);
             }
-            if (file.package == package || file.package.starts_with(&below)) && !holding.contains(&module) {
+            if (file.package == package || file.package.starts_with(&below))
+                && !holding.contains(&module)
+            {
                 holding.push(module);
             }
         }
         // `new HashSet<>(modules)`: a table of the next power of two at
         // least `size / 0.75 + 1` (16 at least), a name in the bucket of
         // its spread hash, a bucket's names in the order added (by name).
-        let buckets = ((modules.len() as f64 / 0.75) as usize + 1).max(16).next_power_of_two();
+        let buckets = ((modules.len() as f64 / 0.75) as usize + 1)
+            .max(16)
+            .next_power_of_two();
         holding.sort_unstable();
         holding
             .into_iter()
@@ -606,7 +657,10 @@ const NOT_DECLARING: &[&str] = &["module-info", "package-info"];
 /// Nothing where there is no such jar, or where no package is in both (a
 /// sources jar laid out another way). Sorted.
 fn unshipped_entries(sources: &Path) -> Vec<String> {
-    let name = sources.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = sources
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let Some(stem) = name.strip_suffix("-sources.jar") else {
         return Vec::new();
     };
@@ -619,17 +673,26 @@ fn unshipped_entries(sources: &Path) -> Vec<String> {
     let (Some(binary), Some(source_entries)) = (names(&jar), names(sources)) else {
         return Vec::new();
     };
-    let directory = |entry: &str| entry.rsplit_once('/').map_or("", |(directory, _)| directory).to_owned();
+    let directory = |entry: &str| {
+        entry
+            .rsplit_once('/')
+            .map_or("", |(directory, _)| directory)
+            .to_owned()
+    };
     let classes: std::collections::HashSet<&str> = binary
         .iter()
         .filter_map(|entry| entry.strip_suffix(".class"))
         .collect();
-    let class_packages: std::collections::HashSet<String> = classes.iter().map(|class| directory(class)).collect();
+    let class_packages: std::collections::HashSet<String> =
+        classes.iter().map(|class| directory(class)).collect();
     let source_entries: Vec<&String> = source_entries
         .iter()
         .filter(|entry| Language::of_path(entry).is_some())
         .collect();
-    if !source_entries.iter().any(|entry| class_packages.contains(&directory(entry))) {
+    if !source_entries
+        .iter()
+        .any(|entry| class_packages.contains(&directory(entry)))
+    {
         return Vec::new();
     }
     let mut unshipped: Vec<String> = source_entries
@@ -641,7 +704,10 @@ fn unshipped_entries(sources: &Path) -> Vec<String> {
             let Some(class) = entry.strip_suffix(".java") else {
                 return false;
             };
-            let stem = Path::new(class).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let stem = Path::new(class)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
             // `package-info.java` and `module-info.java` compile to
             // classes of those names, where they compile to any.
             !classes.contains(class) && stem != "package-info" && stem != "module-info"
@@ -687,7 +753,11 @@ fn list_jar(jar: &Path, listing: &mut Listing) -> Result<(), String> {
             rank: rank(&name),
         };
         for declared in layout.library_types(&stem, &text) {
-            listing.types.entry(declared).or_default().push(file.clone());
+            listing
+                .types
+                .entry(declared)
+                .or_default()
+                .push(file.clone());
         }
         for declared in layout.library_functions(&text) {
             let files = listing.functions.entry(declared).or_default();
@@ -747,7 +817,9 @@ fn rank(entry: &str) -> u8 {
 /// `jar` is a stubs jar.
 fn decompiled_class(jar: &Path, entry: &str) -> Option<PathBuf> {
     use crate::dependency_sync::decompile;
-    decompile::is_stubs_jar(jar).then(|| decompile::decompiled_class_path(jar, entry)).flatten()
+    decompile::is_stubs_jar(jar)
+        .then(|| decompile::decompiled_class_path(jar, entry))
+        .flatten()
 }
 
 /// Whether the extracted copy at `path` is to be written: it is missing,
@@ -786,7 +858,6 @@ impl Libraries {
         Some(text)
     }
 }
-
 
 impl Libraries {
     /// Where a library file is extracted, so a client can open it:
@@ -849,15 +920,27 @@ pub(crate) mod tests {
         let jar = jar(
             directory.path(),
             &[
-                ("com/acme/Greeter.java", "package com.acme;\npublic class Greeter {}\n"),
-                ("com/acme/Shapes.kt", "package com.acme\nclass Circle\nobject Registry\n"),
+                (
+                    "com/acme/Greeter.java",
+                    "package com.acme;\npublic class Greeter {}\n",
+                ),
+                (
+                    "com/acme/Shapes.kt",
+                    "package com.acme\nclass Circle\nobject Registry\n",
+                ),
                 ("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n"),
             ],
         );
         let libraries = Libraries::default();
         assert_eq!(libraries.replace(&[jar]), 3);
-        assert_eq!(libraries.declaring("Greeter")[0].entry, "com/acme/Greeter.java");
-        assert_eq!(libraries.declaring("Registry")[0].language, Language::Kotlin);
+        assert_eq!(
+            libraries.declaring("Greeter")[0].entry,
+            "com/acme/Greeter.java"
+        );
+        assert_eq!(
+            libraries.declaring("Registry")[0].language,
+            Language::Kotlin
+        );
         assert!(libraries.declaring("Shapes").is_empty());
     }
 
@@ -868,19 +951,31 @@ pub(crate) mod tests {
             directory.path(),
             "src.zip",
             &[
-                ("jdk.compiler/com/sun/tools/javac/util/List.java", "package com.sun.tools.javac.util;\n"),
+                (
+                    "jdk.compiler/com/sun/tools/javac/util/List.java",
+                    "package com.sun.tools.javac.util;\n",
+                ),
                 ("java.desktop/java/awt/List.java", "package java.awt;\n"),
                 ("java.base/java/util/List.java", "package java.util;\n"),
                 ("java.base/module-info.java", "module java.base {}\n"),
-                ("java.base/java/util/package-info.java", "package java.util;\n"),
+                (
+                    "java.base/java/util/package-info.java",
+                    "package java.util;\n",
+                ),
             ],
         );
         let stdlib = jar_named(
             directory.path(),
             "kotlin-stdlib-2.2.20-sources.jar",
             &[
-                ("commonMain/kotlin/String.kt", "package kotlin\npublic expect class String\n"),
-                ("jvmMain/kotlin/String.kt", "package kotlin\npublic actual class String\n"),
+                (
+                    "commonMain/kotlin/String.kt",
+                    "package kotlin\npublic expect class String\n",
+                ),
+                (
+                    "jvmMain/kotlin/String.kt",
+                    "package kotlin\npublic actual class String\n",
+                ),
                 (
                     "commonMain/generated/_Collections.kt",
                     "package kotlin.collections\npublic fun <T> List<T>.first(): T = this[0]\n\
@@ -895,12 +990,21 @@ pub(crate) mod tests {
             .into_iter()
             .map(|file| (file.entry, file.package))
             .collect();
-        assert_eq!(lists[0], ("java.base/java/util/List.java".to_owned(), "java.util".to_owned()));
+        assert_eq!(
+            lists[0],
+            (
+                "java.base/java/util/List.java".to_owned(),
+                "java.util".to_owned()
+            )
+        );
         assert_eq!(lists[1].1, "java.awt");
         assert_eq!(lists[2].1, "com.sun.tools.javac.util");
         assert!(libraries.declaring("module-info").is_empty());
         assert!(libraries.declaring("package-info").is_empty());
-        assert_eq!(libraries.declaring("String")[0].entry, "jvmMain/kotlin/String.kt");
+        assert_eq!(
+            libraries.declaring("String")[0].entry,
+            "jvmMain/kotlin/String.kt"
+        );
         let first = libraries.declaring_function("List.first");
         assert_eq!(first[0].package, "kotlin.collections");
         assert!(libraries.declaring_function("List.secret").is_empty());
@@ -932,7 +1036,8 @@ mod unshipped_tests {
     fn zip_of(path: &std::path::Path, entries: &[&str]) {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
         for entry in entries {
-            zip.start_file(*entry, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file(*entry, zip::write::SimpleFileOptions::default())
+                .unwrap();
             zip.write_all(b"x").unwrap();
         }
         zip.finish().unwrap();
@@ -943,14 +1048,33 @@ mod unshipped_tests {
         let directory = tempfile::tempdir().unwrap();
         let jar = directory.path().join("lombok-1.0.jar");
         let sources = directory.path().join("lombok-1.0-sources.jar");
-        zip_of(&jar, &["lombok/Data.class", "lombok/launch/Main.class", "lombok/launch/Main$1.class", "lombok/core/Agent.SCL.lombok"]);
+        zip_of(
+            &jar,
+            &[
+                "lombok/Data.class",
+                "lombok/launch/Main.class",
+                "lombok/launch/Main$1.class",
+                "lombok/core/Agent.SCL.lombok",
+            ],
+        );
         zip_of(
             &sources,
-            &["lombok/Data.java", "lombok/launch/Main.java", "lombok/launch/Dropped.java", "lombok/launch/package-info.java", "lombok/core/Agent.java", "lombok/core/Util.kt"],
+            &[
+                "lombok/Data.java",
+                "lombok/launch/Main.java",
+                "lombok/launch/Dropped.java",
+                "lombok/launch/package-info.java",
+                "lombok/core/Agent.java",
+                "lombok/core/Util.kt",
+            ],
         );
         assert_eq!(
             super::unshipped_entries(&sources),
-            vec!["lombok/core/Agent.java".to_owned(), "lombok/core/Util.kt".to_owned(), "lombok/launch/Dropped.java".to_owned()]
+            vec![
+                "lombok/core/Agent.java".to_owned(),
+                "lombok/core/Util.kt".to_owned(),
+                "lombok/launch/Dropped.java".to_owned()
+            ]
         );
     }
 
@@ -970,5 +1094,7 @@ mod unshipped_tests {
 
 /// `String.hashCode()` of Java.
 fn java_string_hash(text: &str) -> u32 {
-    text.encode_utf16().fold(0u32, |hash, unit| hash.wrapping_mul(31).wrapping_add(u32::from(unit)))
+    text.encode_utf16().fold(0u32, |hash, unit| {
+        hash.wrapping_mul(31).wrapping_add(u32::from(unit))
+    })
 }

@@ -13,6 +13,12 @@
 //! 3. jdtls imports a copy of it and answers them; the questions and the
 //!    answers are recorded ([`record`]) in `target/jdtls-compat/<project>`;
 //! 4. javak-lsp answers the same questions about another, clean, copy;
+//!    An answer is written down exactly as the integration cases write
+//!    theirs (`Kind::written`): the server's own JSON on one line, a
+//!    completion's items resolved, the project's directory masked. Nothing
+//!    is summarised, and the answers are compared by the cases' rules
+//!    (`Kind::difference_in`): diagnostics as a set, a completion as an
+//!    editor uses it, everything else as it was sent;
 //! 5. the answers are compared and only the ones that differ are shown
 //!    ([`report`]), in the terminal, in `target/jdtls-compat/report.md`, and
 //!    — asked for in CI — as a comment on the branch's pull request, which
@@ -34,6 +40,7 @@
 //! | --- | --- |
 //! | `JDTLS_COMPAT=1` | run at all |
 //! | `JDTLS_COMPAT_REPOS=jsoup,javapoet` | only these projects |
+//! | `JDTLS_COMPAT_PRIORITY=P0,P1` | only the requests of these priorities (`P0` critical: diagnostics, completion, hover, definition; `P1` essential; `P2` advanced); all by default |
 //! | `JDTLS_COMPAT_FILES`, `_PLACES`, `_EDITS` | how many files, places of each kind per file, and edits per file are asked about (4, 3, 2) |
 //! | `JDTLS_COMPAT_SEED` | random questions from this seed, `random` for a new one (printed); the same seed asks the same questions |
 //! | `JDTLS_COMPAT_PATIENCE` | seconds one question waits for an answer (10) |
@@ -48,15 +55,14 @@ mod catalog;
 mod prepare;
 mod probe;
 pub(super) mod record;
-mod render;
 mod report;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cases::asked_for;
-use catalog::{Repo, REPOS};
-use probe::Budget;
+use catalog::{REPOS, Repo};
+use probe::{Budget, Priority};
 use record::{Recording, Server};
 use report::RepoReport;
 
@@ -72,7 +78,19 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         return;
     }
     let selected = selected_repos();
-    assert!(!selected.is_empty(), "JDTLS_COMPAT_REPOS selects no project");
+    assert!(
+        !selected.is_empty(),
+        "JDTLS_COMPAT_REPOS selects no project"
+    );
+    let priorities = priorities();
+    eprintln!(
+        "priorities: {}",
+        priorities
+            .iter()
+            .map(|priority| priority.label())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     let out = output_directory();
     std::fs::create_dir_all(&out).expect("the output directory is writable");
     let jdtls = prepare::jdtls();
@@ -106,7 +124,7 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     for repo in selected {
         eprintln!("\n▶ {} ({} {})", repo.name, repo.url, repo.rev);
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compare_repo(&runtime, repo, &jdtls, &javak, budget, &out)
+            compare_repo(&runtime, repo, &jdtls, &javak, budget, &priorities, &out)
         }));
         match outcome {
             Ok(report) => reports.push(report),
@@ -130,7 +148,10 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     if !failures.is_empty() {
         body.push_str("\n**Not compared:**\n");
         for failure in &failures {
-            body.push_str(&format!("- {}\n", failure.lines().next().unwrap_or_default()));
+            body.push_str(&format!(
+                "- {}\n",
+                failure.lines().next().unwrap_or_default()
+            ));
         }
     }
     let report_file = out.join("report.md");
@@ -140,7 +161,11 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         report::comment_on_pull_request(&report_file);
     }
 
-    assert!(failures.is_empty(), "not compared:\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "not compared:\n{}",
+        failures.join("\n")
+    );
     if asked_for("JDTLS_COMPAT_STRICT") {
         let differing: usize = reports.iter().map(|report| report.differences.len()).sum();
         assert_eq!(differing, 0, "{differing} answers differ from jdtls's");
@@ -153,6 +178,7 @@ fn compare_repo(
     jdtls: &prepare::ServerCommand,
     javak: &prepare::ServerCommand,
     budget: Budget,
+    priorities: &[Priority],
     out: &Path,
 ) -> RepoReport {
     let work = tempfile::Builder::new()
@@ -163,7 +189,10 @@ fn compare_repo(
     let commit = prepare::clone(repo, &pristine);
     eprintln!("  cloned {commit}");
     prepare::fetch_dependencies(repo, &pristine);
-    let probes = probe::probes(&pristine, budget);
+    // Chosen from the whole set first, so asking for fewer priorities
+    // never moves the places the others are asked about.
+    let mut probes = probe::probes(&pristine, budget);
+    probes.retain(|probe| priorities.contains(&probe.method.priority()));
     eprintln!("  {} questions", probes.len());
     let repo_out = out.join(repo.name);
     std::fs::create_dir_all(&repo_out).expect("the output directory is writable");
@@ -194,7 +223,10 @@ fn compare_repo(
                 command: jdtls.clone(),
                 extra_arguments: vec![
                     "-data".to_owned(),
-                    work.path().join("jdtls-data").to_string_lossy().into_owned(),
+                    work.path()
+                        .join("jdtls-data")
+                        .to_string_lossy()
+                        .into_owned(),
                 ],
                 ready_markers: record::JDTLS_READY,
             };
@@ -238,6 +270,12 @@ fn compare_repo(
     report::compare(&jdtls_recording, &javak_recording)
 }
 
+/// `JDTLS_COMPAT_PRIORITY`: `P0`, `P0,P1`… or nothing for all.
+fn priorities() -> Vec<Priority> {
+    let value = std::env::var("JDTLS_COMPAT_PRIORITY").unwrap_or_default();
+    Priority::parse_list(&value).unwrap_or_else(|error| panic!("JDTLS_COMPAT_PRIORITY: {error}"))
+}
+
 fn selected_repos() -> Vec<&'static Repo> {
     let wanted = std::env::var("JDTLS_COMPAT_REPOS").unwrap_or_default();
     let wanted: Vec<&str> = wanted
@@ -269,11 +307,11 @@ fn seed() -> Option<u64> {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |elapsed| elapsed.as_nanos() as u64 % 1_000_000_000),
         ),
-        number => Some(
-            number
-                .parse()
-                .unwrap_or_else(|_| panic!("JDTLS_COMPAT_SEED={number} is not a number or `random`")),
-        ),
+        number => {
+            Some(number.parse().unwrap_or_else(|_| {
+                panic!("JDTLS_COMPAT_SEED={number} is not a number or `random`")
+            }))
+        }
     }
 }
 

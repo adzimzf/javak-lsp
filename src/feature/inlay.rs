@@ -11,7 +11,7 @@
 //! them from the JDK's `src.zip` (`new ArrayList<>(16)` shows
 //! `initialCapacity:`), a file of the unnamed package's calls too.
 
-use crate::feature::semantic::{parameters_of, FileView, Found, Snapshot};
+use crate::feature::semantic::{FileView, Found, Snapshot, parameters_of};
 use crate::parser::{Position, Syn};
 
 /// One hint: where it goes and what it says.
@@ -38,7 +38,9 @@ pub fn hints(snapshot: &Snapshot, file: &FileView, from: Position, to: Position)
             "method_invocation" => snapshot.invoked(node, file),
             "object_creation_expression" => snapshot.created(node, file),
             "explicit_constructor_invocation" => snapshot.chained(node, file),
-            "enum_constant" if node.child("arguments").is_some() => constant_constructor(snapshot, file, node),
+            "enum_constant" if node.child("arguments").is_some() => {
+                constant_constructor(snapshot, file, node)
+            }
             _ => continue,
         };
         let (Some(callee), Some(arguments)) = (callee, node.child("arguments")) else {
@@ -53,9 +55,20 @@ pub fn hints(snapshot: &Snapshot, file: &FileView, from: Position, to: Position)
 }
 
 /// The constructor an enum constant's arguments go to.
-fn constant_constructor<'a>(snapshot: &'a Snapshot, file: &'a FileView, constant: &Syn) -> Option<Found<'a>> {
+fn constant_constructor<'a>(
+    snapshot: &'a Snapshot,
+    file: &'a FileView,
+    constant: &Syn,
+) -> Option<Found<'a>> {
     let owner = snapshot.enclosing(file, constant.start)?;
-    snapshot.member(&owner, &owner.name.text, constant.child("arguments").map(|arguments| (arguments, file)))
+    snapshot
+        .member(
+            &owner,
+            &owner.name.text,
+            constant
+                .child("arguments")
+                .map(|arguments| (arguments, file)),
+        )
         .filter(|found| found.node.kind == "constructor_declaration")
 }
 
@@ -67,12 +80,16 @@ fn of_call(callee: &Found<'_>, arguments: &Syn) -> Vec<Hint> {
     let passed: Vec<&Syn> = arguments
         .children
         .iter()
-        .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment"))
+        .filter(|child| {
+            !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment")
+        })
         .collect();
     if passed.is_empty() {
         return Vec::new();
     }
-    let varargs = parameters.last().is_some_and(|last| last.kind == "spread_parameter");
+    let varargs = parameters
+        .last()
+        .is_some_and(|last| last.kind == "spread_parameter");
     if !varargs && passed.len() != parameters.len() {
         return Vec::new();
     }
@@ -95,7 +112,11 @@ fn of_call(callee: &Found<'_>, arguments: &Syn) -> Vec<Hint> {
         .enumerate()
         .filter(|(_, (argument, name))| is_literal(argument) && argument.text != **name)
         .map(|(index, (argument, name))| {
-            let spread = if varargs && index == names.len() - 1 { "..." } else { "" };
+            let spread = if varargs && index == names.len() - 1 {
+                "..."
+            } else {
+                ""
+            };
             Hint {
                 at: argument.start,
                 label: format!("{spread}{name}:"),
@@ -116,8 +137,15 @@ pub fn jdk_module(uri: &tower_lsp::lsp_types::Url) -> Option<String> {
     let mut segments = uri.path_segments()?;
     segments
         .find(|segment| {
-            let module = segment.strip_prefix("java.").or_else(|| segment.strip_prefix("jdk."));
-            module.is_some_and(|rest| !rest.is_empty() && rest.chars().all(|character| character.is_ascii_lowercase() || character == '.'))
+            let module = segment
+                .strip_prefix("java.")
+                .or_else(|| segment.strip_prefix("jdk."));
+            module.is_some_and(|rest| {
+                !rest.is_empty()
+                    && rest
+                        .chars()
+                        .all(|character| character.is_ascii_lowercase() || character == '.')
+            })
         })
         .map(str::to_owned)
 }

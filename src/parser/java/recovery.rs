@@ -66,17 +66,34 @@ pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn>
 
 /// The spans where `repaired` differs from `text`, the two the same
 /// length line by line.
-fn changed_spans(text: &str, repaired: &str) -> Vec<(crate::parser::Position, crate::parser::Position)> {
+fn changed_spans(
+    text: &str,
+    repaired: &str,
+) -> Vec<(crate::parser::Position, crate::parser::Position)> {
     let mut spans = Vec::new();
     for (line, (before, after)) in text.split('\n').zip(repaired.split('\n')).enumerate() {
         if before == after {
             continue;
         }
-        let first = before.bytes().zip(after.bytes()).position(|(left, right)| left != right).unwrap_or(0);
-        let last = before.bytes().zip(after.bytes()).rposition(|(left, right)| left != right).unwrap_or(first);
+        let first = before
+            .bytes()
+            .zip(after.bytes())
+            .position(|(left, right)| left != right)
+            .unwrap_or(0);
+        let last = before
+            .bytes()
+            .zip(after.bytes())
+            .rposition(|(left, right)| left != right)
+            .unwrap_or(first);
         spans.push((
-            crate::parser::Position { line: line as u32, column: first as u32 },
-            crate::parser::Position { line: line as u32, column: last as u32 + 1 },
+            crate::parser::Position {
+                line: line as u32,
+                column: first as u32,
+            },
+            crate::parser::Position {
+                line: line as u32,
+                column: last as u32 + 1,
+            },
         ));
     }
     spans
@@ -84,14 +101,17 @@ fn changed_spans(text: &str, repaired: &str) -> Vec<(crate::parser::Position, cr
 
 /// `graft` as a child of the innermost node around it, in order.
 fn graft_into(node: &mut Syn, graft: Syn) {
-    let inner = node
-        .children
-        .iter()
-        .position(|child| child.start <= graft.start && graft.end <= child.end && !child.children.is_empty());
+    let inner = node.children.iter().position(|child| {
+        child.start <= graft.start && graft.end <= child.end && !child.children.is_empty()
+    });
     match inner {
         Some(index) => graft_into(&mut node.children[index], graft),
         None => {
-            let at = node.children.iter().position(|child| child.start >= graft.end).unwrap_or(node.children.len());
+            let at = node
+                .children
+                .iter()
+                .position(|child| child.start >= graft.end)
+                .unwrap_or(node.children.len());
             node.children.insert(at, graft);
         }
     }
@@ -102,10 +122,12 @@ fn graft_into(node: &mut Syn, graft: Syn) {
 fn lost_a_type(tree: &Syn) -> bool {
     tree.walk().into_iter().any(|node| {
         node.kind == "ERROR"
-            && node
-                .children
-                .iter()
-                .any(|child| matches!(child.kind.as_str(), "class" | "interface" | "enum" | "record"))
+            && node.children.iter().any(|child| {
+                matches!(
+                    child.kind.as_str(),
+                    "class" | "interface" | "enum" | "record"
+                )
+            })
     })
 }
 
@@ -136,10 +158,14 @@ fn unterminated_string(text: &str) -> Option<String> {
                 at = text[at..].find('\n').map_or(bytes.len(), |end| at + end);
             }
             b'/' if bytes.get(at + 1) == Some(&b'*') => {
-                at = text[at + 2..].find("*/").map_or(bytes.len(), |end| at + 2 + end + 2);
+                at = text[at + 2..]
+                    .find("*/")
+                    .map_or(bytes.len(), |end| at + 2 + end + 2);
             }
             b'"' if text[at..].starts_with("\"\"\"") => {
-                at = text[at + 3..].find("\"\"\"").map_or(bytes.len(), |end| at + 3 + end + 3);
+                at = text[at + 3..]
+                    .find("\"\"\"")
+                    .map_or(bytes.len(), |end| at + 3 + end + 3);
             }
             quote @ (b'"' | b'\'') => {
                 let mut end = at + 1;
@@ -184,10 +210,27 @@ fn broken_initializer(text: &str, tree: &Syn) -> Option<String> {
     let error = tree
         .walk()
         .into_iter()
-        .filter(|node| node.kind == "ERROR" && !node.children.iter().any(|child| child.walk().iter().any(|below| below.kind == "ERROR")))
-        .filter(|node| !node.children.iter().any(|child| matches!(child.kind.as_str(), "class" | "interface" | "enum" | "record")))
+        .filter(|node| {
+            node.kind == "ERROR"
+                && !node
+                    .children
+                    .iter()
+                    .any(|child| child.walk().iter().any(|below| below.kind == "ERROR"))
+        })
+        .filter(|node| {
+            !node.children.iter().any(|child| {
+                matches!(
+                    child.kind.as_str(),
+                    "class" | "interface" | "enum" | "record"
+                )
+            })
+        })
         .min_by_key(|node| node.start)?;
-    let line_start = text.split_inclusive('\n').take(error.start.line as usize).map(str::len).sum::<usize>();
+    let line_start = text
+        .split_inclusive('\n')
+        .take(error.start.line as usize)
+        .map(str::len)
+        .sum::<usize>();
     let line = text[line_start..].split('\n').next()?;
     // Columns count UTF-16 units; this line's are taken as bytes, and a
     // line that is not ASCII is left alone.
@@ -200,7 +243,10 @@ fn broken_initializer(text: &str, tree: &Syn) -> Option<String> {
         .filter(|(at, character)| {
             *character == '='
                 && !matches!(line.as_bytes().get(at + 1), Some(b'='))
-                && !matches!(line.as_bytes().get(at.wrapping_sub(1)), Some(b'=' | b'!' | b'<' | b'>'))
+                && !matches!(
+                    line.as_bytes().get(at.wrapping_sub(1)),
+                    Some(b'=' | b'!' | b'<' | b'>')
+                )
         })
         .map(|(at, _)| at)
         .next_back()?;

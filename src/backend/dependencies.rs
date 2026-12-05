@@ -18,13 +18,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
-use tower_lsp::lsp_types::MessageType;
 use tower_lsp::Client;
+use tower_lsp::lsp_types::MessageType;
 
 use crate::dependency_sync::platform::{self, KOTLIN_STDLIB};
 use crate::dependency_sync::{
-    self, is_build_file_name, load_manifest, sources_retry_due, sync_fingerprint,
-    DependencyManifest, SyncMode, SyncOptions, SyncOutcome, RETRY_BACK_OFF,
+    self, DependencyManifest, RETRY_BACK_OFF, SyncMode, SyncOptions, SyncOutcome,
+    is_build_file_name, load_manifest, sources_retry_due, sync_fingerprint,
 };
 use crate::indexer::Indexer;
 
@@ -45,7 +45,10 @@ impl DependencySync {
         let Some(options) = options else {
             return;
         };
-        let mut settings = self.settings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut settings = self
+            .settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(mode) = options
             .get("dependencySync")
             .and_then(Value::as_str)
@@ -63,8 +66,10 @@ impl DependencySync {
         if let Some(home) = options.get("javaHome").and_then(Value::as_str) {
             let home = home.trim();
             if !home.is_empty() {
-                *self.java_home.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                    Some(PathBuf::from(home));
+                *self
+                    .java_home
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(PathBuf::from(home));
             }
         }
     }
@@ -77,7 +82,10 @@ impl DependencySync {
     }
 
     fn settings(&self) -> (SyncMode, SyncOptions) {
-        *self.settings.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        *self
+            .settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Whether a changed file can change the dependencies.
@@ -93,7 +101,11 @@ impl DependencySync {
         if indexer.workspace_pinned.load(Ordering::Relaxed) {
             return;
         }
-        let root = indexer.workspace_root.get().cloned().filter(|root| root.is_dir());
+        let root = indexer
+            .workspace_root
+            .get()
+            .cloned()
+            .filter(|root| root.is_dir());
         let Some(root) = root else {
             let java_home = self.java_home();
             tokio::spawn(async move {
@@ -121,9 +133,13 @@ impl DependencySync {
 
     async fn run(self: &Arc<Self>, root: &Path, indexer: &Arc<Indexer>, client: &Client) {
         let (mode, options) = self.settings();
-        let indexed =
-            index_libraries(Some(root.to_path_buf()), self.java_home(), Arc::clone(indexer), client)
-                .await;
+        let indexed = index_libraries(
+            Some(root.to_path_buf()),
+            self.java_home(),
+            Arc::clone(indexer),
+            client,
+        )
+        .await;
         indexed.report(client).await;
         if mode == SyncMode::Off {
             return;
@@ -179,11 +195,19 @@ impl DependencySync {
     /// Decompiles what of the libraries has no sources (see
     /// [`dependency_sync::decompile_saved`]), then indexes the libraries
     /// again. The sources jars are already in use meanwhile.
-    async fn decompile(&self, root: &Path, options: SyncOptions, indexer: &Arc<Indexer>, client: &Client) {
+    async fn decompile(
+        &self,
+        root: &Path,
+        options: SyncOptions,
+        indexer: &Arc<Indexer>,
+        client: &Client,
+    ) {
         let pending_root = root.to_path_buf();
-        let pending = tokio::task::spawn_blocking(move || dependency_sync::decompile_pending(&pending_root, options))
-            .await
-            .unwrap_or(false);
+        let pending = tokio::task::spawn_blocking(move || {
+            dependency_sync::decompile_pending(&pending_root, options)
+        })
+        .await
+        .unwrap_or(false);
         if !pending {
             return;
         }
@@ -194,16 +218,24 @@ impl DependencySync {
             )
             .await;
         let blocking_root = root.to_path_buf();
-        let decompiled = tokio::task::spawn_blocking(move || dependency_sync::decompile_saved(&blocking_root, options))
-            .await
-            .ok()
-            .flatten();
+        let decompiled = tokio::task::spawn_blocking(move || {
+            dependency_sync::decompile_saved(&blocking_root, options)
+        })
+        .await
+        .ok()
+        .flatten();
         let Some((decompiled, _)) = decompiled.filter(|(_, new)| *new > 0) else {
             // Nothing new (every candidate failed): the index already
             // holds what there is.
             return;
         };
-        let indexed = index_libraries(Some(root.to_path_buf()), self.java_home(), Arc::clone(indexer), client).await;
+        let indexed = index_libraries(
+            Some(root.to_path_buf()),
+            self.java_home(),
+            Arc::clone(indexer),
+            client,
+        )
+        .await;
         client
             .log_message(
                 MessageType::INFO,
@@ -268,7 +300,10 @@ impl Indexed {
         client
             .log_message(
                 MessageType::INFO,
-                format!("javak-lsp: library indexing done, {} library types", self.types),
+                format!(
+                    "javak-lsp: library indexing done, {} library types",
+                    self.types
+                ),
             )
             .await;
         client
@@ -276,7 +311,9 @@ impl Indexed {
                 MessageType::INFO,
                 format!(
                     "javak-lsp: project Java {}, Kotlin {}",
-                    self.java_version.as_deref().unwrap_or("not declared (build tool default)"),
+                    self.java_version
+                        .as_deref()
+                        .unwrap_or("not declared (build tool default)"),
                     self.kotlin_version.as_deref().unwrap_or("none")
                 ),
             )
@@ -305,7 +342,10 @@ impl Indexed {
             client
                 .log_message(
                     MessageType::INFO,
-                    format!("javak-lsp: Kotlin standard library sources {}", stdlib.display()),
+                    format!(
+                        "javak-lsp: Kotlin standard library sources {}",
+                        stdlib.display()
+                    ),
                 )
                 .await;
         } else if self.wants_kotlin {
@@ -349,7 +389,9 @@ async fn index_libraries(
         let (mut jars, stdlib) = manifest_sources(manifest.as_ref());
         let mut indexed = Indexed {
             wants_kotlin: stdlib.listed || root.as_deref().is_none_or(has_kotlin_sources),
-            java_version: root.as_deref().and_then(dependency_sync::declared_java_version),
+            java_version: root
+                .as_deref()
+                .and_then(dependency_sync::declared_java_version),
             kotlin_version: stdlib.version.clone(),
             ..Indexed::default()
         };
@@ -378,7 +420,10 @@ async fn index_libraries(
     })
     .await
     .unwrap_or_default();
-    log::info!("dependency sync: library indexing done, {} library types", indexed.types);
+    log::info!(
+        "dependency sync: library indexing done, {} library types",
+        indexed.types
+    );
     indexed
 }
 
@@ -463,20 +508,25 @@ mod tests {
             std::fs::write(&path, "").unwrap();
             path
         };
-        let dependency = |coordinate: &str, sources: Option<PathBuf>, decompiled: Option<PathBuf>| {
-            crate::dependency_sync::ResolvedDependency {
-                coordinate: coordinate.to_owned(),
-                jar: None,
-                sources,
-                decompiled,
-            }
-        };
+        let dependency =
+            |coordinate: &str, sources: Option<PathBuf>, decompiled: Option<PathBuf>| {
+                crate::dependency_sync::ResolvedDependency {
+                    coordinate: coordinate.to_owned(),
+                    jar: None,
+                    sources,
+                    decompiled,
+                }
+            };
         let manifest = DependencyManifest {
             format: crate::dependency_sync::MANIFEST_FORMAT,
             fingerprint: String::new(),
             build_tool: "gradle".to_owned(),
             dependencies: vec![
-                dependency("com.acme:greeter:1.0", Some(file("greeter-sources.jar")), None),
+                dependency(
+                    "com.acme:greeter:1.0",
+                    Some(file("greeter-sources.jar")),
+                    None,
+                ),
                 dependency(
                     "org.jetbrains.kotlin:kotlin-stdlib:2.2.20",
                     None,

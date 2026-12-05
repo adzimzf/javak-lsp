@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 use std::io::{Read, Write as _};
 use std::path::Path;
 
-use crate::classfile::{self, access, Annotation, ClassFile, Constant, ElementValue, Method};
+use crate::classfile::{self, Annotation, ClassFile, Constant, ElementValue, Method, access};
 
 /// The entry of a stubs jar naming the jar its stubs were written from.
 pub(crate) const ORIGIN_ENTRY: &str = "META-INF/javak-lsp-stubs-of";
@@ -36,7 +36,11 @@ pub(crate) enum Stubbed {
 
 /// Write the stubs of the classes of `jar` in `packages` (every package
 /// where `None`) into the sources jar `destination`.
-pub(crate) fn write_stubs(jar: &Path, packages: Option<&[String]>, destination: &Path) -> Result<Stubbed, String> {
+pub(crate) fn write_stubs(
+    jar: &Path,
+    packages: Option<&[String]>,
+    destination: &Path,
+) -> Result<Stubbed, String> {
     let classes = read_classes(jar, packages)?;
     let Some(classes) = classes else {
         return Ok(Stubbed::Kotlin);
@@ -49,15 +53,20 @@ pub(crate) fn write_stubs(jar: &Path, packages: Option<&[String]>, destination: 
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let file = std::fs::File::create(&temporary).map_err(|error| format!("cannot create {}: {error}", temporary.display()))?;
+    let file = std::fs::File::create(&temporary)
+        .map_err(|error| format!("cannot create {}: {error}", temporary.display()))?;
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default();
-    zip.start_file(ORIGIN_ENTRY, options).map_err(|error| error.to_string())?;
-    zip.write_all(jar.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
+    zip.start_file(ORIGIN_ENTRY, options)
+        .map_err(|error| error.to_string())?;
+    zip.write_all(jar.to_string_lossy().as_bytes())
+        .map_err(|error| error.to_string())?;
     let count = files.len();
     for (entry, text) in files {
-        zip.start_file(entry, options).map_err(|error| error.to_string())?;
-        zip.write_all(text.as_bytes()).map_err(|error| error.to_string())?;
+        zip.start_file(entry, options)
+            .map_err(|error| error.to_string())?;
+        zip.write_all(text.as_bytes())
+            .map_err(|error| error.to_string())?;
     }
     zip.finish().map_err(|error| error.to_string())?;
     std::fs::rename(&temporary, destination).map_err(|error| error.to_string())?;
@@ -66,7 +75,10 @@ pub(crate) fn write_stubs(jar: &Path, packages: Option<&[String]>, destination: 
 
 /// The classes of `jar` in `packages`, by internal name; `None` where one
 /// is Kotlin.
-fn read_classes(jar: &Path, packages: Option<&[String]>) -> Result<Option<HashMap<String, ClassFile>>, String> {
+fn read_classes(
+    jar: &Path,
+    packages: Option<&[String]>,
+) -> Result<Option<HashMap<String, ClassFile>>, String> {
     let file = std::fs::File::open(jar).map_err(|error| error.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
     let mut classes = HashMap::new();
@@ -77,7 +89,10 @@ fn read_classes(jar: &Path, packages: Option<&[String]>) -> Result<Option<HashMa
         let Some(stem) = name.strip_suffix(".class") else {
             continue;
         };
-        if name.starts_with("META-INF/") || stem.ends_with("module-info") || stem.ends_with("package-info") {
+        if name.starts_with("META-INF/")
+            || stem.ends_with("module-info")
+            || stem.ends_with("package-info")
+        {
             continue;
         }
         let directory = stem.rsplit_once('/').map_or("", |(directory, _)| directory);
@@ -85,7 +100,9 @@ fn read_classes(jar: &Path, packages: Option<&[String]>) -> Result<Option<HashMa
             continue;
         }
         bytes.clear();
-        entry.read_to_end(&mut bytes).map_err(|error| error.to_string())?;
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
         if classfile::mentions_kotlin_metadata(&bytes) {
             let class = classfile::parse(&bytes)?;
             if class.is_kotlin() {
@@ -125,7 +142,12 @@ pub(crate) fn render_all(classes: &HashMap<String, ClassFile>) -> Vec<(String, S
         .values()
         .filter(|class| is_top_level(class, &nested))
         .map(|class| {
-            let context = Context { classes, nested: &nested, by_package: &by_package, type_variables: Default::default() };
+            let context = Context {
+                classes,
+                nested: &nested,
+                by_package: &by_package,
+                type_variables: Default::default(),
+            };
             (format!("{}.java", class.name), context.file(class))
         })
         .collect();
@@ -137,8 +159,14 @@ fn is_top_level(class: &ClassFile, nested: &HashMap<&str, (&str, &str)>) -> bool
     class.access & access::SYNTHETIC == 0
         && !class.enclosed_in_method
         && !nested.contains_key(class.name.as_str())
-        && class.as_inner().is_none_or(|inner| inner.outer.is_none() && inner.name.is_some())
-        && !class.name.rsplit('/').next().is_some_and(|simple| simple.is_empty())
+        && class
+            .as_inner()
+            .is_none_or(|inner| inner.outer.is_none() && inner.name.is_some())
+        && !class
+            .name
+            .rsplit('/')
+            .next()
+            .is_some_and(|simple| simple.is_empty())
         && !is_anonymous_name(&class.name)
 }
 
@@ -198,18 +226,29 @@ impl Context<'_> {
         }
     }
 
-    fn member_classes<'c>(&'c self, class: &'c ClassFile) -> impl Iterator<Item = &'c ClassFile> + 'c {
+    fn member_classes<'c>(
+        &'c self,
+        class: &'c ClassFile,
+    ) -> impl Iterator<Item = &'c ClassFile> + 'c {
         class
             .inner_classes
             .iter()
-            .filter(move |inner| inner.outer.as_deref() == Some(class.name.as_str()) && inner.name.is_some())
+            .filter(move |inner| {
+                inner.outer.as_deref() == Some(class.name.as_str()) && inner.name.is_some()
+            })
             .filter(|inner| inner.access & (access::SYNTHETIC | access::PRIVATE) == 0)
             .filter_map(|inner| self.classes.get(&inner.inner))
     }
 
     /// Replace the marked references with simple names where that is
     /// unambiguous, and say what to import.
-    fn resolve_names(&self, body: &str, package: &str, top: &ClassFile, shadowing: &HashSet<String>) -> (String, BTreeSet<String>) {
+    fn resolve_names(
+        &self,
+        body: &str,
+        package: &str,
+        top: &ClassFile,
+        shadowing: &HashSet<String>,
+    ) -> (String, BTreeSet<String>) {
         let mut referenced: BTreeSet<&str> = BTreeSet::new();
         referenced.insert(top.name.as_str());
         let mut rest = body;
@@ -221,7 +260,10 @@ impl Context<'_> {
         }
         let mut by_simple: HashMap<&str, Vec<&str>> = HashMap::new();
         for name in &referenced {
-            by_simple.entry(split_internal(name).1).or_default().push(name);
+            by_simple
+                .entry(split_internal(name).1)
+                .or_default()
+                .push(name);
         }
         let same_package = self.by_package.get(package);
         let mut simple_for: HashSet<&str> = HashSet::new();
@@ -290,12 +332,18 @@ impl Context<'_> {
         let access_flags = class.as_inner().map_or(class.access, |inner| inner.access);
         let is_interface = class.access & access::INTERFACE != 0;
         let is_annotation = class.access & access::ANNOTATION != 0;
-        let is_enum = class.access & access::ENUM != 0 && class.super_class.as_deref() == Some("java/lang/Enum");
+        let is_enum = class.access & access::ENUM != 0
+            && class.super_class.as_deref() == Some("java/lang/Enum");
         let is_record = class.record.is_some();
         self.annotations(&class.annotations, class.deprecated, &indent, out);
         out.push_str(&indent);
         out.push_str(&visibility(access_flags));
-        if depth > 0 && access_flags & access::STATIC != 0 && !is_interface && !is_enum && !is_record {
+        if depth > 0
+            && access_flags & access::STATIC != 0
+            && !is_interface
+            && !is_enum
+            && !is_record
+        {
             out.push_str("static ");
         }
         if access_flags & access::ABSTRACT != 0 && !is_interface && !is_enum {
@@ -319,12 +367,23 @@ impl Context<'_> {
             "class "
         });
         out.push_str(simple_name_of(&class.name));
-        let (type_parameters, super_class, interfaces) = match class.signature.as_deref().and_then(|signature| self.class_signature(signature)) {
+        let (type_parameters, super_class, interfaces) = match class
+            .signature
+            .as_deref()
+            .and_then(|signature| self.class_signature(signature))
+        {
             Some(parsed) => parsed,
             None => (
                 String::new(),
-                class.super_class.as_deref().map(|name| self.class_name(name)),
-                class.interfaces.iter().map(|name| self.class_name(name)).collect(),
+                class
+                    .super_class
+                    .as_deref()
+                    .map(|name| self.class_name(name)),
+                class
+                    .interfaces
+                    .iter()
+                    .map(|name| self.class_name(name))
+                    .collect(),
             ),
         };
         out.push_str(&type_parameters);
@@ -350,7 +409,10 @@ impl Context<'_> {
             class.super_class.as_deref(),
             None | Some("java/lang/Object") | Some("java/lang/Enum") | Some("java/lang/Record")
         );
-        if !is_interface && !is_enum && !is_record && !implicit_super
+        if !is_interface
+            && !is_enum
+            && !is_record
+            && !implicit_super
             && let Some(super_class) = super_class
         {
             let _ = write!(out, " extends {super_class}");
@@ -361,11 +423,19 @@ impl Context<'_> {
             interfaces
         };
         if !interfaces.is_empty() {
-            let keyword = if is_interface { "extends" } else { "implements" };
+            let keyword = if is_interface {
+                "extends"
+            } else {
+                "implements"
+            };
             let _ = write!(out, " {keyword} {}", interfaces.join(", "));
         }
         if sealed {
-            let permitted: Vec<String> = class.permitted.iter().map(|name| self.class_name(name)).collect();
+            let permitted: Vec<String> = class
+                .permitted
+                .iter()
+                .map(|name| self.class_name(name))
+                .collect();
             let _ = write!(out, " permits {}", permitted.join(", "));
         }
         out.push_str(" {\n");
@@ -377,7 +447,12 @@ impl Context<'_> {
                 .filter(|field| field.access & access::ENUM != 0)
                 .map(|field| {
                     let mut text = String::new();
-                    self.annotations(&field.annotations, field.deprecated, &inner_indent, &mut text);
+                    self.annotations(
+                        &field.annotations,
+                        field.deprecated,
+                        &inner_indent,
+                        &mut text,
+                    );
                     let _ = write!(text, "{inner_indent}{}", field.name);
                     text
                 })
@@ -386,7 +461,9 @@ impl Context<'_> {
             out.push_str(";\n");
         }
         for field in &class.fields {
-            if field.access & (access::SYNTHETIC | access::PRIVATE) != 0 || (is_enum && field.access & access::ENUM != 0) {
+            if field.access & (access::SYNTHETIC | access::PRIVATE) != 0
+                || (is_enum && field.access & access::ENUM != 0)
+            {
                 continue;
             }
             if is_record && field.access & access::STATIC == 0 {
@@ -396,7 +473,12 @@ impl Context<'_> {
             self.annotations(&field.annotations, field.deprecated, &inner_indent, out);
             out.push_str(&inner_indent);
             out.push_str(&visibility(field.access));
-            for (flag, word) in [(access::STATIC, "static "), (access::FINAL, "final "), (access::TRANSIENT, "transient "), (access::VOLATILE, "volatile ")] {
+            for (flag, word) in [
+                (access::STATIC, "static "),
+                (access::FINAL, "final "),
+                (access::TRANSIENT, "transient "),
+                (access::VOLATILE, "volatile "),
+            ] {
                 if field.access & flag != 0 {
                     out.push_str(word);
                 }
@@ -417,7 +499,14 @@ impl Context<'_> {
                 continue;
             }
             out.push('\n');
-            self.method(class, method, is_interface, is_annotation, &inner_indent, out);
+            self.method(
+                class,
+                method,
+                is_interface,
+                is_annotation,
+                &inner_indent,
+                out,
+            );
         }
         for inner in self.member_classes(class) {
             out.push('\n');
@@ -426,8 +515,16 @@ impl Context<'_> {
         let _ = writeln!(out, "{indent}}}");
     }
 
-    fn shows_method(&self, class: &ClassFile, method: &Method, is_enum: bool, is_record: bool) -> bool {
-        if method.access & (access::SYNTHETIC | access::BRIDGE | access::PRIVATE) != 0 || method.name == "<clinit>" {
+    fn shows_method(
+        &self,
+        class: &ClassFile,
+        method: &Method,
+        is_enum: bool,
+        is_record: bool,
+    ) -> bool {
+        if method.access & (access::SYNTHETIC | access::BRIDGE | access::PRIVATE) != 0
+            || method.name == "<clinit>"
+        {
             return false;
         }
         if is_enum {
@@ -454,7 +551,15 @@ impl Context<'_> {
         true
     }
 
-    fn method(&self, class: &ClassFile, method: &Method, is_interface: bool, is_annotation: bool, indent: &str, out: &mut String) {
+    fn method(
+        &self,
+        class: &ClassFile,
+        method: &Method,
+        is_interface: bool,
+        is_annotation: bool,
+        indent: &str,
+        out: &mut String,
+    ) {
         self.annotations(&method.annotations, method.deprecated, indent, out);
         out.push_str(indent);
         let is_constructor = method.name == "<init>";
@@ -477,22 +582,35 @@ impl Context<'_> {
                 out.push_str(word);
             }
         }
-        let descriptor_parameters: Vec<String> = classfile::descriptor_parameters(&method.descriptor)
-            .into_iter()
-            .map(|parameter| self.descriptor_type(parameter))
-            .collect();
-        let parsed = method.signature.as_deref().and_then(|signature| self.method_signature(signature));
+        let descriptor_parameters: Vec<String> =
+            classfile::descriptor_parameters(&method.descriptor)
+                .into_iter()
+                .map(|parameter| self.descriptor_type(parameter))
+                .collect();
+        let parsed = method
+            .signature
+            .as_deref()
+            .and_then(|signature| self.method_signature(signature));
         let (type_parameters, mut parameters, return_type, mut exceptions) = match parsed {
             Some(parsed) => parsed,
             None => (
                 String::new(),
                 descriptor_parameters.clone(),
-                self.descriptor_type(method.descriptor.rsplit_once(')').map_or("V", |(_, ret)| ret)),
+                self.descriptor_type(
+                    method
+                        .descriptor
+                        .rsplit_once(')')
+                        .map_or("V", |(_, ret)| ret),
+                ),
                 Vec::new(),
             ),
         };
         if exceptions.is_empty() {
-            exceptions = method.exceptions.iter().map(|name| self.class_name(name)).collect();
+            exceptions = method
+                .exceptions
+                .iter()
+                .map(|name| self.class_name(name))
+                .collect();
         }
         // The parameters javac adds (an inner class's outer instance) are
         // in the descriptor, not in the source.
@@ -504,9 +622,13 @@ impl Context<'_> {
                 method.implicit_parameters.clone()
             } else {
                 let outer_instance = is_constructor
-                    && class.as_inner().is_some_and(|inner| inner.access & access::STATIC == 0 && inner.outer.is_some())
+                    && class.as_inner().is_some_and(|inner| {
+                        inner.access & access::STATIC == 0 && inner.outer.is_some()
+                    })
                     && class.access & access::INTERFACE == 0;
-                (0..descriptor_count).map(|index| index == 0 && outer_instance).collect()
+                (0..descriptor_count)
+                    .map(|index| index == 0 && outer_instance)
+                    .collect()
             };
             parameters = parameters
                 .into_iter()
@@ -515,7 +637,12 @@ impl Context<'_> {
                 .map(|(parameter, _)| parameter)
                 .collect();
             if names.len() == descriptor_count {
-                names = names.into_iter().zip(&implicit).filter(|(_, implicit)| !**implicit).map(|(name, _)| name).collect();
+                names = names
+                    .into_iter()
+                    .zip(&implicit)
+                    .filter(|(_, implicit)| !**implicit)
+                    .map(|(name, _)| name)
+                    .collect();
             }
         }
         if names.len() > parameters.len() {
@@ -535,11 +662,16 @@ impl Context<'_> {
                     .map(|annotations| self.inline_annotations(annotations))
                     .unwrap_or_default();
                 let kind = if varargs && index + 1 == count {
-                    kind.strip_suffix("[]").map_or(kind.clone(), |element| format!("{element}..."))
+                    kind.strip_suffix("[]")
+                        .map_or(kind.clone(), |element| format!("{element}..."))
                 } else {
                     kind
                 };
-                let name = names.get(index).filter(|name| is_identifier(name)).cloned().unwrap_or_else(|| format!("arg{index}"));
+                let name = names
+                    .get(index)
+                    .filter(|name| is_identifier(name))
+                    .cloned()
+                    .unwrap_or_else(|| format!("arg{index}"));
                 let _ = write!(text, "{kind} {name}");
                 text
             })
@@ -566,7 +698,13 @@ impl Context<'_> {
         }
     }
 
-    fn annotations(&self, annotations: &[Annotation], deprecated: bool, indent: &str, out: &mut String) {
+    fn annotations(
+        &self,
+        annotations: &[Annotation],
+        deprecated: bool,
+        indent: &str,
+        out: &mut String,
+    ) {
         let mut wrote_deprecated = false;
         for annotation in annotations {
             if is_hidden_annotation(&annotation.descriptor) {
@@ -612,11 +750,18 @@ impl Context<'_> {
                 };
                 constant_literal(constant, &descriptor)
             }
-            ElementValue::Enum(descriptor, name) => format!("{}.{name}", self.descriptor_type(descriptor)),
-            ElementValue::Class(descriptor) => format!("{}.class", self.descriptor_type(descriptor)),
+            ElementValue::Enum(descriptor, name) => {
+                format!("{}.{name}", self.descriptor_type(descriptor))
+            }
+            ElementValue::Class(descriptor) => {
+                format!("{}.class", self.descriptor_type(descriptor))
+            }
             ElementValue::Annotation(annotation) => self.annotation(annotation),
             ElementValue::Array(values) => {
-                let rendered: Vec<String> = values.iter().map(|value| self.element_value(value)).collect();
+                let rendered: Vec<String> = values
+                    .iter()
+                    .map(|value| self.element_value(value))
+                    .collect();
                 format!("{{{}}}", rendered.join(", "))
             }
         }
@@ -638,7 +783,11 @@ impl Context<'_> {
     }
 
     fn class_signature(&self, signature: &str) -> Option<(String, Option<String>, Vec<String>)> {
-        let mut parser = SignatureParser { text: signature.as_bytes(), at: 0, context: self };
+        let mut parser = SignatureParser {
+            text: signature.as_bytes(),
+            at: 0,
+            context: self,
+        };
         let type_parameters = parser.type_parameters()?;
         let super_class = parser.field_type()?;
         let mut interfaces = Vec::new();
@@ -649,13 +798,24 @@ impl Context<'_> {
     }
 
     fn field_signature(&self, signature: &str) -> Option<String> {
-        let mut parser = SignatureParser { text: signature.as_bytes(), at: 0, context: self };
+        let mut parser = SignatureParser {
+            text: signature.as_bytes(),
+            at: 0,
+            context: self,
+        };
         let kind = parser.field_type()?;
         parser.done().then_some(kind)
     }
 
-    fn method_signature(&self, signature: &str) -> Option<(String, Vec<String>, String, Vec<String>)> {
-        let mut parser = SignatureParser { text: signature.as_bytes(), at: 0, context: self };
+    fn method_signature(
+        &self,
+        signature: &str,
+    ) -> Option<(String, Vec<String>, String, Vec<String>)> {
+        let mut parser = SignatureParser {
+            text: signature.as_bytes(),
+            at: 0,
+            context: self,
+        };
         let type_parameters = parser.type_parameters()?;
         parser.expect(b'(')?;
         let mut parameters = Vec::new();
@@ -706,7 +866,10 @@ impl SignatureParser<'_, '_> {
         let mut parameters = Vec::new();
         while self.peek()? != b'>' {
             let name = self.identifier(b":")?;
-            self.context.type_variables.borrow_mut().insert(name.clone());
+            self.context
+                .type_variables
+                .borrow_mut()
+                .insert(name.clone());
             let mut bounds = Vec::new();
             // The class bound, which may be empty, then interface bounds.
             while self.peek() == Some(b':') {
@@ -716,7 +879,11 @@ impl SignatureParser<'_, '_> {
                 }
             }
             bounds.retain(|bound| !is_object(bound));
-            parameters.push(if bounds.is_empty() { name } else { format!("{name} extends {}", bounds.join(" & ")) });
+            parameters.push(if bounds.is_empty() {
+                name
+            } else {
+                format!("{name} extends {}", bounds.join(" & "))
+            });
         }
         self.at += 1;
         Some(format!("<{}>", parameters.join(", ")))
@@ -796,7 +963,11 @@ fn is_object(rendered: &str) -> bool {
 
 fn simple_name_of(internal: &str) -> &str {
     let simple = split_internal(internal).1;
-    simple.rsplit('$').next().filter(|last| !last.is_empty()).unwrap_or(simple)
+    simple
+        .rsplit('$')
+        .next()
+        .filter(|last| !last.is_empty())
+        .unwrap_or(simple)
 }
 
 fn primitive(byte: u8) -> Option<&'static str> {
@@ -828,13 +999,18 @@ fn visibility(flags: u16) -> String {
 
 /// Annotations that say how the class was compiled, not what it declares.
 fn is_hidden_annotation(descriptor: &str) -> bool {
-    descriptor == "Lkotlin/Metadata;" || descriptor.starts_with("Ljdk/internal/") || descriptor.starts_with("Lsun/")
+    descriptor == "Lkotlin/Metadata;"
+        || descriptor.starts_with("Ljdk/internal/")
+        || descriptor.starts_with("Lsun/")
 }
 
 fn is_identifier(name: &str) -> bool {
     let mut characters = name.chars();
-    characters.next().is_some_and(|first| first.is_alphabetic() || first == '_' || first == '$')
-        && characters.all(|character| character.is_alphanumeric() || character == '_' || character == '$')
+    characters
+        .next()
+        .is_some_and(|first| first.is_alphabetic() || first == '_' || first == '$')
+        && characters
+            .all(|character| character.is_alphanumeric() || character == '_' || character == '$')
 }
 
 /// A constant as a Java literal of the type `descriptor`.
@@ -893,7 +1069,9 @@ fn escaped(unit: u16, quote: char) -> String {
         unit if unit == quote as u16 => format!("\\{quote}"),
         0x20..=0x7E => (unit as u8 as char).to_string(),
         unit => match char::from_u32(unit as u32) {
-            Some(character) if !character.is_control() && !(0xD800..=0xDFFF).contains(&unit) => character.to_string(),
+            Some(character) if !character.is_control() && !(0xD800..=0xDFFF).contains(&unit) => {
+                character.to_string()
+            }
             _ => format!("\\u{unit:04x}"),
         },
     }
@@ -908,7 +1086,13 @@ fn unescape_pairs(literal: &str) -> String {
         out.push_str(&rest[..start]);
         let candidate = &rest[start..];
         let pair = (candidate.len() >= 12)
-            .then(|| (u16::from_str_radix(&candidate[2..6], 16).ok(), &candidate[6..8], u16::from_str_radix(&candidate[8..12], 16).ok()))
+            .then(|| {
+                (
+                    u16::from_str_radix(&candidate[2..6], 16).ok(),
+                    &candidate[6..8],
+                    u16::from_str_radix(&candidate[8..12], 16).ok(),
+                )
+            })
             .and_then(|(high, marker, low)| (marker == "\\u").then_some((high?, low?)))
             .and_then(|(high, low)| char::decode_utf16([high, low]).next()?.ok());
         match pair {

@@ -1,7 +1,7 @@
 //! Where Java sources live, and what a Java source of a library declares.
 
-use super::library::below_module;
 use super::SourceLayout;
+use super::library::below_module;
 
 pub struct Java;
 
@@ -36,8 +36,14 @@ mod tests {
 
     #[test]
     fn the_package_of_a_library_file_is_its_path() {
-        assert_eq!(Java.library_package("com/acme/Greeter.java", ""), "com.acme");
-        assert_eq!(Java.library_package("java.base/java/lang/String.java", ""), "java.lang");
+        assert_eq!(
+            Java.library_package("com/acme/Greeter.java", ""),
+            "com.acme"
+        );
+        assert_eq!(
+            Java.library_package("java.base/java/lang/String.java", ""),
+            "java.lang"
+        );
         assert_eq!(Java.library_package("Greeter.java", ""), "");
     }
 }

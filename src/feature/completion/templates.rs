@@ -31,27 +31,111 @@ const SELECTED: &str = "$TM_SELECTED_TEXT";
 /// `systrace`, `foreach`, `iter` and `fori` (which read the code around
 /// them) aside.
 const STATEMENTS: &[Statement] = &[
-    Statement { key: "sysout", description: "print to standard out", body: "System.out.println(${0});" },
-    Statement { key: "syserr", description: "print to standard err", body: "System.err.println(${0});" },
-    Statement { key: "systrace", description: "", body: "" },
-    Statement { key: "foreach", description: "", body: "" },
-    Statement { key: "fori", description: "", body: "" },
-    Statement { key: "while", description: "while statement", body: "while (${1:{condition}}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "dowhile", description: "do-while statement", body: "do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:{condition}});" },
-    Statement { key: "if", description: "if statement", body: "if (${1:{condition}}) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "ifelse", description: "if-else statement", body: "if (${1:{condition}}) {\n\t${2}\n} else {\n\t${0}\n}" },
-    Statement { key: "ifnull", description: "if statement checking for null", body: "if (${1:{value}} == null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "ifnotnull", description: "if statement checking for not null", body: "if (${1:{value}} != null) {\n\t$TM_SELECTED_TEXT${0}\n}" },
-    Statement { key: "switch", description: "switch statement", body: "switch (${1:{value}}) {\n\tcase ${2:value}:\n\t\t${0}\n\t\tbreak;\n\n\tdefault:\n\t\tbreak;\n}" },
-    Statement { key: "try_catch", description: "try/catch block", body: "try {\n\t$TM_SELECTED_TEXT${1}\n} catch (${2:Exception} ${3:e}) {\n\t${0}// TODO: handle exception\n}" },
-    Statement { key: "try_resources", description: "try/catch block with resources", body: "try (${1}) {\n\t$TM_SELECTED_TEXT${2}\n} catch (${3:Exception} ${4:e}) {\n\t${0}// TODO: handle exception\n}" },
-    Statement { key: "sout", description: "print to standard out", body: "System.out.println(${0});" },
-    Statement { key: "serr", description: "print to standard err", body: "System.err.println(${0});" },
-    Statement { key: "soutm", description: "", body: "" },
-    Statement { key: "iter", description: "", body: "" },
-    Statement { key: "System.out.println()", description: "print to standard out", body: "System.out.println(${0});" },
-    Statement { key: "System.err.println()", description: "print to standard err", body: "System.err.println(${0});" },
-    Statement { key: "new", description: "create new object", body: "${1:Object} ${2:foo} = new ${1}(${3});\n${0}" },
+    Statement {
+        key: "sysout",
+        description: "print to standard out",
+        body: "System.out.println(${0});",
+    },
+    Statement {
+        key: "syserr",
+        description: "print to standard err",
+        body: "System.err.println(${0});",
+    },
+    Statement {
+        key: "systrace",
+        description: "",
+        body: "",
+    },
+    Statement {
+        key: "foreach",
+        description: "",
+        body: "",
+    },
+    Statement {
+        key: "fori",
+        description: "",
+        body: "",
+    },
+    Statement {
+        key: "while",
+        description: "while statement",
+        body: "while (${1:{condition}}) {\n\t$TM_SELECTED_TEXT${0}\n}",
+    },
+    Statement {
+        key: "dowhile",
+        description: "do-while statement",
+        body: "do {\n\t$TM_SELECTED_TEXT${0}\n} while (${1:{condition}});",
+    },
+    Statement {
+        key: "if",
+        description: "if statement",
+        body: "if (${1:{condition}}) {\n\t$TM_SELECTED_TEXT${0}\n}",
+    },
+    Statement {
+        key: "ifelse",
+        description: "if-else statement",
+        body: "if (${1:{condition}}) {\n\t${2}\n} else {\n\t${0}\n}",
+    },
+    Statement {
+        key: "ifnull",
+        description: "if statement checking for null",
+        body: "if (${1:{value}} == null) {\n\t$TM_SELECTED_TEXT${0}\n}",
+    },
+    Statement {
+        key: "ifnotnull",
+        description: "if statement checking for not null",
+        body: "if (${1:{value}} != null) {\n\t$TM_SELECTED_TEXT${0}\n}",
+    },
+    Statement {
+        key: "switch",
+        description: "switch statement",
+        body: "switch (${1:{value}}) {\n\tcase ${2:value}:\n\t\t${0}\n\t\tbreak;\n\n\tdefault:\n\t\tbreak;\n}",
+    },
+    Statement {
+        key: "try_catch",
+        description: "try/catch block",
+        body: "try {\n\t$TM_SELECTED_TEXT${1}\n} catch (${2:Exception} ${3:e}) {\n\t${0}// TODO: handle exception\n}",
+    },
+    Statement {
+        key: "try_resources",
+        description: "try/catch block with resources",
+        body: "try (${1}) {\n\t$TM_SELECTED_TEXT${2}\n} catch (${3:Exception} ${4:e}) {\n\t${0}// TODO: handle exception\n}",
+    },
+    Statement {
+        key: "sout",
+        description: "print to standard out",
+        body: "System.out.println(${0});",
+    },
+    Statement {
+        key: "serr",
+        description: "print to standard err",
+        body: "System.err.println(${0});",
+    },
+    Statement {
+        key: "soutm",
+        description: "",
+        body: "",
+    },
+    Statement {
+        key: "iter",
+        description: "",
+        body: "",
+    },
+    Statement {
+        key: "System.out.println()",
+        description: "print to standard out",
+        body: "System.out.println(${0});",
+    },
+    Statement {
+        key: "System.err.println()",
+        description: "print to standard err",
+        body: "System.err.println(${0});",
+    },
+    Statement {
+        key: "new",
+        description: "create new object",
+        body: "${1:Object} ${2:foo} = new ${1}(${3});\n${0}",
+    },
 ];
 
 /// The templates a statement may start with, in jdtls's order, whether a
@@ -60,7 +144,9 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
     // A key typed whole has jdtls write its own short placeholders (`con`,
     // and `obj` for the null check typed); otherwise it writes the
     // template's, the value read being the nearest variable.
-    let exact = STATEMENTS.iter().any(|template| template.key == context.prefix);
+    let exact = STATEMENTS
+        .iter()
+        .any(|template| template.key == context.prefix);
     let condition = if exact { "con" } else { "condition" };
     // A `switch` reads any variable, a null check one of a reference type.
     let nearest = nearest_variable(context, false);
@@ -72,21 +158,33 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
         if key == "switch" {
             return nearest.clone().unwrap_or_else(|| "key".to_owned());
         }
-        nearest_reference.clone().unwrap_or_else(|| "name".to_owned())
+        nearest_reference
+            .clone()
+            .unwrap_or_else(|| "name".to_owned())
     };
     // In a static initializer jdtls offers no `System.out.println()` form.
-    let in_initializer = context.path.iter().any(|node| node.kind == "static_initializer");
+    let in_initializer = context
+        .path
+        .iter()
+        .any(|node| node.kind == "static_initializer");
     let method = enclosing_method(context);
     // `foreach`, `iter` and `fori` go over the nearest array or Iterable.
     let iterated = iterable_in_scope(context);
-    let (element, name, iterable) = iterated
-        .as_ref()
-        .map_or(("iterable_type".to_owned(), "iterable_element".to_owned(), "iterable".to_owned()), |(element, name)| {
-            (element.clone(), decapitalized(element), name.clone())
-        });
-    let foreach = format!("for (${{1:{element}}} ${{2:{name}}} : ${{3:{iterable}}}) {{\n\t{SELECTED}${{0}}\n}}");
+    let (element, name, iterable) = iterated.as_ref().map_or(
+        (
+            "iterable_type".to_owned(),
+            "iterable_element".to_owned(),
+            "iterable".to_owned(),
+        ),
+        |(element, name)| (element.clone(), decapitalized(element), name.clone()),
+    );
+    let foreach = format!(
+        "for (${{1:{element}}} ${{2:{name}}} : ${{3:{iterable}}}) {{\n\t{SELECTED}${{0}}\n}}"
+    );
     let array = iterated.map_or("array".to_owned(), |(_, name)| name);
-    let fori = format!("for (${{1:int}} ${{2:i}} = ${{3:0}}; ${{2:i}} < ${{4:{array}.length}}; ${{2:i}}++) {{\n\t{SELECTED}${{0}}\n}}");
+    let fori = format!(
+        "for (${{1:int}} ${{2:i}} = ${{3:0}}; ${{2:i}} < ${{4:{array}.length}}; ${{2:i}}++) {{\n\t{SELECTED}${{0}}\n}}"
+    );
     let mut offers = Vec::new();
     for template in STATEMENTS {
         if in_initializer && template.key.starts_with("System.") {
@@ -95,14 +193,20 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
         let (description, body) = match template.key {
             // `soutm` and `systrace`: the method being written, by name.
             "soutm" | "systrace" => match &method {
-                Some(method) => ("print current method to standard out", format!("System.out.println(\"{method}\");")),
+                Some(method) => (
+                    "print current method to standard out",
+                    format!("System.out.println(\"{method}\");"),
+                ),
                 None => continue,
             },
             "foreach" | "iter" => ("iterate over an array or Iterable", foreach.clone()),
             "fori" => ("iterate over array", fori.clone()),
             key => (
                 template.description,
-                template.body.replace("{condition}", condition).replace("{value}", &value(key)),
+                template
+                    .body
+                    .replace("{condition}", condition)
+                    .replace("{value}", &value(key)),
             ),
         };
         offers.push(template_offer(template.key, Some(description), body, None));
@@ -116,7 +220,8 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
         .find(|keyword| !context.prefix.is_empty() && keyword.starts_with(context.prefix));
     if let Some(keyword) = keyword {
         for offer in &mut offers {
-            offer.relevance = Some(super::relevance::BASE + super::relevance::case(keyword, context.prefix));
+            offer.relevance =
+                Some(super::relevance::BASE + super::relevance::case(keyword, context.prefix));
             // Where offers are ordered by rank: before the keywords.
             offer.rank = format!("{}!{}", super::java::KEYWORD_BEFORE_TYPES, offer.name);
         }
@@ -129,12 +234,22 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
 /// where a declaration follows the cursor, which jdtls reads as a type
 /// being written.
 fn nearest_variable(context: &Context<'_>, references_only: bool) -> Option<String> {
-    let line = context.written.text.lines().nth(context.name.start.line as usize).unwrap_or_default();
-    let after: String = line.chars().skip(context.name.start.column as usize + context.prefix.chars().count()).collect();
+    let line = context
+        .written
+        .text
+        .lines()
+        .nth(context.name.start.line as usize)
+        .unwrap_or_default();
+    let after: String = line
+        .chars()
+        .skip(context.name.start.column as usize + context.prefix.chars().count())
+        .collect();
     if super::starts_a_declaration(&after) {
         return None;
     }
-    super::java::variables_in_scope(context, references_only).into_iter().next()
+    super::java::variables_in_scope(context, references_only)
+        .into_iter()
+        .next()
 }
 
 /// Whether a template's key holds what is typed, whatever the case: jdtls
@@ -154,12 +269,21 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     let main = "public static void main(String[] args) {\n\t${0}\n}";
     // jdtls ranks these before the modifiers, but after one begun.
     let after_keywords = !context.prefix.is_empty();
-    let declaration = context.path.iter().rev().find(|node| is_type_declaration(node)).copied();
+    let declaration = context
+        .path
+        .iter()
+        .rev()
+        .find(|node| is_type_declaration(node))
+        .copied();
     // A body left open is read with the parser's recovery, which may not
     // keep the declaration around the cursor: the text says what it is.
     let text = context.written.text.as_str();
     let unclosed = text.matches('{').count() > text.matches('}').count();
-    let before = text.lines().take(context.name.start.line as usize + 1).collect::<Vec<_>>().join("\n");
+    let before = text
+        .lines()
+        .take(context.name.start.line as usize + 1)
+        .collect::<Vec<_>>()
+        .join("\n");
     let written_kind = before
         .split(|character: char| !character.is_alphanumeric() && character != '_')
         .rfind(|word| matches!(*word, "class" | "interface" | "enum" | "record"));
@@ -186,7 +310,12 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
     // jdtls's code templates of a body, in its order.
     let mut code: Vec<Offer> = Vec::new();
     if kind == "interface" {
-        code.push(template_offer("method", Some("method"), "${1|public,private|} ${2:void} ${3:name}(${4});".to_owned(), None));
+        code.push(template_offer(
+            "method",
+            Some("method"),
+            "${1|public,private|} ${2:void} ${3:name}(${4});".to_owned(),
+            None,
+        ));
         code.push(template_offer(
             "static_method",
             Some("static method"),
@@ -205,20 +334,50 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
         code.push(template_offer(
             "method",
             Some("method"),
-            "${1|public,protected,private|}${2| , static |}${3:void} ${4:name}(${5}) {\n\t${0}\n}".to_owned(),
+            "${1|public,protected,private|}${2| , static |}${3:void} ${4:name}(${5}) {\n\t${0}\n}"
+                .to_owned(),
             None,
         ));
     }
-    code.push(template_offer("field", Some("field"), "${1|public,protected,private|} ${2:String} ${3:name};".to_owned(), None));
-    code.push(template_offer("main", Some("public static main method"), main.to_owned(), None));
-    code.push(template_offer("psvm", Some("public static main method"), main.to_owned(), None));
+    code.push(template_offer(
+        "field",
+        Some("field"),
+        "${1|public,protected,private|} ${2:String} ${3:name};".to_owned(),
+        None,
+    ));
+    code.push(template_offer(
+        "main",
+        Some("public static main method"),
+        main.to_owned(),
+        None,
+    ));
+    code.push(template_offer(
+        "psvm",
+        Some("public static main method"),
+        main.to_owned(),
+        None,
+    ));
     code.push(Offer {
         alias: Some("main".to_owned()),
-        ..template_offer("public static void main(String[] args)", Some("public static main method"), main.to_owned(), None)
+        ..template_offer(
+            "public static void main(String[] args)",
+            Some("public static main method"),
+            main.to_owned(),
+            None,
+        )
     });
-    code.push(template_offer("new", Some("create new object"), "${1:Object} ${2:foo} = new ${1}(${3});\n${0}".to_owned(), None));
+    code.push(template_offer(
+        "new",
+        Some("create new object"),
+        "${1:Object} ${2:foo} = new ${1}(${3});\n${0}".to_owned(),
+        None,
+    ));
     code.retain(|offer| {
-        contains(&offer.name, context.prefix) || offer.alias.as_deref().is_some_and(|alias| starts_with(alias, context.prefix))
+        contains(&offer.name, context.prefix)
+            || offer
+                .alias
+                .as_deref()
+                .is_some_and(|alias| starts_with(alias, context.prefix))
     });
     // With nothing typed, jdtls documents each by its place in a list that
     // lacks one of them (`field` in a class's body, `method` in an
@@ -240,7 +399,12 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
         offer.shown.documentation = documented.get(index).cloned().flatten();
     }
     let mut offers = code;
-    offers.extend(types(context, &["class", "interface", "record", "enum"], true, false));
+    offers.extend(types(
+        context,
+        &["class", "interface", "record", "enum"],
+        true,
+        false,
+    ));
     if after_keywords {
         for offer in &mut offers {
             offer.rank = format!("9~{}", offer.name);
@@ -258,15 +422,28 @@ pub(super) fn members(context: &Context<'_>) -> Vec<Offer> {
 
 /// The types a file may declare: each with its Javadoc, public.
 pub(super) fn unit(context: &Context<'_>) -> Vec<Offer> {
-    types(context, &["class", "interface", "enum", "record"], true, true)
+    types(
+        context,
+        &["class", "interface", "enum", "record"],
+        true,
+        true,
+    )
 }
 
 /// A class declared in a block: no Javadoc, no modifier; jdtls offers it
 /// only where nothing but a comment or the block's end follows the cursor
 /// on its line.
 pub(super) fn local_class(context: &Context<'_>) -> Vec<Offer> {
-    let line = context.written.text.lines().nth(context.name.start.line as usize).unwrap_or_default();
-    let rest: String = line.chars().skip(context.name.start.column as usize + context.prefix.chars().count()).collect();
+    let line = context
+        .written
+        .text
+        .lines()
+        .nth(context.name.start.line as usize)
+        .unwrap_or_default();
+    let rest: String = line
+        .chars()
+        .skip(context.name.start.column as usize + context.prefix.chars().count())
+        .collect();
     let code = rest.split("//").next().unwrap_or_default();
     if !code.trim().trim_start_matches('}').trim().is_empty() {
         return Vec::new();
@@ -291,7 +468,10 @@ fn types(context: &Context<'_>, kinds: &[&str], documented: bool, at_the_top: bo
         .and_then(|file| file.strip_suffix(".java"))
         .unwrap_or("Type")
         .to_owned();
-    let declared: Vec<&str> = types_of(context.written).into_iter().map(|(name, _)| name).collect();
+    let declared: Vec<&str> = types_of(context.written)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
     // The file's first type is named after the file, and not asked for.
     let name = if declared.is_empty() {
         stem
@@ -345,33 +525,143 @@ enum Wants {
 }
 
 const POSTFIX: &[Postfix] = &[
-    Postfix { key: "assert", description: "Creates an assert statement", body: "assert {e};", wants: Wants::Boolean },
-    Postfix { key: "cast", description: "Casts the expression to a new type", body: "((${1}){e})${0}", wants: Wants::Anything },
-    Postfix { key: "else", description: "Creates a negated if statement", body: "if (!{e}) {\n\t${0}\n}", wants: Wants::Boolean },
-    Postfix { key: "if", description: "Creates a if statement", body: "if ({e}) {\n\t${0}\n}", wants: Wants::Boolean },
-    Postfix { key: "not", description: "Negates the expression", body: "!{e}", wants: Wants::Boolean },
-    Postfix { key: "while", description: "Creates a while loop", body: "while ({e}) {\n\t${0}\n}", wants: Wants::Boolean },
-    Postfix { key: "nnull", description: "Creates an if statement and checks if the expression does not resolve to null", body: "if ({e} != null) {\n\t${0}\n}", wants: Wants::Reference },
-    Postfix { key: "null", description: "Creates an if statement which checks if expression resolves to null", body: "if ({e} == null) {\n\t${0}\n}", wants: Wants::Reference },
-    Postfix { key: "opt", description: "Creates an Optional.ofNullable(..) call", body: "Optional.ofNullable({e})", wants: Wants::Reference },
-    Postfix { key: "par", description: "Places the expression in parentheses", body: "({e})", wants: Wants::Anything },
-    Postfix { key: "format", description: "Sends the affected object to the String.format(..) method", body: "String.format({e}, ${0});", wants: Wants::Text },
-    Postfix { key: "sysout", description: "Sends the affected object to a System.out.println(..) call", body: "System.out.println({e});${0}", wants: Wants::Anything },
-    Postfix { key: "sysoutv", description: "Sends the affected object to a System.out.println(..) call", body: "System.out.println(\"{e} = \" + {e});${0}", wants: Wants::Anything },
-    Postfix { key: "sysouf", description: "Sends the affected object to a System.out.printf(..) call", body: "System.out.printf(\"\", {e});${0}", wants: Wants::Anything },
-    Postfix { key: "syserr", description: "Sends the affected object to a System.err.println(..) call", body: "System.err.println({e});${0}", wants: Wants::Anything },
-    Postfix { key: "throw", description: "Throws the given Exception", body: "throw {e};", wants: Wants::Throwable },
-    Postfix { key: "fori", description: "Creates a for statement which iterates over an array", body: "for (int ${1:{n}} = 0; ${1:{n}} < {e}.length; ${1:{n}}++) {\n\t${0}\n}", wants: Wants::Array },
-    Postfix { key: "forr", description: "Creates a for statement which iterates over an array in reverse order", body: "for (int ${1:{n}} = {e}.length - 1; ${1:{n}} >= 0; ${1:{n}}--) {\n\t${0}\n}", wants: Wants::Array },
-    Postfix { key: "for", description: "Creates a for statement", body: "for ({t} ${1:{n}} : {e}) {\n\t${0}\n}", wants: Wants::Iterable },
-    Postfix { key: "var", description: "Creates a new variable", body: "{v} ${1:{n}} = {e};${0}", wants: Wants::Anything },
+    Postfix {
+        key: "assert",
+        description: "Creates an assert statement",
+        body: "assert {e};",
+        wants: Wants::Boolean,
+    },
+    Postfix {
+        key: "cast",
+        description: "Casts the expression to a new type",
+        body: "((${1}){e})${0}",
+        wants: Wants::Anything,
+    },
+    Postfix {
+        key: "else",
+        description: "Creates a negated if statement",
+        body: "if (!{e}) {\n\t${0}\n}",
+        wants: Wants::Boolean,
+    },
+    Postfix {
+        key: "if",
+        description: "Creates a if statement",
+        body: "if ({e}) {\n\t${0}\n}",
+        wants: Wants::Boolean,
+    },
+    Postfix {
+        key: "not",
+        description: "Negates the expression",
+        body: "!{e}",
+        wants: Wants::Boolean,
+    },
+    Postfix {
+        key: "while",
+        description: "Creates a while loop",
+        body: "while ({e}) {\n\t${0}\n}",
+        wants: Wants::Boolean,
+    },
+    Postfix {
+        key: "nnull",
+        description: "Creates an if statement and checks if the expression does not resolve to null",
+        body: "if ({e} != null) {\n\t${0}\n}",
+        wants: Wants::Reference,
+    },
+    Postfix {
+        key: "null",
+        description: "Creates an if statement which checks if expression resolves to null",
+        body: "if ({e} == null) {\n\t${0}\n}",
+        wants: Wants::Reference,
+    },
+    Postfix {
+        key: "opt",
+        description: "Creates an Optional.ofNullable(..) call",
+        body: "Optional.ofNullable({e})",
+        wants: Wants::Reference,
+    },
+    Postfix {
+        key: "par",
+        description: "Places the expression in parentheses",
+        body: "({e})",
+        wants: Wants::Anything,
+    },
+    Postfix {
+        key: "format",
+        description: "Sends the affected object to the String.format(..) method",
+        body: "String.format({e}, ${0});",
+        wants: Wants::Text,
+    },
+    Postfix {
+        key: "sysout",
+        description: "Sends the affected object to a System.out.println(..) call",
+        body: "System.out.println({e});${0}",
+        wants: Wants::Anything,
+    },
+    Postfix {
+        key: "sysoutv",
+        description: "Sends the affected object to a System.out.println(..) call",
+        body: "System.out.println(\"{e} = \" + {e});${0}",
+        wants: Wants::Anything,
+    },
+    Postfix {
+        key: "sysouf",
+        description: "Sends the affected object to a System.out.printf(..) call",
+        body: "System.out.printf(\"\", {e});${0}",
+        wants: Wants::Anything,
+    },
+    Postfix {
+        key: "syserr",
+        description: "Sends the affected object to a System.err.println(..) call",
+        body: "System.err.println({e});${0}",
+        wants: Wants::Anything,
+    },
+    Postfix {
+        key: "throw",
+        description: "Throws the given Exception",
+        body: "throw {e};",
+        wants: Wants::Throwable,
+    },
+    Postfix {
+        key: "fori",
+        description: "Creates a for statement which iterates over an array",
+        body: "for (int ${1:{n}} = 0; ${1:{n}} < {e}.length; ${1:{n}}++) {\n\t${0}\n}",
+        wants: Wants::Array,
+    },
+    Postfix {
+        key: "forr",
+        description: "Creates a for statement which iterates over an array in reverse order",
+        body: "for (int ${1:{n}} = {e}.length - 1; ${1:{n}} >= 0; ${1:{n}}--) {\n\t${0}\n}",
+        wants: Wants::Array,
+    },
+    Postfix {
+        key: "for",
+        description: "Creates a for statement",
+        body: "for ({t} ${1:{n}} : {e}) {\n\t${0}\n}",
+        wants: Wants::Iterable,
+    },
+    Postfix {
+        key: "var",
+        description: "Creates a new variable",
+        body: "{v} ${1:{n}} = {e};${0}",
+        wants: Wants::Anything,
+    },
 ];
 
 /// The postfix templates of `receiver.key|`, the key begun or not: what
 /// fits the expression's type, written over the expression and the key.
-pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Option<&Type>, from: Position) -> Vec<Offer> {
+pub(super) fn postfix(
+    context: &Context<'_>,
+    receiver: &Syn,
+    written_type: Option<&Type>,
+    from: Position,
+) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
-    if context.path.iter().any(|node| node.kind == "import_declaration") || matches!(receiver.kind.as_str(), "this" | "super") {
+    if context
+        .path
+        .iter()
+        .any(|node| node.kind == "import_declaration")
+        || matches!(receiver.kind.as_str(), "this" | "super")
+    {
         return Vec::new();
     }
     let expression = receiver.text.trim();
@@ -389,21 +679,48 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Optio
             Wants::Text => simple == "String",
             Wants::Array => written.dimensions > 0,
             Wants::Iterable => {
-                written.dimensions > 0 || matches!(simple, "Iterable" | "Collection" | "List" | "Set" | "ArrayList" | "LinkedList" | "HashSet" | "TreeSet" | "Queue" | "Deque")
+                written.dimensions > 0
+                    || matches!(
+                        simple,
+                        "Iterable"
+                            | "Collection"
+                            | "List"
+                            | "Set"
+                            | "ArrayList"
+                            | "LinkedList"
+                            | "HashSet"
+                            | "TreeSet"
+                            | "Queue"
+                            | "Deque"
+                    )
             }
-            Wants::Throwable => written.dimensions == 0 && (simple.ends_with("Exception") || simple.ends_with("Error") || simple == "Throwable"),
+            Wants::Throwable => {
+                written.dimensions == 0
+                    && (simple.ends_with("Exception")
+                        || simple.ends_with("Error")
+                        || simple == "Throwable")
+            }
         }
     };
     let element = written_type
         .map(|written| {
             if written.dimensions > 0 {
-                Type { dimensions: written.dimensions - 1, ..written.clone() }.written()
+                Type {
+                    dimensions: written.dimensions - 1,
+                    ..written.clone()
+                }
+                .written()
             } else {
-                written.arguments.first().map_or("Object".to_owned(), Type::written)
+                written
+                    .arguments
+                    .first()
+                    .map_or("Object".to_owned(), Type::written)
             }
         })
         .unwrap_or_else(|| "Object".to_owned());
-    let variable_type = written_type.map_or("Object".to_owned(), |written| raw_variables_as_object(written).written());
+    let variable_type = written_type.map_or("Object".to_owned(), |written| {
+        raw_variables_as_object(written).written()
+    });
     POSTFIX
         .iter()
         .filter(|template| fits(template.wants) && starts_with(template.key, context.prefix))
@@ -418,7 +735,9 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, written_type: Optio
             offer.shown.replaces = Some(from);
             offer.postfix = true;
             // `var` declares the variable with its type, which it imports.
-            if template.body.contains("{v}") && let Some(written) = written_type {
+            if template.body.contains("{v}")
+                && let Some(written) = written_type
+            {
                 offer.shown.import = imports_of(context, &raw_variables_as_object(written));
                 // jdtls's postfix templates add their import twice.
                 offer.shown.import_twice = true;
@@ -436,8 +755,13 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
             && is_type_declaration(found.node)
         {
             let qualified = context.snapshot.qualified_type_name(found.file, found.node);
-            if let Some(import) = super::shown::describe_type(context.snapshot, context.file, &qualified, context.name.start)
-                .and_then(|shown| shown.import)
+            if let Some(import) = super::shown::describe_type(
+                context.snapshot,
+                context.file,
+                &qualified,
+                context.name.start,
+            )
+            .and_then(|shown| shown.import)
                 && !imports.contains(&import)
             {
                 imports.push(import);
@@ -461,13 +785,21 @@ fn suggested_name(context: &Context<'_>, expression: &Syn) -> String {
             .map_or_else(|| "value".to_owned(), |name| name.text.clone()),
         // A local's name is taken, a field's is not: JDT writes `dog2`
         // for a parameter `dog`, `pet` for a field `pet`.
-        _ if expression.text.chars().all(|character| character.is_alphanumeric() || character == '_') => {
+        _ if expression
+            .text
+            .chars()
+            .all(|character| character.is_alphanumeric() || character == '_') =>
+        {
             let local = context
                 .snapshot
                 .names_in_scope(context.file, expression.start)
                 .iter()
                 .any(|name| *name == expression.text);
-            if local { format!("{}2", expression.text) } else { expression.text.clone() }
+            if local {
+                format!("{}2", expression.text)
+            } else {
+                expression.text.clone()
+            }
         }
         "field_access" => expression
             .child("field")
@@ -483,18 +815,32 @@ fn raw_variables_as_object(written: &Type) -> Type {
         .arguments
         .iter()
         .map(|argument| {
-            if argument.name.len() == 1 && argument.name.starts_with(char::is_uppercase) && argument.arguments.is_empty() {
-                Type { name: "Object".to_owned(), ..argument.clone() }
+            if argument.name.len() == 1
+                && argument.name.starts_with(char::is_uppercase)
+                && argument.arguments.is_empty()
+            {
+                Type {
+                    name: "Object".to_owned(),
+                    ..argument.clone()
+                }
             } else {
                 raw_variables_as_object(argument)
             }
         })
         .collect();
-    Type { arguments, ..written.clone() }
+    Type {
+        arguments,
+        ..written.clone()
+    }
 }
 
 /// A template as an offer: a snippet, ranked after the other offers.
-fn template_offer(key: &str, description: Option<&str>, text: String, documentation: Option<String>) -> Offer {
+fn template_offer(
+    key: &str,
+    description: Option<&str>,
+    text: String,
+    documentation: Option<String>,
+) -> Offer {
     Offer {
         name: key.to_owned(),
         rank: format!("{TEMPLATE}{key}"),
@@ -504,7 +850,10 @@ fn template_offer(key: &str, description: Option<&str>, text: String, documentat
             description: description.map(str::to_owned),
             detail: description.map(str::to_owned),
             // jdtls documents a template with the code it writes.
-            documentation: Some(format!("```java\n{}\n```", documentation.unwrap_or_else(|| expanded(&text)))),
+            documentation: Some(format!(
+                "```java\n{}\n```",
+                documentation.unwrap_or_else(|| expanded(&text))
+            )),
             insert: Some(text),
             snippet: true,
             no_import: true,
@@ -538,13 +887,21 @@ fn expanded(snippet: &str) -> String {
 
 /// `Type.method()` of the method the cursor is in.
 fn enclosing_method(context: &Context<'_>) -> Option<String> {
-    let method = context.path.iter().rev().find(|node| node.kind == "method_declaration")?;
+    let method = context
+        .path
+        .iter()
+        .rev()
+        .find(|node| node.kind == "method_declaration")?;
     let owner = context
         .path
         .iter()
         .rev()
         .find(|node| is_type_declaration(node) && node.start <= method.start)?;
-    Some(format!("{}.{}()", owner.child("name")?.text, method.child("name")?.text))
+    Some(format!(
+        "{}.{}()",
+        owner.child("name")?.text,
+        method.child("name")?.text
+    ))
 }
 
 /// The nearest variable in scope that is an array or an `Iterable`, with
@@ -559,9 +916,19 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
             continue;
         };
         if written.dimensions > 0 {
-            return Some((Type { dimensions: written.dimensions - 1, ..written }.written(), name));
+            return Some((
+                Type {
+                    dimensions: written.dimensions - 1,
+                    ..written
+                }
+                .written(),
+                name,
+            ));
         }
-        let iterable = matches!(written.name.as_str(), "Iterable" | "Collection" | "List" | "Set" | "ArrayList");
+        let iterable = matches!(
+            written.name.as_str(),
+            "Iterable" | "Collection" | "List" | "Set" | "ArrayList"
+        );
         if iterable && let Some(element) = written.arguments.first() {
             return Some((element.written(), name));
         }
@@ -570,7 +937,10 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
 }
 
 fn decapitalized(name: &str) -> String {
-    let simple: String = name.chars().take_while(|character| character.is_alphanumeric() || *character == '_').collect();
+    let simple: String = name
+        .chars()
+        .take_while(|character| character.is_alphanumeric() || *character == '_')
+        .collect();
     let mut characters = simple.chars();
     characters
         .next()
@@ -580,5 +950,6 @@ fn decapitalized(name: &str) -> String {
 
 /// Whether the cursor is in a block, where a statement may start.
 pub(super) fn in_a_block(path: &[&Syn]) -> bool {
-    path.iter().any(|node| matches!(node.kind.as_str(), "block" | "constructor_body"))
+    path.iter()
+        .any(|node| matches!(node.kind.as_str(), "block" | "constructor_body"))
 }

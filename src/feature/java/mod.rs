@@ -1,8 +1,8 @@
 //! How Java writes and offers things.
 
 use super::semantic::{Found, Snapshot};
-use crate::parser::Syn;
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
+use crate::parser::Syn;
 
 pub struct Java;
 
@@ -67,16 +67,25 @@ impl LanguageFeatures for Java {
     /// A class is referenced where its constructors are called: `new
     /// Point(…)` names the class, as jdtls counts it.
     fn also_referenced<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>> {
-        if matches!(found.node.kind.as_str(), "variable_declarator" | "field_declaration") {
+        if matches!(
+            found.node.kind.as_str(),
+            "variable_declarator" | "field_declaration"
+        ) {
             return snapshot.accessors_of(found);
         }
-        if !matches!(found.node.kind.as_str(), "class_declaration" | "record_declaration" | "enum_declaration") {
+        if !matches!(
+            found.node.kind.as_str(),
+            "class_declaration" | "record_declaration" | "enum_declaration"
+        ) {
             return Vec::new();
         }
         crate::feature::semantic::members_of(found.node)
             .into_iter()
             .filter(|(member, _)| {
-                matches!(member.kind.as_str(), "constructor_declaration" | "compact_constructor_declaration")
+                matches!(
+                    member.kind.as_str(),
+                    "constructor_declaration" | "compact_constructor_declaration"
+                )
             })
             .map(|(member, name)| Found {
                 file: found.file,

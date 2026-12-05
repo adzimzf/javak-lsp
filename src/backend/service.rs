@@ -12,8 +12,8 @@ use tower_lsp::jsonrpc::{Request, Response};
 use tower_lsp::{ClientSocket, ExitedError, LspService};
 use tower_service::Service;
 
-use super::completion_list::{list_id, shape, Lists};
-use super::{backend_over, Backend};
+use super::completion_list::{Lists, list_id, shape};
+use super::{Backend, backend_over};
 use crate::indexer::Indexer;
 
 /// The capabilities `initialize` adds to what tower-lsp writes.
@@ -39,12 +39,12 @@ pub struct Advertised {
 /// numbered.
 fn shaped(response: Response, lists: &Lists) -> Response {
     let (id, body) = response.into_parts();
-    let body = body.map(|result| {
-        match list_id(&result).and_then(|rid| lists.defaults(rid)) {
+    let body = body.map(
+        |result| match list_id(&result).and_then(|rid| lists.defaults(rid)) {
             Some(defaults) => shape(result, defaults),
             None => result,
-        }
-    });
+        },
+    );
     Response::from_parts(id, body)
 }
 
@@ -73,7 +73,10 @@ impl Service<Request> for Advertised {
             Ok(response.map(|response| {
                 let (id, body) = response.into_parts();
                 let body = body.map(|mut result| {
-                    if let Some(capabilities) = result.get_mut("capabilities").and_then(Value::as_object_mut) {
+                    if let Some(capabilities) = result
+                        .get_mut("capabilities")
+                        .and_then(Value::as_object_mut)
+                    {
                         for added in ADDED_CAPABILITIES {
                             capabilities.insert((*added).to_owned(), Value::Bool(true));
                         }

@@ -15,9 +15,9 @@
 
 use std::collections::HashSet;
 
-use super::assists::{needs_input, Selection};
-use super::{decapitalized, fresh, indentation, names_around, single, Action, Edit, QUICK_ASSIST};
-use crate::feature::semantic::{is_type_declaration, path_to, FileView, Snapshot};
+use super::assists::{Selection, needs_input};
+use super::{Action, Edit, QUICK_ASSIST, decapitalized, fresh, indentation, names_around, single};
+use crate::feature::semantic::{FileView, Snapshot, is_type_declaration, path_to};
 use crate::parser::{Position, Syn};
 
 const EXTRACT_FIELD: &str = "refactor.extract.field";
@@ -46,7 +46,10 @@ fn is_block_statement(node: &Syn) -> bool {
 
 /// Whether `node` holds statements: a block or a constructor's body.
 fn holds_statements(node: &Syn) -> bool {
-    matches!(node.kind.as_str(), "block" | "constructor_body" | "switch_block_statement_group")
+    matches!(
+        node.kind.as_str(),
+        "block" | "constructor_body" | "switch_block_statement_group"
+    )
 }
 
 /// The method, constructor or initializer whose body holds `at`.
@@ -56,7 +59,11 @@ fn enclosing_callable<'a>(path: &[&'a Syn]) -> Option<&'a Syn> {
         .find(|node| {
             matches!(
                 node.kind.as_str(),
-                "method_declaration" | "constructor_declaration" | "compact_constructor_declaration" | "static_initializer" | "lambda_expression"
+                "method_declaration"
+                    | "constructor_declaration"
+                    | "compact_constructor_declaration"
+                    | "static_initializer"
+                    | "lambda_expression"
             ) || node.kind == "block" && path_parent_is_class_body(path, node)
         })
         .copied()
@@ -71,7 +78,10 @@ fn path_parent_is_class_body(path: &[&Syn], node: &Syn) -> bool {
 
 /// The statements of one block under the selection: the statement around
 /// the cursor, or each one a selection touches.
-fn statements_under<'a>(file: &'a FileView, selection: &Selection) -> Option<(&'a Syn, Vec<&'a Syn>)> {
+fn statements_under<'a>(
+    file: &'a FileView,
+    selection: &Selection,
+) -> Option<(&'a Syn, Vec<&'a Syn>)> {
     let path = path_to(&file.tree, selection.start);
     if !selection.is_empty() {
         // The innermost block around the whole selection.
@@ -79,7 +89,9 @@ fn statements_under<'a>(file: &'a FileView, selection: &Selection) -> Option<(&'
         let block = path
             .iter()
             .rev()
-            .find(|node| holds_statements(node) && end_path.iter().any(|other| std::ptr::eq(*other, **node)))
+            .find(|node| {
+                holds_statements(node) && end_path.iter().any(|other| std::ptr::eq(*other, **node))
+            })
             .copied()?;
         let touched: Vec<&Syn> = block
             .children
@@ -90,9 +102,14 @@ fn statements_under<'a>(file: &'a FileView, selection: &Selection) -> Option<(&'
             return Some((block, touched));
         }
     }
-    let index = path.iter().rposition(|node| holds_statements(node) && node.start < selection.start && selection.start < node.end)?;
+    let index = path.iter().rposition(|node| {
+        holds_statements(node) && node.start < selection.start && selection.start < node.end
+    })?;
     let block = path[index];
-    let statement = path.get(index + 1).copied().filter(|statement| is_block_statement(statement))?;
+    let statement = path
+        .get(index + 1)
+        .copied()
+        .filter(|statement| is_block_statement(statement))?;
     Some((block, vec![statement]))
 }
 
@@ -100,20 +117,36 @@ fn statements_under<'a>(file: &'a FileView, selection: &Selection) -> Option<(&'
 fn indented_once(text: &str, unit: &str) -> String {
     text.lines()
         .enumerate()
-        .map(|(index, line)| if index == 0 || line.trim().is_empty() { line.to_owned() } else { format!("{unit}{line}") })
+        .map(|(index, line)| {
+            if index == 0 || line.trim().is_empty() {
+                line.to_owned()
+            } else {
+                format!("{unit}{line}")
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 /// One level of the file's indentation: a tab where it indents with tabs.
 fn unit_of(indent: &str) -> &'static str {
-    if indent.contains('\t') || indent.is_empty() { "\t" } else { "    " }
+    if indent.contains('\t') || indent.is_empty() {
+        "\t"
+    } else {
+        "    "
+    }
 }
 
 /// The locals and parameters `node` reads that are declared in
 /// `callable` outside of `node`, in the order first read, each with its
 /// type as written.
-fn outer_locals(snapshot: &Snapshot, file: &FileView, callable: &Syn, node_start: Position, node_end: Position) -> Vec<(String, String)> {
+fn outer_locals(
+    snapshot: &Snapshot,
+    file: &FileView,
+    callable: &Syn,
+    node_start: Position,
+    node_end: Position,
+) -> Vec<(String, String)> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
     for name in file.tree.walk() {
@@ -128,7 +161,10 @@ fn outer_locals(snapshot: &Snapshot, file: &FileView, callable: &Syn, node_start
             || declaration.node.end > callable.end
             || (node_start <= declaration.name.start && declaration.name.start < node_end)
             || is_type_declaration(declaration.node)
-            || matches!(declaration.node.kind.as_str(), "method_declaration" | "constructor_declaration")
+            || matches!(
+                declaration.node.kind.as_str(),
+                "method_declaration" | "constructor_declaration"
+            )
         {
             continue;
         }
@@ -146,9 +182,12 @@ fn outer_locals(snapshot: &Snapshot, file: &FileView, callable: &Syn, node_start
 
 /// The class body holding `at`, and the member of it the cursor is in.
 fn member_around<'a>(path: &[&'a Syn]) -> Option<(&'a Syn, &'a Syn)> {
-    let index = path
-        .iter()
-        .rposition(|node| matches!(node.kind.as_str(), "class_body" | "enum_body" | "enum_body_declarations"))?;
+    let index = path.iter().rposition(|node| {
+        matches!(
+            node.kind.as_str(),
+            "class_body" | "enum_body" | "enum_body_declarations"
+        )
+    })?;
     Some((path[index], *path.get(index + 1)?))
 }
 
@@ -158,8 +197,14 @@ fn new_first_member(file: &FileView, body: &Syn, member: &str) -> Edit {
         line: body.start.line,
         column: body.start.column + 1,
     };
-    let first = body.children.iter().find(|child| !matches!(child.kind.as_str(), "{" | "}"));
-    let indent = first.map_or_else(|| "\t".to_owned(), |first| indentation(file, first.start.line));
+    let first = body
+        .children
+        .iter()
+        .find(|child| !matches!(child.kind.as_str(), "{" | "}"));
+    let indent = first.map_or_else(
+        || "\t".to_owned(),
+        |first| indentation(file, first.start.line),
+    );
     Edit {
         start: open,
         end: open,
@@ -173,7 +218,13 @@ fn after_member(file: &FileView, member: &Syn, method: &str) -> Edit {
     let unit = unit_of(&indent);
     let text = method
         .lines()
-        .map(|line| if line.is_empty() { String::new() } else { format!("{indent}{line}") })
+        .map(|line| {
+            if line.is_empty() {
+                String::new()
+            } else {
+                format!("{indent}{line}")
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
         .replace("\t", unit);
@@ -189,16 +240,28 @@ fn after_member(file: &FileView, member: &Syn, method: &str) -> Edit {
 /// `Surround with try/catch`: the statements in `try { … }`, a
 /// `catch (Exception e)` printing its trace after them. A local declared
 /// there and read after stays declared before the `try`.
-fn surround_with_try(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> Option<Action> {
+fn surround_with_try(
+    snapshot: &Snapshot,
+    file: &FileView,
+    selection: &Selection,
+) -> Option<Action> {
     // JDT surrounds what is selected, and nothing inside a lambda or a
     // method reference of a statement.
-    if selection.is_empty() || file.text_between(selection.start, selection.end).trim().is_empty() {
+    if selection.is_empty()
+        || file
+            .text_between(selection.start, selection.end)
+            .trim()
+            .is_empty()
+    {
         return None;
     }
     let (block, statements) = statements_under(file, selection)?;
     if let [statement] = statements.as_slice() {
         let path = path_to(statement, selection.start);
-        if path.iter().any(|node| matches!(node.kind.as_str(), "lambda_expression" | "method_reference")) {
+        if path
+            .iter()
+            .any(|node| matches!(node.kind.as_str(), "lambda_expression" | "method_reference"))
+        {
             return None;
         }
     }
@@ -215,12 +278,12 @@ fn surround_with_try(snapshot: &Snapshot, file: &FileView, selection: &Selection
         if statement.kind == "local_variable_declaration" {
             let read_after = statement.all("variable_declarator").any(|declarator| {
                 declarator.child("name").is_some_and(|name| {
-                    block.walk().into_iter().any(|node| node.kind == "identifier" && node.text == name.text && node.start > last.end)
+                    block.walk().into_iter().any(|node| {
+                        node.kind == "identifier" && node.text == name.text && node.start > last.end
+                    })
                 })
             });
-            if read_after
-                && let Some(written) = statement.child("type")
-            {
+            if read_after && let Some(written) = statement.child("type") {
                 let names: Vec<&str> = statement
                     .all("variable_declarator")
                     .filter_map(|declarator| declarator.child("name"))
@@ -229,7 +292,10 @@ fn surround_with_try(snapshot: &Snapshot, file: &FileView, selection: &Selection
                 before.push_str(&format!("{} {};\n{indent}", written.text, names.join(", ")));
                 for declarator in statement.all("variable_declarator") {
                     if declarator.child("value").is_some() {
-                        body.push(format!("{};", file.text_between(declarator.start, declarator.end)));
+                        body.push(format!(
+                            "{};",
+                            file.text_between(declarator.start, declarator.end)
+                        ));
                     }
                 }
                 continue;
@@ -242,16 +308,30 @@ fn surround_with_try(snapshot: &Snapshot, file: &FileView, selection: &Selection
         "{before}try {{\n{inner}{}\n{indent}}} catch (Exception e) {{\n{inner}e.printStackTrace();\n{indent}}}",
         body.join(&format!("\n{inner}"))
     );
-    Some(single(file, "Surround with try/catch", SURROUND, vec![Edit { start: first.start, end: last.end, text }]))
+    Some(single(
+        file,
+        "Surround with try/catch",
+        SURROUND,
+        vec![Edit {
+            start: first.start,
+            end: last.end,
+            text,
+        }],
+    ))
 }
 
 // ---------------------------------------------------------- local names
 
 /// The local declaration and its declarator whose name the selection is
 /// on, nothing more.
-fn local_name_at<'a>(file: &'a FileView, selection: &Selection) -> Option<(&'a Syn, &'a Syn, &'a Syn)> {
+fn local_name_at<'a>(
+    file: &'a FileView,
+    selection: &Selection,
+) -> Option<(&'a Syn, &'a Syn, &'a Syn)> {
     let path = path_to(&file.tree, selection.start);
-    let index = path.iter().rposition(|node| node.kind == "variable_declarator")?;
+    let index = path
+        .iter()
+        .rposition(|node| node.kind == "variable_declarator")?;
     let declarator = path[index];
     let declaration = *path.get(index.checked_sub(1)?)?;
     if declaration.kind != "local_variable_declaration" {
@@ -293,11 +373,19 @@ fn on_local_name(snapshot: &Snapshot, file: &FileView, selection: &Selection) ->
     if written.text != "var"
         && let Some((body, _)) = member_around(&path)
     {
-        let field = new_first_member(file, body, &format!("private {} {};", written.text, name.text));
+        let field = new_first_member(
+            file,
+            body,
+            &format!("private {} {};", written.text, name.text),
+        );
         let mut edits = vec![field];
         if declarators.len() == 1 {
             let replacement = match value {
-                Some(value) => format!("{} = {};", name.text, file.text_between(value.start, value.end)),
+                Some(value) => format!(
+                    "{} = {};",
+                    name.text,
+                    file.text_between(value.start, value.end)
+                ),
                 None => String::new(),
             };
             edits.push(Edit {
@@ -313,7 +401,11 @@ fn on_local_name(snapshot: &Snapshot, file: &FileView, selection: &Selection) ->
                 .collect();
             let mut replacement = format!("{modifiers}{} {};", written.text, others.join(", "));
             if let Some(value) = value {
-                replacement.push_str(&format!("\n{indent}{} = {};", name.text, file.text_between(value.start, value.end)));
+                replacement.push_str(&format!(
+                    "\n{indent}{} = {};",
+                    name.text,
+                    file.text_between(value.start, value.end)
+                ));
             }
             edits.push(Edit {
                 start: declaration.start,
@@ -344,10 +436,15 @@ fn on_local_name(snapshot: &Snapshot, file: &FileView, selection: &Selection) ->
     ));
     // `var` where the value has the type declared, no more, no less.
     let same_type = written.text != "var"
-        && !matches!(value.kind.as_str(), "array_initializer" | "lambda_expression" | "null_literal" | "method_reference")
+        && !matches!(
+            value.kind.as_str(),
+            "array_initializer" | "lambda_expression" | "null_literal" | "method_reference"
+        )
         && snapshot
             .type_of_expression(value, file)
-            .is_some_and(|given| given.written() == written.text.split_whitespace().collect::<String>());
+            .is_some_and(|given| {
+                given.written() == written.text.split_whitespace().collect::<String>()
+            });
     if same_type {
         actions.push(single(
             file,
@@ -375,7 +472,10 @@ enum Picked<'a> {
 fn is_expression(node: &Syn) -> bool {
     node.kind.ends_with("_expression")
         || node.kind.ends_with("_literal")
-        || matches!(node.kind.as_str(), "method_invocation" | "field_access" | "array_access" | "true" | "false" | "this")
+        || matches!(
+            node.kind.as_str(),
+            "method_invocation" | "field_access" | "array_access" | "true" | "false" | "this"
+        )
 }
 
 fn picked<'a>(file: &'a FileView, selection: &Selection) -> Option<Picked<'a>> {
@@ -388,7 +488,11 @@ fn picked<'a>(file: &'a FileView, selection: &Selection) -> Option<Picked<'a>> {
     let start = advanced(selection.start, &text[..leading]);
     let end = advanced(selection.start, text.trim_end());
     let path = path_to(&file.tree, start);
-    if let Some(expression) = path.iter().rev().find(|node| node.start == start && node.end == end && is_expression(node)) {
+    if let Some(expression) = path
+        .iter()
+        .rev()
+        .find(|node| node.start == start && node.end == end && is_expression(node))
+    {
         return Some(Picked::Expression(expression));
     }
     let (block, statements) = statements_under(file, &Selection { start, end })?;
@@ -412,7 +516,13 @@ fn advanced(from: Position, text: &str) -> Position {
 
 /// A name for a value of the type written: `HashMap` gives `hashMap`.
 fn name_for(written: &str) -> String {
-    let simple = written.split('<').next().unwrap_or_default().rsplit('.').next().unwrap_or_default();
+    let simple = written
+        .split('<')
+        .next()
+        .unwrap_or_default()
+        .rsplit('.')
+        .next()
+        .unwrap_or_default();
     let simple = simple.trim_end_matches("[]");
     if simple.is_empty() || simple.chars().next().is_some_and(char::is_lowercase) {
         return "i".to_owned();
@@ -448,9 +558,12 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
     let Some((_, member)) = member_around(&path) else {
         return actions;
     };
-    let is_static = member
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "static"));
+    let is_static = member.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| word == "static")
+    });
     let statically = if is_static { "static " } else { "" };
     let mut taken = names_around(file, callable);
     match picked {
@@ -471,21 +584,27 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                     let Some(name) = declarator.child("name") else {
                         continue;
                     };
-                    let read_after = block
-                        .walk()
-                        .into_iter()
-                        .any(|node| node.kind == "identifier" && node.text == name.text && node.start > last.end);
+                    let read_after = block.walk().into_iter().any(|node| {
+                        node.kind == "identifier" && node.text == name.text && node.start > last.end
+                    });
                     if read_after {
                         returned.push((written.text.clone(), name.text.clone()));
                     }
                 }
             }
-            if returned.len() > 1 || statements.iter().any(|statement| statement.kind == "return_statement") {
+            if returned.len() > 1
+                || statements
+                    .iter()
+                    .any(|statement| statement.kind == "return_statement")
+            {
                 return actions;
             }
             let method_name = fresh("extracted", &mut taken);
             let arguments: Vec<&str> = parameters.iter().map(|(_, name)| name.as_str()).collect();
-            let declared: Vec<String> = parameters.iter().map(|(written, name)| format!("{written} {name}")).collect();
+            let declared: Vec<String> = parameters
+                .iter()
+                .map(|(written, name)| format!("{written} {name}"))
+                .collect();
             let indent = indentation(file, first.start.line);
             let body_lines: Vec<String> = statements
                 .iter()
@@ -494,7 +613,11 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                     text.lines()
                         .enumerate()
                         .map(|(index, line)| {
-                            let line = if index == 0 { line } else { line.strip_prefix(indent.as_str()).unwrap_or(line) };
+                            let line = if index == 0 {
+                                line
+                            } else {
+                                line.strip_prefix(indent.as_str()).unwrap_or(line)
+                            };
                             format!("\t{line}")
                         })
                         .collect::<Vec<_>>()
@@ -504,10 +627,17 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
             let (returns, call, tail) = match returned.first() {
                 Some((written, name)) => (
                     written.clone(),
-                    format!("{written} {name} = {method_name}({});", arguments.join(", ")),
+                    format!(
+                        "{written} {name} = {method_name}({});",
+                        arguments.join(", ")
+                    ),
                     format!("\n\treturn {name};"),
                 ),
-                None => ("void".to_owned(), format!("{method_name}({});", arguments.join(", ")), String::new()),
+                None => (
+                    "void".to_owned(),
+                    format!("{method_name}({});", arguments.join(", ")),
+                    String::new(),
+                ),
             };
             let method = format!(
                 "private {statically}{returns} {method_name}({}) {{\n{}{tail}\n}}",
@@ -518,11 +648,21 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                 file,
                 "Extract to method",
                 EXTRACT_METHOD,
-                vec![Edit { start: first.start, end: last.end, text: call }, after_member(file, member, &method)],
+                vec![
+                    Edit {
+                        start: first.start,
+                        end: last.end,
+                        text: call,
+                    },
+                    after_member(file, member, &method),
+                ],
             ));
         }
         Picked::Expression(expression) => {
-            let Some(written) = snapshot.type_of_expression(expression, file).map(|written| written.written()) else {
+            let Some(written) = snapshot
+                .type_of_expression(expression, file)
+                .map(|written| written.written())
+            else {
                 return actions;
             };
             if written == "void" {
@@ -537,7 +677,8 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                 return actions;
             };
             let text = file.text_between(expression.start, expression.end);
-            let parameters = outer_locals(snapshot, file, callable, expression.start, expression.end);
+            let parameters =
+                outer_locals(snapshot, file, callable, expression.start, expression.end);
             let local = fresh(&name_for(&written), &mut taken);
             let indent = indentation(file, statement.start.line);
             let declare = Edit {
@@ -550,7 +691,12 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                 end: expression.end,
                 text: by.to_owned(),
             };
-            actions.push(single(file, "Extract to local variable", EXTRACT_VARIABLE, vec![declare.clone(), replace(&local)]));
+            actions.push(single(
+                file,
+                "Extract to local variable",
+                EXTRACT_VARIABLE,
+                vec![declare.clone(), replace(&local)],
+            ));
             // Every occurrence of the same text in the body.
             let mut all = vec![declare];
             for node in callable.walk() {
@@ -562,16 +708,30 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                     });
                 }
             }
-            actions.push(single(file, "Extract to local variable (replace all occurrences)", EXTRACT_VARIABLE, all));
+            actions.push(single(
+                file,
+                "Extract to local variable (replace all occurrences)",
+                EXTRACT_VARIABLE,
+                all,
+            ));
             let method_name = fresh("extracted", &mut taken);
             let arguments: Vec<&str> = parameters.iter().map(|(_, name)| name.as_str()).collect();
-            let declared: Vec<String> = parameters.iter().map(|(written, name)| format!("{written} {name}")).collect();
-            let method = format!("private {statically}{written} {method_name}({}) {{\n\treturn {text};\n}}", declared.join(", "));
+            let declared: Vec<String> = parameters
+                .iter()
+                .map(|(written, name)| format!("{written} {name}"))
+                .collect();
+            let method = format!(
+                "private {statically}{written} {method_name}({}) {{\n\treturn {text};\n}}",
+                declared.join(", ")
+            );
             actions.push(single(
                 file,
                 "Extract to method",
                 EXTRACT_METHOD,
-                vec![replace(&format!("{method_name}({})", arguments.join(", "))), after_member(file, member, &method)],
+                vec![
+                    replace(&format!("{method_name}({})", arguments.join(", "))),
+                    after_member(file, member, &method),
+                ],
             ));
             if let Some((body, _)) = member_around(&path) {
                 let field = fresh(&local, &mut names_around(file, callable));
@@ -581,7 +741,11 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                         "Extract to field",
                         EXTRACT_FIELD,
                         vec![
-                            new_first_member(file, body, &format!("private {statically}{written} {field} = {text};")),
+                            new_first_member(
+                                file,
+                                body,
+                                &format!("private {statically}{written} {field} = {text};"),
+                            ),
                             replace(&field),
                         ],
                     ));
@@ -591,7 +755,11 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                         "Extract to constant",
                         EXTRACT_CONSTANT,
                         vec![
-                            new_first_member(file, body, &format!("private static final {written} {constant} = {text};")),
+                            new_first_member(
+                                file,
+                                body,
+                                &format!("private static final {written} {constant} = {text};"),
+                            ),
                             replace(&constant),
                         ],
                     ));
@@ -601,7 +769,11 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                         "Extract to field",
                         EXTRACT_FIELD,
                         vec![
-                            new_first_member(file, body, &format!("private {statically}{written} {field};")),
+                            new_first_member(
+                                file,
+                                body,
+                                &format!("private {statically}{written} {field};"),
+                            ),
                             Edit {
                                 start: statement.start,
                                 end: statement.start,
@@ -612,7 +784,12 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                     ));
                 }
             }
-            actions.push(needs_input(file, "Introduce Parameter...", INTRODUCE_PARAMETER, "introduceParameter"));
+            actions.push(needs_input(
+                file,
+                "Introduce Parameter...",
+                INTRODUCE_PARAMETER,
+                "introduceParameter",
+            ));
         }
     }
     actions

@@ -2,8 +2,10 @@
 //! covering and covered nodes decide them: the field assists of the fields
 //! a selection touches, and `final` for several declarations at once.
 
-use super::{accessor_plan, final_candidates, one_per_declaration, single, Action, Edit, QUICK_ASSIST};
-use crate::feature::semantic::{is_type_declaration, path_to, FileView, Snapshot};
+use super::{
+    Action, Edit, QUICK_ASSIST, accessor_plan, final_candidates, one_per_declaration, single,
+};
+use crate::feature::semantic::{FileView, Snapshot, is_type_declaration, path_to};
 use crate::parser::{Position, Syn};
 
 /// What a code action is asked for: from `start` to `end`, empty where
@@ -33,7 +35,12 @@ impl Selection {
 /// An action jdtls offers but that needs the client to ask its user
 /// something first: offered as jdtls offers it, as the command that asks
 /// (`java.action.applyRefactoringCommand` with `refactoring`), no edit.
-pub fn needs_input(file: &FileView, title: impl Into<String>, kind: &'static str, refactoring: &'static str) -> Action {
+pub fn needs_input(
+    file: &FileView,
+    title: impl Into<String>,
+    kind: &'static str,
+    refactoring: &'static str,
+) -> Action {
     Action {
         title: title.into(),
         kind,
@@ -49,9 +56,17 @@ fn touched_declarations<'a>(file: &'a FileView, selection: &Selection) -> Vec<&'
     for node in file.tree.walk() {
         let declares = matches!(
             node.kind.as_str(),
-            "field_declaration" | "local_variable_declaration" | "formal_parameter" | "spread_parameter"
+            "field_declaration"
+                | "local_variable_declaration"
+                | "formal_parameter"
+                | "spread_parameter"
         );
-        if declares && selection.touches(node) && !found.iter().any(|seen: &&Syn| seen.start <= node.start && node.end <= seen.end) {
+        if declares
+            && selection.touches(node)
+            && !found
+                .iter()
+                .any(|seen: &&Syn| seen.start <= node.start && node.end <= seen.end)
+        {
             found.push(node);
         }
     }
@@ -60,7 +75,11 @@ fn touched_declarations<'a>(file: &'a FileView, selection: &Selection) -> Vec<&'
 
 /// `Change modifiers to final` where a selection spans several
 /// declarations: each of them that can take it.
-pub fn final_in_selection(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> Option<Action> {
+pub fn final_in_selection(
+    snapshot: &Snapshot,
+    file: &FileView,
+    selection: &Selection,
+) -> Option<Action> {
     if selection.is_empty() {
         return None;
     }
@@ -73,7 +92,9 @@ pub fn final_in_selection(snapshot: &Snapshot, file: &FileView, selection: &Sele
         candidates.extend(
             final_candidates(snapshot, file, Some(declaration))
                 .into_iter()
-                .filter(|candidate| declaration.start <= candidate.name && candidate.name < declaration.end),
+                .filter(|candidate| {
+                    declaration.start <= candidate.name && candidate.name < declaration.end
+                }),
         );
     }
     let edits = one_per_declaration(candidates);
@@ -104,9 +125,18 @@ pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection
                 vec![member]
             }
         })
-        .filter(|member| matches!(member.kind.as_str(), "field_declaration" | "constant_declaration"))
+        .filter(|member| {
+            matches!(
+                member.kind.as_str(),
+                "field_declaration" | "constant_declaration"
+            )
+        })
         .collect();
-    let touched: Vec<&Syn> = fields.iter().copied().filter(|field| selection.touches(field)).collect();
+    let touched: Vec<&Syn> = fields
+        .iter()
+        .copied()
+        .filter(|field| selection.touches(field))
+        .collect();
     // The header of the class, not its body.
     let on_header = !selection.touches(body) || selection.end <= body.start;
     let first_name = |field: &Syn| -> Option<(Position, String)> {
@@ -116,16 +146,31 @@ pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection
     if let Some(first) = touched.first() {
         let name = first_name(first);
         match (first.first("modifiers"), name) {
-            (None, Some(_)) => actions.push(needs_input(file, "Add Access Modifier", QUICK_ASSIST, "changeModifier")),
+            (None, Some(_)) => actions.push(needs_input(
+                file,
+                "Add Access Modifier",
+                QUICK_ASSIST,
+                "changeModifier",
+            )),
             (Some(_), Some((_, name))) => {
-                actions.push(needs_input(file, format!("Change modifier for '{name}'"), QUICK_ASSIST, "changeModifier"));
+                actions.push(needs_input(
+                    file,
+                    format!("Change modifier for '{name}'"),
+                    QUICK_ASSIST,
+                    "changeModifier",
+                ));
             }
             _ => {}
         }
     }
     let alone = match touched.as_slice() {
         [only] => Some(*only),
-        [] if on_header && fields.len() == 1 && fields[0].all("variable_declarator").count() == 1 => Some(fields[0]),
+        [] if on_header
+            && fields.len() == 1
+            && fields[0].all("variable_declarator").count() == 1 =>
+        {
+            Some(fields[0])
+        }
         _ => None,
     };
     let Some((at, _)) = alone.and_then(first_name) else {
@@ -145,10 +190,20 @@ pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection
         insert.edits(&methods)
     };
     if let Some(getter) = &field.getter {
-        actions.push(single(file, format!("Generate Getter for '{}'", field.name), QUICK_ASSIST, edits(vec![getter])));
+        actions.push(single(
+            file,
+            format!("Generate Getter for '{}'", field.name),
+            QUICK_ASSIST,
+            edits(vec![getter]),
+        ));
     }
     if let Some(setter) = &field.setter {
-        actions.push(single(file, format!("Generate Setter for '{}'", field.name), QUICK_ASSIST, edits(vec![setter])));
+        actions.push(single(
+            file,
+            format!("Generate Setter for '{}'", field.name),
+            QUICK_ASSIST,
+            edits(vec![setter]),
+        ));
     }
     if let (Some(getter), Some(setter)) = (&field.getter, &field.setter) {
         actions.push(single(

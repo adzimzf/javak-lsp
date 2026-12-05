@@ -82,7 +82,12 @@ impl Grammar {
     }
 
     /// The identifier at `at`, or the one that ends there.
-    fn identifier_at<'tree>(&self, root: Node<'tree>, text: &str, at: Position) -> Option<Node<'tree>> {
+    fn identifier_at<'tree>(
+        &self,
+        root: Node<'tree>,
+        text: &str,
+        at: Position,
+    ) -> Option<Node<'tree>> {
         let offset = offset_of(text, at)?;
         let is_name = |node: &Node| self.names.contains(&node.kind());
         root.named_descendant_for_byte_range(offset, offset)
@@ -177,7 +182,9 @@ impl Grammar {
             .enumerate()
             .filter_map(|(index, arm)| {
                 let first_line = at(arm.start_byte(), text).line;
-                let next = arms.get(index + 1).map(|next| at(next.start_byte(), text).line);
+                let next = arms
+                    .get(index + 1)
+                    .map(|next| at(next.start_byte(), text).line);
                 let last_line = next.unwrap_or(block_end).checked_sub(1)?;
                 (last_line > first_line).then_some(Fold {
                     first_line,
@@ -205,7 +212,8 @@ pub fn empty_tree() -> Syn {
 /// shown as the source it could not place, first line only.
 fn collect_errors(node: Node, text: &str, findings: &mut Vec<Finding>) {
     if node.is_missing() {
-        findings.push(Finding { end: None,
+        findings.push(Finding {
+            end: None,
             at: at(node.start_byte(), text),
             message: format!("missing `{}`", node.kind()),
         });
@@ -214,7 +222,8 @@ fn collect_errors(node: Node, text: &str, findings: &mut Vec<Finding>) {
     if node.is_error() {
         let source = node.utf8_text(text.as_bytes()).unwrap_or_default();
         let first_line = source.lines().next().unwrap_or_default().trim();
-        findings.push(Finding { end: None,
+        findings.push(Finding {
+            end: None,
             at: at(node.start_byte(), text),
             message: format!("unexpected `{first_line}`"),
         });
@@ -250,7 +259,8 @@ fn at_point(offset: usize, point: tree_sitter::Point, text: &str) -> Position {
 
 pub fn first_of_kind<'tree>(node: Node<'tree>, kind: &str) -> Option<Node<'tree>> {
     let mut cursor = node.walk();
-    node.children(&mut cursor).find(|child| child.kind() == kind)
+    node.children(&mut cursor)
+        .find(|child| child.kind() == kind)
 }
 
 /// `first_line` to where `node` ends: the line of its last brace, or the
@@ -263,7 +273,11 @@ fn span(first_line: u32, node: Node, text: &str) -> Option<Fold> {
         .nth(last as usize)
         .map_or("", |line| line[closing_column(line)..].trim());
     let continues = !rest.is_empty() && !rest.starts_with("//") && !rest.starts_with("/*");
-    let last_line = if continues { last.checked_sub(1)? } else { last };
+    let last_line = if continues {
+        last.checked_sub(1)?
+    } else {
+        last
+    };
     (last_line >= first_line).then_some(Fold {
         first_line,
         last_line,
@@ -402,7 +416,10 @@ pub fn snapshot(node: Node, field: Option<&str>, text: &str) -> Syn {
     Syn {
         kind: node.kind().to_owned(),
         field: field.map(str::to_owned),
-        text: node.utf8_text(text.as_bytes()).unwrap_or_default().to_owned(),
+        text: node
+            .utf8_text(text.as_bytes())
+            .unwrap_or_default()
+            .to_owned(),
         start: at_point(node.start_byte(), node.start_position(), text),
         end: at_point(node.end_byte(), node.end_position(), text),
         children,

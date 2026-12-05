@@ -238,6 +238,29 @@ impl Indexer {
         self.projects.read().ok()?.java_level_of(&path)
     }
 
+    /// What jdtls calls the project a file is in (its Maven `artifactId`, …),
+    /// as a hover's `Source:` line names it.
+    pub fn project_name_of(&self, uri: &Url) -> Option<String> {
+        let path = uri.to_file_path().ok()?;
+        let projects = self.projects.read().ok()?;
+        if let Some(module) = projects.module_of(&path) {
+            return Some(module.name.clone());
+        }
+        Some(
+            Projects::single(self.workspace_root.get()?)
+                .modules
+                .remove(0)
+                .name,
+        )
+    }
+
+    /// The Java level the module a file is in compiles with (the lowest
+    /// its build names), as Eclipse takes it.
+    pub fn compiler_level_of(&self, uri: &Url) -> Option<u32> {
+        let path = uri.to_file_path().ok()?;
+        self.projects.read().ok()?.compiler_level_of(&path)
+    }
+
     pub fn change(&self, uri: &Url, text: String) {
         if let Some(mut document) = self.documents.get_mut(uri) {
             *document = Document::parsed(text, document.language);

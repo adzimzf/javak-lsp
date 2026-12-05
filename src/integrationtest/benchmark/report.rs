@@ -8,7 +8,10 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::process::Command;
 
+use super::probe::{Method, Priority};
 use super::record::{Answer, Recording};
+use crate::integrationtest::fixture::Fixture;
+use crate::integrationtest::request::without_empty_detail;
 
 /// Marks the pull request comment this report owns, so a later run
 /// replaces it instead of adding another.
@@ -18,6 +21,32 @@ const COMMENT_LIMIT: usize = 60_000;
 /// How many diff lines one question shows.
 const TERMINAL_LINES: usize = 40;
 const COMMENT_LINES: usize = 20;
+
+const ALL_METHODS: [Method; 23] = [
+    Method::Definition,
+    Method::Declaration,
+    Method::TypeDefinition,
+    Method::Implementation,
+    Method::References,
+    Method::DocumentHighlight,
+    Method::Hover,
+    Method::SignatureHelp,
+    Method::PrepareRename,
+    Method::Rename,
+    Method::CallHierarchy,
+    Method::TypeHierarchy,
+    Method::CodeAction,
+    Method::SelectionRange,
+    Method::WorkspaceSymbol,
+    Method::Completion,
+    Method::Diagnostics,
+    Method::DocumentSymbol,
+    Method::FoldingRange,
+    Method::SemanticTokens,
+    Method::Formatting,
+    Method::CodeLens,
+    Method::InlayHint,
+];
 
 pub(super) struct RepoReport {
     pub(super) repo: String,
@@ -51,6 +80,7 @@ impl From<&Recording> for Timing {
 
 pub(super) struct Difference {
     pub(super) id: String,
+    pub(super) priority: Priority,
     /// `-`, `+` and `@@` lines.
     pub(super) diff: Vec<String>,
 }
@@ -79,17 +109,22 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         let method = expected.probe.method.name();
         let counts = by_method.entry(method).or_default();
         counts.1 += 1;
-        let actual = theirs
-            .get(expected.probe.id.as_str())
-            .map_or_else(|| vec!["(not asked)".to_owned()], |answer| answer.lines.clone());
-        if actual == expected.lines {
-            counts.0 += 1;
+        let Some(actual) = theirs.get(expected.probe.id.as_str()) else {
+            differences.push(Difference {
+                id: expected.probe.id.clone(),
+                priority: expected.probe.method.priority(),
+                diff: vec!["+ (not asked)".to_owned()],
+            });
             continue;
+        };
+        match differs(expected, actual) {
+            None => counts.0 += 1,
+            Some(diff) => differences.push(Difference {
+                id: expected.probe.id.clone(),
+                priority: expected.probe.method.priority(),
+                diff,
+            }),
         }
-        differences.push(Difference {
-            id: expected.probe.id.clone(),
-            diff: diff(&expected.lines, &actual),
-        });
     }
     RepoReport {
         repo: jdtls.repo.clone(),
@@ -103,6 +138,106 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
     }
 }
 
+/// How `actual` differs from `expected` by the rules of the integration
+/// cases ([`Kind::difference_in`]), as `-`, `+` and `@@` lines; `None` when
+/// they agree.
+fn differs(expected: &Answer, actual: &Answer) -> Option<Vec<String>> {
+    let method = expected.probe.method;
+    let kind = method.kind();
+    let cursor = Fixture::one_line_of(
+        &expected.probe.file,
+        expected.probe.line,
+        expected.cursor_line.as_deref().unwrap_or_default(),
+        expected.probe.character,
+    );
+    // The failure of a server is its answer: an object, never the same.
+    let said = kind.difference_in(
+        &format!("{}\n", expected.answer),
+        &format!("{}\n", actual.answer),
+        &cursor,
+        true,
+    )?;
+    if method == Method::Completion && actual.failed.is_none() {
+        // The editor's view of the two, already a diff: the lines that
+        // differ.
+        let changed: Vec<String> = said
+            .lines()
+            .filter(|line| line.starts_with("+ ") || line.starts_with("- "))
+            .map(str::to_owned)
+            .collect();
+        if !changed.is_empty() {
+            return Some(changed);
+        }
+    }
+    let shown = |answer: &Answer| {
+        let text = match method {
+            Method::DocumentSymbol => without_empty_detail(&answer.answer),
+            _ => answer.answer.clone(),
+        };
+        shown_lines(&text, method == Method::Diagnostics)
+    };
+    let diff = diff(&shown(expected), &shown(actual));
+    // The rules found a difference the plain lines do not show.
+    Some(if diff.is_empty() {
+        vec!["- (the same lines, compared differently)".to_owned()]
+    } else {
+        diff
+    })
+}
+
+/// An answer's JSON as lines a diff can align: each element of a list on
+/// a line, each field of an object on one (its elements, when it is a
+/// list), the numbers of a long list five to a line (a token). Diagnostics
+/// are a set, so they are put in order first.
+fn shown_lines(answer: &str, sorted: bool) -> Vec<String> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(answer) else {
+        return vec![answer.to_owned()];
+    };
+    let mut lines = Vec::new();
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (name, field) in fields {
+                match field {
+                    serde_json::Value::Array(elements) if !elements.is_empty() => {
+                        lines.push(format!("{name}:"));
+                        lines.extend(
+                            element_lines(&elements, false)
+                                .into_iter()
+                                .map(|line| format!("  {line}")),
+                        );
+                    }
+                    other => lines.push(format!("{name}: {other}")),
+                }
+            }
+        }
+        serde_json::Value::Array(elements) if !elements.is_empty() => {
+            lines = element_lines(&elements, sorted);
+        }
+        other => lines.push(other.to_string()),
+    }
+    lines
+}
+
+fn element_lines(elements: &[serde_json::Value], sorted: bool) -> Vec<String> {
+    if elements.iter().all(serde_json::Value::is_number) {
+        return elements
+            .chunks(5)
+            .map(|chunk| {
+                chunk
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+    }
+    let mut lines: Vec<String> = elements.iter().map(ToString::to_string).collect();
+    if sorted {
+        lines.sort();
+    }
+    lines
+}
+
 /// The lines only in `old` (`-`) and only in `new` (`+`), in order, with a
 /// `@@ line N` marker where a run of changes starts.
 pub(super) fn diff(old: &[String], new: &[String]) -> Vec<String> {
@@ -113,7 +248,11 @@ pub(super) fn diff(old: &[String], new: &[String]) -> Vec<String> {
             .iter()
             .filter(|line| !new.contains(line))
             .map(|line| format!("- {line}"))
-            .chain(new.iter().filter(|line| !old.contains(line)).map(|line| format!("+ {line}")))
+            .chain(
+                new.iter()
+                    .filter(|line| !old.contains(line))
+                    .map(|line| format!("+ {line}")),
+            )
             .collect();
         return lines;
     }
@@ -181,10 +320,21 @@ pub(super) fn print(reports: &[RepoReport]) {
             )
         );
         for (id, said) in &report.jdtls_failed {
-            eprintln!("\n{} {} — jdtls failed, not compared: {said}", paint("90", "∅"), id);
+            eprintln!(
+                "\n{} {} — jdtls failed, not compared: {said}",
+                paint("90", "∅"),
+                id
+            );
         }
         for difference in &report.differences {
-            eprintln!("\n{} {}", paint("33", "✗"), paint("1", &difference.id));
+            eprintln!(
+                "\n{} {}",
+                paint("33", "✗"),
+                paint(
+                    "1",
+                    &format!("[{}] {}", difference.priority.label(), difference.id)
+                )
+            );
             for line in difference.diff.iter().take(TERMINAL_LINES) {
                 let line = match line.chars().next() {
                     Some('-') => paint("31", line),
@@ -194,7 +344,10 @@ pub(super) fn print(reports: &[RepoReport]) {
                 eprintln!("    {line}");
             }
             if difference.diff.len() > TERMINAL_LINES {
-                eprintln!("    … {} more lines", difference.diff.len() - TERMINAL_LINES);
+                eprintln!(
+                    "    … {} more lines",
+                    difference.diff.len() - TERMINAL_LINES
+                );
             }
         }
     }
@@ -241,11 +394,35 @@ fn summary_table(reports: &[RepoReport]) -> String {
             entry.1 += total;
         }
     }
-    let _ = writeln!(table, "\n| request | agree |");
+    let priority_of = |name: &str| {
+        ALL_METHODS
+            .iter()
+            .find(|method| method.name() == name)
+            .map_or(Priority::P2, |method| method.priority())
+    };
+    let mut by_priority: BTreeMap<Priority, (usize, usize)> = BTreeMap::new();
+    for (method, (agree, total)) in &methods {
+        let entry = by_priority.entry(priority_of(method)).or_default();
+        entry.0 += agree;
+        entry.1 += total;
+    }
+    let _ = writeln!(table, "\n| priority | agree |");
     let _ = writeln!(table, "| --- | --- |");
-    for (method, (agree, total)) in methods {
+    for (priority, (agree, total)) in by_priority {
         let mark = if agree == total { "✅" } else { "❌" };
-        let _ = writeln!(table, "| {method} | {mark} {agree}/{total} |");
+        let _ = writeln!(table, "| {} | {mark} {agree}/{total} |", priority.label());
+    }
+    let mut rows: Vec<_> = methods.into_iter().collect();
+    rows.sort_by_key(|(method, _)| (priority_of(method), *method));
+    let _ = writeln!(table, "\n| priority | request | agree |");
+    let _ = writeln!(table, "| --- | --- | --- |");
+    for (method, (agree, total)) in rows {
+        let mark = if agree == total { "✅" } else { "❌" };
+        let _ = writeln!(
+            table,
+            "| {} | {method} | {mark} {agree}/{total} |",
+            priority_of(method).label()
+        );
     }
     table
 }
@@ -295,13 +472,21 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
             report.differences.len()
         );
         for difference in &report.differences {
-            let mut block = format!("`{}`\n```diff\n", difference.id);
+            let mut block = format!(
+                "**{}** `{}`\n```diff\n",
+                difference.priority.label(),
+                difference.id
+            );
             for line in difference.diff.iter().take(COMMENT_LINES) {
                 block.push_str(line);
                 block.push('\n');
             }
             if difference.diff.len() > COMMENT_LINES {
-                let _ = writeln!(block, "… {} more lines", difference.diff.len() - COMMENT_LINES);
+                let _ = writeln!(
+                    block,
+                    "… {} more lines",
+                    difference.diff.len() - COMMENT_LINES
+                );
             }
             block.push_str("```\n");
             if body.len() + section.len() + block.len() > COMMENT_LIMIT {
@@ -340,8 +525,18 @@ pub(super) fn comment_on_pull_request(body_file: &Path) {
                 .filter(|branch| !branch.is_empty())
                 .or_else(|| std::env::var("GITHUB_REF_NAME").ok())?;
             gh(&[
-                "pr", "list", "--repo", &repository, "--head", &branch, "--state", "open",
-                "--json", "number", "--jq", ".[0].number",
+                "pr",
+                "list",
+                "--repo",
+                &repository,
+                "--head",
+                &branch,
+                "--state",
+                "open",
+                "--json",
+                "number",
+                "--jq",
+                ".[0].number",
             ])
         });
     let Some(pull_request) = pull_request else {
@@ -359,18 +554,34 @@ pub(super) fn comment_on_pull_request(body_file: &Path) {
     let body = format!("body=@{}", body_file.display());
     let outcome = match &existing {
         Some(id) => gh(&[
-            "api", "-X", "PATCH", &format!("repos/{repository}/issues/comments/{id}"), "-F", &body,
-            "--jq", ".html_url",
+            "api",
+            "-X",
+            "PATCH",
+            &format!("repos/{repository}/issues/comments/{id}"),
+            "-F",
+            &body,
+            "--jq",
+            ".html_url",
         ]),
         None => gh(&[
-            "api", "-X", "POST", &format!("repos/{repository}/issues/{pull_request}/comments"),
-            "-F", &body, "--jq", ".html_url",
+            "api",
+            "-X",
+            "POST",
+            &format!("repos/{repository}/issues/{pull_request}/comments"),
+            "-F",
+            &body,
+            "--jq",
+            ".html_url",
         ]),
     };
     match outcome {
         Some(url) => eprintln!(
             "{} the comment on #{pull_request}: {url}",
-            if existing.is_some() { "updated" } else { "added" }
+            if existing.is_some() {
+                "updated"
+            } else {
+                "added"
+            }
         ),
         None => eprintln!("commenting on #{pull_request} failed"),
     }
@@ -380,7 +591,11 @@ pub(super) fn comment_on_pull_request(body_file: &Path) {
 fn gh(arguments: &[&str]) -> Option<String> {
     let output = Command::new("gh").args(arguments).output().ok()?;
     if !output.status.success() {
-        eprintln!("gh {}: {}", arguments[0], String::from_utf8_lossy(&output.stderr).trim());
+        eprintln!(
+            "gh {}: {}",
+            arguments[0],
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -404,7 +619,8 @@ mod tests {
                     "line": 0, "character": 0, "word": "a", "edit": null,
                 }))
                 .expect("a probe"),
-                lines: vec![line.to_owned()],
+                answer: line.to_owned(),
+                cursor_line: None,
                 millis: 0,
                 failed: failed.map(str::to_owned),
             })
@@ -424,19 +640,32 @@ mod tests {
     fn a_question_jdtls_failed_on_is_not_compared() {
         let jdtls = recording(
             "jdtls",
-            vec![("one", "x", None), ("two", "(failed: NullPointerException)", Some("NullPointerException"))],
+            vec![
+                ("one", "x", None),
+                (
+                    "two",
+                    r#"{"failed":"NullPointerException"}"#,
+                    Some("NullPointerException"),
+                ),
+            ],
         );
         let javak = recording("javak-lsp", vec![("one", "x", None), ("two", "y", None)]);
         let report = compare(&jdtls, &javak);
         assert_eq!((report.agreed(), report.total), (1, 1));
         assert!(report.differences.is_empty());
-        assert_eq!(report.jdtls_failed, [("two".to_owned(), "NullPointerException".to_owned())]);
+        assert_eq!(
+            report.jdtls_failed,
+            [("two".to_owned(), "NullPointerException".to_owned())]
+        );
     }
 
     #[test]
     fn a_question_javak_failed_on_differs() {
         let jdtls = recording("jdtls", vec![("one", "x", None)]);
-        let javak = recording("javak-lsp", vec![("one", "(failed: boom)", Some("boom"))]);
+        let javak = recording(
+            "javak-lsp",
+            vec![("one", r#"{"failed":"boom"}"#, Some("boom"))],
+        );
         let report = compare(&jdtls, &javak);
         assert_eq!((report.agreed(), report.total), (0, 1));
     }
@@ -445,6 +674,41 @@ mod tests {
     fn a_diff_shows_only_what_changed() {
         let diff = diff(&lines("a b c d"), &lines("a x c d e"));
         assert_eq!(diff, ["@@ line 2", "- b", "+ x", "@@ line 5", "+ e"]);
+    }
+
+    #[test]
+    fn answers_are_compared_as_the_cases_compare_them() {
+        // Diagnostics are a set, and none is `null` or `[]`.
+        let mut jdtls = recording("jdtls", vec![("d", "[1,2]", None), ("e", "null", None)]);
+        let mut javak = recording("javak-lsp", vec![("d", "[2,1]", None), ("e", "[]", None)]);
+        for recording in [&mut jdtls, &mut javak] {
+            for answer in &mut recording.answers {
+                answer.probe.method = super::super::probe::Method::Diagnostics;
+            }
+        }
+        assert_eq!(compare(&jdtls, &javak).differences.len(), 0);
+        // A reference is exact, down to the column.
+        let jdtls = recording("jdtls", vec![("r", r#"[{"range":1}]"#, None)]);
+        let javak = recording("javak-lsp", vec![("r", r#"[{"range":2}]"#, None)]);
+        let report = compare(&jdtls, &javak);
+        assert_eq!(
+            report.differences[0].diff,
+            [r#"- {"range":1}"#, r#"+ {"range":2}"#]
+        );
+    }
+
+    #[test]
+    fn an_answer_is_shown_a_line_to_an_element() {
+        assert_eq!(
+            shown_lines(r#"[{"a":1},{"b":2}]"#, false),
+            [r#"{"a":1}"#, r#"{"b":2}"#]
+        );
+        assert_eq!(
+            shown_lines(r#"{"items":[1],"up":[]}"#, false),
+            ["items:", "  1", "up: []"]
+        );
+        assert_eq!(shown_lines("[2,1]", true), ["2 1"]);
+        assert_eq!(shown_lines("[[2],[1]]", true), ["[1]", "[2]"]);
     }
 
     #[test]

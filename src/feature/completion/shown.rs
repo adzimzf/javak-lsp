@@ -81,9 +81,10 @@ pub fn jdt_type(snapshot: &Snapshot, from: &FileView, written: &Type) -> String 
         Some(found) if is_type_declaration(found.node) => {
             let qualified = snapshot.qualified_type_name(found.file, found.node);
             match snapshot.package(found.file) {
-                Some(package) if !package.is_empty() => {
-                    qualified.strip_prefix(&format!("{package}.")).unwrap_or(&qualified).to_owned()
-                }
+                Some(package) if !package.is_empty() => qualified
+                    .strip_prefix(&format!("{package}."))
+                    .unwrap_or(&qualified)
+                    .to_owned(),
                 _ => qualified,
             }
         }
@@ -117,16 +118,22 @@ fn arguments_qualified(snapshot: &Snapshot, from: &FileView, written: &Type) -> 
     if written.arguments.is_empty() {
         return String::new();
     }
-    let inner: Vec<String> =
-        written.arguments.iter().map(|argument| qualified(snapshot, from, argument)).collect();
+    let inner: Vec<String> = written
+        .arguments
+        .iter()
+        .map(|argument| qualified(snapshot, from, argument))
+        .collect();
     format!("<{}>", inner.join(","))
 }
 
 /// Whether `member` says `word` among its modifiers.
 fn says(member: &Syn, word: &str) -> bool {
-    member
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == word))
+    member.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|written| written == word)
+    })
 }
 
 /// The name of the type that declares a member, as a detail starts:
@@ -143,7 +150,10 @@ fn owner_name(owner: &Found<'_>, with_parameters: bool) -> String {
 
 /// `<K, V>` of `<K extends Comparable<K>, V>`, written as JDT does.
 fn type_parameter_names(declared: &str) -> String {
-    let inner = declared.trim().trim_start_matches('<').trim_end_matches('>');
+    let inner = declared
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>');
     let mut names = Vec::new();
     let mut depth = 0;
     let mut current = String::new();
@@ -179,7 +189,9 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
         ItemKind::Field
     };
     let written = snapshot.type_of_declaration(member);
-    let description = written.as_ref().map(|written| jdt_type(snapshot, from, written));
+    let description = written
+        .as_ref()
+        .map(|written| jdt_type(snapshot, from, written));
     // jdtls shows the value a constant is initialized with, where it is a
     // literal.
     let documentation = (kind == ItemKind::Constant)
@@ -200,19 +212,28 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
 
 /// The literal a constant is initialized with, as written.
 fn constant_value(member: &Found<'_>) -> Option<String> {
-    let declarator = member
-        .node
-        .children
-        .iter()
-        .find(|child| child.kind == "variable_declarator" && child.child("name").is_some_and(|named| named.text == member.name.text))?;
+    let declarator = member.node.children.iter().find(|child| {
+        child.kind == "variable_declarator"
+            && child
+                .child("name")
+                .is_some_and(|named| named.text == member.name.text)
+    })?;
     let value = declarator.child("value")?;
-    value.kind.ends_with("literal").then(|| value.text.clone())
+    value
+        .kind
+        .ends_with("literal")
+        .then(|| value.text.clone())
         .or_else(|| matches!(value.kind.as_str(), "true" | "false").then(|| value.text.clone()))
 }
 
 /// A method `member` of `owner`: its parameters as the label shows them
 /// and their names, with the rest of what the item shows.
-pub fn method(snapshot: &Snapshot, owner: &Found<'_>, member: &Found<'_>, written: &[String]) -> (Shown, Vec<String>) {
+pub fn method(
+    snapshot: &Snapshot,
+    owner: &Found<'_>,
+    member: &Found<'_>,
+    written: &[String],
+) -> (Shown, Vec<String>) {
     let names: Vec<String> = parameters(member.node, &member.bindings)
         .into_iter()
         .map(|parameter| parameter.name)
@@ -223,7 +244,10 @@ pub fn method(snapshot: &Snapshot, owner: &Found<'_>, member: &Found<'_>, writte
         owner_name(owner, false),
         member.name.text,
         written.join(", "),
-        returns.as_ref().map(|returns| format!(" : {returns}")).unwrap_or_default()
+        returns
+            .as_ref()
+            .map(|returns| format!(" : {returns}"))
+            .unwrap_or_default()
     );
     let shown = Shown {
         kind: Some(ItemKind::Method),
@@ -239,14 +263,19 @@ pub fn method(snapshot: &Snapshot, owner: &Found<'_>, member: &Found<'_>, writte
 /// The accessor a record component `member` of `owner` has: what jdtls
 /// offers by the component's name outside a body of its own.
 pub fn accessor(snapshot: &Snapshot, owner: &Found<'_>, member: &Found<'_>) -> Shown {
-    let returns = snapshot.type_of_declaration(member).map(|written| written.written());
+    let returns = snapshot
+        .type_of_declaration(member)
+        .map(|written| written.written());
     Shown {
         kind: Some(ItemKind::Method),
         detail: Some(format!(
             "{}.{}(){}",
             owner_name(owner, false),
             member.name.text,
-            returns.as_ref().map(|returns| format!(" : {returns}")).unwrap_or_default()
+            returns
+                .as_ref()
+                .map(|returns| format!(" : {returns}"))
+                .unwrap_or_default()
         )),
         description: returns,
         ..Shown::default()
@@ -293,7 +322,12 @@ pub fn type_kind(declaration: &Syn) -> ItemKind {
 /// A generic type is written with its type parameters (`Shapes<T>`) only
 /// where the cursor `at` is inside it, where jdtls reads the name as the
 /// type itself rather than as its raw type.
-pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: Position) -> Option<Shown> {
+pub fn describe_type(
+    snapshot: &Snapshot,
+    from: &FileView,
+    qualified: &str,
+    at: Position,
+) -> Option<Shown> {
     let found = snapshot.type_named(qualified, from)?;
     if found.node.kind == "type_parameter" {
         return Some(Shown {
@@ -302,13 +336,16 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
             ..Shown::default()
         });
     }
-    let package = snapshot.package(found.file).filter(|package| !package.is_empty());
+    let package = snapshot
+        .package(found.file)
+        .filter(|package| !package.is_empty());
     // A type Lombok generates is placed at the annotation that asks for
     // it, so its class starts where it does.
     let enclosing: Vec<&Syn> = path_to(&found.file.tree, found.node.start)
         .into_iter()
         .filter(|node| {
-            let around = node.start < found.node.start || (found.node.is_generated() && node.start == found.node.start);
+            let around = node.start < found.node.start
+                || (found.node.is_generated() && node.start == found.node.start);
             around && !std::ptr::eq(*node, found.node) && is_type_declaration(node)
         })
         .collect();
@@ -322,9 +359,13 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
     let is_inner = !enclosing.is_empty()
         && found.node.kind == "class_declaration"
         && !says(found.node, "static")
-        && enclosing.last().is_some_and(|outer| outer.kind == "class_declaration");
+        && enclosing
+            .last()
+            .is_some_and(|outer| outer.kind == "class_declaration");
     let generic_outer = is_inner
-        && enclosing.iter().any(|outer| outer.child("type_parameters").is_some() && inside(outer));
+        && enclosing
+            .iter()
+            .any(|outer| outer.child("type_parameters").is_some() && inside(outer));
     // The chain of names a qualified name has below its package.
     let chain = |with_parameters: bool| -> Vec<String> {
         enclosing
@@ -362,10 +403,20 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
     // A type the file cannot name by its simple name (another type of that
     // name is imported) is written qualified, and imports nothing.
     let hidden = imports(from).into_iter().any(|import| {
-        !import.wildcard && !import.is_static && import.last_segment() == found.name.text && import.name != qualified_name
+        !import.wildcard
+            && !import.is_static
+            && import.last_segment() == found.name.text
+            && import.name != qualified_name
     });
-    let import = (!hidden && needs_import(snapshot, from, &found, package.as_deref(), enclosing.is_empty()))
-        .then(|| format!("import {qualified_name};\n"));
+    let import = (!hidden
+        && needs_import(
+            snapshot,
+            from,
+            &found,
+            package.as_deref(),
+            enclosing.is_empty(),
+        ))
+    .then(|| format!("import {qualified_name};\n"));
     let insert = hidden.then(|| qualified_name.clone());
     Some(Shown {
         kind: Some(type_kind(found.node)),
@@ -374,9 +425,11 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
         detail: Some(detail),
         import,
         insert,
-        documentation: snapshot
-            .javadoc_summary_of(&found)
-            .or_else(|| snapshot.jdk_counterpart(&found).and_then(|jdk| snapshot.javadoc_summary_of(&jdk))),
+        documentation: snapshot.javadoc_summary_of(&found).or_else(|| {
+            snapshot
+                .jdk_counterpart(&found)
+                .and_then(|jdk| snapshot.javadoc_summary_of(&jdk))
+        }),
         deprecated: deprecated(found.node),
         ..Shown::default()
     })
@@ -385,7 +438,13 @@ pub fn describe_type(snapshot: &Snapshot, from: &FileView, qualified: &str, at: 
 /// Whether naming a top-level type `found` in `from` needs an import: it
 /// is in another package that is not `java.lang`, and nothing imports it
 /// by name or its package on demand.
-fn needs_import(snapshot: &Snapshot, from: &FileView, found: &Found<'_>, package: Option<&str>, top_level: bool) -> bool {
+fn needs_import(
+    snapshot: &Snapshot,
+    from: &FileView,
+    found: &Found<'_>,
+    package: Option<&str>,
+    top_level: bool,
+) -> bool {
     let Some(package) = package else {
         return false;
     };

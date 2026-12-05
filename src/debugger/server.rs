@@ -27,7 +27,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tower_lsp::lsp_types::Url;
 
-use super::jvm_names::{breakpoint_class, SourcePath};
+use super::jvm_names::{SourcePath, breakpoint_class};
 use crate::feature::semantic::FileView;
 use crate::indexer::Indexer;
 use crate::language::Language;
@@ -164,11 +164,18 @@ pub(crate) fn find_debug_server_jar() -> Option<PathBuf> {
     let executable_dir = std::env::current_exe()
         .ok()
         .and_then(|executable| executable.parent().map(Path::to_path_buf));
-    let beside_executable = executable_dir.as_ref().map(|dir| dir.join(DEBUG_SERVER_JAR));
+    let beside_executable = executable_dir
+        .as_ref()
+        .map(|dir| dir.join(DEBUG_SERVER_JAR));
     let in_share = executable_dir
         .as_ref()
         .and_then(|dir| dir.parent())
-        .map(|prefix| prefix.join("share").join("javak-lsp").join(DEBUG_SERVER_JAR));
+        .map(|prefix| {
+            prefix
+                .join("share")
+                .join("javak-lsp")
+                .join(DEBUG_SERVER_JAR)
+        });
     let in_cargo_bin =
         crate::util::home_dir().map(|home| home.join(".cargo").join("bin").join(DEBUG_SERVER_JAR));
     let in_checkout = Some(
@@ -339,14 +346,26 @@ struct SourceUriParams {
 
 /// The JVM class to install each breakpoint line in; `None` where no class
 /// holds code on that line, or the file can't be read.
-pub(crate) fn breakpoint_classes(indexer: &Indexer, uri_or_path: &str, lines: &[u32]) -> Vec<Option<String>> {
+pub(crate) fn breakpoint_classes(
+    indexer: &Indexer,
+    uri_or_path: &str,
+    lines: &[u32],
+) -> Vec<Option<String>> {
     let Some(file) = source_file(indexer, uri_or_path) else {
         return vec![None; lines.len()];
     };
     let file_name = file.uri.path().to_owned();
     lines
         .iter()
-        .map(|line| breakpoint_class(file.language, &file_name, &file.text, &file.tree, line.saturating_sub(1)))
+        .map(|line| {
+            breakpoint_class(
+                file.language,
+                &file_name,
+                &file.text,
+                &file.tree,
+                line.saturating_sub(1),
+            )
+        })
         .collect()
 }
 
@@ -380,7 +399,11 @@ fn source_file(indexer: &Indexer, uri_or_path: &str) -> Option<FileView> {
 /// the class name implies `com/example/Outer.{java,kt}`. Files are matched
 /// by file name *and* declared package, so a Kotlin file whose directory
 /// doesn't follow its package is still found.
-pub(crate) fn source_uri(indexer: &Indexer, class_name: &str, source_path: Option<&str>) -> Option<String> {
+pub(crate) fn source_uri(
+    indexer: &Indexer,
+    class_name: &str,
+    source_path: Option<&str>,
+) -> Option<String> {
     let candidates: Vec<SourcePath> = match source_path.and_then(SourcePath::parse) {
         Some(source_path) => vec![source_path],
         None => vec![
@@ -401,7 +424,11 @@ pub(crate) fn source_uri(indexer: &Indexer, class_name: &str, source_path: Optio
     library_source_uri(indexer, class_name, &candidates)
 }
 
-fn library_source_uri(indexer: &Indexer, class_name: &str, candidates: &[SourcePath]) -> Option<String> {
+fn library_source_uri(
+    indexer: &Indexer,
+    class_name: &str,
+    candidates: &[SourcePath],
+) -> Option<String> {
     let top_level = class_name.split('$').next().unwrap_or(class_name);
     let simple = top_level.rsplit('.').next().unwrap_or(top_level);
     // A Kotlin facade (`CollectionsKt`) declares no type of its name: look
@@ -409,11 +436,14 @@ fn library_source_uri(indexer: &Indexer, class_name: &str, candidates: &[SourceP
     let names = [simple.to_owned(), simple.trim_end_matches("Kt").to_owned()];
     for name in names.iter().filter(|name| !name.is_empty()) {
         for file in indexer.libraries.declaring(name) {
-            let matches = candidates.iter().any(|candidate| {
-                candidate.matches(&file.entry, Some(file.package.as_str()))
-            });
+            let matches = candidates
+                .iter()
+                .any(|candidate| candidate.matches(&file.entry, Some(file.package.as_str())));
             if matches {
-                return indexer.libraries.load(&file).map(|loaded| loaded.uri.to_string());
+                return indexer
+                    .libraries
+                    .load(&file)
+                    .map(|loaded| loaded.uri.to_string());
             }
         }
     }
