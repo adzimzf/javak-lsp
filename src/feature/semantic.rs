@@ -3785,7 +3785,18 @@ fn type_arguments_at_use(file: &FileView, at: Position, found: &Found<'_>) -> Op
     match parent {
         Some(generic) if generic.kind == "generic_type" => {
             let arguments = generic.child("type_arguments").or_else(|| generic.first("type_arguments"))?;
-            Some(type_arguments_text(&arguments.text))
+            // jdtls names each argument by its simple name (`AttributeRange`
+            // of `Range.AttributeRange`); a diamond has none to name.
+            let named: Vec<String> = arguments
+                .children
+                .iter()
+                .filter(|child| !matches!(child.kind.as_str(), "<" | ">" | "," | "comment"))
+                .map(|child| type_of_node(child).written())
+                .collect();
+            if named.is_empty() {
+                return Some(type_arguments_text(&arguments.text));
+            }
+            Some(format!("<{}>", named.join(", ")))
         }
         _ => Some(String::new()),
     }
@@ -5892,5 +5903,38 @@ mod library_search_tests {
     fn a_word_is_written_whole() {
         assert!(writes_word("import org.springframework.http.HttpStatus;", "HttpStatus"));
         assert!(!writes_word("HttpStatusCode code;", "HttpStatus"));
+    }
+}
+
+#[cfg(test)]
+mod hover_type_arguments {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    fn hover(source: &str, line: u32, column: u32) -> String {
+        let mut indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        snapshot
+            .hover_at(&uri, Position { line, column })
+            .map(|hover| hover.signature)
+            .unwrap_or_default()
+    }
+
+    /// jdtls writes `Box<Item>` for a `Box<Holder.Item>`.
+    #[test]
+    fn a_nested_type_argument_is_named_by_its_simple_name() {
+        let source = "class Holder {\n  class Item {}\n  class Box<T> {}\n  void m() {\n    Box<Holder.Item> b = null;\n  }\n}\n";
+        assert_eq!(hover(source, 4, 5), "Holder.Box<Item>");
+    }
+
+    #[test]
+    fn nested_arguments_and_wildcards_keep_their_form() {
+        let source = "class Holder {\n  class Box<T, U> {}\n  void m() {\n    Box<Holder.Box<String, Integer>, ? extends Number> b = null;\n  }\n}\n";
+        assert_eq!(hover(source, 3, 5), "Holder.Box<Box<String, Integer>, ? extends Number>");
     }
 }
