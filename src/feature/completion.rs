@@ -91,6 +91,8 @@ pub(super) mod relevance {
     pub const EXACT_NAME: i32 = 4;
     /// An instance member through an instance.
     pub const NON_STATIC: i32 = 11;
+    /// Of a type a cast's own is below or above (`(NodeList) x.|`).
+    pub const EXPECTED_TYPE: i32 = 20;
     /// Of exactly the type the place wants (`int x = Units.|`).
     pub const EXACT_EXPECTED_TYPE: i32 = 30;
     /// What any proposal starts from: JDT's default, interesting, not
@@ -826,7 +828,7 @@ fn contextual(
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
-        return members(snapshot, file, receiver, prefix, false, None);
+        return members(snapshot, file, receiver, prefix, false, None, false);
     }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
@@ -981,6 +983,40 @@ fn is_dotted_name(node: &Syn) -> bool {
     )
 }
 
+/// Whether a value of type `returns` is a supertype or a subtype of the
+/// `cast` type: what JDT ranks first for `(NodeList) expression.|`, where
+/// the value may be narrowed or widened.
+fn castable(snapshot: &Snapshot, from: &FileView, cast: &str, returns: &str) -> bool {
+    let bare = |written: &str| {
+        written
+            .split('<')
+            .next()
+            .unwrap_or(written)
+            .trim()
+            .rsplit('.')
+            .next()
+            .unwrap_or(written)
+            .to_owned()
+    };
+    let (cast, returns) = (bare(cast), bare(returns));
+    let reference = |name: &str| name.starts_with(|character: char| character.is_uppercase());
+    if !reference(&cast) || !reference(&returns) || returns.ends_with(']') {
+        return false;
+    }
+    if returns == "Object" {
+        return true;
+    }
+    let below = |lower: &str, upper: &str| {
+        snapshot.type_named(lower, from).is_some_and(|declaration| {
+            snapshot
+                .with_supertypes(&declaration)
+                .iter()
+                .any(|above| above.name.text == upper)
+        })
+    };
+    below(&cast, &returns) || below(&returns, &cast)
+}
+
 /// The members of a receiver's type that are visible here.
 fn members(
     snapshot: &Snapshot,
@@ -989,6 +1025,7 @@ fn members(
     prefix: &str,
     calling: bool,
     expected: Option<&str>,
+    cast: bool,
 ) -> Vec<Offer> {
     // `names.length` of an array, and nothing else an array has.
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
@@ -1034,6 +1071,7 @@ fn members(
             None,
             calling,
             expected,
+            cast,
         );
         // Its member types (`Order.OrderBuilder`), after its members.
         if file.language == Language::Java && !calling {
@@ -1064,7 +1102,8 @@ fn members(
                 });
             }
         }
-        // `Suit.class`: a class literal, after the members.
+        // `Suit.class`: a class literal, after the members; jdtls offers it
+        // as well where arguments follow (`Validate.|(ok)`).
         if file.language == Language::Java {
             let literal = format!(
                 "Class<{}>",
@@ -1137,6 +1176,7 @@ fn members(
                 Some(receiver.start),
                 calling,
                 expected,
+                cast,
             )
         })
         .unwrap_or_default();
@@ -1227,6 +1267,14 @@ fn names_a_value(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
         .is_some_and(|found| !is_type_declaration(found.node))
 }
 
+/// Whether a receiver is a type's own name (`Suit.|`), which jdtls offers
+/// the postfix templates of as it does for a value.
+fn names_a_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
+    !names_a_value(snapshot, file, receiver)
+        && is_identifier(receiver)
+        && snapshot.type_named(receiver.text.trim(), file).is_some()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Wanted {
     /// What a type's own name offers: its constants and static members.
@@ -1251,6 +1299,7 @@ fn visible(
     at: Option<Position>,
     calling: bool,
     expected: Option<&str>,
+    cast: bool,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -1431,6 +1480,12 @@ fn visible(
             let mut proposed = proposed;
             if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected)) {
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
+            } else if cast
+                && let Some(expected) = expected
+                && let Some(returns) = proposed.returns.as_deref()
+                && castable(snapshot, from, expected, returns)
+            {
+                proposed.relevance += relevance::EXPECTED_TYPE;
             }
             // Where a value is wanted, JDT ranks a method returning none
             // lower.
@@ -1763,6 +1818,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             None,
             false,
             None,
+            false,
         ));
     }
     // An inner class reads the members of the classes around it too.
@@ -1782,6 +1838,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             None,
             false,
             None,
+            false,
         ));
     }
     offers

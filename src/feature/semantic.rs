@@ -86,6 +86,35 @@ pub struct LinkProject {
     pub name: String,
     /// Built by Maven: m2e marks the JDK's entry `maven.pomderived`.
     pub maven: bool,
+    /// The module's directory, where its build file is.
+    pub dir: std::path::PathBuf,
+    /// The level the module was found to have, where its build names none.
+    pub java_level: Option<u32>,
+    /// [`Self::compiler_level`], read once: it reads the build file.
+    level: Arc<std::sync::OnceLock<Option<u32>>>,
+}
+
+impl LinkProject {
+    pub fn new(name: String, maven: bool, dir: std::path::PathBuf, java_level: Option<u32>) -> Self {
+        Self {
+            name,
+            maven,
+            dir,
+            java_level,
+            level: Arc::default(),
+        }
+    }
+
+    /// The Java level the module compiles with (the lowest its build
+    /// names), as Eclipse takes it. Read from the build file on the first
+    /// ask only.
+    pub fn compiler_level(&self) -> Option<u32> {
+        *self.level.get_or_init(|| {
+            crate::dependency_sync::declared_lowest_java_version(&self.dir)
+                .and_then(|level| level.parse().ok())
+                .or(self.java_level)
+        })
+    }
 }
 
 /// Where a type is declared: the address of its file, and the child
@@ -3580,7 +3609,7 @@ impl Snapshot {
             // method it overrides.
             let inherited = self.description_inherited(found, comment);
             let comment = inherited.as_deref().unwrap_or(comment);
-            let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found });
+            let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found }, self.snippet_tags(comment));
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
         if found.file.language != Language::Java || found.node.kind != "method_declaration" {
@@ -3588,8 +3617,20 @@ impl Snapshot {
         }
         let overridden = self.documenting_overridden(found)?;
         let comment = self.javadoc_comment(&overridden)?;
-        let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden });
+        let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden }, self.snippet_tags(comment));
         Some(markdown).filter(|markdown| !markdown.is_empty())
+    }
+
+    /// Whether `comment` is read at a Java level that knows `{@snippet}`:
+    /// the level of the project completion is asked from, which reads the
+    /// build file only for a comment with a snippet.
+    fn snippet_tags(&self, comment: &str) -> bool {
+        !comment.contains("{@snippet")
+            || self
+                .project
+                .as_ref()
+                .and_then(LinkProject::compiler_level)
+                .is_none_or(|level| level >= SNIPPET_LEVEL)
     }
 
     /// `comment` with the `{@inheritDoc}` of its description replaced by

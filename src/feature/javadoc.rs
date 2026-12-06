@@ -231,8 +231,11 @@ fn with_overriding(description: String, overriding: Option<&str>) -> String {
 /// A Javadoc comment as a completion item's documentation shows it, as
 /// jdtls's: a `@deprecated` note first, then the description and the
 /// other tags as the hover lists them.
-pub fn javadoc_summary(comment: &str, resolve: &dyn Resolve) -> String {
-    let (description, tags) = javadoc_parts(comment);
+pub fn javadoc_summary(comment: &str, resolve: &dyn Resolve, snippet_tags: bool) -> String {
+    let (description, mut tags) = javadoc_parts(comment);
+    if !snippet_tags {
+        without_throws_names_after_snippet(&description, &mut tags);
+    }
     let mut parts: Vec<String> = tags
         .iter()
         .filter(|(name, _)| name == "deprecated")
@@ -240,7 +243,7 @@ pub fn javadoc_summary(comment: &str, resolve: &dyn Resolve) -> String {
         .map(|(_, text)| format!("**Deprecated.** *{}*", prose(&format!("<p>{text}"), resolve)))
         .collect();
     let others: Vec<(String, String)> = tags.into_iter().filter(|(name, _)| name != "deprecated").collect();
-    let rest = javadoc_with_tags(prose(&description, resolve), &others, resolve);
+    let rest = javadoc_with_tags(description_prose(&description, resolve, snippet_tags), &others, resolve);
     if !rest.is_empty() {
         parts.push(rest);
     }
@@ -873,6 +876,14 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
         Code(String),
         /// A table, its cells still as the text of the javadoc says them.
         Table(String),
+        /// The text of a `<blockquote>` that holds only a `<pre>{@code`:
+        /// it goes on the line before, as jdtls writes it.
+        Joined(String),
+        /// A `<pre>{@code …}` as jdtls writes it: indented lines with no
+        /// fence, quoted where a `<blockquote>` holds it.
+        Bare(String, bool),
+        /// Text that follows a [`Block::Bare`], on the line after it.
+        Following(String),
     }
     let mut blocks: Vec<Block> = Vec::new();
     let mut in_pre = false;
@@ -889,7 +900,9 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
             Some((at, tag)) => (&rest[..at], Some(tag)),
             None => (rest, None),
         };
-        if in_pre {
+        if in_pre && let Some(lines) = code_tag_lines(segment) {
+            blocks.push(Block::Bare(lines.join("\n"), quoted > 0));
+        } else if in_pre {
             // The links of a `<pre>` are the words they show.
             let code = preformatted(&plain_links(segment));
             if quoted > 0 {
@@ -911,7 +924,14 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
                 } else {
                     paragraph
                 };
-                blocks.push(if quoted > 0 {
+                let before_code_tag = tag == Some("<pre>")
+                    && quoted > 0
+                    && code_tag_lines(pre_content(&rest[segment.len() + "<pre>".len()..])).is_some();
+                blocks.push(if before_code_tag {
+                    Block::Joined(paragraph)
+                } else if matches!(blocks.last(), Some(Block::Bare(..))) {
+                    Block::Following(paragraph)
+                } else if quoted > 0 {
                     Block::Quoted(paragraph)
                 } else {
                     Block::Text(paragraph)
@@ -943,6 +963,19 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
                 None => ("\n\n", text),
             },
             Block::Code(text) | Block::Table(text) => ("\n\n", text),
+            Block::Joined(text) => (" ", text),
+            Block::Following(text) => ("\n", text),
+            Block::Bare(code, true) => (
+                "\n",
+                format!(
+                    ">\n{}",
+                    code.split('\n')
+                        .map(|line| if line.is_empty() { ">".to_owned() } else { format!("> {line}") })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ),
+            ),
+            Block::Bare(code, false) => ("\n\n", code),
             Block::Quoted(text) => (
                 "\n\n",
                 text.lines()
@@ -960,6 +993,33 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
         markdown.push_str(&text);
     }
     markdown
+}
+
+/// What a `<pre>` holds, up to its `</pre>`.
+fn pre_content(after_pre: &str) -> &str {
+    &after_pre[..after_pre.find("</pre>").unwrap_or(after_pre.len())]
+}
+
+/// The lines of a `<pre>` whose content is a `{@code` tag alone, as jdtls
+/// writes them: each indented by four spaces (it reads the tag as an
+/// indented code block), a blank one left bare. `None` for any other `<pre>`.
+fn code_tag_lines(content: &str) -> Option<Vec<String>> {
+    let tag = content.trim_start().strip_prefix("{@code")?;
+    let body = tag.strip_prefix('\n')?;
+    let end = closing_brace(body)?;
+    // The `}` closes the tag at depth one: the body is up to it.
+    if !body[end + 1..].trim().is_empty() {
+        return None;
+    }
+    let code = decode_entities(&body[..end]);
+    Some(
+        std::iter::once(String::new())
+            .chain(code.split('\n').map(|line| match line {
+                "" => String::new(),
+                line => format!("    {line}"),
+            }))
+            .collect(),
+    )
 }
 
 /// The marks of a table before its layout: where it starts (and whether a
@@ -1942,7 +2002,12 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                 {
                     out.push_str(label.trim());
                 } else {
-                    out.push_str(&link_text(target, label.trim(), resolve));
+                    // The backslashes of an array's brackets are the
+                    // converter's own: the escaping after this keeps them.
+                    out.push_str(&link_text(target, label.trim(), resolve).replace(
+                        " \\[\\]",
+                        &format!(" {KEPT_BACKSLASH}[{KEPT_BACKSLASH}]"),
+                    ));
                     if text.contains(TABLE_START) {
                         out.push_str(&link_width(target, resolve));
                     }
@@ -1983,7 +2048,7 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Resolve, Unresolved, html_to_markdown, javadoc_inherited, javadoc_markdown};
+    use super::{Resolve, Unresolved, html_to_markdown, javadoc_inherited, javadoc_markdown, javadoc_summary};
 
     /// Every `{@link}` target is a place of the library.
     struct Library;
@@ -2220,6 +2285,28 @@ mod tests {
         assert_eq!(
             javadoc_markdown("/**\n * @see P#println(char[])\n */", &Library, None),
             "* **See Also:**\n  * [P.println(char \\[\\])](<library>/java.base/P.java)"
+        );
+    }
+
+    /// jdtls writes the `[]` of an inline link's label as it does a
+    /// reference's: one backslash each, not escaped again.
+    #[test]
+    fn an_array_in_an_inline_link_keeps_its_single_backslashes() {
+        assert_eq!(
+            javadoc_summary("/** Equivalent to {@link P#println(char[])}. */", &Library, true),
+            "Equivalent to [P.println(char \\[\\])](<library>/java.base/P.java)."
+        );
+    }
+
+    /// A `<blockquote>` of text and a `<pre>{@code` goes on the line of the
+    /// text before it; its code is quoted and indented, with no fence, and
+    /// the text after it follows on the next line.
+    #[test]
+    fn a_code_tag_in_a_quote_is_indented_and_quoted_with_no_fence() {
+        let comment = "/**\n * Joins.\n *\n * <blockquote>For example,\n * <pre>{@code\n *     join(\"-\", a);\n *\n *     b();\n * }</pre></blockquote>\n *\n * Done.\n */";
+        assert_eq!(
+            javadoc_summary(comment, &Unresolved, true),
+            "Joins. For example,\n>\n>\n>          join(\"-\", a);\n>\n>          b();\n>      \nDone."
         );
     }
 
