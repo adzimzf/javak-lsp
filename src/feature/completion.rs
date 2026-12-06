@@ -91,6 +91,8 @@ pub(super) mod relevance {
     pub const EXACT_NAME: i32 = 4;
     /// An instance member through an instance.
     pub const NON_STATIC: i32 = 11;
+    /// Of a type a cast's own is below or above (`(NodeList) x.|`).
+    pub const EXPECTED_TYPE: i32 = 20;
     /// Of exactly the type the place wants (`int x = Units.|`).
     pub const EXACT_EXPECTED_TYPE: i32 = 30;
     /// What any proposal starts from: JDT's default, interesting, not
@@ -473,10 +475,40 @@ impl Site {
         // `settings().n|(key)`: the call's parentheses are written already.
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
+        let written = rest_of_name.starts_with('(') && !writes_a_call_anyway(file, at, &units[..split]);
         Self {
-            bare: starts_a_declaration(&after) || rest_of_name.starts_with('('),
+            bare: starts_a_declaration(&after) || written,
         }
     }
+}
+
+/// Where jdtls writes a method's arguments though `(` follows the name: a
+/// call that starts a statement, in a body JDT recovers its parse of
+/// (`if`, `else`, `while`, `for`, `synchronized`, `switch`, a lambda), not
+/// in a `try`, a `do`, a plain block or the method's own.
+fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
+    if file.language != Language::Java {
+        return false;
+    }
+    let before = String::from_utf16_lossy(before);
+    let started = before.trim_start();
+    if !started.contains('.')
+        || !started
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, '_' | '$' | '.' | '(' | ')'))
+    {
+        return false;
+    }
+    for node in path_to(&file.tree, at).into_iter().rev() {
+        match node.kind.as_str() {
+            "if_statement" | "while_statement" | "for_statement" | "enhanced_for_statement"
+            | "synchronized_statement" | "switch_expression" | "switch_statement"
+            | "switch_block" | "lambda_expression" => return true,
+            "method_declaration" | "constructor_declaration" | "class_body" => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether `text` starts with `Type name =` or `Type name;`: a type,
@@ -797,7 +829,7 @@ fn contextual(
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
-        return members(snapshot, file, receiver, prefix, false, None);
+        return members(snapshot, file, receiver, prefix, false, None, false);
     }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
@@ -952,6 +984,40 @@ fn is_dotted_name(node: &Syn) -> bool {
     )
 }
 
+/// Whether a value of type `returns` is a supertype or a subtype of the
+/// `cast` type: what JDT ranks first for `(NodeList) expression.|`, where
+/// the value may be narrowed or widened.
+fn castable(snapshot: &Snapshot, from: &FileView, cast: &str, returns: &str) -> bool {
+    let bare = |written: &str| {
+        written
+            .split('<')
+            .next()
+            .unwrap_or(written)
+            .trim()
+            .rsplit('.')
+            .next()
+            .unwrap_or(written)
+            .to_owned()
+    };
+    let (cast, returns) = (bare(cast), bare(returns));
+    let reference = |name: &str| name.starts_with(|character: char| character.is_uppercase());
+    if !reference(&cast) || !reference(&returns) || returns.ends_with(']') {
+        return false;
+    }
+    if returns == "Object" {
+        return true;
+    }
+    let below = |lower: &str, upper: &str| {
+        snapshot.type_named(lower, from).is_some_and(|declaration| {
+            snapshot
+                .with_supertypes(&declaration)
+                .iter()
+                .any(|above| above.name.text == upper)
+        })
+    };
+    below(&cast, &returns) || below(&returns, &cast)
+}
+
 /// The members of a receiver's type that are visible here.
 fn members(
     snapshot: &Snapshot,
@@ -960,6 +1026,7 @@ fn members(
     prefix: &str,
     calling: bool,
     expected: Option<&str>,
+    cast: bool,
 ) -> Vec<Offer> {
     // `names.length` of an array, and nothing else an array has.
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
@@ -1006,6 +1073,7 @@ fn members(
             calling,
             expected,
             false,
+            cast,
         );
         // Its member types (`Order.OrderBuilder`), after its members.
         if file.language == Language::Java && !calling {
@@ -1036,7 +1104,8 @@ fn members(
                 });
             }
         }
-        // `Suit.class`: a class literal, after the members.
+        // `Suit.class`: a class literal, after the members; jdtls offers it
+        // as well where arguments follow (`Validate.|(ok)`).
         if file.language == Language::Java {
             let literal = format!(
                 "Class<{}>",
@@ -1107,6 +1176,7 @@ fn members(
                 calling,
                 expected,
                 receiver.kind == "super",
+                cast,
             )
         })
         .unwrap_or_default();
@@ -1197,6 +1267,14 @@ fn names_a_value(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
         .is_some_and(|found| !is_type_declaration(found.node))
 }
 
+/// Whether a receiver is a type's own name (`Suit.|`), which jdtls offers
+/// the postfix templates of as it does for a value.
+fn names_a_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
+    !names_a_value(snapshot, file, receiver)
+        && is_identifier(receiver)
+        && snapshot.type_named(receiver.text.trim(), file).is_some()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Wanted {
     /// What a type's own name offers: its constants and static members.
@@ -1222,11 +1300,16 @@ fn visible(
     calling: bool,
     expected: Option<&str>,
     via_super: bool,
+    cast: bool,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     // The parameter types of each offer's overloads, by offer.
     let mut signatures: Vec<Vec<Vec<String>>> = Vec::new();
+    // The overloads declared by a package-private class of the library, in
+    // `signatures`' order: JDT names the public supertype's declaration of
+    // the same method instead (`CharSequence.length()` of a `StringBuilder`).
+    let mut hidden: Vec<Vec<bool>> = Vec::new();
     let java = from.language == Language::Java && at.is_some();
     let inside = |declaration: &Found<'_>| {
         at.is_some_and(|at| {
@@ -1319,6 +1402,39 @@ fn visible(
             } else {
                 Vec::new()
             };
+            let hides = java
+                && is_method
+                && type_of.file.library
+                && type_of.node.kind == "class_declaration"
+                && !type_of
+                    .node
+                    .first("modifiers")
+                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "public"))
+                && package_of(snapshot, type_of.file) != package_of(snapshot, from);
+            // An override or a repeat is no new offer: its text is not worth
+            // building (the Javadoc of each is read from its file).
+            let known_at = seen.iter().position(|known| *known == named.text);
+            if let Some(at) = known_at {
+                let same = |known: &Vec<String>| {
+                    known.len() == signature.len()
+                        && known
+                            .iter()
+                            .zip(&signature)
+                            .all(|(left, right)| left == right || left == "?" || right == "?")
+                };
+                let overloaded = is_method
+                    && offers[at].kind == OfferKind::Method
+                    && !signatures[at].iter().any(same);
+                let replaces = is_method
+                    && !hides
+                    && signatures[at]
+                        .iter()
+                        .position(same)
+                        .is_some_and(|known| hidden[at][known]);
+                if !overloaded && !replaces {
+                    continue;
+                }
+            }
             let parameters: Option<Vec<String>> = is_method.then(|| {
                 crate::feature::semantic::parameters(member, &type_of.bindings)
                     .iter()
@@ -1374,6 +1490,12 @@ fn visible(
             let mut proposed = proposed;
             if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected)) {
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
+            } else if cast
+                && let Some(expected) = expected
+                && let Some(returns) = proposed.returns.as_deref()
+                && castable(snapshot, from, expected, returns)
+            {
+                proposed.relevance += relevance::EXPECTED_TYPE;
             }
             // Where a value is wanted, JDT ranks a method returning none
             // lower.
@@ -1400,12 +1522,21 @@ fn visible(
                     && !signatures[at].iter().any(same);
                 if overloaded {
                     signatures[at].push(signature);
+                    hidden[at].push(hides);
                     offer.declarations.push(proposed);
+                } else if is_method
+                    && !hides
+                    && let Some(known) = signatures[at].iter().position(same)
+                    && hidden[at][known]
+                {
+                    offer.declarations[known].shown = proposed.shown;
+                    hidden[at][known] = false;
                 }
                 continue;
             }
             seen.push(named.text.clone());
             signatures.push(vec![signature]);
+            hidden.push(vec![hides]);
             let rank = features(from.language).member_rank(depth, index, &named.text, &member.kind);
             offers.push(Offer {
                 name: named.text.clone(),
@@ -1698,6 +1829,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             false,
             None,
             false,
+            false,
         ));
     }
     // An inner class reads the members of the classes around it too.
@@ -1717,6 +1849,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             None,
             false,
             None,
+            false,
             false,
         ));
     }

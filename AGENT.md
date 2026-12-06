@@ -19,3 +19,13 @@ Each role has a fixed area — never cross areas. If the user asks to modify fil
 - **Maintainer** (human): any directory.
 - **Developer** (Software Engineer): all of `src` except `src/integrationtest`.
 - **Tester** (QA): only `src/integrationtest`.
+
+## One key rule
+No ambiguity. Never answer with "likely", "maybe", "possibly". Always validate and check until the root cause is found.
+
+## Role definitions
+Role details live in separate, tool-agnostic agent files (any AI tool or human can use them) — read only the one that applies:
+- Developer → `agents/developer.md`
+- QA → `agents/qa.md`
+
+Boundaries between them are strict: Developer never touches `src/integrationtest`; QA never touches anything else or reads javak's implementation. Cross-team needs go through GitHub issues (`For QA`, `needs-human`).

@@ -263,10 +263,13 @@ impl Indexer {
             Some(module) => module.clone(),
             None => Projects::single(self.workspace_root.get()?).modules.remove(0),
         };
-        Some(crate::feature::semantic::LinkProject {
-            maven: module.dir.join("pom.xml").is_file(),
-            name: module.name,
-        })
+        let maven = module.dir.join("pom.xml").is_file();
+        Some(crate::feature::semantic::LinkProject::new(
+            module.name,
+            maven,
+            module.dir,
+            module.java_level,
+        ))
     }
 
     /// The Java level the module a file is in compiles with (the lowest

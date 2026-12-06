@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"com.demo.Service.Service(Repo repo, @NonNull String label)"},"Source: *[compat](file:///com/demo/Service.java#8)*"]}
+{"contents":[{"language":"java","value":"com.demo.Service.Service(Repo repo, @NonNull String label)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Service.java#8)*"]}

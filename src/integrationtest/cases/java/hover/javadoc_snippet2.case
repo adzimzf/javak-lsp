@@ -9,4 +9,4 @@ package test1;
 public class Te$0st {
 }
 //= expected
-{"contents":[{"language":"java","value":"test1.Test"},"A simple program.\n\nint x = 1;  \n  \n","Source: *[compat](file:///test1/Test.java#8)*"]}
+{"contents":[{"language":"java","value":"test1.Test"},"A simple program.\n\nint x = 1;  \n  \n","Source: *[javak-lsp-integrationtest](file:///test1/Test.java#8)*"]}

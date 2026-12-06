@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"String com.demo.Person.getName()"},"Source: *[compat](file:///com/demo/Person.java#7)*"]}
+{"contents":[{"language":"java","value":"String com.demo.Person.getName()"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Person.java#7)*"]}

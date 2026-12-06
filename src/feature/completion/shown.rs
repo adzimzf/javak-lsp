@@ -280,7 +280,10 @@ pub fn method(
         .into_iter()
         .map(|parameter| parameter.name)
         .collect();
-    let returns = snapshot.return_written(member);
+    // JDT writes a return type's arguments without spaces too.
+    let returns = snapshot
+        .return_written(member)
+        .map(|returns| crate::feature::signature::jdt_written(&returns));
     let detail = format!(
         "{}.{}({}){}",
         owner_name(owner, false),

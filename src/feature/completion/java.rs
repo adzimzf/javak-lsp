@@ -174,6 +174,19 @@ pub(super) struct Context<'a> {
     pub dotted: Option<&'a str>,
 }
 
+/// Whether the text right after an empty name opens an argument list.
+fn followed_by_arguments(file: &FileView, name: &Syn) -> bool {
+    file.text
+        .lines()
+        .nth(name.start.line as usize)
+        .is_some_and(|line| {
+            line.chars()
+                .skip(name.start.column as usize)
+                .find(|character| !character.is_whitespace())
+                == Some('(')
+        })
+}
+
 /// What a statement the parser could not finish wants of the expression
 /// at `receiver`, read from the text before it: the declared type of
 /// `int value = |`, the return type of `return |`.
@@ -222,13 +235,39 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
     if let Some(receiver) = receiver_of(path, name) {
         // `shape.ar|(…)`: a call, and jdtls offers only methods for it —
         // once a name is begun; at its start, anything.
-        let calling = !prefix.is_empty()
-            && path.iter().rev().any(|node| {
+        // `String.|(format, args)`: with no name yet, the arguments after it
+        // make it a call as well.
+        let calling = if prefix.is_empty() {
+            followed_by_arguments(context.written, name)
+        } else {
+            path.iter().rev().any(|node| {
                 node.kind == "method_invocation"
                     && node
                         .child("name")
                         .is_some_and(|called| called.start == name.start)
-            });
+            })
+        };
+        // `(NodeList) expression.e|(…)`: a cast wants what it may narrow
+        // or widen.
+        let cast_type = path
+            .iter()
+            .rev()
+            .find(|node| {
+                node.children
+                    .iter()
+                    .any(|child| child.start == name.start && child.kind == name.kind)
+            })
+            .and_then(|access| {
+                let at = path
+                    .iter()
+                    .position(|node| node.start == access.start && node.end == access.end)?;
+                let parent = path.get(at.checked_sub(1)?)?;
+                (parent.kind == "cast_expression")
+                    .then(|| parent.child("type").map(crate::feature::semantic::type_of_node))
+                    .flatten()
+            })
+            .map(|written| written.written());
+        let cast = cast_type.is_some();
         // What the place wants (`int value = Units.|`) ranks first.
         let expected = path
             .iter()
@@ -240,6 +279,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             })
             .and_then(|access| snapshot.expected_type_of(access, file))
             .map(|expected| expected.written())
+            .or(cast_type)
             .or_else(|| expected_from_text(file, path, receiver));
         let mut offers = members(
             snapshot,
@@ -248,6 +288,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             prefix,
             calling,
             expected.as_deref(),
+            cast,
         );
         // In an annotation's value, `Name.class` only where a class is
         // wanted.
@@ -267,18 +308,20 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         // `java.util.List|`: the type, written as qualified as it is.
         let mut offers = offers;
         // `a.var|`: the postfix templates of what the value is.
-        if super::names_a_value(snapshot, file, receiver) {
-            let written = super::type_of_receiver(snapshot, file, receiver);
+        let names_a_type = super::names_a_type(snapshot, file, receiver);
+        if super::names_a_value(snapshot, file, receiver) || names_a_type {
+            let written = if names_a_type {
+                None
+            } else {
+                super::type_of_receiver(snapshot, file, receiver)
+            };
             offers.extend(super::templates::postfix(
                 context,
                 receiver,
                 written.as_ref(),
                 start,
-                false,
+                names_a_type,
             ));
-        } else if super::is_identifier(receiver) && snapshot.type_named(&receiver.text, file).is_some() {
-            // `Pattern.|`: jdtls writes a type's name around, as an expression.
-            offers.extend(super::templates::postfix(context, receiver, None, start, true));
         }
         for offer in &mut offers {
             // A member type (`Order.OrderBuilder`) is written by its name.

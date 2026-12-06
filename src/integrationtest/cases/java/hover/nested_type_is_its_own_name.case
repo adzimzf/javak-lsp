@@ -12,4 +12,4 @@ class Main {
     Outer.In$0ner inner;
 }
 //= expected
-{"contents":[{"language":"java","value":"com.demo.Outer.Inner"},"Source: *[compat](file:///com/demo/Outer.java#4)*"]}
+{"contents":[{"language":"java","value":"com.demo.Outer.Inner"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Outer.java#4)*"]}

@@ -86,6 +86,35 @@ pub struct LinkProject {
     pub name: String,
     /// Built by Maven: m2e marks the JDK's entry `maven.pomderived`.
     pub maven: bool,
+    /// The module's directory, where its build file is.
+    pub dir: std::path::PathBuf,
+    /// The level the module was found to have, where its build names none.
+    pub java_level: Option<u32>,
+    /// [`Self::compiler_level`], read once: it reads the build file.
+    level: Arc<std::sync::OnceLock<Option<u32>>>,
+}
+
+impl LinkProject {
+    pub fn new(name: String, maven: bool, dir: std::path::PathBuf, java_level: Option<u32>) -> Self {
+        Self {
+            name,
+            maven,
+            dir,
+            java_level,
+            level: Arc::default(),
+        }
+    }
+
+    /// The Java level the module compiles with (the lowest its build
+    /// names), as Eclipse takes it. Read from the build file on the first
+    /// ask only.
+    pub fn compiler_level(&self) -> Option<u32> {
+        *self.level.get_or_init(|| {
+            crate::dependency_sync::declared_lowest_java_version(&self.dir)
+                .and_then(|level| level.parse().ok())
+                .or(self.java_level)
+        })
+    }
 }
 
 /// Where a type is declared: the address of its file, and the child
@@ -1104,6 +1133,18 @@ impl Snapshot {
                 Some(self.unbound_variable_erased(&method, returned))
             }
             "object_creation_expression" => expression.child("type").map(type_of_node),
+            // `new Node[0]` is a `Node[]`.
+            "array_creation_expression" => {
+                let element = expression.child("type").map(type_of_node)?;
+                let dimensions = expression.walk().into_iter().filter(|node| node.kind == "dimensions_expr").count()
+                    + expression
+                        .children
+                        .iter()
+                        .filter(|child| child.kind == "dimensions")
+                        .map(|dimensions| dimensions.text.matches('[').count())
+                        .sum::<usize>();
+                Some(Type { dimensions: element.dimensions + dimensions, ..element })
+            }
             "cast_expression" => expression.child("type").map(type_of_node),
             "parenthesized_expression" => {
                 let inner = first_expression(expression)?;
@@ -3441,7 +3482,9 @@ impl Snapshot {
         let is_method =
             found.file.language == Language::Java && found.node.kind == "method_declaration";
         // What the method overrides: jdtls says so under the description.
-        let relation = if is_method { self.overriding_lines(found) } else { None };
+        let nearest = if is_method { self.overridden_nearest(found) } else { Vec::new() };
+        let relation = (!nearest.is_empty())
+            .then(|| nearest.iter().map(overriding_line).collect::<Vec<_>>().join(", "));
         // What Lombok documents a member with, jdtls's hover does not
         // show: it reads the source, where the member is not.
         if let Some(comment) = self
@@ -3457,9 +3500,19 @@ impl Snapshot {
                 })
                 .flatten();
             let comment = inherited.as_deref().unwrap_or(comment);
+            let type_parameters = if is_method { type_parameter_names(found.node) } else { Vec::new() };
+            // A type parameter it says nothing of is what the method it
+            // overrides says of it.
+            let with_type_parameters = is_method
+                .then(|| {
+                    crate::feature::javadoc::with_inherited_type_parameters(comment, &type_parameters, &|name| {
+                        self.inherited_tag(found, "param", name)
+                    })
+                })
+                .flatten();
+            let comment = with_type_parameters.as_deref().unwrap_or(comment);
             // What the signature declares jdtls lists too, whatever the
             // comment says of it.
-            let type_parameters = if is_method { type_parameter_names(found.node) } else { Vec::new() };
             let (names, thrown): (Vec<String>, Vec<String>) = if is_method {
                 (
                     parameters(found.node, &Bindings::new())
@@ -3567,34 +3620,18 @@ impl Snapshot {
         None
     }
 
-    /// What jdtls says under the description of a method that overrides
-    /// or implements: `**Specified by:**` the interface's method, then
-    /// `**Overrides:**` the class's (`Object`'s where no other is).
-    fn overriding_lines(&self, method: &Found<'_>) -> Option<String> {
-        let above = self.overridden_walk(method, true);
-        let owned_by_interface = |found: &Found<'_>| {
-            path_to(&found.file.tree, found.name.start)
-                .iter()
-                .rev()
-                .find(|node| is_type_declaration(node))
-                .is_some_and(|owner| matches!(owner.kind.as_str(), "interface_declaration" | "annotation_type_declaration"))
-        };
-        let specified = above.iter().find(|found| owned_by_interface(found));
-        let overridden = above.iter().find(|found| !owned_by_interface(found));
-        let object = || {
-            overridden
-                .is_none()
-                .then(|| self.object_method_overridden(method))
-                .flatten()
-        };
-        let object = if specified.is_some() { None } else { object() };
-        let lines: Vec<String> = specified
-            .into_iter()
-            .chain(overridden)
-            .chain(object.as_ref())
-            .map(overriding_line)
-            .collect();
-        (!lines.is_empty()).then(|| lines.join(", "))
+    /// What jdtls says a method overrides: the nearest interface method it
+    /// implements, then the nearest class method it overrides, `Object`'s
+    /// among them.
+    fn overridden_nearest<'a>(&'a self, method: &Found<'a>) -> Vec<Found<'a>> {
+        if method.node.kind != "method_declaration" {
+            return Vec::new();
+        }
+        let specified = self.overridden_in(method, Some(true));
+        let overridden = self
+            .overridden_in(method, Some(false))
+            .or_else(|| self.object_method_overridden(method));
+        specified.into_iter().chain(overridden).collect()
     }
 
     /// A Java declaration's Javadoc as a completion item shows it.
@@ -3606,7 +3643,7 @@ impl Snapshot {
             // method it overrides.
             let inherited = self.description_inherited(found, comment);
             let comment = inherited.as_deref().unwrap_or(comment);
-            let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found });
+            let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found }, self.snippet_tags(comment));
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
         if found.file.language != Language::Java || found.node.kind != "method_declaration" {
@@ -3614,8 +3651,20 @@ impl Snapshot {
         }
         let overridden = self.documenting_overridden(found)?;
         let comment = self.javadoc_comment(&overridden)?;
-        let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden });
+        let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden }, self.snippet_tags(comment));
         Some(markdown).filter(|markdown| !markdown.is_empty())
+    }
+
+    /// Whether `comment` is read at a Java level that knows `{@snippet}`:
+    /// the level of the project completion is asked from, which reads the
+    /// build file only for a comment with a snippet.
+    fn snippet_tags(&self, comment: &str) -> bool {
+        !comment.contains("{@snippet")
+            || self
+                .project
+                .as_ref()
+                .and_then(LinkProject::compiler_level)
+                .is_none_or(|level| level >= SNIPPET_LEVEL)
     }
 
     /// `comment` with the `{@inheritDoc}` of its description replaced by
@@ -3850,6 +3899,41 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
     }
 }
 
+/// The types of `java.lang`, which every file sees without an import, sorted.
+const JAVA_LANG: &[&str] = &[
+    "AbstractMethodError", "AbstractStringBuilder", "Appendable", "ApplicationShutdownHooks",
+    "ArithmeticException", "ArrayIndexOutOfBoundsException", "ArrayStoreException",
+    "AssertionError", "AssertionStatusDirectives", "AutoCloseable", "Boolean",
+    "BootstrapMethodError", "Byte", "Character", "CharacterData", "CharacterData00",
+    "CharacterData01", "CharacterData02", "CharacterData03", "CharacterData0E",
+    "CharacterDataLatin1", "CharacterDataPrivateUse", "CharacterDataUndefined", "CharacterName",
+    "CharSequence", "Class", "ClassCastException", "ClassCircularityError", "ClassFormatError",
+    "ClassLoader", "ClassNotFoundException", "ClassValue", "Cloneable",
+    "CloneNotSupportedException", "Comparable", "Compiler", "ConditionalSpecialCasing",
+    "Deprecated", "Double", "Enum", "EnumConstantNotPresentException", "Error", "Exception",
+    "ExceptionInInitializerError", "FdLibm", "Float", "FunctionalInterface",
+    "IllegalAccessError", "IllegalAccessException", "IllegalArgumentException",
+    "IllegalCallerException", "IllegalMonitorStateException", "IllegalStateException",
+    "IllegalThreadStateException", "IncompatibleClassChangeError", "IndexOutOfBoundsException",
+    "InheritableThreadLocal", "InstantiationError", "InstantiationException", "Integer",
+    "InternalError", "InterruptedException", "Iterable", "LayerInstantiationException",
+    "LinkageError", "LiveStackFrame", "LiveStackFrameInfo", "Long", "Math", "Module",
+    "ModuleLayer", "NamedPackage", "NegativeArraySizeException", "NoClassDefFoundError",
+    "NoSuchFieldError", "NoSuchFieldException", "NoSuchMethodError", "NoSuchMethodException",
+    "NullPointerException", "Number", "NumberFormatException", "Object", "OutOfMemoryError",
+    "Override", "Package", "Process", "ProcessBuilder", "ProcessEnvironment", "ProcessHandle",
+    "ProcessHandleImpl", "ProcessImpl", "PublicMethods", "Readable", "Record",
+    "ReflectiveOperationException", "Runnable", "Runtime", "RuntimeException",
+    "RuntimePermission", "SafeVarargs", "SecurityException", "SecurityManager", "Short",
+    "Shutdown", "StackFrameInfo", "StackOverflowError", "StackStreamFactory",
+    "StackTraceElement", "StackWalker", "StrictMath", "String", "StringBuffer", "StringBuilder",
+    "StringCoding", "StringConcatHelper", "StringIndexOutOfBoundsException", "StringLatin1",
+    "StringUTF16", "SuppressWarnings", "System", "Terminator", "Thread", "ThreadDeath",
+    "ThreadGroup", "ThreadLocal", "Throwable", "TypeNotPresentException", "UnknownError",
+    "UnsatisfiedLinkError", "UnsupportedClassVersionError", "UnsupportedOperationException",
+    "VerifyError", "VersionProps", "VirtualMachineError", "Void", "WeakPairMap",
+];
+
 impl Linker<'_, '_> {
     /// Where the JDK type `target` names is, for a comment of the JDK: in
     /// the package it is written with (`java.net.URL`), imported from, or
@@ -3895,8 +3979,14 @@ impl Linker<'_, '_> {
                 name.strip_suffix(&format!(".{type_name}"))
                     .map(str::to_owned)
             });
+            // Neither written nor imported: the comment's own package when
+            // it holds the type, else `java.lang`, which every file sees.
+            // A name neither written nor imported is `java.lang`'s where
+            // that has it, else the comment's own package.
+            let own = self.snapshot.package(file);
             imported
-                .or_else(|| self.snapshot.package(file))
+                .or_else(|| JAVA_LANG.binary_search(&type_name).is_ok().then(|| "java.lang".to_owned()))
+                .or(own)
                 .or_else(|| Some("java.lang".to_owned()))?
         } else {
             package.join(".")
@@ -4091,7 +4181,11 @@ impl Snapshot {
             Some(value) => Some(format!(
                 "{written} {} = {}",
                 found.name.text,
-                decoded_unicode_escapes(value)
+                match found.file.library {
+                    true => decimal_integer(value, &written)
+                        .unwrap_or_else(|| decoded_unicode_escapes(value)),
+                    false => decoded_unicode_escapes(value),
+                }
             )),
             None => Some(format!("{written} {}", found.name.text)),
         }
@@ -4389,6 +4483,45 @@ fn is_compile_time_constant(declaration: &Syn, name: &str, written: &str) -> boo
         )
     });
     is_final && constant_type && !computed
+}
+
+/// An integer constant of a library as its class file gives it, in decimal:
+/// jdtls reads a library's constant from the compiled field, so `0x00000100`
+/// is `256`. `None` for anything but one integer literal of `int`, `long`,
+/// `short` or `byte`.
+fn decimal_integer(value: &str, written: &str) -> Option<String> {
+    let bits = match written {
+        "int" => 32,
+        "long" => 64,
+        "short" => 16,
+        "byte" => 8,
+        _ => return None,
+    };
+    let value = value.trim();
+    let (negative, digits) = match value.strip_prefix('-') {
+        Some(rest) => (true, rest.trim_start()),
+        None => (false, value),
+    };
+    let digits = digits.trim_end_matches(['l', 'L']).replace('_', "");
+    let lower = digits.to_ascii_lowercase();
+    let magnitude = if let Some(hex) = lower.strip_prefix("0x") {
+        u64::from_str_radix(hex, 16).ok()?
+    } else if let Some(binary) = lower.strip_prefix("0b") {
+        u64::from_str_radix(binary, 2).ok()?
+    } else if lower.len() > 1 && lower.starts_with('0') {
+        u64::from_str_radix(&lower[1..], 8).ok()?
+    } else {
+        lower.parse::<u64>().ok()?
+    };
+    // A hexadecimal, octal or binary literal fills the type's width and
+    // wraps to a negative number.
+    let wrapped = match bits {
+        64 => magnitude as i64,
+        32 => magnitude as u32 as i32 as i64,
+        _ => return None,
+    };
+    let signed = if negative { wrapped.wrapping_neg() } else { wrapped };
+    Some(signed.to_string())
 }
 
 /// A constant's value with its `\uXXXX` escapes read, as jdtls shows it:
@@ -5568,17 +5701,13 @@ impl Snapshot {
 
     /// The nearest method `method` overrides, the superclass's side first.
     fn overridden_once<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
-        self.overridden_walk(method, false).pop()
+        self.overridden_in(method, None)
     }
 
-    /// The methods `method` overrides, one per supertype that declares it
-    /// (the walk goes no higher past one), the nearest first; only the
-    /// first where `all` is off.
-    fn overridden_walk<'a>(&'a self, method: &Found<'a>, all: bool) -> Vec<Found<'a>> {
-        let mut matches = Vec::new();
-        let Some(owner) = self.owning_type(method) else {
-            return matches;
-        };
+    /// [`Self::overridden_once`], among the interfaces' methods only where
+    /// `interface` is `Some(true)`, among the classes' where `Some(false)`.
+    fn overridden_in<'a>(&'a self, method: &Found<'a>, interface: Option<bool>) -> Option<Found<'a>> {
+        let owner = self.owning_type(method)?;
         let wanted = self.erased_parameter_types(method);
         let mut seen = vec![(owner.file.uri.clone(), owner.name.start)];
         let mut queue: std::collections::VecDeque<Found<'a>> = self.supertypes(&owner).into();
@@ -5602,21 +5731,20 @@ impl Snapshot {
                         &wanted,
                     )
             });
-            if let Some((member, named)) = same {
-                matches.push(Found {
+            let wanted_kind = interface.is_none_or(|interface| {
+                interface == matches!(supertype.node.kind.as_str(), "interface_declaration" | "annotation_type_declaration")
+            });
+            if let Some((member, named)) = same.filter(|_| wanted_kind) {
+                return Some(Found {
                     file: supertype.file,
                     node: member,
                     name: named,
                     bindings: Bindings::new(),
                 });
-                if !all {
-                    break;
-                }
-                continue;
             }
             queue.extend(self.supertypes(&supertype));
         }
-        matches
+        None
     }
 
     /// Every type reachable from this one by `extends`/`implements`, up or
@@ -6183,6 +6311,15 @@ fn is_primitive(name: &str) -> bool {
 #[cfg(test)]
 mod library_search_tests {
     use super::{decoded_unicode_escapes, labels_case, writes_word};
+
+    #[test]
+    fn a_library_integer_constant_is_decimal() {
+        assert_eq!(super::decimal_integer("0x00000100", "int").as_deref(), Some("256"));
+        assert_eq!(super::decimal_integer("0xFFFFFFFF", "int").as_deref(), Some("-1"));
+        assert_eq!(super::decimal_integer("1_000L", "long").as_deref(), Some("1000"));
+        assert_eq!(super::decimal_integer("-0b11", "int").as_deref(), Some("-3"));
+        assert_eq!(super::decimal_integer("1 << 3", "int"), None);
+    }
 
     #[test]
     fn a_unicode_escape_of_a_constant_is_the_character() {

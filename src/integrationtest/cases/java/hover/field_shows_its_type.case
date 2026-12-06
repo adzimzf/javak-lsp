@@ -10,4 +10,4 @@ class Circle {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"double radius"},"Source: *[compat](file:///com/demo/Circle.java#4)*"]}
+{"contents":[{"language":"java","value":"double radius"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Circle.java#4)*"]}

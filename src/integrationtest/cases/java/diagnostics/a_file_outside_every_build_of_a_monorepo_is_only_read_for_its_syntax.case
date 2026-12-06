@@ -14,5 +14,5 @@ public class Tool {
     private int unused;
     // TODO keep
 }
-//= expected (pending)
+//= expected 
 [{"code":"32","message":"Tool.java is not on the classpath of project compat, only syntax errors are reported","range":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"severity":2,"source":"Java"},{"code":"536871362","message":"TODO keep","range":{"end":{"character":16,"line":3},"start":{"character":7,"line":3}},"severity":3,"source":"Java"}]

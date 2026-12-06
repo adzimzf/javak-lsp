@@ -654,7 +654,7 @@ pub(super) fn postfix(
     receiver: &Syn,
     written_type: Option<&Type>,
     from: Position,
-    type_name: bool,
+    as_a_type: bool,
 ) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
     if context
@@ -666,18 +666,13 @@ pub(super) fn postfix(
         return Vec::new();
     }
     let expression = receiver.text.trim();
-    let mut name = suggested_name(context, receiver);
-    if type_name {
-        // A type's name written around, with its own as the variable's.
-        if !context.prefix.is_empty() {
-            return Vec::new();
-        }
-        name = name
-            .chars()
-            .enumerate()
-            .map(|(at, character)| if at == 0 { character.to_ascii_lowercase() } else { character })
-            .collect();
-    }
+    // A type's own name (`Suit.|`) is offered only what holds for any
+    // expression, and is named as a variable of it would be.
+    let name = if as_a_type {
+        decapitalized(expression)
+    } else {
+        suggested_name(context, receiver)
+    };
     let fits = |wants: Wants| -> bool {
         let Some(written) = written_type else {
             return wants == Wants::Anything || wants == Wants::Reference;
@@ -735,9 +730,11 @@ pub(super) fn postfix(
     });
     POSTFIX
         .iter()
-        .filter(|template| fits(template.wants) && starts_with(template.key, context.prefix))
-        // Around the name of a type, jdtls offers these alone.
-        .filter(|template| !type_name || matches!(template.key, "cast" | "var" | "par"))
+        .filter(|template| {
+            (!as_a_type || matches!(template.key, "cast" | "par" | "var"))
+                && fits(template.wants)
+                && starts_with(template.key, context.prefix)
+        })
         .map(|template| {
             let text = template
                 .body

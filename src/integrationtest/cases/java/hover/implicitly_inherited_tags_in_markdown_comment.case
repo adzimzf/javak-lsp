@@ -20,4 +20,4 @@ public class Test {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"int test.Test.SimpleCalculator.subtract(int a, int b)"},"Calculates a difference.  \n**Specified by:** subtract(...) in Calculator\n\n* **Parameters:**\n  * **a** the inherited first number\n\n  <!-- -->\n\n  * **b** the inherited second number\n* **Returns:**","Source: *[compat](file:///test/Test.java#16)*"]}
+{"contents":[{"language":"java","value":"int test.Test.SimpleCalculator.subtract(int a, int b)"},"Calculates a difference.  \n**Specified by:** subtract(...) in Calculator\n\n* **Parameters:**\n  * **a** the inherited first number\n\n  <!-- -->\n\n  * **b** the inherited second number\n* **Returns:**","Source: *[javak-lsp-integrationtest](file:///test/Test.java#16)*"]}

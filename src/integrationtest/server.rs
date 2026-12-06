@@ -106,17 +106,22 @@ impl Session {
     pub(super) async fn open(fixture: &Fixture) -> Self {
         // A file the editor does not open is one the server reads from
         // disk: the whole fixture goes there, as a project would be.
+        // The workspace directory is named like the in-memory root, inside a
+        // temporary parent, so the project name a hover shows is the same on
+        // every run.
         let scratch = fixture.files.iter().any(|file| !file.is_opened()).then(|| {
-            let directory = tempfile::tempdir().expect("a temporary directory");
+            let parent = tempfile::tempdir().expect("a temporary directory");
+            let directory = parent.path().join(MEMORY_ROOT.trim_start_matches('/'));
+            std::fs::create_dir(&directory).expect("a workspace directory");
             for file in &fixture.files {
-                write_file(directory.path(), file);
+                write_file(&directory, file);
             }
-            directory
+            (parent, directory)
         });
-        let workspace = scratch.as_ref().map_or_else(
-            || PathBuf::from(MEMORY_ROOT),
-            |directory| directory.path().to_owned(),
-        );
+        let workspace = scratch
+            .as_ref()
+            .map_or_else(|| PathBuf::from(MEMORY_ROOT), |(_, directory)| directory.clone());
+        let scratch = scratch.map(|(parent, _)| parent);
         let (reader, writer, root, host) = in_memory(workspace, &fixture.jdk);
         let mut session = Self {
             writer,
