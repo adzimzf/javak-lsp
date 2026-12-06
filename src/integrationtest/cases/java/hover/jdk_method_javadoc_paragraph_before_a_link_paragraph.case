@@ -1,0 +1,14 @@
+//- /com/demo/Main.java
+package com.demo;
+
+import java.nio.ByteBuffer;
+
+class Main {
+    ByteBuffer run(byte[] bytes) {
+        return ByteBuffer.wr$0ap(bytes);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"ByteBuffer java.nio.ByteBuffer.wrap(byte[] array)"},"Wraps a byte array into a buffer.\n\nThe new buffer will be backed by the given byte array;\nthat is, modifications to the buffer will cause the array to be modified\nand vice versa. The new buffer's capacity and limit will be\n`array.length`, its position will be zero, its mark will be\nundefined, and its byte order will be\n\n[BIG_ENDIAN](<library>/java.base/java/nio/ByteOrder.java).\n\n\nIts [backing array](<library>/java.base/java/nio/ByteBuffer.java) will be the given array, and its\n[array offset](<library>/java.base/java/nio/ByteBuffer.java) will be zero.\n\n* **Parameters:**\n  * **array** The array that will back this buffer\n* **Returns:**\n  * The new byte buffer","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/nio/ByteBuffer.java)*"]}
+//= jdtls
+{"contents":[{"language":"java","value":"ByteBuffer java.nio.ByteBuffer.wrap(byte[] array)"},"Wraps a byte array into a buffer.\n\nThe new buffer will be backed by the given byte array;\nthat is, modifications to the buffer will cause the array to be modified\nand vice versa. The new buffer's capacity and limit will be\n`array.length`, its position will be zero, its mark will be\nundefined, and its byte order will be\n\n[BIG_ENDIAN](<library>/java.base/java/nio/ByteOrder.java).\n\n\nIts [backing array](<library>/java.base/java/nio/ByteBuffer.java) will be the given array, and its\n[array offset](<library>/java.base/java/nio/ByteBuffer.java) will be zero.\n\n* **Parameters:**\n  * **array** The array that will back this buffer\n* **Returns:**\n  * The new byte buffer","Source: *[Java 21.0.13 (module: java.base)](<library>/java.base/java/nio/ByteBuffer.java)*"]}

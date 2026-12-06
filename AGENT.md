@@ -152,6 +152,12 @@ Rules:
   issues for every behavioral delta, *then* update the pin.
 
 ## Escalation labels
+Before escalate QA must run the test case against javak, jdtls and kotlin-lsp and compare the result.
+Always validate before saying it's javak's bug, with this step
+1. compare the result with jdtls or kotlin-lsp
+2. check is is related to standard library like jdk or kotlin-std lib, the bug might because of the lack of standard library.
+
+## Escalation labels
 - `For QA` — cross-team fix; QA provides repro + diff + fixture.
 - `needs-human` — strip-manifest change, version bump, feature-matrix
   change that would remove tests.

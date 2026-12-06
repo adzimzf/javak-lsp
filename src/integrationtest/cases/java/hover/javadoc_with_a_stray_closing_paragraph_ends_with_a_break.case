@@ -1,0 +1,29 @@
+//- /com/demo/NodeFilter.java
+package com.demo;
+
+/**
+ * Filter interface.
+ * <p>
+ * Decide whether to:
+ * <ul>
+ * <li>continue ({@link FilterResult#CONTINUE}),</li>
+ * <li>stop ({@link FilterResult#STOP}).</li>
+ * </ul>
+ * The difference is documented here.
+ * </p>
+ */
+public interface NodeFilter {
+    enum FilterResult {
+        CONTINUE,
+        STOP
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Node$0Filter filter) {
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"com.demo.NodeFilter"},"Filter interface.\n\n\nDecide whether to:\n\n* continue ([FilterResult.CONTINUE](file:///com/demo/NodeFilter.java#16)),\n* stop ([FilterResult.STOP](file:///com/demo/NodeFilter.java#17)).\n\nThe difference is documented here.\n\n<br />","Source: *[javak-lsp-integrationtest](file:///com/demo/NodeFilter.java#14)*"]}

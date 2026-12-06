@@ -1,0 +1,12 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    boolean run() {
+        return Thread.currentThread().isInterr$0upted();
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"boolean java.lang.Thread.isInterrupted()"},"Tests whether this thread has been interrupted. The *interrupted\nstatus* of the thread is unaffected by this method.\n\n* **Returns:**\n  * `true` if this thread has been interrupted; `false` otherwise.\n* **See Also:**\n  * [interrupted()](<library>/java.base/java/lang/Thread.java)","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/lang/Thread.java)*"]}
+//= jdtls
+{"contents":[{"language":"java","value":"boolean java.lang.Thread.isInterrupted()"},"Tests whether this thread has been interrupted. The *interrupted\nstatus* of the thread is unaffected by this method.\n\n* **Returns:**\n  * `true` if this thread has been interrupted; `false` otherwise.\n* **See Also:**\n  * [interrupted()](<library>/java.base/java/lang/Thread.java)\n* **@revised**\n  * 6.0, 14","Source: *[Java 21.0.13 (module: java.base)](<library>/java.base/java/lang/Thread.java)*"]}

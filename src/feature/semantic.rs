@@ -3892,6 +3892,41 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
     }
 }
 
+/// The types of `java.lang`, which every file sees without an import, sorted.
+const JAVA_LANG: &[&str] = &[
+    "AbstractMethodError", "AbstractStringBuilder", "Appendable", "ApplicationShutdownHooks",
+    "ArithmeticException", "ArrayIndexOutOfBoundsException", "ArrayStoreException",
+    "AssertionError", "AssertionStatusDirectives", "AutoCloseable", "Boolean",
+    "BootstrapMethodError", "Byte", "Character", "CharacterData", "CharacterData00",
+    "CharacterData01", "CharacterData02", "CharacterData03", "CharacterData0E",
+    "CharacterDataLatin1", "CharacterDataPrivateUse", "CharacterDataUndefined", "CharacterName",
+    "CharSequence", "Class", "ClassCastException", "ClassCircularityError", "ClassFormatError",
+    "ClassLoader", "ClassNotFoundException", "ClassValue", "Cloneable",
+    "CloneNotSupportedException", "Comparable", "Compiler", "ConditionalSpecialCasing",
+    "Deprecated", "Double", "Enum", "EnumConstantNotPresentException", "Error", "Exception",
+    "ExceptionInInitializerError", "FdLibm", "Float", "FunctionalInterface",
+    "IllegalAccessError", "IllegalAccessException", "IllegalArgumentException",
+    "IllegalCallerException", "IllegalMonitorStateException", "IllegalStateException",
+    "IllegalThreadStateException", "IncompatibleClassChangeError", "IndexOutOfBoundsException",
+    "InheritableThreadLocal", "InstantiationError", "InstantiationException", "Integer",
+    "InternalError", "InterruptedException", "Iterable", "LayerInstantiationException",
+    "LinkageError", "LiveStackFrame", "LiveStackFrameInfo", "Long", "Math", "Module",
+    "ModuleLayer", "NamedPackage", "NegativeArraySizeException", "NoClassDefFoundError",
+    "NoSuchFieldError", "NoSuchFieldException", "NoSuchMethodError", "NoSuchMethodException",
+    "NullPointerException", "Number", "NumberFormatException", "Object", "OutOfMemoryError",
+    "Override", "Package", "Process", "ProcessBuilder", "ProcessEnvironment", "ProcessHandle",
+    "ProcessHandleImpl", "ProcessImpl", "PublicMethods", "Readable", "Record",
+    "ReflectiveOperationException", "Runnable", "Runtime", "RuntimeException",
+    "RuntimePermission", "SafeVarargs", "SecurityException", "SecurityManager", "Short",
+    "Shutdown", "StackFrameInfo", "StackOverflowError", "StackStreamFactory",
+    "StackTraceElement", "StackWalker", "StrictMath", "String", "StringBuffer", "StringBuilder",
+    "StringCoding", "StringConcatHelper", "StringIndexOutOfBoundsException", "StringLatin1",
+    "StringUTF16", "SuppressWarnings", "System", "Terminator", "Thread", "ThreadDeath",
+    "ThreadGroup", "ThreadLocal", "Throwable", "TypeNotPresentException", "UnknownError",
+    "UnsatisfiedLinkError", "UnsupportedClassVersionError", "UnsupportedOperationException",
+    "VerifyError", "VersionProps", "VirtualMachineError", "Void", "WeakPairMap",
+];
+
 impl Linker<'_, '_> {
     /// Where the JDK type `target` names is, for a comment of the JDK: in
     /// the package it is written with (`java.net.URL`), imported from, or
@@ -3937,8 +3972,14 @@ impl Linker<'_, '_> {
                 name.strip_suffix(&format!(".{type_name}"))
                     .map(str::to_owned)
             });
+            // Neither written nor imported: the comment's own package when
+            // it holds the type, else `java.lang`, which every file sees.
+            // A name neither written nor imported is `java.lang`'s where
+            // that has it, else the comment's own package.
+            let own = self.snapshot.package(file);
             imported
-                .or_else(|| self.snapshot.package(file))
+                .or_else(|| JAVA_LANG.binary_search(&type_name).is_ok().then(|| "java.lang".to_owned()))
+                .or(own)
                 .or_else(|| Some("java.lang".to_owned()))?
         } else {
             package.join(".")
