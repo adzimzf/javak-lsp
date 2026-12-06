@@ -1,0 +1,16 @@
+//- /com/demo/Splits.java
+package com.demo;
+
+import java.util.Iterator;
+import java.util.Spliterator;
+import java.util.Spliterators;
+
+class Splits {
+    static <T> Spliterator<T> spliterator(Iterator<T> iterator) {
+        return Spliterators.spliteratorUnknownSize(
+                iterator,
+                Spliterator.DISTINCT | Spliterator.NON$0NULL | Spliterator.ORDERED);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"int NONNULL = 256"},"Characteristic value signifying that the source guarantees that encountered elements will not be `null`. (This applies, for example, to most concurrent collections, queues, and maps.)","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/util/Spliterator.java)*"]}

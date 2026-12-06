@@ -1404,24 +1404,28 @@ fn without_blank_lines(text: &str) -> String {
     kept.join("\n")
 }
 
-/// `</p>`, a line break and then text that is no tag: the text is marked
-/// to start on the next line.
+/// `</p>`, a line break (or none) and then text that is no tag: the text is
+/// marked to start on the next line.
 fn text_after_paragraph_end(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find("</p>\n") {
+    while let Some(at) = rest.find("</p>") {
         out.push_str(&rest[..at]);
-        let after = &rest[at + "</p>\n".len()..];
+        let line_break = rest[at + "</p>".len()..].starts_with('\n');
+        let after = &rest[at + "</p>".len() + usize::from(line_break)..];
         let closing_at = out.len();
         out.push_str("</p>");
         let next = after.trim_start_matches([' ', '\t']);
         let after_snippet = out[..closing_at].ends_with(SNIPPET_CLOSE);
-        let loose = !after_snippet
+        // Text on the same line as the `</p>` counts only when it touches it.
+        let touching = line_break || after.chars().next().is_some_and(|c| !c.is_whitespace());
+        let loose = touching
+            && !after_snippet
             && next.chars().next().is_some_and(|character| !matches!(character, '<' | '\n'));
         if loose {
             out.push_str("\n\n");
             out.push(LINE_AFTER_PARAGRAPH);
-        } else {
+        } else if line_break {
             out.push('\n');
         }
         rest = after;
@@ -1900,12 +1904,15 @@ fn anchors(text: &str) -> String {
         let attributes = &rest[open + 3..close];
         let inner = &rest[close + 1..end];
         // HTML does not tell `href` from `HREF`.
-        let href = attributes
-            .to_ascii_lowercase()
-            .find("href=\"")
-            .map(|at| &attributes[at + "href=\"".len()..])
-            .and_then(|after| after.split_once('"'))
-            .map(|(href, _)| href);
+        // Its value is quoted with `"` or with `'`.
+        let lowered = attributes.to_ascii_lowercase();
+        let href = ['"', '\'']
+            .into_iter()
+            .filter_map(|quote| {
+                let at = lowered.find(&format!("href={quote}"))? + "href=".len() + 1;
+                attributes[at..].split_once(quote).map(|(href, _)| href)
+            })
+            .min_by_key(|href| href.as_ptr() as usize);
         match href {
             // A link to an anchor of the same page is its text: jdtls drops it.
             Some(href) if href.starts_with('#') => out.push_str(inner),
@@ -2242,6 +2249,18 @@ mod tests {
             markdown("/**\n * As defined by <cite>The Spec</cite>. Then.\n */"),
             "As defined by The Spec. Then."
         );
+    }
+
+    #[test]
+    fn an_anchor_quoted_with_apostrophes_is_a_link() {
+        let comment = "/**\n * See <a href='http://x.org/a'>the spec</a>.\n */";
+        assert_eq!(markdown(comment), "See [the spec](http://x.org/a).");
+    }
+
+    #[test]
+    fn text_touching_a_paragraph_end_starts_on_the_next_line() {
+        let comment = "/**\n * <p>Is set.</p>.\n */";
+        assert_eq!(markdown(comment), "Is set.\n.");
     }
 
     #[test]

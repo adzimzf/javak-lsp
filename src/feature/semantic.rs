@@ -4106,7 +4106,11 @@ impl Snapshot {
             Some(value) => Some(format!(
                 "{written} {} = {}",
                 found.name.text,
-                decoded_unicode_escapes(value)
+                match found.file.library {
+                    true => decimal_integer(value, &written)
+                        .unwrap_or_else(|| decoded_unicode_escapes(value)),
+                    false => decoded_unicode_escapes(value),
+                }
             )),
             None => Some(format!("{written} {}", found.name.text)),
         }
@@ -4404,6 +4408,45 @@ fn is_compile_time_constant(declaration: &Syn, name: &str, written: &str) -> boo
         )
     });
     is_final && constant_type && !computed
+}
+
+/// An integer constant of a library as its class file gives it, in decimal:
+/// jdtls reads a library's constant from the compiled field, so `0x00000100`
+/// is `256`. `None` for anything but one integer literal of `int`, `long`,
+/// `short` or `byte`.
+fn decimal_integer(value: &str, written: &str) -> Option<String> {
+    let bits = match written {
+        "int" => 32,
+        "long" => 64,
+        "short" => 16,
+        "byte" => 8,
+        _ => return None,
+    };
+    let value = value.trim();
+    let (negative, digits) = match value.strip_prefix('-') {
+        Some(rest) => (true, rest.trim_start()),
+        None => (false, value),
+    };
+    let digits = digits.trim_end_matches(['l', 'L']).replace('_', "");
+    let lower = digits.to_ascii_lowercase();
+    let magnitude = if let Some(hex) = lower.strip_prefix("0x") {
+        u64::from_str_radix(hex, 16).ok()?
+    } else if let Some(binary) = lower.strip_prefix("0b") {
+        u64::from_str_radix(binary, 2).ok()?
+    } else if lower.len() > 1 && lower.starts_with('0') {
+        u64::from_str_radix(&lower[1..], 8).ok()?
+    } else {
+        lower.parse::<u64>().ok()?
+    };
+    // A hexadecimal, octal or binary literal fills the type's width and
+    // wraps to a negative number.
+    let wrapped = match bits {
+        64 => magnitude as i64,
+        32 => magnitude as u32 as i32 as i64,
+        _ => return None,
+    };
+    let signed = if negative { wrapped.wrapping_neg() } else { wrapped };
+    Some(signed.to_string())
 }
 
 /// A constant's value with its `\uXXXX` escapes read, as jdtls shows it:
@@ -6184,6 +6227,15 @@ fn is_primitive(name: &str) -> bool {
 #[cfg(test)]
 mod library_search_tests {
     use super::{decoded_unicode_escapes, labels_case, writes_word};
+
+    #[test]
+    fn a_library_integer_constant_is_decimal() {
+        assert_eq!(super::decimal_integer("0x00000100", "int").as_deref(), Some("256"));
+        assert_eq!(super::decimal_integer("0xFFFFFFFF", "int").as_deref(), Some("-1"));
+        assert_eq!(super::decimal_integer("1_000L", "long").as_deref(), Some("1000"));
+        assert_eq!(super::decimal_integer("-0b11", "int").as_deref(), Some("-3"));
+        assert_eq!(super::decimal_integer("1 << 3", "int"), None);
+    }
 
     #[test]
     fn a_unicode_escape_of_a_constant_is_the_character() {

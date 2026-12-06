@@ -1,0 +1,16 @@
+//- /com/demo/Splits.java
+package com.demo;
+
+import java.util.Iterator;
+import java.util.Spliterator;
+import java.util.Spliterators;
+
+class Splits {
+    static <T> Spliterator<T> spliterator(Iterator<T> iterator) {
+        return Spliterators.spliteratorUnknownSize(
+                iterator,
+                Spliterator.DIST$0INCT | Spliterator.NONNULL | Spliterator.ORDERED);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"int DISTINCT = 1"},"Characteristic value signifying that, for each pair of encountered elements `x, y`, `!x.equals(y)`. This applies for example, to a Spliterator based on a [Set](<library>/java.base/java/util/Set.java).","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/util/Spliterator.java)*"]}

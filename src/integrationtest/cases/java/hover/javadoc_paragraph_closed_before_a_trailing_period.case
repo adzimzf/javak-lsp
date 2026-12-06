@@ -1,0 +1,21 @@
+//- /com/demo/Dom.java
+package com.demo;
+
+class Dom {
+    /**
+     Update the namespace aware setting. This impacts the factory.
+     <p>For HTML documents, controls the default {@code http://www.w3.org/1999/xhtml}
+     namespace if otherwise unset.</p>.
+     @param namespaceAware the updated setting
+     @return this Dom, for chaining.
+     */
+    Dom namespaceAware(boolean namespaceAware) {
+        return this;
+    }
+
+    Dom use() {
+        return new Dom().names$0paceAware(false);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"Dom com.demo.Dom.namespaceAware(boolean namespaceAware)"},"Update the namespace aware setting. This impacts the factory.\n\nFor HTML documents, controls the default `http://www.w3.org/1999/xhtml`\nnamespace if otherwise unset.\n.\n\n* **Parameters:**\n  * **namespaceAware** the updated setting\n* **Returns:**\n  * this Dom, for chaining.","Source: *[javak-lsp-integrationtest](file:///com/demo/Dom.java#11)*"]}
