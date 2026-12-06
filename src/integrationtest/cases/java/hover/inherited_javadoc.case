@@ -26,4 +26,4 @@ public class Bar extends Foo {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"void src.java.Bar.foo(String input)"},"Source: *[compat](file:///src/java/Bar.java#23)*"]}
+{"contents":[{"language":"java","value":"void java.Bar.foo(String input)"},"Source: *[javak-lsp-integrationtest](file:///src/java/Bar.java#23)*"]}

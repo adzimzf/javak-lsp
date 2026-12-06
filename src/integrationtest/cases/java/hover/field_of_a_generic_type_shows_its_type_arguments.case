@@ -14,4 +14,4 @@ class Main {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"Box<String> names"},"Source: *[compat](file:///com/demo/Main.java#4)*"]}
+{"contents":[{"language":"java","value":"Box<String> names"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Main.java#4)*"]}

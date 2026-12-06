@@ -16,4 +16,4 @@ class Declaration {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"com.demo.Document.OutputSettings.OutputSettings()"},"Source: *[compat](file:///com/demo/Document.java#5)*"]}
+{"contents":[{"language":"java","value":"com.demo.Document.OutputSettings.OutputSettings()"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Document.java#5)*"]}

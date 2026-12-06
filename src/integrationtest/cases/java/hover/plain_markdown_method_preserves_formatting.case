@@ -10,4 +10,4 @@ public class Test {
     void c$0alculate() {}
 }
 //= expected
-{"contents":[{"language":"java","value":"void test.Test.calculate()"},"Source: *[compat](file:///test/Test.java#9)*"]}
+{"contents":[{"language":"java","value":"void test.Test.calculate()"},"Source: *[javak-lsp-integrationtest](file:///test/Test.java#9)*"]}

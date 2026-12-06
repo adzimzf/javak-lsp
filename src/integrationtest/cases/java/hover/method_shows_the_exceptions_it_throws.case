@@ -15,4 +15,4 @@ class Store {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"void com.demo.Store.save(String name) throws Failure"},"Source: *[compat](file:///com/demo/Store.java#4)*"]}
+{"contents":[{"language":"java","value":"void com.demo.Store.save(String name) throws Failure"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Store.java#4)*"]}
