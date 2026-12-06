@@ -1,0 +1,26 @@
+//- /com/demo/Buffer.java
+package com.demo;
+
+public class Buffer {
+    public int remaining() {
+        return 0;
+    }
+
+    public Buffer reset() {
+        return this;
+    }
+
+    public Buffer rewind() {
+        return this;
+    }
+}
+//- /com/demo/Test.java
+package com.demo;
+
+public class Test {
+    void run(Buffer buffer) {
+        buffer.r$0();
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}},"replace":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Buffer.remaining() : int","filterText":"remaining() : int","insertText":"remaining","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"remaining","labelDetails":{"description":"int","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}},"newText":"remaining","replace":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}}},"textEditText":"remaining"},{"command":{"arguments":["12","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Buffer.reset() : Buffer","filterText":"reset() : Buffer","insertText":"reset","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"reset","labelDetails":{"description":"Buffer","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}},"newText":"reset","replace":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}}},"textEditText":"reset"},{"command":{"arguments":["12","2"],"command":"java.completion.onDidSelect","title":""},"detail":"Buffer.rewind() : Buffer","filterText":"rewind() : Buffer","insertText":"rewind","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"rewind","labelDetails":{"description":"Buffer","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}},"newText":"rewind","replace":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}}},"textEditText":"rewind"}]}

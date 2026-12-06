@@ -1,0 +1,39 @@
+//- /com/demo/Sized.java
+package com.demo;
+
+public interface Sized {
+    /**
+     * Returns how many there are.
+     *
+     * @return the count
+     */
+    int size();
+}
+//- /com/demo/AbstractSized.java
+package com.demo;
+
+public abstract class AbstractSized implements Sized {
+    /**
+     * Counts them one by one.
+     *
+     * @return the count
+     */
+    public int size() {
+        return 0;
+    }
+}
+//- /com/demo/Items.java
+package com.demo;
+
+public class Items extends AbstractSized implements Sized {
+    @Override
+    public int size() {
+        return 1;
+    }
+
+    boolean small(int limit) {
+        return si$0ze() < limit;
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"int com.demo.Items.size()"},"Returns how many there are.  \n**Specified by:** size() in Sized, **Overrides:** size() in AbstractSized\n\n* **Returns:**","Source: *[compat](file:///com/demo/Items.java#5)*"]}

@@ -1,0 +1,26 @@
+//- /com/demo/Pattern.java
+package com.demo;
+
+public final class Pattern {
+    /** Enables canonical equivalence. */
+    public static final int CANON_EQ = 0x80;
+    /** Enables case-insensitive matching. */
+    public static final int CASE_INSENSITIVE = 0x02;
+    /** Permits whitespace and comments in pattern. */
+    public static final int COMMENTS = 0x04;
+
+    /** Compiles the pattern. */
+    public static Pattern compile(String regex) {
+        return new Pattern();
+    }
+}
+//- /com/demo/Test.java
+package com.demo;
+
+public class Test {
+    void run() {
+        Pattern valid = Pattern.c$0
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}},"replace":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["14","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Pattern.compile(String regex) : Pattern","documentation":{"kind":"markdown","value":"Compiles the pattern.\n\n* **Parameters:**\n  * **regex**"},"filterText":"compile(String regex) : Pattern","insertText":"compile","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"compile","labelDetails":{"description":"Pattern","detail":"(String regex)"},"sortText":"999998699","textEdit":{"insert":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}},"newText":"compile(${1:regex})","replace":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}}},"textEditText":"compile(${1:regex})"},{"command":{"arguments":["14","1"],"command":"java.completion.onDidSelect","title":""},"detail":"class : Class<com.demo.Pattern>","filterText":"class","insertText":"class","insertTextFormat":2,"insertTextMode":2,"kind":5,"label":"class","labelDetails":{"description":"Class<com.demo.Pattern>"},"sortText":"999999178","textEdit":{"insert":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}},"newText":"class","replace":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}}},"textEditText":"class"},{"command":{"arguments":["14","2"],"command":"java.completion.onDidSelect","title":""},"detail":"Pattern.CANON_EQ : int","documentation":{"kind":"markdown","value":"Enables canonical equivalence.\n\nValue: 128"},"filterText":"CANON_EQ","insertText":"CANON_EQ","insertTextFormat":2,"insertTextMode":2,"kind":21,"label":"CANON_EQ","labelDetails":{"description":"int"},"sortText":"999999338","textEdit":{"insert":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}},"newText":"CANON_EQ","replace":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}}},"textEditText":"CANON_EQ"},{"command":{"arguments":["14","3"],"command":"java.completion.onDidSelect","title":""},"detail":"Pattern.CASE_INSENSITIVE : int","documentation":{"kind":"markdown","value":"Enables case-insensitive matching.\n\nValue: 2"},"filterText":"CASE_INSENSITIVE","insertText":"CASE_INSENSITIVE","insertTextFormat":2,"insertTextMode":2,"kind":21,"label":"CASE_INSENSITIVE","labelDetails":{"description":"int"},"sortText":"999999338","textEdit":{"insert":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}},"newText":"CASE_INSENSITIVE","replace":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}}},"textEditText":"CASE_INSENSITIVE"},{"command":{"arguments":["14","4"],"command":"java.completion.onDidSelect","title":""},"detail":"Pattern.COMMENTS : int","documentation":{"kind":"markdown","value":"Permits whitespace and comments in pattern.\n\nValue: 4"},"filterText":"COMMENTS","insertText":"COMMENTS","insertTextFormat":2,"insertTextMode":2,"kind":21,"label":"COMMENTS","labelDetails":{"description":"int"},"sortText":"999999338","textEdit":{"insert":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}},"newText":"COMMENTS","replace":{"end":{"character":33,"line":4},"start":{"character":32,"line":4}}},"textEditText":"COMMENTS"}]}
