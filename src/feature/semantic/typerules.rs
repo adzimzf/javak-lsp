@@ -27,7 +27,7 @@ fn is_primitive(written: &Type) -> bool {
 }
 
 /// The wrapper class of a primitive type.
-fn boxed(primitive: &str) -> Option<&'static str> {
+pub(super) fn boxed(primitive: &str) -> Option<&'static str> {
     Some(match primitive {
         "byte" => "Byte",
         "short" => "Short",
@@ -364,6 +364,19 @@ impl Snapshot {
     /// (JLS 5.2, without the constants' narrowing): `None` where the
     /// sources cannot tell.
     pub(super) fn fits(&self, from: &Type, to: &Type, file: &FileView) -> Option<bool> {
+        self.fits_between(from, to, file, file)
+    }
+
+    /// The same, where `to` is written in another file than `from`: a
+    /// parameter's `Node` is the type its own file's imports say, not the
+    /// caller's.
+    pub(super) fn fits_between(
+        &self,
+        from: &Type,
+        to: &Type,
+        file: &FileView,
+        to_file: &FileView,
+    ) -> Option<bool> {
         if is_variable(to) || is_variable(from) || to.wildcard.is_some() {
             return None;
         }
@@ -378,7 +391,7 @@ impl Snapshot {
                 }
                 // Boxed, then as the wrapper class.
                 let wrapper = named(boxed(&from.name)?);
-                return self.fits(&wrapper, to, file);
+                return self.fits_between(&wrapper, to, file, to_file);
             }
             (false, true) => {
                 if from.dimensions > 0 {
@@ -414,7 +427,7 @@ impl Snapshot {
                 if is_primitive(&from_element) || is_primitive(&to_element) {
                     return Some(from_element.name == to_element.name);
                 }
-                return self.fits(&from_element, &to_element, file);
+                return self.fits_between(&from_element, &to_element, file, to_file);
             }
             return Some(
                 from.dimensions > to.dimensions
@@ -432,7 +445,7 @@ impl Snapshot {
             return Some(true);
         }
         let from_declaration = self.of_type(from, file)?;
-        let to_declaration = self.of_type(to, file)?;
+        let to_declaration = self.of_type(to, to_file)?;
         let subtype = self.is_subtype(&from_declaration, &to_declaration)?;
         if !subtype {
             return Some(false);
@@ -764,7 +777,7 @@ impl Snapshot {
                     {
                         Some(false)
                     } else {
-                        self.fits(given, &wanted, file)
+                        self.fits_between(given, &wanted, file, method.file)
                     }
                 }
                 Given::Lambda(count, _) => match self.functional(&wanted, file) {
@@ -3638,5 +3651,75 @@ mod timing {
             }
         }
         eprintln!("{} files in {:?}", uris.len(), started.elapsed());
+    }
+}
+
+#[cfg(test)]
+mod parameter_types_in_their_own_file {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+
+    /// `Traversor.traverse(Node)` takes the `Node` its own file imports;
+    /// the caller imports another `Node`, and passes an `Element` of the
+    /// first one.
+    #[test]
+    fn a_parameter_is_the_type_its_own_file_names() {
+        let mut indexer = Indexer::new();
+        let files = [
+            ("file:///work/a/Node.java", "package a;\npublic class Node {}\n"),
+            ("file:///work/a/Element.java", "package a;\npublic class Element extends Node {}\n"),
+            ("file:///work/b/Node.java", "package b;\npublic class Node {}\n"),
+            (
+                "file:///work/a/Traversor.java",
+                "package a;\npublic class Traversor {\n  public static void traverse(Node root) {}\n}\n",
+            ),
+            (
+                "file:///work/b/Caller.java",
+                "package b;\nimport a.Element;\nimport a.Traversor;\nclass Caller {\n  void run(Element e) {\n    Traversor.traverse(e);\n  }\n}\n",
+            ),
+        ];
+        for (uri, text) in files {
+            indexer.open(Url::parse(uri).unwrap(), text.to_owned(), Language::Java);
+        }
+        let snapshot = indexer.snapshot();
+        let file = snapshot
+            .file(&Url::parse("file:///work/b/Caller.java").unwrap())
+            .unwrap();
+        let messages: Vec<String> = snapshot
+            .rule_reports(file)
+            .into_iter()
+            .map(|report| report.finding.message)
+            .collect();
+        assert!(
+            messages.iter().all(|message| !message.contains("not applicable")),
+            "{messages:?}"
+        );
+    }
+
+    /// `Box<Foo>.put(T)`: `T` is `Foo` as the *caller's* file writes it,
+    /// while another `Foo` lives in the package of `Box`.
+    fn messages_of(caller: &str) -> Vec<String> {
+        let mut indexer = Indexer::new();
+        let files = [
+            ("file:///work/a/Box.java", "package a;\npublic class Box<T> {\n  public void put(T t) {}\n}\n".to_owned()),
+            ("file:///work/a/Foo.java", "package a;\npublic class Foo {}\n".to_owned()),
+            ("file:///work/b/Foo.java", "package b;\npublic class Foo {}\n".to_owned()),
+            ("file:///work/b/Caller.java", caller.to_owned()),
+        ];
+        for (uri, text) in files {
+            indexer.open(Url::parse(uri).unwrap(), text, Language::Java);
+        }
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&Url::parse("file:///work/b/Caller.java").unwrap()).unwrap();
+        snapshot.rule_reports(file).into_iter().map(|report| report.finding.message).collect()
+    }
+
+    #[test]
+    fn a_type_variable_bound_by_the_caller_is_the_callers_type() {
+        let header = "package b;\nimport a.Box;\nclass Caller {\n  void m(Box<Foo> box) {\n";
+        let fits = messages_of(&format!("{header}    box.put(new Foo());\n  }}\n}}\n"));
+        assert!(fits.iter().all(|message| !message.contains("not applicable")), "{fits:?}");
     }
 }

@@ -72,6 +72,20 @@ pub struct Snapshot {
     /// expression's node: every rule over an expression asks of the
     /// expressions in it again.
     certain_types: dashmap::DashMap<usize, Option<Type>>,
+    /// The project the question is asked from, as jdtls's links to the
+    /// JDK name it.
+    project: Option<LinkProject>,
+}
+
+/// The project a question is asked from, as jdtls names it in a link to
+/// the JDK (`jdt://contents/…?=<name>/…`): jdtls measures a table's
+/// columns with those links ([`crate::feature::javadoc::jdtls_jdk_link`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkProject {
+    /// What jdtls calls the project (a Maven module's `artifactId`).
+    pub name: String,
+    /// Built by Maven: m2e marks the JDK's entry `maven.pomderived`.
+    pub maven: bool,
 }
 
 /// Where a type is declared: the address of its file, and the child
@@ -264,6 +278,7 @@ impl Snapshot {
             searched_files: dashmap::DashMap::new(),
             method_names: dashmap::DashMap::new(),
             certain_types: dashmap::DashMap::new(),
+            project: None,
         }
     }
 
@@ -429,6 +444,12 @@ impl Snapshot {
         self
     }
 
+    /// This snapshot asked from `project` ([`LinkProject`]).
+    pub fn in_project(mut self, project: Option<LinkProject>) -> Self {
+        self.project = project;
+        self
+    }
+
     /// The libraries this snapshot reads from.
     /// This snapshot with `file` in place of the file at its URI: what is
     /// read of a file as it is about to be (a name completed, a call
@@ -442,7 +463,9 @@ impl Snapshot {
             .cloned()
             .chain(std::iter::once(file))
             .collect();
-        Snapshot::new(files).reading(self.libraries())
+        Snapshot::new(files)
+            .reading(self.libraries())
+            .in_project(self.project.clone())
     }
 
     pub fn libraries(&self) -> Option<Arc<Libraries>> {
@@ -1127,10 +1150,21 @@ impl Snapshot {
         call: &Syn,
         from: &FileView,
     ) -> Option<Type> {
-        let introduced = type_parameter_names(method.node);
-        if !mentions(returned, &introduced) {
+        if !mentions(returned, &type_parameter_names(method.node)) {
             return None;
         }
+        let bindings = self.bound_by_arguments(method, call, from)?;
+        if bindings.is_empty() {
+            return None;
+        }
+        Some(substituted(returned.clone(), &bindings))
+    }
+
+    /// The type parameters of a generic method that the arguments of a
+    /// call to it bind: `<T> T unwrap(T value)` called with a `Dog` binds
+    /// `T` to `Dog`.
+    fn bound_by_arguments(&self, method: &Found<'_>, call: &Syn, from: &FileView) -> Option<Bindings> {
+        let introduced = type_parameter_names(method.node);
         let passed: Vec<&Syn> = call
             .child("arguments")?
             .children
@@ -1184,10 +1218,7 @@ impl Snapshot {
             }
             unify(&written, &given, &introduced, &mut bindings);
         }
-        if bindings.is_empty() {
-            return None;
-        }
-        Some(substituted(returned.clone(), &bindings))
+        Some(bindings)
     }
 
     /// What the single abstract method of the functional interface
@@ -3258,6 +3289,20 @@ impl Snapshot {
     /// The declaration of the name at `at`, its signature as jdtls shows
     /// it there and its documentation.
     pub fn hover_at(&self, uri: &Url, at: Position) -> Option<HoverText<'_>> {
+        self.hover_at_with(uri, at, &|_| None)
+    }
+
+    /// [`Self::hover_at`], `java_level` giving the Java level of the project
+    /// a file is in. JDT parses a Javadoc comment at the level of the
+    /// project of the element it documents: the declaring file's for a
+    /// workspace one, the asking file's for a library's (its class file is
+    /// on that project's class path). An unknown level is the latest.
+    pub fn hover_at_with(
+        &self,
+        uri: &Url,
+        at: Position,
+        java_level: &dyn Fn(&Url) -> Option<u32>,
+    ) -> Option<HoverText<'_>> {
         let found = self.declaration_at(uri, at)?;
         // A type of the workspace in a `java` package (one only the JDK may
         // declare) is none JDT's search finds, and jdtls shows nothing.
@@ -3270,7 +3315,15 @@ impl Snapshot {
         {
             return None;
         }
-        let mut signature = self.signature_of(&found)?;
+        // Where a generic Java method is called, jdtls shows it with its
+        // type parameters as the call binds them.
+        let arguments = self
+            .file(uri)
+            .and_then(|file| self.type_arguments_of_call(&found, file, at));
+        let mut signature = match &arguments {
+            Some(arguments) => self.method_signature(&found, Some(arguments)),
+            None => self.signature_of(&found)?,
+        };
         // jdtls names a Java type with its package and the types it is in,
         // and where it is used, with the type arguments written there.
         if found.file.language == Language::Java && is_type_declaration(found.node) {
@@ -3283,7 +3336,12 @@ impl Snapshot {
                 None => format!("{name}{}", &signature[found.name.text.len()..]),
             };
         }
-        let documentation = self.javadoc_of(&found);
+        // Asked only of a comment with a snippet: it reads the build file.
+        let snippet_tags = || {
+            java_level(if found.file.library { uri } else { &found.file.uri })
+                .is_none_or(|level| level >= SNIPPET_LEVEL)
+        };
+        let documentation = self.javadoc_with(&found, &snippet_tags);
         Some(HoverText {
             found,
             signature,
@@ -3293,10 +3351,69 @@ impl Snapshot {
 }
 
 impl Snapshot {
+    /// What the call of a generic Java method at `at` binds each of the
+    /// method's type parameters to: the type arguments written in the call
+    /// (`Collections.<String>emptyList()`), else what its arguments give
+    /// (`singletonList(name)` binds `T` to `String`), a primitive boxed.
+    /// `None` at the declaration, for a method with no type parameters of
+    /// its own, and where the arguments leave one unbound or bind it to a
+    /// wildcard: there the declaration's own form stands.
+    fn type_arguments_of_call(&self, method: &Found<'_>, file: &FileView, at: Position) -> Option<Bindings> {
+        if method.file.language != Language::Java || file.language != Language::Java || method.node.kind != "method_declaration" {
+            return None;
+        }
+        let introduced = type_parameter_names(method.node);
+        if introduced.is_empty() {
+            return None;
+        }
+        let name = identifier_at(&file.tree, at)?;
+        let path = path_to(&file.tree, name.start);
+        let call = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "method_invocation")
+            .filter(|call| call.child("name").is_some_and(|named| named.start == name.start && named.end == name.end))?;
+        let bindings = match call.child("type_arguments") {
+            Some(written) => {
+                let arguments: Vec<Type> = written
+                    .children
+                    .iter()
+                    .filter(|child| !matches!(child.kind.as_str(), "<" | ">" | "," | "comment"))
+                    .map(type_of_node)
+                    .collect();
+                if arguments.len() != introduced.len() {
+                    return None;
+                }
+                introduced.iter().cloned().zip(arguments).collect()
+            }
+            None => self.bound_by_arguments(method, call, file)?,
+        };
+        introduced
+            .iter()
+            .map(|parameter| {
+                let bound = bindings.get(parameter)?;
+                if bound.wildcard.is_some() || bound.name == "?" || mentions(bound, &["?".to_owned()]) {
+                    return None;
+                }
+                let boxed = (bound.dimensions == 0)
+                    .then(|| typerules::boxed(&bound.name))
+                    .flatten()
+                    .map(Type::named);
+                Some((parameter.clone(), boxed.unwrap_or_else(|| bound.clone())))
+            })
+            .collect()
+    }
+
     /// A Java declaration's Javadoc as Markdown, as jdtls's hover shows it.
     /// A method with none of its own (or only a `///` comment, which jdtls
     /// does not read) shows what the method it overrides says.
     pub fn javadoc_of(&self, found: &Found<'_>) -> Option<String> {
+        self.javadoc_with(found, &|| true)
+    }
+
+    /// [`Self::javadoc_of`], `snippet_tags` saying whether the level the
+    /// comment is read at knows `{@snippet}` ([`SNIPPET_LEVEL`]).
+    fn javadoc_with(&self, found: &Found<'_>, snippet_tags: &dyn Fn() -> bool) -> Option<String> {
         // jdtls shows a type parameter the Javadoc of what declares it.
         if found.file.language == Language::Java && found.node.kind == "type_parameter" {
             let owner = path_to(&found.file.tree, found.node.start)
@@ -3304,12 +3421,15 @@ impl Snapshot {
                 .rev()
                 .find(|node| is_type_declaration(node) || node.kind == "method_declaration")?;
             let name = owner.child("name")?;
-            return self.javadoc_of(&Found {
-                file: found.file,
-                node: owner,
-                name,
-                bindings: found.bindings.clone(),
-            });
+            return self.javadoc_with(
+                &Found {
+                    file: found.file,
+                    node: owner,
+                    name,
+                    bindings: found.bindings.clone(),
+                },
+                snippet_tags,
+            );
         }
         let is_method =
             found.file.language == Language::Java && found.node.kind == "method_declaration";
@@ -3333,6 +3453,7 @@ impl Snapshot {
             let comment = inherited.as_deref().unwrap_or(comment);
             // What the signature declares jdtls lists too, whatever the
             // comment says of it.
+            let type_parameters = if is_method { type_parameter_names(found.node) } else { Vec::new() };
             let (names, thrown): (Vec<String>, Vec<String>) = if is_method {
                 (
                     parameters(found.node, &Bindings::new())
@@ -3362,8 +3483,10 @@ impl Snapshot {
                     from: found,
                 },
                 relation.as_deref(),
+                &type_parameters,
                 &names,
                 &thrown,
+                !comment.contains("{@snippet") || snippet_tags(),
             );
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
@@ -3628,6 +3751,49 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
         })
     }
 
+    fn link_length(&self, target: &str) -> Option<usize> {
+        let project = self.snapshot.project.as_ref()?;
+        let found = self.named(target)?;
+        if !found.file.library {
+            return None;
+        }
+        let module = crate::feature::inlay::jdk_module(&found.file.uri)?;
+        let libraries = self.snapshot.libraries()?;
+        let home = libraries.jdk_home()?;
+        let version = libraries.jdk_version()?;
+        let major: u32 = version.split('.').next()?.parse().ok()?;
+        let package = self.snapshot.package(found.file)?;
+        let source_file = found.file.uri.path_segments()?.next_back()?.to_owned();
+        // The class file of the type declaring it, `Outer$Inner.class` for
+        // a nested type; none for a local or anonymous class.
+        let mut names: Vec<&str> = Vec::new();
+        let mut in_code = false;
+        for node in path_to(&found.file.tree, found.name.start) {
+            if is_anonymous_class(node) || (is_type_declaration(node) && in_code) {
+                return None;
+            }
+            if is_type_declaration(node) {
+                names.push(&node.child("name")?.text);
+            }
+            in_code |= node.kind == "block";
+        }
+        if names.is_empty() {
+            return None;
+        }
+        let link = crate::feature::javadoc::jdtls_jdk_link(
+            &project.name,
+            project.maven,
+            home.to_str()?,
+            major,
+            &module,
+            &package,
+            &source_file,
+            &format!("{}.class", names.join("$")),
+            found.name.start.line + 1,
+        )?;
+        Some(link.chars().count())
+    }
+
     fn doc_root(&self) -> Option<String> {
         crate::feature::inlay::jdk_module(&self.from.file.uri)?;
         let version = self.snapshot.libraries()?.jdk_version()?;
@@ -3760,6 +3926,10 @@ impl Snapshot {
     }
 }
 
+/// The Java level from which JDT's Javadoc parser reads `{@snippet}` as a
+/// tag; below it the snippet is text.
+pub const SNIPPET_LEVEL: u32 = 18;
+
 /// How a generic type is shown where it is used rather than declared: with
 /// the arguments written there (`java.util.Map<String, String>`), or none
 /// where it is used raw. `None` where the declaration's own form stands: at
@@ -3785,7 +3955,18 @@ fn type_arguments_at_use(file: &FileView, at: Position, found: &Found<'_>) -> Op
     match parent {
         Some(generic) if generic.kind == "generic_type" => {
             let arguments = generic.child("type_arguments").or_else(|| generic.first("type_arguments"))?;
-            Some(type_arguments_text(&arguments.text))
+            // jdtls names each argument by its simple name (`AttributeRange`
+            // of `Range.AttributeRange`); a diamond has none to name.
+            let named: Vec<String> = arguments
+                .children
+                .iter()
+                .filter(|child| !matches!(child.kind.as_str(), "<" | ">" | "," | "comment"))
+                .map(|child| type_of_node(child).written())
+                .collect();
+            if named.is_empty() {
+                return Some(type_arguments_text(&arguments.text));
+            }
+            Some(format!("<{}>", named.join(", ")))
         }
         _ => Some(String::new()),
     }
@@ -3810,7 +3991,7 @@ impl Snapshot {
         let node = found.node;
         match node.kind.as_str() {
             "method_declaration" | "annotation_type_element_declaration" => {
-                Some(self.method_signature(found))
+                Some(self.method_signature(found, None))
             }
             "constructor_declaration" | "compact_constructor_declaration" => {
                 let language = features(found.file.language);
@@ -3824,7 +4005,13 @@ impl Snapshot {
                     .java_owner(found)
                     .map(|owner| format!("{owner}."))
                     .unwrap_or_default();
-                Some(format!("{owner}{}({})", found.name.text, parameters.join(", ")))
+                // jdtls lists what a constructor throws, as for a method.
+                let thrown = node
+                    .first("throws")
+                    .filter(|_| found.file.language == Language::Java)
+                    .map(|throws| format!(" {}", throws.text.split_whitespace().collect::<Vec<_>>().join(" ")))
+                    .unwrap_or_default();
+                Some(format!("{owner}{}({}){thrown}", found.name.text, parameters.join(", ")))
             }
             "class_declaration" | "record_declaration" | "interface_declaration"
             | "enum_declaration" | "annotation_type_declaration" => {
@@ -3875,12 +4062,19 @@ impl Snapshot {
         let value = assigned_value(node, &found.name.text);
         let is_constant = is_compile_time_constant(node, &found.name.text, &written);
         match value.filter(|_| is_constant) {
-            Some(value) => Some(format!("{written} {} = {value}", found.name.text)),
+            Some(value) => Some(format!(
+                "{written} {} = {}",
+                found.name.text,
+                decoded_unicode_escapes(value)
+            )),
             None => Some(format!("{written} {}", found.name.text)),
         }
     }
 
-    fn method_signature(&self, found: &Found<'_>) -> String {
+    /// `arguments`: what a call binds the method's own type parameters
+    /// to, shown in their place as jdtls does where the method is called:
+    /// `<String> List<String> java.util.Collections.singletonList(String o)`.
+    fn method_signature(&self, found: &Found<'_>, arguments: Option<&Bindings>) -> String {
         let node = found.node;
         // jdtls qualifies a Java method with the type that declares it:
         // `int com.demo.Main.sum(int a, int b)`.
@@ -3905,9 +4099,22 @@ impl Snapshot {
                 )
             })
             .collect();
+        let (bindings, type_parameters) = match arguments {
+            Some(arguments) => {
+                let mut bindings = bindings;
+                bindings.extend(arguments.iter().map(|(name, bound)| (name.clone(), bound.clone())));
+                let written = type_parameter_names(node)
+                    .iter()
+                    .filter_map(|name| arguments.get(name))
+                    .map(Type::written)
+                    .collect();
+                (bindings, written)
+            }
+            None => (bindings, type_parameters_of(node)),
+        };
         let shape = MethodShape {
             name,
-            type_parameters: type_parameters_of(node),
+            type_parameters,
             returns: node
                 .child("type")
                 .map(|written| substituted(type_of_node(written), &bindings).written()),
@@ -4086,10 +4293,39 @@ pub(crate) fn type_parameters_of(declaration: &Syn) -> Vec<String> {
         .map(|parameters| {
             parameters
                 .all("type_parameter")
-                .map(|parameter| parameter.text.clone())
+                .map(written_type_parameter)
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A type parameter as jdtls shows it: its bounds by their simple names
+/// (`T extends Node` of `T extends org.jsoup.nodes.Node`). A parameter whose
+/// bounds name nothing by a dotted name stays as written.
+fn written_type_parameter(parameter: &Syn) -> String {
+    let as_written = || parameter.text.clone();
+    if !parameter.text.contains('.') {
+        return as_written();
+    }
+    let (Some(name), Some(bound)) = (
+        parameter
+            .children
+            .iter()
+            .find(|child| matches!(child.kind.as_str(), "identifier" | "type_identifier")),
+        parameter.first("type_bound"),
+    ) else {
+        return as_written();
+    };
+    let bounds: Vec<String> = bound
+        .children
+        .iter()
+        .filter(|child| !matches!(child.kind.as_str(), "extends" | "&" | "comment"))
+        .map(|child| type_of_node(child).written())
+        .collect();
+    if bounds.is_empty() {
+        return as_written();
+    }
+    format!("{} extends {}", name.text, bounds.join(" & "))
 }
 
 /// Whether a field is a constant whose value jdtls shows on hover: final
@@ -4127,6 +4363,62 @@ fn is_compile_time_constant(declaration: &Syn, name: &str, written: &str) -> boo
         )
     });
     is_final && constant_type && !computed
+}
+
+/// A constant's value with its `\uXXXX` escapes read, as jdtls shows it:
+/// Java reads them before anything else (JLS 3.3), so `'\uFFFD'` is the
+/// character itself. A backslash an odd number of backslashes before is
+/// itself escaped, and an escape of half a surrogate pair is left written.
+fn decoded_unicode_escapes(value: &str) -> String {
+    if !value.contains("\\u") {
+        return value.to_owned();
+    }
+    let characters: Vec<char> = value.chars().collect();
+    let mut out = String::with_capacity(value.len());
+    let mut index = 0;
+    let mut backslashes = 0;
+    // The code unit of an escape at `at` (a `\`), and where it ends.
+    let escape = |at: usize| -> Option<(u32, usize)> {
+        let mut cursor = at + 1;
+        while characters.get(cursor) == Some(&'u') {
+            cursor += 1;
+        }
+        let digits: String = characters.get(cursor..cursor + 4)?.iter().collect();
+        if cursor == at + 1 || !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+            return None;
+        }
+        Some((u32::from_str_radix(&digits, 16).ok()?, cursor + 4))
+    };
+    while index < characters.len() {
+        let character = characters[index];
+        if character == '\\' && backslashes % 2 == 0 {
+            if let Some((unit, end)) = escape(index) {
+                let (decoded, end) = match unit {
+                    0xD800..=0xDBFF => match characters.get(end) == Some(&'\\') {
+                        true => match escape(end) {
+                            Some((low @ 0xDC00..=0xDFFF, after)) => (
+                                char::from_u32(0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)),
+                                after,
+                            ),
+                            _ => (None, end),
+                        },
+                        false => (None, end),
+                    },
+                    _ => (char::from_u32(unit), end),
+                };
+                if let Some(decoded) = decoded {
+                    out.push(decoded);
+                    index = end;
+                    backslashes = 0;
+                    continue;
+                }
+            }
+        }
+        backslashes = if character == '\\' { backslashes + 1 } else { 0 };
+        out.push(character);
+        index += 1;
+    }
+    out
 }
 
 /// What a field declaration assigns `name`, as written.
@@ -5167,6 +5459,50 @@ impl Snapshot {
     /// A method's parameter types with their arguments dropped, and a type
     /// variable of the method or its type as `?`: what two overriding
     /// declarations agree on however each names its type parameters.
+    /// [`Self::erased_parameter_types`], but a type variable the method
+    /// declares itself is its bound (`Appendable` of `<T extends Appendable>
+    /// T html(T a)`, `Object` without one): what a method's signature is
+    /// after erasure, which `html(String)` is not an override of.
+    pub(crate) fn erased_parameter_types_by_bound(&self, method: &Found<'_>) -> Vec<String> {
+        let own: Vec<(String, String)> = method
+            .node
+            .child("type_parameters")
+            .map(|parameters| {
+                parameters
+                    .all("type_parameter")
+                    .filter_map(|parameter| {
+                        let name = parameter.first("type_identifier")?.text.clone();
+                        let bound = parameter
+                            .first("type_bound")
+                            .and_then(|bound| {
+                                bound.children.iter().find(|child| !matches!(child.kind.as_str(), "extends" | "&"))
+                            })
+                            .map_or_else(|| "Object".to_owned(), |bound| type_of_node(bound).name);
+                        Some((name, bound))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let by_variable = self.erased_parameter_types(method);
+        let written = parameters(method.node, &Bindings::new());
+        by_variable
+            .into_iter()
+            .zip(written)
+            .map(|(erased, parameter)| {
+                let raw = parameter.written.split('<').next().unwrap_or_default();
+                let raw = raw.trim_end_matches("[]");
+                match own.iter().find(|(name, _)| name == raw) {
+                    Some((_, bound)) => format!(
+                        "{bound}{}{}",
+                        "[]".repeat(parameter.written.matches("[]").count()),
+                        if parameter.spread { "..." } else { "" }
+                    ),
+                    None => erased,
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn erased_parameter_types(&self, method: &Found<'_>) -> Vec<String> {
         let mut variables = type_parameter_names(method.node);
         if let Some(owner) = self.owning_type(method) {
@@ -5806,7 +6142,19 @@ fn is_primitive(name: &str) -> bool {
 
 #[cfg(test)]
 mod library_search_tests {
-    use super::{labels_case, writes_word};
+    use super::{decoded_unicode_escapes, labels_case, writes_word};
+
+    #[test]
+    fn a_unicode_escape_of_a_constant_is_the_character() {
+        assert_eq!(decoded_unicode_escapes("'\\uFFFD'"), "'\u{fffd}'");
+        assert_eq!(decoded_unicode_escapes("\"\\uuu0041b\""), "\"Ab\"");
+        assert_eq!(decoded_unicode_escapes("\"\\uD83D\\uDE00\""), "\"\u{1F600}\"");
+        // Escaped backslash, a lone surrogate, other escapes and plain text.
+        assert_eq!(decoded_unicode_escapes("\"\\\\u0041\""), "\"\\\\u0041\"");
+        assert_eq!(decoded_unicode_escapes("'\\uD83D'"), "'\\uD83D'");
+        assert_eq!(decoded_unicode_escapes("'\\n' + 1"), "'\\n' + 1");
+        assert_eq!(decoded_unicode_escapes("\"\\u00zz\""), "\"\\u00zz\"");
+    }
 
     #[test]
     fn a_case_label_names_its_constant() {
@@ -5820,5 +6168,95 @@ mod library_search_tests {
     fn a_word_is_written_whole() {
         assert!(writes_word("import org.springframework.http.HttpStatus;", "HttpStatus"));
         assert!(!writes_word("HttpStatusCode code;", "HttpStatus"));
+    }
+}
+
+#[cfg(test)]
+mod hover_type_arguments {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    fn hover(source: &str, line: u32, column: u32) -> String {
+        let mut indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        snapshot
+            .hover_at(&uri, Position { line, column })
+            .map(|hover| hover.signature)
+            .unwrap_or_default()
+    }
+
+    /// jdtls writes `Box<Item>` for a `Box<Holder.Item>`.
+    #[test]
+    fn a_nested_type_argument_is_named_by_its_simple_name() {
+        let source = "class Holder {\n  class Item {}\n  class Box<T> {}\n  void m() {\n    Box<Holder.Item> b = null;\n  }\n}\n";
+        assert_eq!(hover(source, 4, 5), "Holder.Box<Item>");
+    }
+
+    #[test]
+    fn a_constructor_hover_lists_what_it_throws() {
+        let source = "class Holder {\n  Holder(int n) throws java.io.IOException, IllegalStateException {}\n  void m() throws Exception { new Holder(1); }\n}\n";
+        assert_eq!(
+            hover(source, 2, 38),
+            "Holder.Holder(int n) throws java.io.IOException, IllegalStateException"
+        );
+    }
+
+    #[test]
+    fn a_qualified_bound_of_a_type_parameter_is_its_simple_name() {
+        let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  void n() { m(1); }\n}\n";
+        assert_eq!(
+            hover(source, 1, 59),
+            "<T extends Number & Comparable<T>> T Holder.m(T t)"
+        );
+    }
+
+    /// Where a generic method is called, jdtls shows the type arguments the
+    /// call binds in place of its type parameters, a primitive boxed.
+    #[test]
+    fn a_call_shows_the_type_arguments_it_binds() {
+        let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  <T> T get(String key, Class<T> type) { return null; }\n  <T> java.util.List<T> one(T o) { return null; }\n  void n(String s) {\n    m(1);\n    get(s, String.class);\n    one(s);\n    this.<Integer>one(null);\n  }\n}\n";
+        assert_eq!(hover(source, 5, 4), "<Integer> Integer Holder.m(Integer t)");
+        assert_eq!(hover(source, 6, 5), "<String> String Holder.get(String key, Class<String> type)");
+        assert_eq!(hover(source, 7, 5), "<String> List<String> Holder.one(String o)");
+        assert_eq!(hover(source, 8, 20), "<Integer> List<Integer> Holder.one(Integer o)");
+    }
+
+    /// A comment is read at the Java level of its project: below 18 a
+    /// snippet is text.
+    #[test]
+    fn a_snippet_is_text_below_java_18() {
+        let source = "class Holder {\n  /**\n   * Runs {@snippet :\n   * go();\n   * }\n   * @throws Error if bad\n   */\n  void run() throws Error {}\n}\n";
+        let mut indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        let documentation = |level: Option<u32>| {
+            snapshot
+                .hover_at_with(&uri, Position { line: 7, column: 8 }, &|_| level)
+                .and_then(|hover| hover.documentation)
+                .unwrap_or_default()
+        };
+        assert!(documentation(Some(8)).starts_with("Runs {@snippet : go(); }"), "{}", documentation(Some(8)));
+        assert!(documentation(Some(8)).contains("  * Error if bad\n  * **Error**"), "{}", documentation(Some(8)));
+        assert!(!documentation(Some(18)).contains("{@snippet"));
+        assert!(!documentation(None).contains("{@snippet"));
+    }
+
+    /// At its declaration a generic method shows its type parameters.
+    #[test]
+    fn the_declaration_shows_its_type_parameters() {
+        let source = "class Holder {\n  <T> java.util.List<T> one(T o) { return null; }\n  void n(String s) {\n    one(s);\n  }\n}\n";
+        assert_eq!(hover(source, 1, 25), "<T> List<T> Holder.one(T o)");
+    }
+
+    #[test]
+    fn nested_arguments_and_wildcards_keep_their_form() {
+        let source = "class Holder {\n  class Box<T, U> {}\n  void m() {\n    Box<Holder.Box<String, Integer>, ? extends Number> b = null;\n  }\n}\n";
+        assert_eq!(hover(source, 3, 5), "Holder.Box<Box<String, Integer>, ? extends Number>");
     }
 }

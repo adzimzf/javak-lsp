@@ -254,6 +254,21 @@ impl Indexer {
         )
     }
 
+    /// The project a file is in as jdtls's links to the JDK name it
+    /// ([`crate::feature::semantic::LinkProject`]).
+    pub fn link_project_of(&self, uri: &Url) -> Option<crate::feature::semantic::LinkProject> {
+        let path = uri.to_file_path().ok()?;
+        let projects = self.projects.read().ok()?;
+        let module = match projects.module_of(&path) {
+            Some(module) => module.clone(),
+            None => Projects::single(self.workspace_root.get()?).modules.remove(0),
+        };
+        Some(crate::feature::semantic::LinkProject {
+            maven: module.dir.join("pom.xml").is_file(),
+            name: module.name,
+        })
+    }
+
     /// The Java level the module a file is in compiles with (the lowest
     /// its build names), as Eclipse takes it.
     pub fn compiler_level_of(&self, uri: &Url) -> Option<u32> {
