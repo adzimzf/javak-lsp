@@ -2,7 +2,8 @@ name: integration
 
 # Runs every integration case (src/integrationtest/cases) and reports the
 # success rate of java, kotlin and interop. A pull request fails when a
-# language scores below the baseline; the baseline lives on the
+# language scores below the baseline, and the score is commented on the pull
+# request (one comment, updated on every run); the baseline lives on the
 # `integration-baseline` branch and is raised whenever a push to main beats it.
 on:
   pull_request:
@@ -12,6 +13,7 @@ on:
 
 permissions:
   contents: write # the baseline branch is pushed from main only
+  pull-requests: write # the score comment on pull requests
 
 concurrency:
   group: integration-${{ github.ref }}
@@ -48,7 +50,30 @@ jobs:
             --cases src/integrationtest/cases \
             --baseline baseline.json \
             --write-baseline new-baseline.json \
-            --summary "$GITHUB_STEP_SUMMARY"
+            --summary report.md
+
+      - name: Publish the score
+        if: always() && hashFiles('report.md') != ''
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment the score on the pull request
+        # Fork pull requests get a read-only token: the comment is skipped, the
+        # job summary and the gate still work.
+        if: always() && github.event_name == 'pull_request' && hashFiles('report.md') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- integration-score -->'
+          { echo "$marker"; cat report.md; } > comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+                 --jq "[.[] | select(.body | startswith(\"$marker\")) | .id] | first // empty")
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md
+          else
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          fi
 
       - name: Raise the baseline
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
