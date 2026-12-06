@@ -109,6 +109,40 @@ pub fn tag_text(comment: &str, tag: &str, name: &str) -> Option<String> {
     })
 }
 
+/// `comment` with a `@param <T>` for each of `type_parameters` it says
+/// nothing of, as what `inherited` (given the name, `<T>`) says of it: jdtls
+/// takes a type parameter's text from the method it overrides. `None` where
+/// nothing is added.
+pub fn with_inherited_type_parameters(
+    comment: &str,
+    type_parameters: &[String],
+    inherited: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let (_, tags) = javadoc_parts(comment);
+    // jdtls lists the type parameters only where it lists tags at all.
+    if type_parameters.is_empty() || !tags.iter().any(|(tag, _)| tag != "deprecated") {
+        return None;
+    }
+    let mut added = String::new();
+    for name in type_parameters {
+        let written = format!("<{name}>");
+        let documented = tags
+            .iter()
+            .any(|(tag, text)| tag == "param" && text.split_whitespace().next() == Some(written.as_str()));
+        if documented {
+            continue;
+        }
+        if let Some(text) = inherited(&written) {
+            added.push_str(&format!("\n * @param {written} {text}"));
+        }
+    }
+    if added.is_empty() {
+        return None;
+    }
+    let end = comment.rfind("*/")?;
+    Some(format!("{}{added}\n {}", comment[..end].trim_end(), &comment[end..]))
+}
+
 /// `comment` with the `{@inheritDoc}` that is all a `@param`, `@throws` or
 /// `@return` says replaced by what `inherited` (given the tag and the name
 /// it documents) has; `None` where there is none.
@@ -541,7 +575,12 @@ fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
             let (tag, rest) = line[1..].split_once(char::is_whitespace).unwrap_or((&line[1..], ""));
             tags.push((tag.to_owned(), rest.trim().to_owned()));
         } else if let Some((_, text)) = tags.last_mut() {
-            if line.trim().is_empty() {
+            // The lines of a `<pre>` keep their indentation, blank ones too.
+            let in_pre = text.matches("<pre").count() > text.matches("</pre").count();
+            if in_pre {
+                text.push('\n');
+                text.push_str(line);
+            } else if line.trim().is_empty() {
                 blank_after_tag = !text.is_empty();
             } else {
                 blank_after_tag = false;
@@ -684,7 +723,7 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
     let mut lines: Vec<String> = Vec::new();
     for (heading, entries) in sections {
         if heading.is_empty() {
-            lines.extend(entries.iter().map(|entry| format!("* {entry}")));
+            lines.extend(entries.iter().map(|entry| format!("* {}", continued(entry, 2))));
             continue;
         }
         lines.push(format!("* {heading}"));
@@ -699,7 +738,7 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
                 lines.push("  <!-- -->".to_owned());
                 lines.push(String::new());
             }
-            lines.push(format!("  * {entry}"));
+            lines.push(format!("  * {}", continued(entry, 4)));
         }
     }
     if !markdown.is_empty() && !lines.is_empty() {
@@ -711,6 +750,22 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
         .trim_start()
         .trim_end_matches([' ', '\t'])
         .to_owned()
+}
+
+/// A list item's `entry` with the lines after its first indented by `by`
+/// spaces, as the item's text goes on under it; a blank line stays blank.
+fn continued(entry: &str, by: usize) -> String {
+    let margin = " ".repeat(by);
+    let mut lines = entry.split('\n');
+    let mut out = lines.next().unwrap_or_default().to_owned();
+    for line in lines {
+        out.push('\n');
+        if !line.is_empty() {
+            out.push_str(&margin);
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 /// An `@see` reference: a link to what it names where that exists, the
@@ -992,7 +1047,44 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
         }
         markdown.push_str(&text);
     }
+    // A `</p>` of no `<p>` at the end is an empty paragraph to jdtls's
+    // parser: a break of its own.
+    if !markdown.is_empty() && ends_with_stray_paragraph_end(text) {
+        markdown.push_str("\n\n<br />");
+    }
     markdown
+}
+
+/// Whether `text` ends with a `</p>` that closes no `<p>`: a block element
+/// (`<ul>`, `<pre>`…) closed the paragraph before it.
+fn ends_with_stray_paragraph_end(text: &str) -> bool {
+    const BLOCKS: [&str; 13] = [
+        "ul", "ol", "pre", "table", "div", "blockquote", "dl", "hr", "h1", "h2", "h3", "h4", "h5",
+    ];
+    let trimmed = text.trim_end();
+    if !trimmed.ends_with("</p>") {
+        return false;
+    }
+    let mut open = false;
+    let mut stray = false;
+    let mut rest = trimmed;
+    while let Some(at) = rest.find('<') {
+        let tag = &rest[at + 1..];
+        let name_end = tag.find(|c: char| !c.is_ascii_alphanumeric() && c != '/').unwrap_or(tag.len());
+        let name = &tag[..name_end];
+        stray = false;
+        match name {
+            "p" => open = true,
+            "/p" => {
+                stray = !open;
+                open = false;
+            }
+            name if BLOCKS.contains(&name) => open = false,
+            _ => {}
+        }
+        rest = tag;
+    }
+    stray
 }
 
 /// What a `<pre>` holds, up to its `</pre>`.
@@ -1393,12 +1485,20 @@ fn without_blank_lines(text: &str) -> String {
             kept.push((*line).to_owned());
             continue;
         }
+        // The rest of a run of blank lines is the first one's.
+        if at > 0 && lines[at - 1].trim().is_empty() {
+            continue;
+        }
         let before = kept.last().map(|line| line.trim_end());
-        let after = lines[at..].iter().find(|line| !line.trim().is_empty()).map(|line| line.trim_start());
+        let run = lines[at..].iter().take_while(|line| line.trim().is_empty()).count();
+        let after = lines[at + run..].first().map(|line| line.trim_start());
         let text_both_sides = before.is_some_and(|line| !line.ends_with('>') && line != KEPT_BLANK.to_string())
             && after.is_some_and(|line| !line.starts_with('<'));
         if text_both_sides {
-            kept.push(KEPT_BLANK.to_string());
+            // jdtls keeps half of a longer run (rounded up).
+            for _ in 0..run.div_ceil(2) {
+                kept.push(KEPT_BLANK.to_string());
+            }
         }
     }
     kept.join("\n")
@@ -1626,6 +1726,9 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // has its line breaks joined, as the text before the first `<p>` has.
     out = with_lines_joined_in(&out, "<cite>", "</cite>");
     out = with_lines_joined_in(&out, "<small>", "</small>");
+    // The line break inside an emphasis stays, as jdtls's converter keeps it.
+    out = with_lines_kept_in(&out, "<i>", "</i>");
+    out = with_lines_kept_in(&out, "<em>", "</em>");
     for (tag, replacement) in [
         ("<p>", BLOCK),
         ("</p>", "\n\n"),
@@ -1734,8 +1837,37 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     paragraphs
 }
 
+/// `text` with each single line break between an `open` and the `close`
+/// after it marked as one to keep ([`KEPT_BREAK`]), the space around it
+/// gone: `<i>interrupted\n status</i>` reads `*interrupted\nstatus*`.
+fn with_lines_kept_in(text: &str, open: &str, close: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(open) {
+        let inside_from = start + open.len();
+        let Some(length) = rest[inside_from..].find(close) else {
+            break;
+        };
+        out.push_str(&rest[..inside_from]);
+        let inside = &rest[inside_from..inside_from + length];
+        if inside.contains('\n') && !inside.contains("\n\n") {
+            let mut pieces = inside.split('\n');
+            out.push_str(pieces.next().unwrap_or_default().trim_end());
+            for piece in pieces {
+                out.push(KEPT_BREAK);
+                out.push_str(piece.trim_start());
+            }
+        } else {
+            out.push_str(inside);
+        }
+        rest = &rest[inside_from + length..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// `text` with the line breaks between each `open` and the `close` after
-/// it joined into a space: `<cite>Hacker's\nDelight</cite>` reads
+/// it joined into a space:`<cite>Hacker's\nDelight</cite>` reads
 /// `<cite>Hacker's Delight</cite>`.
 fn with_lines_joined_in(text: &str, open: &str, close: &str) -> String {
     let mut out = String::with_capacity(text.len());

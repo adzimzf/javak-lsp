@@ -121,6 +121,7 @@ The harness must:
   (compare javak against recorded snapshot). CI runs replay by default.
 - Emit structured diffs (`{json_pointer, expected, actual}`), not string diffs.
 - Have **its own tests**, which must pass before any QA change is accepted.
+- Benchmark and Integration test must always have the same harness, strip rules, masking rules
 
 ## Strip manifest
 JDTLS and Kotlin-LSP expose data private to them (internal IDs, handle

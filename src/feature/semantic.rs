@@ -1133,6 +1133,18 @@ impl Snapshot {
                 Some(self.unbound_variable_erased(&method, returned))
             }
             "object_creation_expression" => expression.child("type").map(type_of_node),
+            // `new Node[0]` is a `Node[]`.
+            "array_creation_expression" => {
+                let element = expression.child("type").map(type_of_node)?;
+                let dimensions = expression.walk().into_iter().filter(|node| node.kind == "dimensions_expr").count()
+                    + expression
+                        .children
+                        .iter()
+                        .filter(|child| child.kind == "dimensions")
+                        .map(|dimensions| dimensions.text.matches('[').count())
+                        .sum::<usize>();
+                Some(Type { dimensions: element.dimensions + dimensions, ..element })
+            }
             "cast_expression" => expression.child("type").map(type_of_node),
             "parenthesized_expression" => {
                 let inner = first_expression(expression)?;
@@ -3463,8 +3475,9 @@ impl Snapshot {
         let is_method =
             found.file.language == Language::Java && found.node.kind == "method_declaration";
         // What the method overrides: jdtls says so under the description.
-        let nearest = is_method.then(|| self.overridden_nearest(found)).flatten();
-        let relation = nearest.as_ref().map(overriding_line);
+        let nearest = if is_method { self.overridden_nearest(found) } else { Vec::new() };
+        let relation = (!nearest.is_empty())
+            .then(|| nearest.iter().map(overriding_line).collect::<Vec<_>>().join(", "));
         // What Lombok documents a member with, jdtls's hover does not
         // show: it reads the source, where the member is not.
         if let Some(comment) = self
@@ -3480,9 +3493,19 @@ impl Snapshot {
                 })
                 .flatten();
             let comment = inherited.as_deref().unwrap_or(comment);
+            let type_parameters = if is_method { type_parameter_names(found.node) } else { Vec::new() };
+            // A type parameter it says nothing of is what the method it
+            // overrides says of it.
+            let with_type_parameters = is_method
+                .then(|| {
+                    crate::feature::javadoc::with_inherited_type_parameters(comment, &type_parameters, &|name| {
+                        self.inherited_tag(found, "param", name)
+                    })
+                })
+                .flatten();
+            let comment = with_type_parameters.as_deref().unwrap_or(comment);
             // What the signature declares jdtls lists too, whatever the
             // comment says of it.
-            let type_parameters = if is_method { type_parameter_names(found.node) } else { Vec::new() };
             let (names, thrown): (Vec<String>, Vec<String>) = if is_method {
                 (
                     parameters(found.node, &Bindings::new())
@@ -3590,14 +3613,18 @@ impl Snapshot {
         None
     }
 
-    /// The method `method` overrides or implements, the nearest, the
-    /// superclass's side first, `Object`'s among them.
-    fn overridden_nearest<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+    /// What jdtls says a method overrides: the nearest interface method it
+    /// implements, then the nearest class method it overrides, `Object`'s
+    /// among them.
+    fn overridden_nearest<'a>(&'a self, method: &Found<'a>) -> Vec<Found<'a>> {
         if method.node.kind != "method_declaration" {
-            return None;
+            return Vec::new();
         }
-        self.overridden_once(method)
-            .or_else(|| self.object_method_overridden(method))
+        let specified = self.overridden_in(method, Some(true));
+        let overridden = self
+            .overridden_in(method, Some(false))
+            .or_else(|| self.object_method_overridden(method));
+        specified.into_iter().chain(overridden).collect()
     }
 
     /// A Java declaration's Javadoc as a completion item shows it.
@@ -5626,6 +5653,12 @@ impl Snapshot {
 
     /// The nearest method `method` overrides, the superclass's side first.
     fn overridden_once<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        self.overridden_in(method, None)
+    }
+
+    /// [`Self::overridden_once`], among the interfaces' methods only where
+    /// `interface` is `Some(true)`, among the classes' where `Some(false)`.
+    fn overridden_in<'a>(&'a self, method: &Found<'a>, interface: Option<bool>) -> Option<Found<'a>> {
         let owner = self.owning_type(method)?;
         let wanted = self.erased_parameter_types(method);
         let mut seen = vec![(owner.file.uri.clone(), owner.name.start)];
@@ -5650,7 +5683,10 @@ impl Snapshot {
                         &wanted,
                     )
             });
-            if let Some((member, named)) = same {
+            let wanted_kind = interface.is_none_or(|interface| {
+                interface == matches!(supertype.node.kind.as_str(), "interface_declaration" | "annotation_type_declaration")
+            });
+            if let Some((member, named)) = same.filter(|_| wanted_kind) {
                 return Some(Found {
                     file: supertype.file,
                     node: member,
