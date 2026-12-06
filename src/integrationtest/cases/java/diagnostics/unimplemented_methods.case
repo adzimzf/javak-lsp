@@ -7,5 +7,5 @@ public interface E {
 $0package test1;
 public class F implements E {
 }
-//= expected (pending)
+//= expected 
 [{"code":"67109264","message":"The type F must implement the inherited abstract method E.foo()","range":{"end":{"character":14,"line":1},"start":{"character":13,"line":1}},"severity":1,"source":"Java"}]

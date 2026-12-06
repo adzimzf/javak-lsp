@@ -5,5 +5,5 @@ public class E123 {
         return x;
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"33554515","message":"x cannot be resolved to a variable","range":{"end":{"character":16,"line":3},"start":{"character":15,"line":3}},"severity":1,"source":"Java"}]

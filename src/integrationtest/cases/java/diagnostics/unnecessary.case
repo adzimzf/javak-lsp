@@ -1,5 +1,5 @@
 //- /src/main/java/test1/E.java
 $0package test1;
 import java.security.*;
-//= expected (pending)
+//= expected 
 [{"code":"268435844","message":"The import java.security is never used","range":{"end":{"character":20,"line":1},"start":{"character":7,"line":1}},"severity":2,"source":"Java"}]
