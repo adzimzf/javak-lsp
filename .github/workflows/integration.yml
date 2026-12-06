@@ -1,0 +1,70 @@
+name: integration
+
+# Runs every integration case (src/integrationtest/cases) and reports the
+# success rate of java, kotlin and interop. A pull request fails when a
+# language scores below the baseline; the baseline lives on the
+# `integration-baseline` branch and is raised whenever a push to main beats it.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # the baseline branch is pushed from main only
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run the integration cases
+        run: |
+          set +e
+          INTEGRATION=1 cargo test --lib integrationtest::cases:: 2>&1 | tee cargo-test.txt
+          exit 0   # failing cases are expected; the score decides below
+
+      - name: Fetch the baseline
+        run: |
+          git fetch --depth=1 origin integration-baseline 2>/dev/null \
+            && git show FETCH_HEAD:baseline.json > baseline.json \
+            || echo "no baseline yet"
+
+      - name: Score
+        id: score
+        run: |
+          python3 .github/scripts/integration_score.py \
+            --log cargo-test.txt \
+            --cases src/integrationtest/cases \
+            --baseline baseline.json \
+            --write-baseline new-baseline.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Raise the baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
+        run: |
+          if [ -f baseline.json ] && cmp -s baseline.json new-baseline.json; then
+            echo "baseline unchanged"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth=1 origin integration-baseline 2>/dev/null || true
+          if git rev-parse FETCH_HEAD >/dev/null 2>&1 && git ls-remote --exit-code --heads origin integration-baseline >/dev/null; then
+            git checkout -B integration-baseline FETCH_HEAD
+          else
+            git checkout --orphan integration-baseline && git rm -rf . >/dev/null
+          fi
+          cp new-baseline.json baseline.json
+          git add baseline.json
+          git commit -m "integration baseline: $(git rev-parse --short ${{ github.sha }})"
+          git push origin integration-baseline
