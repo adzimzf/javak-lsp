@@ -472,10 +472,40 @@ impl Site {
         // `settings().n|(key)`: the call's parentheses are written already.
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
+        let written = rest_of_name.starts_with('(') && !writes_a_call_anyway(file, at, &units[..split]);
         Self {
-            bare: starts_a_declaration(&after) || rest_of_name.starts_with('('),
+            bare: starts_a_declaration(&after) || written,
         }
     }
+}
+
+/// Where jdtls writes a method's arguments though `(` follows the name: a
+/// call that starts a statement, in a body JDT recovers its parse of
+/// (`if`, `else`, `while`, `for`, `synchronized`, `switch`, a lambda), not
+/// in a `try`, a `do`, a plain block or the method's own.
+fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
+    if file.language != Language::Java {
+        return false;
+    }
+    let before = String::from_utf16_lossy(before);
+    let started = before.trim_start();
+    if !started.contains('.')
+        || !started
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, '_' | '$' | '.' | '(' | ')'))
+    {
+        return false;
+    }
+    for node in path_to(&file.tree, at).into_iter().rev() {
+        match node.kind.as_str() {
+            "if_statement" | "while_statement" | "for_statement" | "enhanced_for_statement"
+            | "synchronized_statement" | "switch_expression" | "switch_statement"
+            | "switch_block" | "lambda_expression" => return true,
+            "method_declaration" | "constructor_declaration" | "class_body" => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether `text` starts with `Type name =` or `Type name;`: a type,
@@ -1226,6 +1256,10 @@ fn visible(
     let mut seen: Vec<String> = Vec::new();
     // The parameter types of each offer's overloads, by offer.
     let mut signatures: Vec<Vec<Vec<String>>> = Vec::new();
+    // The overloads declared by a package-private class of the library, in
+    // `signatures`' order: JDT names the public supertype's declaration of
+    // the same method instead (`CharSequence.length()` of a `StringBuilder`).
+    let mut hidden: Vec<Vec<bool>> = Vec::new();
     let java = from.language == Language::Java && at.is_some();
     let inside = |declaration: &Found<'_>| {
         at.is_some_and(|at| {
@@ -1309,6 +1343,39 @@ fn visible(
             } else {
                 Vec::new()
             };
+            let hides = java
+                && is_method
+                && type_of.file.library
+                && type_of.node.kind == "class_declaration"
+                && !type_of
+                    .node
+                    .first("modifiers")
+                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "public"))
+                && package_of(snapshot, type_of.file) != package_of(snapshot, from);
+            // An override or a repeat is no new offer: its text is not worth
+            // building (the Javadoc of each is read from its file).
+            let known_at = seen.iter().position(|known| *known == named.text);
+            if let Some(at) = known_at {
+                let same = |known: &Vec<String>| {
+                    known.len() == signature.len()
+                        && known
+                            .iter()
+                            .zip(&signature)
+                            .all(|(left, right)| left == right || left == "?" || right == "?")
+                };
+                let overloaded = is_method
+                    && offers[at].kind == OfferKind::Method
+                    && !signatures[at].iter().any(same);
+                let replaces = is_method
+                    && !hides
+                    && signatures[at]
+                        .iter()
+                        .position(same)
+                        .is_some_and(|known| hidden[at][known]);
+                if !overloaded && !replaces {
+                    continue;
+                }
+            }
             let parameters: Option<Vec<String>> = is_method.then(|| {
                 crate::feature::semantic::parameters(member, &type_of.bindings)
                     .iter()
@@ -1390,12 +1457,21 @@ fn visible(
                     && !signatures[at].iter().any(same);
                 if overloaded {
                     signatures[at].push(signature);
+                    hidden[at].push(hides);
                     offer.declarations.push(proposed);
+                } else if is_method
+                    && !hides
+                    && let Some(known) = signatures[at].iter().position(same)
+                    && hidden[at][known]
+                {
+                    offer.declarations[known].shown = proposed.shown;
+                    hidden[at][known] = false;
                 }
                 continue;
             }
             seen.push(named.text.clone());
             signatures.push(vec![signature]);
+            hidden.push(vec![hides]);
             let rank = features(from.language).member_rank(depth, index, &named.text, &member.kind);
             offers.push(Offer {
                 name: named.text.clone(),
