@@ -1,0 +1,19 @@
+//- /com/demo/Element.java
+package com.demo;
+
+class Element {
+}
+//- /com/demo/Elements.java
+package com.demo;
+
+import java.util.ArrayList;
+
+class Elements extends ArrayList<Element> {
+    boolean none() {
+        return isEmp$0ty();
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"boolean java.util.ArrayList.isEmpty()"},"Returns `true` if this list contains no elements.  \n**Specified by:** isEmpty() in List, **Overrides:** isEmpty() in AbstractCollection\n\n* **Returns:**\n  * `true` if this list contains no elements","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/util/ArrayList.java)*"]}
+//= jdtls
+{"contents":[{"language":"java","value":"boolean java.util.ArrayList.isEmpty()"},"Returns `true` if this list contains no elements.  \n**Specified by:** isEmpty() in List, **Overrides:** isEmpty() in AbstractCollection\n\n* **Returns:**\n  * `true` if this list contains no elements","Source: *[Java 21.0.13 (module: java.base)](<library>/java.base/java/util/ArrayList.java)*"]}

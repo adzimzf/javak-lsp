@@ -4,4 +4,4 @@ $0
 class Foo {
 }
 //= expected
-{"contents":""}
+null

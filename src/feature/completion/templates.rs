@@ -654,6 +654,7 @@ pub(super) fn postfix(
     receiver: &Syn,
     written_type: Option<&Type>,
     from: Position,
+    as_a_type: bool,
 ) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
     if context
@@ -665,7 +666,13 @@ pub(super) fn postfix(
         return Vec::new();
     }
     let expression = receiver.text.trim();
-    let name = suggested_name(context, receiver);
+    // A type's own name (`Suit.|`) is offered only what holds for any
+    // expression, and is named as a variable of it would be.
+    let name = if as_a_type {
+        decapitalized(expression)
+    } else {
+        suggested_name(context, receiver)
+    };
     let fits = |wants: Wants| -> bool {
         let Some(written) = written_type else {
             return wants == Wants::Anything || wants == Wants::Reference;
@@ -723,7 +730,11 @@ pub(super) fn postfix(
     });
     POSTFIX
         .iter()
-        .filter(|template| fits(template.wants) && starts_with(template.key, context.prefix))
+        .filter(|template| {
+            (!as_a_type || matches!(template.key, "cast" | "par" | "var"))
+                && fits(template.wants)
+                && starts_with(template.key, context.prefix)
+        })
         .map(|template| {
             let text = template
                 .body

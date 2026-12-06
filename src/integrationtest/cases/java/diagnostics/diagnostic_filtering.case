@@ -789,5 +789,5 @@ public class Test{
         System.out.println("test");
     }
 }
-//= expected (pending)
+//= expected 
 [{"code":"32","message":"Foo.java is not on the classpath of project compat, only syntax errors are reported","range":{"end":{"character":0,"line":1},"start":{"character":0,"line":0}},"severity":2,"source":"Java"}]

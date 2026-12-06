@@ -10,4 +10,4 @@ class E {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"int com.demo.E.foo(String s)"},"Source: *[compat](file:///com/demo/E.java#4)*"]}
+{"contents":[{"language":"java","value":"int com.demo.E.foo(String s)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/E.java#4)*"]}

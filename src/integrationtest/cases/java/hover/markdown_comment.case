@@ -17,4 +17,4 @@ package test;
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"test.Test"},"Source: *[compat](file:///test/Test.java#8)*"]}
+{"contents":[{"language":"java","value":"test.Test"},"Source: *[javak-lsp-integrationtest](file:///test/Test.java#8)*"]}

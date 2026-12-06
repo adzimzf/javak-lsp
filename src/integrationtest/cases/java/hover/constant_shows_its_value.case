@@ -10,4 +10,4 @@ class Config {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"int LIMIT = 10"},"Source: *[compat](file:///com/demo/Config.java#4)*"]}
+{"contents":[{"language":"java","value":"int LIMIT = 10"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Config.java#4)*"]}

@@ -1,0 +1,16 @@
+//- /com/demo/Splits.java
+package com.demo;
+
+import java.util.Iterator;
+import java.util.Spliterator;
+import java.util.Spliterators;
+
+class Splits {
+    static <T> Spliterator<T> spliterator(Iterator<T> iterator) {
+        return Spliterators.spliteratorUnknownSize(
+                iterator,
+                Spliterator.DISTINCT | Spliterator.NONNULL | Spliterator.ORD$0ERED);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"int ORDERED = 16"},"Characteristic value signifying that an encounter order is defined for elements. If so, this Spliterator guarantees that method [trySplit](<library>/java.base/java/util/Spliterator.java) splits a strict prefix of elements, that method [tryAdvance](<library>/java.base/java/util/Spliterator.java) steps by one element in prefix order, and that [forEachRemaining](<library>/java.base/java/util/Spliterator.java) performs actions in encounter order.\n\nA [Collection](<library>/java.base/java/util/Collection.java) has an encounter order if the corresponding\n[Collection.iterator](<library>/java.base/java/util/Collection.java) documents an order. If so, the encounter\norder is the same as the documented order. Otherwise, a collection does\nnot have an encounter order.\n\n* **API Note:**\n  * Encounter order is guaranteed to be ascending index order for any [List](<library>/java.base/java/util/List.java). But no order is guaranteed for hash-based collections such as [HashSet](<library>/java.base/java/util/HashSet.java). Clients of a Spliterator that reports `ORDERED` are expected to preserve ordering constraints in non-commutative parallel computations.","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/util/Spliterator.java)*"]}

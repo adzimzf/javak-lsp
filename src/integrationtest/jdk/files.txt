@@ -77,3 +77,7 @@ java.base/java/lang/Record.java
 java.base/java/io/Serializable.java
 java.base/java/io/FileInputStream.java
 java.base/java/io/Closeable.java
+java.base/java/util/Spliterator.java
+java.base/java/nio/ByteBuffer.java
+java.base/java/nio/ByteOrder.java
+java.base/java/util/AbstractCollection.java

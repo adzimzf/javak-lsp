@@ -3,5 +3,5 @@ $0package java;
 public class Foo extends UnknownType {	public void method1(){
 		super.whatever();	}
 }
-//= expected (pending)
+//= expected 
 [{"code":"16777218","message":"UnknownType cannot be resolved to a type","range":{"end":{"character":36,"line":1},"start":{"character":25,"line":1}},"severity":1,"source":"Java"},{"code":"16777218","message":"UnknownType cannot be resolved to a type","range":{"end":{"character":7,"line":2},"start":{"character":2,"line":2}},"severity":1,"source":"Java"}]

@@ -6,4 +6,4 @@ package test1;
   */
 public class H$0over {}
 //= expected
-{"contents":[{"language":"java","value":"test1.Hover"},"Some javadoc and then ...\n\n* **@jls**\n  * 9.6.4.1 @Target","Source: *[compat](file:///test1/Hover.java#6)*"]}
+{"contents":[{"language":"java","value":"test1.Hover"},"Some javadoc and then ...\n\n* **@jls**\n  * 9.6.4.1 @Target","Source: *[javak-lsp-integrationtest](file:///test1/Hover.java#6)*"]}
