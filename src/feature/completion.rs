@@ -309,11 +309,12 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
         });
     }
     postfix.sort_by(|left, right| left.proposal.sort.cmp(&right.proposal.sort));
-    ranked.extend(postfix);
+    // The templates come after the members, uncounted, as jdtls lists them.
     let incomplete = ranked.len() > MAX_PROPOSALS;
+    ranked.truncate(MAX_PROPOSALS);
+    ranked.extend(postfix);
     let proposals = ranked
         .into_iter()
-        .take(MAX_PROPOSALS)
         .enumerate()
         .map(|(position, ranked)| Proposal {
             // The client keeps the server's order.
@@ -1004,6 +1005,7 @@ fn members(
             None,
             calling,
             expected,
+            false,
         );
         // Its member types (`Order.OrderBuilder`), after its members.
         if file.language == Language::Java && !calling {
@@ -1043,14 +1045,11 @@ fn members(
             offers.push(Offer {
                 name: "class".to_owned(),
                 rank: "9class".to_owned(),
-                kind: OfferKind::Keyword,
+                // A field of the type, as JDT lists it, among the others.
+                kind: OfferKind::Field,
                 member: true,
-                // The type's own, as JDT ranks it: beside what the type
-                // declares, before what it inherits.
-                declarations: vec![Proposed {
-                    relevance: relevance::NON_INHERITED,
-                    ..Proposed::default()
-                }],
+                // Ranked as the type's own fields are, by its name.
+                declarations: vec![Proposed::default()],
                 shown: Shown {
                     kind: Some(ItemKind::Field),
                     detail: Some(format!("class : {literal}")),
@@ -1107,6 +1106,7 @@ fn members(
                 Some(receiver.start),
                 calling,
                 expected,
+                receiver.kind == "super",
             )
         })
         .unwrap_or_default();
@@ -1221,6 +1221,7 @@ fn visible(
     at: Option<Position>,
     calling: bool,
     expected: Option<&str>,
+    via_super: bool,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -1283,7 +1284,16 @@ fn visible(
             // `Object`'s protected methods (`clone`, `finalize`) are a
             // value's only inside its own type.
             let object_of_interface = java && type_of.name.text == "Object" && type_of.file.library;
-            if object_of_interface && says("protected") && !inside(of) {
+            if object_of_interface && says("protected") && !inside(of) && !via_super {
+                continue;
+            }
+            // `super.` cannot call what the superclass leaves abstract: its
+            // abstract methods, and an interface's without a default body.
+            if via_super
+                && member.kind == "method_declaration"
+                && (says("abstract")
+                    || (type_of.node.kind == "interface_declaration" && !says("default") && !is_static))
+            {
                 continue;
             }
             let offered = match wanted {
@@ -1687,6 +1697,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             None,
             false,
             None,
+            false,
         ));
     }
     // An inner class reads the members of the classes around it too.
@@ -1706,6 +1717,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             None,
             false,
             None,
+            false,
         ));
     }
     offers

@@ -735,6 +735,29 @@ fn highlighted(place: highlight::Highlight) -> DocumentHighlight {
     }
 }
 
+/// `text` with the space after each comma inside `<…>` dropped.
+fn tight_type_arguments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut depth = 0usize;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            ',' if depth > 0 => {
+                out.push(',');
+                while characters.peek() == Some(&' ') {
+                    characters.next();
+                }
+                continue;
+            }
+            _ => {}
+        }
+        out.push(character);
+    }
+    out
+}
+
 /// An empty range at a declaration's name: what a client is sent to.
 /// A Java proposal as the item jdtls sends: the label with its parameters
 /// beside it and the type or package as their description, the kind, what
@@ -752,6 +775,17 @@ fn java_completion_item(
     listed: Option<(Range, Range)>,
 ) -> CompletionItem {
     use crate::feature::completion::ItemKind;
+    let mut proposal = proposal;
+    // JDT prints a declaration's types from their signatures, its type
+    // arguments with no space after the comma (`Map<String,String>`).
+    if !matches!(proposal.shown.kind, Some(ItemKind::Snippet | ItemKind::Keyword | ItemKind::Text)) {
+        let texts = [&mut proposal.label_detail, &mut proposal.shown.description, &mut proposal.shown.detail];
+        for text in texts.into_iter().flatten() {
+            if text.contains(", ") && text.contains('<') {
+                *text = tight_type_arguments(text);
+            }
+        }
+    }
     let shown = proposal.shown;
     let item_kind = shown.kind.unwrap_or_default();
     let kind = match item_kind {

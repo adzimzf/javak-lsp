@@ -354,11 +354,12 @@ const SNIPPET_TEXT: char = '\u{e014}';
 fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String {
     // A backtick of the text is not the markup's.
     let text = text.trim().replace('`', &BACKTICK.to_string());
-    let (text, blocks) = if with_snippets {
+    let (text, mut blocks) = if with_snippets {
         snippets(&text)
     } else {
         (text, Vec::new())
     };
+    let text = quoted_code_blocks(&text, &mut blocks);
     let text = marked_broken_anchor_links(&text);
     let text = shielded_code_markup(&text);
     let mut markdown = laid_out_tables(&escaped_markdown(&inline_tags(&html_to_markdown(&text), resolve)))
@@ -376,10 +377,16 @@ fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String 
 const SNIPPET_OPEN: char = '\u{5}';
 const SNIPPET_CLOSE: char = '\u{6}';
 const SNIPPET_END: char = '\u{7}';
+/// The end of a snippet quoted in a `<blockquote>`: jdtls ends the whole
+/// text with a line break after it.
+const QUOTED_END: char = '\u{e016}';
 
 /// Markdown as it is shown: the line break a snippet ends with kept where
 /// nothing follows it, its mark gone elsewhere.
 fn finished(markdown: String) -> String {
+    if markdown.contains(QUOTED_END) {
+        return format!("{}\n", markdown.replace(QUOTED_END, "").trim_end());
+    }
     match markdown.strip_suffix(SNIPPET_END) {
         Some(rest) => format!("{}\n", rest.replace(SNIPPET_END, "")),
         None => markdown.replace(SNIPPET_END, ""),
@@ -721,7 +728,7 @@ fn see(text: &str, resolve: &dyn Resolve) -> String {
     if let Some((page, anchor)) = target.split_once("##") {
         return format!("{page}{}", after_anchor(anchor, label.trim()));
     }
-    link_text(target, label.trim(), resolve)
+    link_text(target, label.trim(), resolve).replace(KEPT_BACKSLASH, "\\")
 }
 
 /// What follows the page of a link to one of its anchors (`##stdout.encoding
@@ -767,7 +774,7 @@ fn link_text(target: &str, label: &str, resolve: &dyn Resolve) -> String {
             .trim_start_matches('#')
             .replace('#', ".")
             .replace("...", "")
-            .replace("[]", " \\[\\]")
+            .replace("[]", &format!(" {KEPT_BACKSLASH}[{KEPT_BACKSLASH}]"))
     } else {
         label.to_owned()
     };
@@ -795,6 +802,24 @@ fn snippets(text: &str) -> (String, Vec<String>) {
         let body = &inside[..end];
         let code = body.split_once(':').map_or("", |(_, code)| code);
         let code = code.strip_prefix('\n').unwrap_or(code);
+        // A snippet alone in a `<blockquote>` is jdtls's text of it, quoted.
+        let after = &inside[end + 1..];
+        let before = out.trim_end().strip_suffix("<blockquote>");
+        let closing = after.trim_start().strip_prefix("</blockquote>");
+        if let (Some(before), Some(closing)) = (before, closing) {
+            let before = before.trim_end().to_owned();
+            out = before;
+            let lines: Vec<&str> = code.trim_end().lines().map(str::trim).collect();
+            let quoted: String = lines
+                .iter()
+                .enumerate()
+                .map(|(at, line)| format!("\n>     {}{line}", if at == 0 { "SNIPPET" } else { "" }))
+                .collect();
+            out.push_str(&format!("{SNIPPET_OPEN}{}{SNIPPET_CLOSE}", blocks.len()));
+            blocks.push(format!("\n>{quoted}\n>     SNIPPET{QUOTED_END}"));
+            rest = closing;
+            continue;
+        }
         let lines: Vec<String> = code.split('\n').map(highlighted).collect();
         // The mark is a paragraph of its own.
         out.push_str(&format!(
@@ -810,6 +835,47 @@ fn snippets(text: &str) -> (String, Vec<String>) {
     }
     out.push_str(rest);
     (out, blocks)
+}
+
+/// A `<blockquote>` of a sentence and a `<pre>{@code …}</pre>`: jdtls
+/// writes the sentence on the line of the text before it (the blank line
+/// between gone) and the code, each line indented as code, behind a quote
+/// of its own, with no fence. The block goes behind a mark, as a snippet.
+fn quoted_code_blocks(text: &str, blocks: &mut Vec<String>) -> String {
+    const OPEN: &str = "<blockquote>";
+    const CODE: &str = "<pre>{@code";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(OPEN) {
+        let inner_start = start + OPEN.len();
+        let Some(close) = rest[inner_start..].find("</blockquote>") else { break };
+        let inner = &rest[inner_start..inner_start + close];
+        let after = &rest[inner_start + close + "</blockquote>".len()..];
+        let parts = inner.split_once(CODE).and_then(|(sentence, code)| {
+            let code = code.strip_suffix("}</pre>").or_else(|| code.trim_end().strip_suffix("}</pre>"))?;
+            let plain = !sentence.contains(['{', '<', '>']);
+            plain.then_some((sentence.trim(), code))
+        });
+        let Some((sentence, code)) = parts else {
+            out.push_str(&rest[..inner_start]);
+            rest = &rest[inner_start..];
+            continue;
+        };
+        let lines: Vec<String> = code
+            .split('\n')
+            .map(|line| if line.is_empty() { ">".to_owned() } else { format!(">     {line}") })
+            .collect();
+        let before = rest[..start].trim_end();
+        out.push_str(before);
+        if !before.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&format!("{SNIPPET_OPEN}{}{SNIPPET_CLOSE}", blocks.len()));
+        blocks.push(format!("{sentence}\n>\n{}\n", lines.join("\n")));
+        rest = after.trim_start();
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A snippet's line with its `// @highlight substring="…"` applied.
@@ -1869,6 +1935,10 @@ fn anchors(text: &str) -> String {
 /// it back.
 const SHIELDED_TAG_OPEN: char = '\u{e011}';
 
+/// The spaces a `{@code  - 1}` starts with after its separator, kept from
+/// the pass that joins the words of a line: [`inline_tags`] writes them back.
+const SHIELDED_SPACE: char = '\u{e015}';
+
 /// `text` with the `<` of its `{@code}` and `{@literal}` tags shielded.
 fn shielded_code_markup(text: &str) -> String {
     if !text.contains("{@code") && !text.contains("{@literal") {
@@ -1884,7 +1954,13 @@ fn shielded_code_markup(text: &str) -> String {
         let after = &rest[start..];
         let Some(end) = closing_brace(&after[2..]) else { break };
         out.push_str(&rest[..start]);
-        out.push_str(&after[..end + 3].replace('<', &SHIELDED_TAG_OPEN.to_string()));
+        let mut tag = after[..end + 3].replace('<', &SHIELDED_TAG_OPEN.to_string());
+        if let Some(code) = tag.strip_prefix("{@code  ") {
+            let extra = code.len() - code.trim_start_matches(' ').len();
+            let filler = SHIELDED_SPACE.to_string().repeat(extra + 1);
+            tag = format!("{{@code {filler}{}", code.trim_start_matches(' '));
+        }
+        out.push_str(&tag);
         rest = &after[end + 3..];
     }
     out.push_str(rest);
@@ -1908,7 +1984,11 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
         };
         let tag = &inside[..end];
         let (name, argument) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
-        let argument = argument.trim();
+        // jdtls keeps the spaces a `{@code  - 1}` starts with, after the one
+        // that separates it from the tag.
+        let spaced = name == "code" && argument.starts_with(SHIELDED_SPACE);
+        let kept = argument.replace(SHIELDED_SPACE, " ");
+        let argument = if spaced { kept.trim_end() } else { argument.trim() };
         match name {
             // jdtls writes a `{@literal ->}` as `-\>`.
             "literal" if argument == "->" => out.push_str(&format!("-{KEPT_BACKSLASH}>")),
@@ -2446,6 +2526,11 @@ mod inherited_hover_tests {
             markdown("/**\n * Intro.\n * <p>\n * Key with <code><b>abs:</b></code>,\n * use it.\n * </p>\n * E.g.:\n * <blockquote><code>a.attr(\"x\");</code></blockquote>\n */"),
             "Intro.\n\n\nKey with **abs:**,\nuse it.\nE.g.: `a.attr(\"x\");`"
         );
+    }
+
+    #[test]
+    fn code_keeps_the_spaces_it_starts_with() {
+        assert_eq!(markdown("/** To {@code 0} to\n * {@link #length()}{@code  - 1}. */"), "To `0` to length()` - 1`.");
     }
 
     #[test]

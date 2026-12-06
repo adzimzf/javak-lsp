@@ -1134,7 +1134,14 @@ impl Snapshot {
                 let (name, _) = enclosing_type(&from.tree, at)?;
                 let declaration = self.type_named(&name, from)?;
                 let supertype = self.supertypes(&declaration).into_iter().next()?;
-                Some(Type::named(&supertype.name.text))
+                let mut written = Type::named(&supertype.name.text);
+                // `extends AbstractBag<String>`: the arguments it binds.
+                let arguments: Option<Vec<Type>> = type_parameter_names(supertype.node)
+                    .iter()
+                    .map(|name| supertype.bindings.get(name).cloned())
+                    .collect();
+                written.arguments = arguments.unwrap_or_default();
+                Some(written)
             }
             _ => None,
         }
@@ -3434,8 +3441,7 @@ impl Snapshot {
         let is_method =
             found.file.language == Language::Java && found.node.kind == "method_declaration";
         // What the method overrides: jdtls says so under the description.
-        let nearest = is_method.then(|| self.overridden_nearest(found)).flatten();
-        let relation = nearest.as_ref().map(overriding_line);
+        let relation = if is_method { self.overriding_lines(found) } else { None };
         // What Lombok documents a member with, jdtls's hover does not
         // show: it reads the source, where the member is not.
         if let Some(comment) = self
@@ -3561,14 +3567,34 @@ impl Snapshot {
         None
     }
 
-    /// The method `method` overrides or implements, the nearest, the
-    /// superclass's side first, `Object`'s among them.
-    fn overridden_nearest<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
-        if method.node.kind != "method_declaration" {
-            return None;
-        }
-        self.overridden_once(method)
-            .or_else(|| self.object_method_overridden(method))
+    /// What jdtls says under the description of a method that overrides
+    /// or implements: `**Specified by:**` the interface's method, then
+    /// `**Overrides:**` the class's (`Object`'s where no other is).
+    fn overriding_lines(&self, method: &Found<'_>) -> Option<String> {
+        let above = self.overridden_walk(method, true);
+        let owned_by_interface = |found: &Found<'_>| {
+            path_to(&found.file.tree, found.name.start)
+                .iter()
+                .rev()
+                .find(|node| is_type_declaration(node))
+                .is_some_and(|owner| matches!(owner.kind.as_str(), "interface_declaration" | "annotation_type_declaration"))
+        };
+        let specified = above.iter().find(|found| owned_by_interface(found));
+        let overridden = above.iter().find(|found| !owned_by_interface(found));
+        let object = || {
+            overridden
+                .is_none()
+                .then(|| self.object_method_overridden(method))
+                .flatten()
+        };
+        let object = if specified.is_some() { None } else { object() };
+        let lines: Vec<String> = specified
+            .into_iter()
+            .chain(overridden)
+            .chain(object.as_ref())
+            .map(overriding_line)
+            .collect();
+        (!lines.is_empty()).then(|| lines.join(", "))
     }
 
     /// A Java declaration's Javadoc as a completion item shows it.
@@ -5542,7 +5568,17 @@ impl Snapshot {
 
     /// The nearest method `method` overrides, the superclass's side first.
     fn overridden_once<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
-        let owner = self.owning_type(method)?;
+        self.overridden_walk(method, false).pop()
+    }
+
+    /// The methods `method` overrides, one per supertype that declares it
+    /// (the walk goes no higher past one), the nearest first; only the
+    /// first where `all` is off.
+    fn overridden_walk<'a>(&'a self, method: &Found<'a>, all: bool) -> Vec<Found<'a>> {
+        let mut matches = Vec::new();
+        let Some(owner) = self.owning_type(method) else {
+            return matches;
+        };
         let wanted = self.erased_parameter_types(method);
         let mut seen = vec![(owner.file.uri.clone(), owner.name.start)];
         let mut queue: std::collections::VecDeque<Found<'a>> = self.supertypes(&owner).into();
@@ -5567,16 +5603,20 @@ impl Snapshot {
                     )
             });
             if let Some((member, named)) = same {
-                return Some(Found {
+                matches.push(Found {
                     file: supertype.file,
                     node: member,
                     name: named,
                     bindings: Bindings::new(),
                 });
+                if !all {
+                    break;
+                }
+                continue;
             }
             queue.extend(self.supertypes(&supertype));
         }
-        None
+        matches
     }
 
     /// Every type reachable from this one by `extends`/`implements`, up or

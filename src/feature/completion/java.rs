@@ -255,7 +255,8 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             && element_type(context).is_some_and(|wanted| wanted.name != "Class")
         {
             offers.retain(|offer| {
-                !(offer.name == "class" && offer.kind == super::OfferKind::Keyword)
+                !(offer.name == "class"
+                    && offer.shown.detail.as_deref().is_some_and(|detail| detail.starts_with("class : ")))
             });
         }
         // `new com.demo.data.ArrayL|`: the constructors of the types.
@@ -273,7 +274,11 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 receiver,
                 written.as_ref(),
                 start,
+                false,
             ));
+        } else if super::is_identifier(receiver) && snapshot.type_named(&receiver.text, file).is_some() {
+            // `Pattern.|`: jdtls writes a type's name around, as an expression.
+            offers.extend(super::templates::postfix(context, receiver, None, start, true));
         }
         for offer in &mut offers {
             // A member type (`Order.OrderBuilder`) is written by its name.
