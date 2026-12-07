@@ -111,6 +111,38 @@ pub(super) mod relevance {
     /// A method declaration overriding an inherited one.
     pub const OVERRIDE: i32 = 3;
 
+    /// What jdtls adds for a member named like the parameter an argument is
+    /// passed to: 14 for the name (`getKey`, `isKey`, `key`) equal to it,
+    /// 10 for one that starts with it, 4 for one equal but for the case
+    /// (`Key`, `getkey`); a `get`/`is` prefix is dropped before a capital.
+    pub fn name_against_parameter(name: &str, parameter: &str) -> i32 {
+        if parameter.is_empty() {
+            return 0;
+        }
+        let stripped = ["get", "is"].iter().find_map(|prefix| {
+            let rest = name.strip_prefix(prefix)?;
+            rest.chars().next().filter(|first| first.is_uppercase())?;
+            let mut chars = rest.chars();
+            let first = chars.next()?;
+            Some(first.to_lowercase().chain(chars).collect::<String>())
+        });
+        let own = stripped.as_deref().unwrap_or(name);
+        if own == parameter {
+            return 14;
+        }
+        if own.starts_with(parameter) {
+            return 10;
+        }
+        let lowered = |text: &str| text.to_lowercase();
+        let bare = ["get", "is"]
+            .iter()
+            .find_map(|prefix| lowered(name).strip_prefix(prefix).map(str::to_owned));
+        if lowered(name) == lowered(parameter) || bare.is_some_and(|bare| bare == lowered(parameter)) {
+            return 4;
+        }
+        0
+    }
+
     /// What JDT adds for how `name` is spelled against `prefix`: the case
     /// (nothing typed matches any), and the whole name.
     pub fn case(name: &str, prefix: &str) -> i32 {
@@ -1297,6 +1329,9 @@ pub(crate) struct Request<'a> {
     /// The types the other overloads of the call being completed in want
     /// at this argument; a member returning one ranks as the expected type.
     pub also_expected: &'a [String],
+    /// The name of the parameter at this argument of the first overload
+    /// that has one: a member named like it ranks higher.
+    pub parameter_name: Option<&'a str>,
 }
 
 /// Whether a method takes a parameter that carries an annotation.
@@ -1585,6 +1620,9 @@ fn visible(
                 && castable(snapshot, from, expected, returns)
             {
                 proposed.relevance += relevance::EXPECTED_TYPE;
+            }
+            if let Some(parameter) = request.and_then(|request| request.parameter_name) {
+                proposed.relevance += relevance::name_against_parameter(&named.text, parameter);
             }
             // Where a value is wanted, JDT ranks a method returning none
             // lower.

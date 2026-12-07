@@ -273,6 +273,13 @@ pub(crate) type MethodNames = Arc<std::collections::HashSet<String>>;
 /// What the type parameters of a declaration stand for here.
 pub type Bindings = HashMap<String, Type>;
 
+/// What an argument is wanted as: see `Snapshot::argument_wanted`.
+pub(crate) struct ArgumentWanted {
+    pub own: Option<Type>,
+    pub others: Vec<Type>,
+    pub name: Option<String>,
+}
+
 /// A declaration the server found, and where.
 #[derive(Clone)]
 pub struct Found<'a> {
@@ -1467,52 +1474,53 @@ impl Snapshot {
         Some(substituted(written, &callee.bindings))
     }
 
-    /// The types the other overloads of the method an argument is passed to
-    /// want there: jdtls, completing an argument, takes the parameter at
-    /// that position of every method of the name that has one, whatever the
-    /// number of arguments written. The type `expected_type_of` answers is
-    /// not repeated.
-    pub(crate) fn also_expected_types_of(&self, expression: &Syn, file: &FileView) -> Vec<Type> {
+    /// What an argument of a method call is wanted as, as jdtls reads it:
+    /// the type of the parameter at its position of the overload the call
+    /// resolves to, the types the other overloads of the name have at that
+    /// position (whatever the number of arguments written), and the name of
+    /// the first overload declared with a parameter there. One resolution
+    /// of the call serves all three.
+    pub(crate) fn argument_wanted(&self, expression: &Syn, file: &FileView) -> Option<ArgumentWanted> {
         let path = path_to(&file.tree, expression.start);
-        let Some(list) = path.iter().rposition(|node| node.kind == "argument_list") else {
-            return Vec::new();
-        };
-        let Some(call) = list.checked_sub(1).and_then(|index| path.get(index)) else {
-            return Vec::new();
-        };
+        let list = path.iter().rposition(|node| node.kind == "argument_list")?;
+        let call = path.get(list.checked_sub(1)?)?;
         if call.kind != "method_invocation" {
-            return Vec::new();
+            return None;
         }
         let at = path[list]
             .children
             .iter()
             .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
-            .position(|argument| argument.start == expression.start && argument.end == expression.end);
-        let (Some(at), Some(callee)) = (at, self.invoked(call, file)) else {
-            return Vec::new();
-        };
-        let Some(owner) = path_to(&callee.file.tree, callee.node.start)
+            .position(|argument| argument.start == expression.start && argument.end == expression.end)?;
+        let callee = self.invoked(call, file)?;
+        let own = self.parameter_type_at(&callee, at);
+        let mut wanted = ArgumentWanted { own, others: Vec::new(), name: None };
+        let owner = path_to(&callee.file.tree, callee.node.start)
             .into_iter()
             .rev()
             .find(|node| is_type_declaration(node))
-            .and_then(|node| self.declared(callee.file, node))
-        else {
-            return Vec::new();
+            .and_then(|node| self.declared(callee.file, node));
+        let Some(owner) = owner else {
+            return Some(wanted);
         };
         let mut overloads = Vec::new();
         self.members_named(&owner, &callee.name.text, &mut overloads, &mut 0);
-        let own = self.parameter_type_at(&callee, at).map(|own| own.written());
-        let mut wanted: Vec<Type> = Vec::new();
         for overload in overloads.iter().filter(|overload| overload.node.kind == "method_declaration") {
             let overload = Found { bindings: callee.bindings.clone(), ..overload.clone() };
-            if let Some(found) = self.parameter_type_at(&overload, at)
-                && own.as_deref() != Some(found.written().as_str())
-                && !wanted.iter().any(|known| known.written() == found.written())
+            if wanted.name.is_none()
+                && let Some(parameter) = parameters_of(overload.node).get(at)
+                && let Some(name) = parameter.child("name")
             {
-                wanted.push(found);
+                wanted.name = Some(name.text.clone());
+            }
+            if let Some(found) = self.parameter_type_at(&overload, at)
+                && wanted.own.as_ref().map(Type::written) != Some(found.written())
+                && !wanted.others.iter().any(|known| known.written() == found.written())
+            {
+                wanted.others.push(found);
             }
         }
-        wanted
+        Some(wanted)
     }
 
     /// The type an expression is wanted as: what the method it is returned

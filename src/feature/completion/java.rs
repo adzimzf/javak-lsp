@@ -279,34 +279,28 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             })
             .map(|written| written.written());
         let cast = cast_type.is_some();
-        // What the place wants (`int value = Units.|`) ranks first.
-        let expected = path
-            .iter()
-            .rev()
-            .find(|node| {
-                node.children
-                    .iter()
-                    .any(|child| child.start == name.start && child.kind == name.kind)
-            })
-            .and_then(|access| snapshot.expected_type_of(access, file))
+        // What the place wants (`int value = Units.|`) ranks first. An
+        // argument is wanted as the parameter at its position of every
+        // overload of the call, and members are weighed by the name of the
+        // first overload with one, as jdtls reads them.
+        let access = path.iter().rev().find(|node| {
+            node.children
+                .iter()
+                .any(|child| child.start == name.start && child.kind == name.kind)
+        });
+        let argument = access.and_then(|access| snapshot.argument_wanted(access, file));
+        let (own, also_expected, parameter_name) = match argument {
+            Some(wanted) => (
+                wanted.own,
+                wanted.others.iter().map(|other| other.written()).collect::<Vec<_>>(),
+                wanted.name,
+            ),
+            None => (access.and_then(|access| snapshot.expected_type_of(access, file)), Vec::new(), None),
+        };
+        let expected = own
             .map(|expected| expected.written())
             .or(cast_type)
             .or_else(|| expected_from_text(file, path, receiver));
-        // The other overloads of the call this is an argument of want their
-        // types there too, as jdtls reads them.
-        let also_expected: Vec<String> = path
-            .iter()
-            .rev()
-            .find(|node| {
-                node.children
-                    .iter()
-                    .any(|child| child.start == name.start && child.kind == name.kind)
-            })
-            .map(|access| snapshot.also_expected_types_of(access, file))
-            .unwrap_or_default()
-            .iter()
-            .map(|wanted| wanted.written())
-            .collect();
         let mut offers = members(
             snapshot,
             file,
@@ -321,6 +315,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     column: name.start.column + prefix.encode_utf16().count() as u32,
                 },
                 also_expected: &also_expected,
+                parameter_name: parameter_name.as_deref(),
             }),
         );
         // In an annotation's value, `Name.class` only where a class is
