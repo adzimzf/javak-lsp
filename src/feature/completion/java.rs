@@ -184,11 +184,16 @@ fn field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, 
         return None;
     }
     let name = declarator.child("name")?;
-    // What the declarator could not read as a value holds the receiver.
+    // What the declarator could not read as a value holds the receiver, or
+    // the value is a call on it (`Type.(…)`).
     declarator
         .children
         .iter()
-        .any(|child| child.kind == "ERROR" && child.covers(receiver.start))
+        .any(|child| {
+            (child.kind == "ERROR" && child.covers(receiver.start))
+                || (child.kind == "method_invocation"
+                    && child.child("object").is_some_and(|object| object.start == receiver.start))
+        })
         .then(|| {
             field
                 .child("type")
@@ -318,7 +323,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         // `private T name = Type.|` with another member after it: jdtls
         // reads the unterminated initializer as the expression
         // `name = Type`, of the type the field is declared as.
-        if let Some((declared, written, from)) = field_initialized_by(path, receiver) {
+        let initialized = if prefix.is_empty() {
+            field_initialized_by(path, receiver)
+        } else {
+            None
+        };
+        if let Some((declared, written, from)) = initialized {
             offers.extend(super::templates::postfix(
                 context,
                 receiver,
@@ -3066,3 +3076,4 @@ fn is_internal_package(package: &str) -> bool {
         .any(|prefix| package.starts_with(prefix))
         || package.contains(".internal")
 }
+

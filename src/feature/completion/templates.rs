@@ -678,7 +678,9 @@ pub(super) fn postfix(
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
     let name = if let Some(field) = initializes {
-        field.to_owned()
+        // jdtls names the variable by the field's name, all lower case
+        // (`xmlKeyValid` is `xmlkeyvalid`).
+        field.to_lowercase()
     } else if as_a_type {
         decapitalized(expression)
     } else {
