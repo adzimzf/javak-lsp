@@ -1386,7 +1386,12 @@ fn visible(
                 Wanted::Static => is_static,
                 Wanted::Instance => member.kind != "enum_constant",
                 Wanted::Everything => true,
-            } && (!calling || via_super || member.kind == "method_declaration");
+            // A call on a value takes methods only; on a type's own name
+            // jdtls offers its constants too (`Pattern.c|(…)`).
+            } && (!calling
+                || via_super
+                || wanted == Wanted::Static
+                || member.kind == "method_declaration");
             let object_method = object_of_interface && !says("private");
             if !offered || !(object_method || reachable(snapshot, from, &type_of, member)) {
                 continue;
