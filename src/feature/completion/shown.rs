@@ -230,12 +230,16 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
         .flatten()
         .map(|value| format!("Value: {}", evaluated_integer(&value).unwrap_or(value)));
     // jdtls-compat quirk: a field with no Javadoc of its own takes the
-    // Javadoc of the method of its name that its type declares first
-    // (`cookies` field, `cookies()` method).
+    // Javadoc of the method of its name without parameters that its type
+    // declares (`cookies` field, `cookies()` method), not a setter's.
     let javadoc = snapshot.javadoc_summary_of(member).or_else(|| {
         let (method, named) = members_of(owner.node)
             .into_iter()
-            .find(|(method, named)| method.kind == "method_declaration" && named.text == member.name.text)?;
+            .find(|(method, named)| {
+                method.kind == "method_declaration"
+                    && named.text == member.name.text
+                    && crate::feature::semantic::parameters_of(method).is_empty()
+            })?;
         snapshot.javadoc_summary_of(&Found {
             file: owner.file,
             node: method,
