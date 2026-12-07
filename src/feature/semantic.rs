@@ -3649,7 +3649,7 @@ impl Snapshot {
         if found.file.language != Language::Java || found.node.kind != "method_declaration" {
             return None;
         }
-        let overridden = self.documenting_overridden(found)?;
+        let overridden = self.documented_overridden(found).or_else(|| self.documenting_overridden(found))?;
         let comment = self.javadoc_comment(&overridden)?;
         let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden }, self.snippet_tags(comment));
         Some(markdown).filter(|markdown| !markdown.is_empty())
@@ -3667,32 +3667,54 @@ impl Snapshot {
                 .is_none_or(|level| level >= SNIPPET_LEVEL)
     }
 
-    /// `comment` with the `{@inheritDoc}` of its description replaced by
-    /// the description of the method `found` overrides, where it has one.
+    /// `comment` with the `{@inheritDoc}` of its description, or its missing
+    /// description, replaced by the description of the nearest method
+    /// `found` overrides that has one.
     fn description_inherited(&self, found: &Found<'_>, comment: &str) -> Option<String> {
         // `{@inheritDoc}`, or `{@inheritDoc CharSequence}` naming the type.
         const INHERIT: &str = "{@inheritDoc";
-        let body = |line: &str| line.trim_start().trim_start_matches('*').trim_start().to_owned();
-        // The description is what comes before the first block tag.
-        let tags_at = comment.lines().position(|line| body(line).starts_with('@')).unwrap_or(usize::MAX);
-        let in_description = comment.lines().take(tags_at).any(|line| line.contains(INHERIT));
-        if !in_description || found.node.kind != "method_declaration" {
+        if found.node.kind != "method_declaration" {
             return None;
         }
-        let overridden = self.documenting_overridden(found)?;
-        let above = self.javadoc_comment(&overridden)?;
-        let lines: Vec<&str> = above.lines().collect();
-        let description: Vec<String> = lines
-            .iter()
-            .map(|line| line.trim_start().trim_start_matches("/**").trim_end().trim_end_matches("*/"))
-            .map(body)
-            .take_while(|line| !line.starts_with('@'))
-            .collect();
-        let description: Vec<String> = description.into_iter().skip_while(String::is_empty).collect();
-        let description = description.join("\n * ").trim().to_owned();
+        let own = description_of(comment);
+        let missing = own.is_empty();
+        if !missing && !own.contains(INHERIT) {
+            return None;
+        }
+        let overridden = self.documented_overridden(found)?;
+        let description = description_of(self.javadoc_comment(&overridden)?).replace('\n', "\n * ");
+        if missing {
+            // Only block tags (`@throws X {@inheritDoc}`): the description goes
+            // above them.
+            let (opening, rest) = comment.split_once('\n')?;
+            return (opening.trim() == "/**").then(|| format!("{opening}\n * {description}\n{rest}"));
+        }
         let start = comment.find(INHERIT)?;
         let end = start + comment[start..].find('}')? + 1;
         Some(format!("{}{description}{}", &comment[..start], &comment[end..]))
+    }
+
+    /// The method whose description a method's completion item takes where
+    /// it has none of its own, or `{@inheritDoc}`: the nearest one up its
+    /// supertypes that says something, what it specifies (an interface's)
+    /// before what it overrides, as jdtls reads it.
+    fn documented_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        let mut level = self.overridden_nearest(method);
+        for _ in 0..8 {
+            if let Some(found) = level.iter().find(|candidate| {
+                self.javadoc_comment(candidate).is_some_and(|comment| {
+                    let description = description_of(comment);
+                    !description.is_empty() && !description.contains("{@inheritDoc")
+                })
+            }) {
+                return Some(found.clone());
+            }
+            level = level.iter().flat_map(|above| self.overridden_nearest(above)).collect();
+            if level.is_empty() {
+                break;
+            }
+        }
+        None
     }
 
     fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
@@ -3720,6 +3742,20 @@ impl Snapshot {
             .filter(|comment| comment.text.starts_with("/**"))
             .map(|comment| comment.text.as_str())
     }
+}
+
+/// A Javadoc comment's description: what comes before its first block tag,
+/// one line each, without the comment's own markup.
+fn description_of(comment: &str) -> String {
+    let body = |line: &str| line.trim_start().trim_start_matches('*').trim_start().to_owned();
+    let lines: Vec<String> = comment
+        .lines()
+        .map(|line| line.trim_start().trim_start_matches("/**").trim_end().trim_end_matches("*/"))
+        .map(body)
+        .take_while(|line| !line.starts_with('@'))
+        .skip_while(String::is_empty)
+        .collect();
+    lines.join("\n").trim().to_owned()
 }
 
 /// How jdtls says a method overrides another under its description:

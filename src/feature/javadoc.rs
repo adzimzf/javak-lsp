@@ -2053,7 +2053,10 @@ fn spaced_before_punctuation(text: &str) -> String {
                     || rest.contains('`')
                     || rest.contains("](")
                     || rest.contains('\u{e002}');
-                characters.get(index + 2).is_some_and(|after| *after != '\n') && (!sentence_end || element_follows)
+                // The full stop ends the paragraph, not just its line, where
+                // nothing but space follows it.
+                let text_follows = rest.chars().skip(1).any(|after| !after.is_whitespace());
+                text_follows && (!sentence_end || element_follows)
             }
             // After other emphasis a full stop is spaced, except in a `<p>`
             // paragraph: jdtls writes `<b>case sensitive</b>. By default`

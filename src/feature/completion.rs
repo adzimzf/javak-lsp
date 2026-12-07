@@ -101,6 +101,9 @@ pub(super) mod relevance {
     pub const BASE: i32 = 39;
     /// Declared by the receiver's own type, not inherited.
     pub const NON_INHERITED: i32 = 2;
+    /// What JDT adds to [`EXPECTED_TYPE`] where an `Object` is wanted and a
+    /// class or array type that is not a type variable's is offered.
+    pub const PLAIN_EXPECTED_TYPE: i32 = 5;
     /// A method returning nothing where a value is wanted.
     pub const VOID: i32 = -5;
     /// A method declaration implementing an abstract one.
@@ -1383,7 +1386,7 @@ fn visible(
                 Wanted::Static => is_static,
                 Wanted::Instance => member.kind != "enum_constant",
                 Wanted::Everything => true,
-            } && (!calling || member.kind == "method_declaration");
+            } && (!calling || via_super || member.kind == "method_declaration");
             let object_method = object_of_interface && !says("private");
             if !offered || !(object_method || reachable(snapshot, from, &type_of, member)) {
                 continue;
@@ -1490,6 +1493,18 @@ fn visible(
             let mut proposed = proposed;
             if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected)) {
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
+            } else if java
+                && expected == Some("Object")
+                && proposed.returns.as_deref().is_some_and(|returns| returns != "void")
+            {
+                // Everything but a void method is an `Object`; JDT weighs a
+                // type that names no type variable a little more.
+                proposed.relevance += relevance::EXPECTED_TYPE
+                    + if names_a_plain_type(&type_of, member) {
+                        relevance::PLAIN_EXPECTED_TYPE
+                    } else {
+                        0
+                    };
             } else if cast
                 && let Some(expected) = expected
                 && let Some(returns) = proposed.returns.as_deref()
@@ -1556,6 +1571,37 @@ fn visible(
         implicit_enum_methods(snapshot, of, expected, &mut offers);
     }
     offers
+}
+
+/// Whether the type `member` of `owner` returns or holds is a reference type
+/// written without a type variable of its own, its type's or its method's
+/// (`String`, `Class<?>`, `Object[]`; not `int`, `E`, `List<E>`, `T[]`).
+fn names_a_plain_type(owner: &Found<'_>, member: &Syn) -> bool {
+    const PRIMITIVES: [&str; 8] = [
+        "boolean", "byte", "char", "short", "int", "long", "float", "double",
+    ];
+    let Some(written) = member.child("type").map(|written| written.text.as_str()) else {
+        return false;
+    };
+    if PRIMITIVES.contains(&written.trim_end_matches("[]").trim()) {
+        return false;
+    }
+    let variables = |declared: Option<&Syn>| -> Vec<String> {
+        declared
+            .map(|parameters| {
+                parameters
+                    .all("type_parameter")
+                    .filter_map(|parameter| parameter.first("type_identifier"))
+                    .map(|name| name.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut named = variables(owner.node.child("type_parameters"));
+    named.extend(variables(member.child("type_parameters")));
+    !written
+        .split(|character: char| !(character.is_alphanumeric() || character == '_' || character == '$'))
+        .any(|word| named.iter().any(|variable| variable == word))
 }
 
 /// The static methods every enum has without declaring them, as JDT reads
