@@ -1,0 +1,17 @@
+//- /com/demo/Source.java
+package com.demo;
+
+class Source {
+    int count(int total) { return 0; }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    /**
+     * Brackets in prose: {@link Source#count(int) items[0] and [1]}.
+     */
+    void ru$0n() {}
+}
+//= expected (pending)
+{"contents":[{"language":"java","value":"void com.demo.Main.run()"},"Brackets in prose: [items\\[0\\] and \\[1\\]](file:///com/demo/Source.java#4).","Source: *[compat](file:///com/demo/Main.java#7)*"]}
