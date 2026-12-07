@@ -350,12 +350,25 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
     let incomplete = ranked.len() > MAX_PROPOSALS;
     ranked.truncate(MAX_PROPOSALS);
     ranked.extend(postfix);
+    // A receiver's members are sorted as jdtls sorts them, by the value of
+    // their relevance, so that equal ones tie as they do there (the client
+    // then orders them by label); the templates after them.
     let proposals = ranked
         .into_iter()
         .enumerate()
         .map(|(position, ranked)| Proposal {
-            // The client keeps the server's order.
-            sort: format!("{position:04}"),
+            sort: if members && ranked.postfix {
+                jdt_sort_text(0)
+            } else if members {
+                jdt_sort_text(jdt_sort_value(
+                    relevance::BASE + ranked.relevance,
+                    ranked.proposal.shown.kind,
+                    ranked.proposal.kind,
+                ))
+            } else {
+                // The client keeps the server's order.
+                format!("{position:04}")
+            },
             ..ranked.proposal
         })
         .collect();
