@@ -655,6 +655,7 @@ pub(super) fn postfix(
     written_type: Option<&Type>,
     from: Position,
     as_a_type: bool,
+    initializes: Option<&str>,
 ) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
     if context
@@ -665,10 +666,20 @@ pub(super) fn postfix(
     {
         return Vec::new();
     }
-    let expression = receiver.text.trim();
+    // jdtls offers templates on a type's own name only while no key is
+    // begun (`Pattern.|`, not `Pattern.c|`).
+    if as_a_type && !context.prefix.is_empty() {
+        return Vec::new();
+    }
+    // An unterminated field initializer (`valid = Pattern.|`) is the
+    // assignment jdtls writes the template around.
+    let assignment = initializes.map(|field| format!("{field} = {}", receiver.text.trim()));
+    let expression = assignment.as_deref().unwrap_or(receiver.text.trim());
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
-    let name = if as_a_type {
+    let name = if let Some(field) = initializes {
+        field.to_owned()
+    } else if as_a_type {
         decapitalized(expression)
     } else {
         suggested_name(context, receiver)

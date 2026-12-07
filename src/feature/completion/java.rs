@@ -174,6 +174,29 @@ pub(super) struct Context<'a> {
     pub dotted: Option<&'a str>,
 }
 
+/// The field `receiver.` begins the initializer of, as the name, the type
+/// it is declared as, and where its declarator starts.
+fn field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, Position)> {
+    let at = path.iter().rposition(|node| node.kind == "variable_declarator")?;
+    let declarator = path[at];
+    let field = path.get(at.checked_sub(1)?)?;
+    if field.kind != "field_declaration" {
+        return None;
+    }
+    let name = declarator.child("name")?;
+    // What the declarator could not read as a value holds the receiver.
+    declarator
+        .children
+        .iter()
+        .any(|child| child.kind == "ERROR" && child.covers(receiver.start))
+        .then(|| {
+            field
+                .child("type")
+                .map(|written| (name.text.clone(), type_of_node(written), declarator.start))
+        })
+        .flatten()
+}
+
 /// What a statement the parser could not finish wants of the expression
 /// at `receiver`, read from the text before it: the declared type of
 /// `int value = |`, the return type of `return |`.
@@ -292,7 +315,19 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         let mut offers = offers;
         // `a.var|`: the postfix templates of what the value is.
         let names_a_type = super::names_a_type(snapshot, file, receiver);
-        if super::names_a_value(snapshot, file, receiver) || names_a_type {
+        // `private T name = Type.|` with another member after it: jdtls
+        // reads the unterminated initializer as the expression
+        // `name = Type`, of the type the field is declared as.
+        if let Some((declared, written, from)) = field_initialized_by(path, receiver) {
+            offers.extend(super::templates::postfix(
+                context,
+                receiver,
+                Some(&written),
+                from,
+                false,
+                Some(&declared),
+            ));
+        } else if super::names_a_value(snapshot, file, receiver) || names_a_type {
             let written = if names_a_type {
                 None
             } else {
@@ -304,6 +339,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 written.as_ref(),
                 start,
                 names_a_type,
+                None,
             ));
         }
         for offer in &mut offers {
@@ -1494,11 +1530,12 @@ pub(super) fn starts_with(name: &str, prefix: &str) -> bool {
     name.to_lowercase().starts_with(&prefix.to_lowercase())
 }
 
-/// Whether an offer matches what is typed, as jdtls matches it: a type
-/// whatever the case (`ru` finds `Runnable`), anything else with its
+/// Whether an offer matches what is typed, as jdtls matches it: a type or
+/// a member of a receiver whatever the case (`ru` finds `Runnable`, `c`
+/// finds the constant `CANON_EQ` of `Pattern.c|`), anything else with its
 /// first letter as typed (`A` does not find `args`).
 pub(super) fn matches(offer: &Offer, prefix: &str) -> bool {
-    let is_a_type = offer.rank.starts_with([TYPE, EXPECTED]);
+    let is_a_type = offer.member || offer.rank.starts_with([TYPE, EXPECTED]);
     let first_letter = |text: &str| text.chars().next();
     starts_with(&offer.name, prefix)
         && (is_a_type || first_letter(&offer.name) == first_letter(prefix))
