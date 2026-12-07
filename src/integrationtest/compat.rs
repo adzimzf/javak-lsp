@@ -379,5 +379,5 @@ fn split_command(command: &str) -> (String, Vec<String>) {
 #[test]
 fn the_recorded_project_is_named_as_the_harness_workspace() {
     let name = format!("<artifactId>{}</artifactId>", super::server::PROJECT_NAME);
-    assert!(JAVA_POM.contains(&name) && KOTLIN_POM.contains(&name));
+    assert!(java_pom(DEFAULT_SOURCE_LEVEL).contains(&name) && KOTLIN_POM.contains(&name));
 }
