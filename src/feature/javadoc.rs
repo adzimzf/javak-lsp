@@ -405,7 +405,6 @@ const SNIPPET_TEXT: char = '\u{e014}';
 fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String {
     // A backtick of the text is not the markup's.
     let text = text.trim().replace('`', &BACKTICK.to_string());
-    let text = line_breaks_kept_in_broken_return(&text);
     let (text, mut blocks) = if with_snippets {
         snippets(&text)
     } else {
@@ -622,10 +621,7 @@ fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
         && let Some(end) = closing_brace(&description[start + 1..])
     {
         let argument = &description[start + "{@return".len()..start + 1 + end];
-        // A sentence that starts with an inline tag is no `@return` text to
-        // jdtls ([`broken_inline_return`]).
-        let said = if argument.trim_start().starts_with("{@") { "" } else { argument.trim() };
-        tags.push(("return".to_owned(), said.to_owned()));
+        tags.push(("return".to_owned(), argument.trim().to_owned()));
     }
     (description, tags)
 }
@@ -2258,75 +2254,6 @@ fn shielded_code_markup(text: &str) -> String {
 /// The inline tags of javadoc prose: `{@code}` and `{@literal}` as code,
 /// `{@link}` as [`link_text`], `{@value}` as the constant's value linked
 /// to it, the others as their text.
-/// The mark of a line break inside a `{@return {@code …} …}`, which jdtls
-/// keeps in the label of a link there and nowhere else.
-const RETURN_BREAK: char = '\u{e0f0}';
-
-/// `text` with the line breaks of a `{@return` that starts with an inline tag
-/// marked, so the paragraph reading does not turn them into spaces
-/// ([`broken_inline_return`]).
-fn line_breaks_kept_in_broken_return(text: &str) -> String {
-    let Some(start) = text.find("{@return {@") else {
-        return text.to_owned();
-    };
-    let end = closing_brace(&text[start + 1..]).map_or(text.len(), |end| start + 1 + end);
-    format!(
-        "{}{}{}",
-        &text[..start],
-        text[start..end].replace('\n', &RETURN_BREAK.to_string()),
-        &text[end..]
-    )
-}
-
-/// What jdtls writes of the inline tags in `{@return {@code true} if … }`,
-/// read from jdtls's own answers: each tag runs to the start of the next one
-/// (its own `}` kept in its text, and the white space after it dropped), the
-/// last to its own end; the text between two tags is part of the first.
-fn broken_inline_return(argument: &str, resolve: &dyn Resolve) -> String {
-    // The tags of the sentence's own level, not those inside a tag.
-    let mut starts = Vec::new();
-    let mut from = 0;
-    while let Some(at) = argument[from..].find("{@") {
-        let start = from + at;
-        starts.push(start);
-        from = match closing_brace(&argument[start + 1..]) {
-            Some(end) => start + 1 + end,
-            None => argument.len(),
-        };
-    }
-    let mut out = String::new();
-    for (index, start) in starts.iter().enumerate() {
-        let inside = &argument[start + 2..];
-        let content = match starts.get(index + 1) {
-            Some(next) => &argument[start + 2..*next],
-            None => &inside[..closing_brace(inside).unwrap_or(inside.len())],
-        };
-        let (name, text) = content.split_once(char::is_whitespace).unwrap_or((content, ""));
-        // The white space after the tag's own `}` is dropped.
-        let text = match text.split_once('}') {
-            Some((before, after)) => {
-                let after = after.strip_prefix(char::is_whitespace).unwrap_or(after);
-                format!("{before}}}{after}")
-            }
-            None => text.to_owned(),
-        };
-        match name {
-            "link" | "linkplain" => {
-                let (target, label) = split_reference(&text);
-                let label = label.trim().replace(RETURN_BREAK, "\n");
-                if name == "linkplain" && resolve.link(target).is_none() && !label.is_empty() {
-                    out.push_str(&label);
-                } else {
-                    out.push_str(&link_text(target, &label, resolve));
-                }
-            }
-            "code" | "literal" => out.push_str(&format!("`{}`", text.replace(RETURN_BREAK, " "))),
-            _ => out.push_str(&text.replace(RETURN_BREAK, " ")),
-        }
-    }
-    out
-}
-
 fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
     let text = text.replace(SHIELDED_TAG_OPEN, "<");
     let mut out = String::new();
@@ -2391,13 +2318,6 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                 }
             }
             // `{@return the size}` is a sentence of its own.
-            // jdtls-compat quirk: where the sentence starts with an inline tag
-            // of its own, jdtls's parser ends the `{@return` before it, and
-            // the tags follow the period ([`broken_inline_return`]).
-            "return" if argument.starts_with("{@") => {
-                out.push_str("Returns .");
-                out.push_str(&broken_inline_return(argument, resolve));
-            }
             "return" => out.push_str(&format!("Returns {}.", argument.trim_end_matches('.'))),
             "inheritDoc" => {}
             // A snippet in a block tag: as it is, its lines run together.
