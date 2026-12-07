@@ -1450,6 +1450,11 @@ fn visible(
                         .any(|written| written == word)
                 })
             };
+            // A private member is not inherited (JLS 8.2): a subtype's value
+            // has none of its supertypes'.
+            if java && depth > 0 && says("private") {
+                continue;
+            }
             // `Object`'s protected methods (`clone`, `finalize`) are a
             // value's only inside its own type.
             let object_of_interface = java && type_of.name.text == "Object" && type_of.file.library;
