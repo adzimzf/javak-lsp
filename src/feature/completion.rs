@@ -824,6 +824,10 @@ fn gather(
                     && (known.shown.kind == Some(ItemKind::Snippet))
                         == (offer.shown.kind == Some(ItemKind::Snippet))
                     && (known.kind == OfferKind::Package) == (offer.kind == OfferKind::Package)
+                    // A receiver's field and its method of one name.
+                    && !(known.member
+                        && offer.member
+                        && (known.kind == OfferKind::Method) != (offer.kind == OfferKind::Method))
                     && (known.qualified.is_none()
                         || offer.qualified.is_none()
                         || known.qualified == offer.qualified)
@@ -1210,7 +1214,9 @@ fn members(
                 &declaration,
                 Wanted::Instance,
                 Some(receiver.start),
-                calling,
+                // A value's fields are offered whatever follows the name
+                // (`req.t|(millis)`): jdtls reads the name alone.
+                false,
                 expected,
                 receiver.kind == "super",
                 cast,
@@ -1380,7 +1386,9 @@ fn visible(
     request: Option<&Request<'_>>,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    // The names offered, each with whether it is a method: a Java field and a
+    // method of one name are both offered.
+    let mut seen: Vec<(String, bool)> = Vec::new();
     // The parameter types of each offer's overloads, by offer.
     let mut signatures: Vec<Vec<Vec<String>>> = Vec::new();
     // The overloads declared by a package-private class of the library, in
@@ -1518,7 +1526,12 @@ fn visible(
                 && package_of(snapshot, type_of.file) != package_of(snapshot, from);
             // An override or a repeat is no new offer: its text is not worth
             // building (the Javadoc of each is read from its file).
-            let known_at = seen.iter().position(|known| *known == named.text);
+            let callable = java
+                && (is_method
+                    || (member.kind == "formal_parameter" && type_of.node.kind == "record_declaration"));
+            let known_at = seen
+                .iter()
+                .position(|(known, method)| *known == named.text && *method == callable);
             if let Some(at) = known_at {
                 let same = |known: &Vec<String>| {
                     known.len() == signature.len()
@@ -1633,7 +1646,7 @@ fn visible(
             {
                 proposed.relevance += relevance::VOID;
             }
-            if let Some(at) = seen.iter().position(|known| *known == named.text) {
+            if let Some(at) = known_at {
                 let offer: &mut Offer = &mut offers[at];
                 // An override of a generic method (`setValue(String)` of
                 // `setValue(V)`) is the same one.
@@ -1661,7 +1674,7 @@ fn visible(
                 }
                 continue;
             }
-            seen.push(named.text.clone());
+            seen.push((named.text.clone(), callable));
             signatures.push(vec![signature]);
             hidden.push(vec![hides]);
             let rank = features(from.language).member_rank(depth, index, &named.text, &member.kind);
