@@ -2125,7 +2125,15 @@ fn spaced_before_punctuation(text: &str) -> String {
                 // The full stop ends the paragraph, not just its line, where
                 // nothing but space follows it.
                 let text_follows = rest.chars().skip(1).any(|after| !after.is_whitespace());
-                text_follows && (!sentence_end || element_follows)
+                if text_follows {
+                    !sentence_end || element_follows
+                } else {
+                    // Ending the paragraph, it is spaced in the opening
+                    // sentence of a comment (`<i>POSIX character
+                    // classes</i>.` reads `*POSIX character classes* .`),
+                    // not in a `<p>` paragraph.
+                    !in_paragraph_element(&characters[..index])
+                }
             }
             // After other emphasis a full stop is spaced, except in a `<p>`
             // paragraph: jdtls writes `<b>case sensitive</b>. By default`
@@ -2512,7 +2520,7 @@ mod tests {
         let comment = "/**\n * Is <em>notified</em> or <em>interrupted</em>.\n * By default <b>true</b>, and <i>n</i>; then.\n * See <i>The Spec</i>.\n * <p>\n * More <i>The Spec</i>. Then.\n */";
         assert_eq!(
             markdown(comment),
-            "Is *notified* or *interrupted* . By default **true** , and *n* ; then. See *The Spec*.\n\n\nMore *The Spec* . Then."
+            "Is *notified* or *interrupted* . By default **true** , and *n* ; then. See *The Spec* .\n\n\nMore *The Spec* . Then."
         );
     }
 
