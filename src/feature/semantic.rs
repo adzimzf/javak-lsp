@@ -3665,6 +3665,40 @@ impl Snapshot {
         Some(markdown).filter(|markdown| !markdown.is_empty())
     }
 
+    /// Whether a Java method has a parameter whose type is written with an
+    /// enclosing type as qualifier (`Document.OutputSettings`, or an array
+    /// of it). jdtls gives such a method no documentation in a completion
+    /// list; this mirrors that. A nested type written by simple name, as a
+    /// type argument, or behind a package (`java.lang.String`) is not
+    /// affected, nor is a qualified return type, nor a JDK or library method
+    /// (jdtls reads those docs from attached sources:
+    /// `String.resolveConstantDesc(MethodHandles.Lookup)` keeps its own).
+    pub fn has_member_type_qualified_parameter(&self, method: &Found<'_>) -> bool {
+        if method.file.library
+            || method.file.language != Language::Java
+            || method.node.kind != "method_declaration"
+        {
+            return false;
+        }
+        parameters_of(method.node).into_iter().any(|parameter| {
+            if parameter.kind != "formal_parameter" {
+                return false;
+            }
+            let Some(mut written) = parameter.child("type") else {
+                return false;
+            };
+            if written.kind == "array_type" {
+                match written.child("element") {
+                    Some(element) => written = element,
+                    None => return false,
+                }
+            }
+            written.kind == "scoped_type_identifier"
+                && written.children.len() >= 2
+                && self.type_named(&written.children[0].text, method.file).is_some()
+        })
+    }
+
     /// Whether `comment` is read at a Java level that knows `{@snippet}`:
     /// the level of the project completion is asked from, which reads the
     /// build file only for a comment with a snippet.

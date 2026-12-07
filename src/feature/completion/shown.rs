@@ -298,7 +298,9 @@ pub fn method(
         kind: Some(ItemKind::Method),
         description: returns.clone(),
         detail: Some(detail),
-        documentation: snapshot.javadoc_summary_of(member),
+        documentation: snapshot
+            .javadoc_summary_of(member)
+            .filter(|_| !snapshot.has_member_type_qualified_parameter(member)),
         void: returns.as_deref() == Some("void"),
         ..Shown::default()
     };
