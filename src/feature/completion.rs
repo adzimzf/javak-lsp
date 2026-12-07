@@ -420,14 +420,11 @@ fn jdt_ordered<R>(
     (proposals, incomplete)
 }
 
-/// What JDT compares a proposal by: what it inserts, a method's
-/// parentheses included (`item()` before `items()`).
+/// What JDT compares a proposal by: the name, a longer one before its
+/// prefix (`notifyAll` before `notify`, `hasHeaderWithValue` before
+/// `hasHeader`).
 fn completion_of(proposal: &Proposal) -> String {
-    if proposal.kind == OfferKind::Method {
-        format!("{}()", proposal.name)
-    } else {
-        proposal.name.clone()
-    }
+    proposal.name.clone()
 }
 
 /// How JDT orders two names of equal relevance and kind: character by
@@ -1417,7 +1414,11 @@ fn visible(
         })
     };
     let mut request_offset: Option<usize> = None;
-    let mut owners = snapshot.with_supertypes(of);
+    let mut owners = if java {
+        jdt_hierarchy(snapshot, of)
+    } else {
+        snapshot.with_supertypes(of)
+    };
     // Every value is an `Object`, written or not.
     if java
         && !owners.iter().any(|owner| owner.name.text == "Object")
@@ -1714,6 +1715,46 @@ fn visible(
         implicit_enum_methods(snapshot, of, expected, &mut offers);
     }
     offers
+}
+
+/// A type and its supertypes in the order JDT's completion visits them: a
+/// type, the interfaces it lists with theirs, then its superclass. A method
+/// both a superclass and an interface of the receiver declare is the
+/// interface's, as the first one found stands for the rest.
+fn jdt_hierarchy<'a>(snapshot: &'a Snapshot, of: &Found<'a>) -> Vec<Found<'a>> {
+    fn visit<'a>(snapshot: &'a Snapshot, found: Found<'a>, family: &mut Vec<Found<'a>>) {
+        let known = family
+            .iter()
+            .any(|known| known.file.uri == found.file.uri && known.name.start == found.name.start);
+        if known || family.len() >= 64 {
+            return;
+        }
+        let (interfaces, classes): (Vec<_>, Vec<_>) = snapshot
+            .supertypes(&found)
+            .into_iter()
+            .partition(|supertype| {
+                matches!(
+                    supertype.node.kind.as_str(),
+                    "interface_declaration" | "annotation_type_declaration"
+                )
+            });
+        family.push(found);
+        for supertype in interfaces.into_iter().chain(classes) {
+            visit(snapshot, supertype, family);
+        }
+    }
+    let mut family = Vec::new();
+    visit(
+        snapshot,
+        Found {
+            file: of.file,
+            node: of.node,
+            name: of.name,
+            bindings: of.bindings.clone(),
+        },
+        &mut family,
+    );
+    family
 }
 
 /// Whether the type `member` of `owner` returns or holds is a reference type
