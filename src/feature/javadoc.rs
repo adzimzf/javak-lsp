@@ -847,6 +847,10 @@ fn link_text(target: &str, label: &str, resolve: &dyn Resolve) -> String {
             .replace('#', ".")
             .replace("...", "")
             .replace("[]", &format!(" {KEPT_BACKSLASH}[{KEPT_BACKSLASH}]"))
+    } else if resolve.link(target).is_some() {
+        // A written label's brackets too (`read(byte[], int, int)`), inside a
+        // link.
+        label.replace("[]", &format!("{KEPT_BACKSLASH}[{KEPT_BACKSLASH}]"))
     } else {
         label.to_owned()
     };
