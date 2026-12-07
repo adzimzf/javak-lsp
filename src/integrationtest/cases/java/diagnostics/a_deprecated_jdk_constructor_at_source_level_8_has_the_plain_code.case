@@ -1,0 +1,14 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.net.MalformedURLException;
+import java.net.URL;
+
+class Main {
+    URL open(String s) throws MalformedURLException {
+        return new URL(s);
+    }
+}
+//= expected
+[{"code":"134217861","message":"The constructor URL(String) is deprecated","range":{"end":{"character":22,"line":7},"start":{"character":19,"line":7}},"severity":2,"source":"Java"}]

@@ -1,0 +1,18 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Legacy.java
+package com.demo;
+
+public class Legacy {
+    @Deprecated
+    public Legacy(String name) {}
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Legacy open() {
+        return new Legacy("a");
+    }
+}
+//= expected
+[{"code":"134217861","message":"The constructor Legacy(String) is deprecated","range":{"end":{"character":25,"line":4},"start":{"character":19,"line":4}},"severity":2,"source":"Java"}]

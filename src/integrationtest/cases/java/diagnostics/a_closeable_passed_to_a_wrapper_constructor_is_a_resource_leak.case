@@ -1,0 +1,24 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.io.FilterInputStream;
+import java.io.InputStream;
+
+class Main {
+    static class Gate implements AutoCloseable {
+        public void close() {}
+    }
+
+    static class Wrapped extends FilterInputStream {
+        Wrapped(InputStream in, Gate gate) {
+            super(in);
+        }
+    }
+
+    InputStream open(InputStream stream) {
+        stream = new Wrapped(stream, new Gate());
+        return stream;
+    }
+}
+//= expected
+[{"code":"536871799","message":"Resource leak: '<unassigned Closeable value>' is never closed","range":{"end":{"character":47,"line":17},"start":{"character":37,"line":17}},"severity":2,"source":"Java"}]
