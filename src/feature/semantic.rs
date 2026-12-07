@@ -3389,7 +3389,17 @@ impl Snapshot {
             java_level(if found.file.library { uri } else { &found.file.uri })
                 .is_none_or(|level| level >= SNIPPET_LEVEL)
         };
-        let documentation = self.javadoc_with(&found, &snippet_tags);
+        // JDT cannot parse a sealed type below Java 17: its Javadoc is lost.
+        let level_of = || java_level(if found.file.library { uri } else { &found.file.uri });
+        let documentation = if found.file.language == Language::Java
+            && is_type_declaration(found.node)
+            && is_sealed(found.node)
+            && level_of().is_some_and(|level| level < SEALED_LEVEL)
+        {
+            None
+        } else {
+            self.javadoc_with(&found, &snippet_tags)
+        };
         Some(HoverText {
             found,
             signature,
@@ -4100,6 +4110,16 @@ impl Snapshot {
 /// The Java level from which JDT's Javadoc parser reads `{@snippet}` as a
 /// tag; below it the snippet is text.
 pub const SNIPPET_LEVEL: u32 = 18;
+
+/// The Java level that has sealed types.
+const SEALED_LEVEL: u32 = 17;
+
+/// Whether a type declaration has the `sealed` modifier.
+fn is_sealed(declaration: &Syn) -> bool {
+    declaration
+        .first("modifiers")
+        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "sealed"))
+}
 
 /// How a generic type is shown where it is used rather than declared: with
 /// the arguments written there (`java.util.Map<String, String>`), or none
@@ -6473,7 +6493,7 @@ mod hover_type_arguments {
                 .and_then(|hover| hover.documentation)
                 .unwrap_or_default()
         };
-        assert!(documentation(Some(8)).starts_with("Runs {@snippet : go(); }"), "{}", documentation(Some(8)));
+        assert!(documentation(Some(8)).starts_with("Runs {@snippet : go();"), "{}", documentation(Some(8)));
         assert!(documentation(Some(8)).contains("  * Error if bad\n  * **Error**"), "{}", documentation(Some(8)));
         assert!(!documentation(Some(18)).contains("{@snippet"));
         assert!(!documentation(None).contains("{@snippet"));
