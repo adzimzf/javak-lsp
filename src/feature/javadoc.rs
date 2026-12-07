@@ -1170,8 +1170,13 @@ fn code_tag_lines(content: &str) -> Option<Vec<String>> {
         return None;
     }
     let code = decode_entities(&body[..end]);
+    // A space between `<pre>` and the tag (`<pre> {@code`) leaves one blank
+    // line before the code, where `<pre>{@code` leaves two (jdtls).
+    let spaced = content.starts_with(char::is_whitespace);
     Some(
-        std::iter::once(String::new())
+        (!spaced)
+            .then(String::new)
+            .into_iter()
             .chain(code.split('\n').map(|line| match line {
                 "" => String::new(),
                 line => format!("    {line}"),

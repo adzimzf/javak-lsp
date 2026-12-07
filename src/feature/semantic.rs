@@ -3756,6 +3756,12 @@ struct Linker<'a, 'b> {
 impl Linker<'_, '_> {
     /// The declaration `target` (`#area()`, `Shape#area`, `String`) names.
     fn named(&self, target: &str) -> Option<Found<'_>> {
+        self.named_in(target).map(|(_, found)| found)
+    }
+
+    /// Like `named`, with the type the target is written against (`Set` in
+    /// `Set#stream`), which is not the declaring one for an inherited member.
+    fn named_in(&self, target: &str) -> Option<(Found<'_>, Found<'_>)> {
         let (type_name, member) = target.split_once('#').unwrap_or((target, ""));
         let owner = if type_name.is_empty() {
             if is_type_declaration(self.from.node) {
@@ -3767,11 +3773,12 @@ impl Linker<'_, '_> {
             self.snapshot.type_named(type_name, self.from.file)?
         };
         if member.is_empty() {
-            return Some(owner);
+            return Some((owner.clone(), owner));
         }
         let name = member.split('(').next().unwrap_or(member).trim();
         let Some((_, written)) = member.split_once('(') else {
-            return self.snapshot.member(&owner, name, None);
+            let found = self.snapshot.member(&owner, name, None)?;
+            return Some((owner, found));
         };
         // `padding(int, int)` is a method, the one taking these types.
         let arguments: Vec<String> = written
@@ -3806,13 +3813,25 @@ impl Linker<'_, '_> {
                 .position(|candidate| parameters_of(candidate.node).len() == arguments.len())
         };
         let chosen = by_types.or_else(by_count).unwrap_or(0);
-        (!candidates.is_empty()).then(|| candidates.swap_remove(chosen))
+        (!candidates.is_empty()).then(|| (owner, candidates.swap_remove(chosen)))
+    }
+
+    /// What a link to a library declaration goes to: the type named in the
+    /// link when the member is inherited (`Set#stream` is `Set`'s file, not
+    /// `Collection`'s), as jdtls does.
+    fn linked(&self, target: &str) -> Option<Found<'_>> {
+        let (owner, found) = self.named_in(target)?;
+        Some(if found.file.library && found.file.uri != owner.file.uri {
+            owner
+        } else {
+            found
+        })
     }
 }
 
 impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
     fn link(&self, target: &str) -> Option<String> {
-        let Some(found) = self.named(target) else {
+        let Some(found) = self.linked(target) else {
             // The JDK's javadoc names only what the JDK has, all of which a
             // full JDK holds even where these sources leave it out.
             return self.in_the_jdk(target);
@@ -3828,7 +3847,7 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
 
     fn link_length(&self, target: &str) -> Option<usize> {
         let project = self.snapshot.project.as_ref()?;
-        let found = self.named(target)?;
+        let found = self.linked(target)?;
         if !found.file.library {
             return None;
         }
