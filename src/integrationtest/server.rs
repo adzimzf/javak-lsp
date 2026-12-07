@@ -115,12 +115,21 @@ impl Session {
         // The workspace directory is named like the in-memory root, inside a
         // temporary parent, so the project name a hover shows is the same on
         // every run.
-        let scratch = fixture.files.iter().any(|file| !file.is_opened()).then(|| {
+        // A case that declares a source level has a project of that level
+        // on disk before the server starts, as jdtls's is ([`super::compat`]):
+        // the level is read when the project is imported.
+        let scratch = (fixture.source_level.is_some()
+            || fixture.files.iter().any(|file| !file.is_opened()))
+        .then(|| {
             let parent = tempfile::tempdir().expect("a temporary directory");
             let directory = parent.path().join(MEMORY_ROOT.trim_start_matches('/'));
             std::fs::create_dir(&directory).expect("a workspace directory");
             for file in &fixture.files {
                 write_file(&directory, file);
+            }
+            if let Some(level) = &fixture.source_level {
+                std::fs::write(directory.join("pom.xml"), super::fixture::java_pom(level))
+                    .expect("the build file is writable");
             }
             (parent, directory)
         });

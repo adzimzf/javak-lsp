@@ -1,0 +1,13 @@
+//- source-level: 8
+//- /com/demo/Main.java
+package com.demo;
+
+import java.nio.ByteBuffer;
+
+class Main {
+    void run(ByteBuffer bytes, byte[] bom) {
+        bytes.g$0et(bom);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"ByteBuffer java.nio.ByteBuffer.get(byte[] dst)"},"Relative bulk *get* method.\n\nThis method transfers bytes from this buffer into the given\ndestination array. An invocation of this method of the form\n`src.get(a)` behaves in exactly the same way as the invocation\n\n{@snippet lang=java :\nsrc.get(a, 0, a.length)\n\n* **Parameters:**\n  * **dst** The destination array\n* **Returns:**\n  * This buffer\n* **Throws:**\n  * BufferUnderflowException - If there are fewer than `length` bytes remaining in this buffer","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/nio/ByteBuffer.java)*"]}

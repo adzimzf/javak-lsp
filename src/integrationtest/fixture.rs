@@ -32,9 +32,47 @@
 //! //- jdk: 17
 //! //- /com/demo/Main.java
 //! ```
+//!
+//! A `//- source-level: 8` line (before the first file, after any `jdk:`
+//! line) makes the project's `pom.xml` say `maven.compiler.source` and
+//! `target` 8 instead of [`DEFAULT_SOURCE_LEVEL`]. A server reads that
+//! level when it imports the project, so a case that declares one is asked
+//! of a server of its own, started on that project: jdtls
+//! ([`super::compat`]) in a fresh project, this crate's in a fresh
+//! workspace ([`super::server`]). Only such a case pays for a server of
+//! its own; every other one shares the default project's.
+//!
+//! ```text
+//! //- source-level: 8
+//! //- /com/demo/Main.java
+//! ```
 
 const FILE_HEADER: &str = "//- /";
 const JDK_HEADER: &str = "//- jdk:";
+const SOURCE_LEVEL_HEADER: &str = "//- source-level:";
+/// The Java level of the project a case without a `//- source-level:` line
+/// is read in.
+pub(super) const DEFAULT_SOURCE_LEVEL: &str = "21";
+
+/// The smallest Maven project the servers import as a Java project of
+/// `level`: the one every case is read in, and the one a
+/// `//- source-level:` case asks for.
+pub(super) fn java_pom(level: &str) -> String {
+    format!(
+        r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>javak.lsp</groupId>
+  <artifactId>compat</artifactId>
+  <version>1</version>
+  <properties>
+    <maven.compiler.source>{level}</maven.compiler.source>
+    <maven.compiler.target>{level}</maven.compiler.target>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+</project>
+"#
+    )
+}
 /// The JDK a case without a `//- jdk:` line is read against.
 pub(super) const DEFAULT_JDK: &str = "25";
 const NOT_OPEN: &str = "(not open)";
@@ -48,6 +86,9 @@ pub(super) struct Fixture {
     pub(super) selection_end: Option<Cursor>,
     /// The JDK's major version (`25`): a directory of `src/integrationtest/jdk`.
     pub(super) jdk: String,
+    /// The Java level the project's `pom.xml` declares (`8`), when the
+    /// case does not take [`DEFAULT_SOURCE_LEVEL`].
+    pub(super) source_level: Option<String>,
 }
 
 pub(super) struct FixtureFile {
@@ -77,9 +118,17 @@ impl Fixture {
     pub(super) fn parse(source: &str) -> Self {
         let mut files: Vec<FixtureFile> = Vec::new();
         let mut jdk = DEFAULT_JDK.to_owned();
+        let mut source_level = None;
         for line in source.trim_start().lines() {
             if let Some(version) = line.strip_prefix(JDK_HEADER).filter(|_| files.is_empty()) {
                 jdk = version.trim().to_owned();
+                continue;
+            }
+            if let Some(level) = line
+                .strip_prefix(SOURCE_LEVEL_HEADER)
+                .filter(|_| files.is_empty())
+            {
+                source_level = Some(level.trim().to_owned());
                 continue;
             }
             if let Some(header) = line.strip_prefix(FILE_HEADER) {
@@ -105,6 +154,7 @@ impl Fixture {
             cursor,
             selection_end,
             jdk,
+            source_level,
         }
     }
 }
@@ -157,6 +207,7 @@ impl Fixture {
             },
             selection_end: None,
             jdk: DEFAULT_JDK.to_owned(),
+            source_level: None,
         }
     }
 
@@ -219,4 +270,26 @@ fn a_jdk_line_picks_the_jdk_before_the_first_file() {
         "inside a file it is the file's text"
     );
     assert!(fixture.files[0].text.contains("//- jdk: 17"));
+}
+
+#[test]
+fn a_source_level_line_sets_the_projects_level_before_the_first_file() {
+    let fixture = Fixture::parse("//- jdk: 17\n//- source-level: 8\n//- /A.java\nclass A$0 {}\n");
+    assert_eq!(fixture.jdk, "17");
+    assert_eq!(fixture.source_level.as_deref(), Some("8"));
+    assert_eq!(fixture.files[0].text, "class A {}\n");
+
+    let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n");
+    assert_eq!(fixture.source_level, None, "no line, the default project");
+
+    let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n//- source-level: 8\n");
+    assert_eq!(fixture.source_level, None, "inside a file it is the file's text");
+}
+
+#[test]
+fn the_pom_of_a_level_names_it_as_source_and_target() {
+    let pom = java_pom("8");
+    assert!(pom.contains("<maven.compiler.source>8</maven.compiler.source>"));
+    assert!(pom.contains("<maven.compiler.target>8</maven.compiler.target>"));
+    assert!(java_pom(DEFAULT_SOURCE_LEVEL).contains("<maven.compiler.source>21<"));
 }
