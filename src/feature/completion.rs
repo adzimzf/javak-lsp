@@ -1030,7 +1030,7 @@ fn members(
     calling: bool,
     expected: Option<&str>,
     cast: bool,
-    cursor: Option<Position>,
+    request: Option<&Request<'_>>,
 ) -> Vec<Offer> {
     // `names.length` of an array, and nothing else an array has.
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
@@ -1182,7 +1182,7 @@ fn members(
                 expected,
                 receiver.kind == "super",
                 cast,
-                cursor,
+                request,
             )
         })
         .unwrap_or_default();
@@ -1290,6 +1290,15 @@ enum Wanted {
     Everything,
 }
 
+/// What a member completion is asked at.
+pub(crate) struct Request<'a> {
+    /// Where the name being completed begins, plus what is typed of it.
+    pub cursor: Position,
+    /// The types the other overloads of the call being completed in want
+    /// at this argument; a member returning one ranks as the expected type.
+    pub also_expected: &'a [String],
+}
+
 /// Whether a method takes a parameter that carries an annotation.
 fn has_annotated_parameter(method: &Syn) -> bool {
     crate::feature::semantic::parameters_of(method)
@@ -1333,7 +1342,7 @@ fn visible(
     expected: Option<&str>,
     via_super: bool,
     cast: bool,
-    cursor: Option<Position>,
+    request: Option<&Request<'_>>,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -1434,7 +1443,7 @@ fn visible(
             // Nothing else is affected; the offsets are only read for such a
             // method.
             if java
-                && cursor.is_some()
+                && request.is_some()
                 && member.kind == "method_declaration"
                 && !type_of.file.library
                 && type_of.file.language == Language::Java
@@ -1442,7 +1451,7 @@ fn visible(
                 && has_annotated_parameter(member)
             {
                 let request = *request_offset
-                    .get_or_insert_with(|| utf16_offset(&from.text, cursor.unwrap_or(member.start)));
+                    .get_or_insert_with(|| utf16_offset(&from.text, request.map_or(member.start, |request| request.cursor)));
                 if utf16_offset(&type_of.file.text, member.start) <= request
                     && request < utf16_offset(&type_of.file.text, member.end)
                 {
@@ -1549,7 +1558,14 @@ fn visible(
                 },
             };
             let mut proposed = proposed;
-            if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected)) {
+            if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected))
+                || request.is_some_and(|request| {
+                    request
+                        .also_expected
+                        .iter()
+                        .any(|also| proposed.returns.as_deref() == Some(also.as_str()))
+                })
+            {
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
             } else if java
                 && expected == Some("Object")

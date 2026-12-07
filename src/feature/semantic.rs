@@ -1455,6 +1455,66 @@ impl Snapshot {
         None
     }
 
+    /// The type of the parameter at `at` of a method or constructor.
+    fn parameter_type_at(&self, callee: &Found<'_>, at: usize) -> Option<Type> {
+        let parameter = *parameters_of(callee.node).get(at)?;
+        let written = parameter.child("type").map(type_of_node)?;
+        let mut variables = type_parameter_names(callee.node);
+        for enclosing in path_to(&callee.file.tree, callee.node.start) {
+            variables.extend(type_parameter_names(enclosing));
+        }
+        let written = self.anchored(written, callee.file, &variables);
+        Some(substituted(written, &callee.bindings))
+    }
+
+    /// The types the other overloads of the method an argument is passed to
+    /// want there: jdtls, completing an argument, takes the parameter at
+    /// that position of every method of the name that has one, whatever the
+    /// number of arguments written. The type `expected_type_of` answers is
+    /// not repeated.
+    pub(crate) fn also_expected_types_of(&self, expression: &Syn, file: &FileView) -> Vec<Type> {
+        let path = path_to(&file.tree, expression.start);
+        let Some(list) = path.iter().rposition(|node| node.kind == "argument_list") else {
+            return Vec::new();
+        };
+        let Some(call) = list.checked_sub(1).and_then(|index| path.get(index)) else {
+            return Vec::new();
+        };
+        if call.kind != "method_invocation" {
+            return Vec::new();
+        }
+        let at = path[list]
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .position(|argument| argument.start == expression.start && argument.end == expression.end);
+        let (Some(at), Some(callee)) = (at, self.invoked(call, file)) else {
+            return Vec::new();
+        };
+        let Some(owner) = path_to(&callee.file.tree, callee.node.start)
+            .into_iter()
+            .rev()
+            .find(|node| is_type_declaration(node))
+            .and_then(|node| self.declared(callee.file, node))
+        else {
+            return Vec::new();
+        };
+        let mut overloads = Vec::new();
+        self.members_named(&owner, &callee.name.text, &mut overloads, &mut 0);
+        let own = self.parameter_type_at(&callee, at).map(|own| own.written());
+        let mut wanted: Vec<Type> = Vec::new();
+        for overload in overloads.iter().filter(|overload| overload.node.kind == "method_declaration") {
+            let overload = Found { bindings: callee.bindings.clone(), ..overload.clone() };
+            if let Some(found) = self.parameter_type_at(&overload, at)
+                && own.as_deref() != Some(found.written().as_str())
+                && !wanted.iter().any(|known| known.written() == found.written())
+            {
+                wanted.push(found);
+            }
+        }
+        wanted
+    }
+
     /// The type an expression is wanted as: what the method it is returned
     /// from returns, or what the variable it is assigned to is declared as.
     pub(crate) fn expected_type_of(&self, expression: &Syn, file: &FileView) -> Option<Type> {
@@ -1478,14 +1538,7 @@ impl Snapshot {
                         "explicit_constructor_invocation" => self.chained(call, file),
                         _ => None,
                     }?;
-                    let parameter = *parameters_of(callee.node).get(at)?;
-                    let written = parameter.child("type").map(type_of_node)?;
-                    let mut variables = type_parameter_names(callee.node);
-                    for enclosing in path_to(&callee.file.tree, callee.node.start) {
-                        variables.extend(type_parameter_names(enclosing));
-                    }
-                    let written = self.anchored(written, callee.file, &variables);
-                    return Some(substituted(written, &callee.bindings));
+                    return self.parameter_type_at(&callee, at);
                 }
                 "return_statement" => {
                     let method = path

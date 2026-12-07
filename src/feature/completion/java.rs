@@ -292,6 +292,21 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             .map(|expected| expected.written())
             .or(cast_type)
             .or_else(|| expected_from_text(file, path, receiver));
+        // The other overloads of the call this is an argument of want their
+        // types there too, as jdtls reads them.
+        let also_expected: Vec<String> = path
+            .iter()
+            .rev()
+            .find(|node| {
+                node.children
+                    .iter()
+                    .any(|child| child.start == name.start && child.kind == name.kind)
+            })
+            .map(|access| snapshot.also_expected_types_of(access, file))
+            .unwrap_or_default()
+            .iter()
+            .map(|wanted| wanted.written())
+            .collect();
         let mut offers = members(
             snapshot,
             file,
@@ -300,9 +315,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             calling,
             expected.as_deref(),
             cast,
-            Some(Position {
-                line: name.start.line,
-                column: name.start.column + prefix.encode_utf16().count() as u32,
+            Some(&super::Request {
+                cursor: Position {
+                    line: name.start.line,
+                    column: name.start.column + prefix.encode_utf16().count() as u32,
+                },
+                also_expected: &also_expected,
             }),
         );
         // In an annotation's value, `Name.class` only where a class is
