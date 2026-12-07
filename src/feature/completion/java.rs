@@ -354,7 +354,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 false,
                 Some(&declared),
             ));
-        } else if super::names_a_value(snapshot, file, receiver) || names_a_type {
+        } else if (super::names_a_value(snapshot, file, receiver) || names_a_type)
+            // `Collector.|findFirst(…)`, `Collector.|(…)`: jdtls reads a call
+            // of the type's, whose receiver is no value to postfix.
+            && !(names_a_type
+                && text_after(context).starts_with(|next: char| next == '(' || next.is_alphanumeric() || next == '_' || next == '$'))
+        {
             let written = if names_a_type {
                 None
             } else {
