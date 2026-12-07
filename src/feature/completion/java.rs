@@ -300,6 +300,10 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             calling,
             expected.as_deref(),
             cast,
+            Some(Position {
+                line: name.start.line,
+                column: name.start.column + prefix.encode_utf16().count() as u32,
+            }),
         );
         // In an annotation's value, `Name.class` only where a class is
         // wanted.

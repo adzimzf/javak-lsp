@@ -832,7 +832,7 @@ fn contextual(
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
-        return members(snapshot, file, receiver, prefix, false, None, false);
+        return members(snapshot, file, receiver, prefix, false, None, false, None);
     }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
@@ -1030,6 +1030,7 @@ fn members(
     calling: bool,
     expected: Option<&str>,
     cast: bool,
+    cursor: Option<Position>,
 ) -> Vec<Offer> {
     // `names.length` of an array, and nothing else an array has.
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
@@ -1077,6 +1078,7 @@ fn members(
             expected,
             false,
             cast,
+            None,
         );
         // Its member types (`Order.OrderBuilder`), after its members.
         if file.language == Language::Java && !calling {
@@ -1180,6 +1182,7 @@ fn members(
                 expected,
                 receiver.kind == "super",
                 cast,
+                cursor,
             )
         })
         .unwrap_or_default();
@@ -1287,6 +1290,32 @@ enum Wanted {
     Everything,
 }
 
+/// Whether a method takes a parameter that carries an annotation.
+fn has_annotated_parameter(method: &Syn) -> bool {
+    crate::feature::semantic::parameters_of(method)
+        .into_iter()
+        .any(|parameter| {
+            parameter.first("modifiers").is_some_and(|modifiers| {
+                modifiers
+                    .children
+                    .iter()
+                    .any(|child| child.kind.ends_with("annotation"))
+            })
+        })
+}
+
+/// The UTF-16 offset of a position in `text`.
+fn utf16_offset(text: &str, at: Position) -> usize {
+    let mut offset = 0;
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        if index == at.line as usize {
+            return offset + (at.column as usize).min(line.encode_utf16().count());
+        }
+        offset += line.encode_utf16().count();
+    }
+    offset
+}
+
 /// The members of a type and its supertypes that this file may name,
 /// nearest first and in source order.
 ///
@@ -1304,6 +1333,7 @@ fn visible(
     expected: Option<&str>,
     via_super: bool,
     cast: bool,
+    cursor: Option<Position>,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -1321,6 +1351,7 @@ fn visible(
                 && at <= declaration.node.end
         })
     };
+    let mut request_offset: Option<usize> = None;
     let mut owners = snapshot.with_supertypes(of);
     // Every value is an `Object`, written or not.
     if java
@@ -1395,6 +1426,28 @@ fn visible(
             let object_method = object_of_interface && !says("private");
             if !offered || !(object_method || reachable(snapshot, from, &type_of, member)) {
                 continue;
+            }
+            // jdtls quirk, kept for compatibility: a method with an annotated
+            // parameter, declared in another source file, is left out when the
+            // request's offset (UTF-16 units, as written in the request's own
+            // document) falls inside the method's own range in its file.
+            // Nothing else is affected; the offsets are only read for such a
+            // method.
+            if java
+                && cursor.is_some()
+                && member.kind == "method_declaration"
+                && !type_of.file.library
+                && type_of.file.language == Language::Java
+                && type_of.file.uri != from.uri
+                && has_annotated_parameter(member)
+            {
+                let request = *request_offset
+                    .get_or_insert_with(|| utf16_offset(&from.text, cursor.unwrap_or(member.start)));
+                if utf16_offset(&type_of.file.text, member.start) <= request
+                    && request < utf16_offset(&type_of.file.text, member.end)
+                {
+                    continue;
+                }
             }
             // Each overload is offered, an override once: as the nearest
             // type declares it.
@@ -1881,6 +1934,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             None,
             false,
             false,
+            None,
         ));
     }
     // An inner class reads the members of the classes around it too.
@@ -1902,6 +1956,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             None,
             false,
             false,
+            None,
         ));
     }
     offers
