@@ -176,11 +176,15 @@ fn rule_problem_id(message: &str) -> Option<u32> {
     let specific = if message.starts_with("The constructor ") {
         Some(if message.ends_with(" is not visible") {
             134_217_859
-        } else if message.contains(") is deprecated") {
+        } else if message.contains(") is deprecated since version ") {
             67_110_271
+        } else if message.ends_with(") is deprecated") {
+            134_217_861
         } else {
             134_217_858
         })
+    } else if message.starts_with("The type ") && message.ends_with(" is deprecated") {
+        Some(16_777_221)
     } else if message.starts_with("The local variable ") {
         Some(if message.ends_with(" may not have been initialized") {
             536_870_963
