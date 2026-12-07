@@ -174,19 +174,6 @@ pub(super) struct Context<'a> {
     pub dotted: Option<&'a str>,
 }
 
-/// Whether the text right after an empty name opens an argument list.
-fn followed_by_arguments(file: &FileView, name: &Syn) -> bool {
-    file.text
-        .lines()
-        .nth(name.start.line as usize)
-        .is_some_and(|line| {
-            line.chars()
-                .skip(name.start.column as usize)
-                .find(|character| !character.is_whitespace())
-                == Some('(')
-        })
-}
-
 /// What a statement the parser could not finish wants of the expression
 /// at `receiver`, read from the text before it: the declared type of
 /// `int value = |`, the return type of `return |`.
@@ -234,19 +221,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
     }
     if let Some(receiver) = receiver_of(path, name) {
         // `shape.ar|(…)`: a call, and jdtls offers only methods for it —
-        // once a name is begun; at its start, anything.
-        // `String.|(format, args)`: with no name yet, the arguments after it
-        // make it a call as well.
-        let calling = if prefix.is_empty() {
-            followed_by_arguments(context.written, name)
-        } else {
-            path.iter().rev().any(|node| {
+        // once a name is begun. With no name yet (`shape.|()`), anything,
+        // fields included, whatever follows.
+        let calling = !prefix.is_empty()
+            && path.iter().rev().any(|node| {
                 node.kind == "method_invocation"
                     && node
                         .child("name")
                         .is_some_and(|called| called.start == name.start)
-            })
-        };
+            });
         // `(NodeList) expression.e|(…)`: a cast wants what it may narrow
         // or widen.
         let cast_type = path
