@@ -24,6 +24,11 @@
 //!   insert-or-replace edit (an editor inserts unless told otherwise) and
 //!   `isIncomplete`, but for the cut below.
 //!
+//! One jdtls bug is acknowledged, and only that one ([`acknowledge_inline_return_bug`]):
+//! the garbled Javadoc jdtls writes for a `{@return ...}` that starts with an
+//! inline tag. javak-lsp is not asked to reproduce it; it is asked to say the
+//! same words.
+//!
 //! jdtls is recorded on a whole JDK; a case's server reads the harness's cut
 //! of one (`jdk/files.txt`). A type or package that is in neither the cut nor
 //! the fixture is one no case can be asked about, so it is left out of both
@@ -88,13 +93,129 @@ pub(super) fn difference(
     whole_jdk: bool,
 ) -> Option<String> {
     let world = World::of(fixture, whole_jdk);
-    let expected = Shown::of(&parse(expected), fixture, &world);
-    let mut actual = Shown::of(&parse(actual), fixture, &world);
+    let expected = parse(expected);
+    let mut actual = parse(actual);
+    acknowledge_inline_return_bug(&expected, &mut actual);
+    let expected = Shown::of(&expected, fixture, &world);
+    let mut actual = Shown::of(&actual, fixture, &world);
     if expected.cut_short {
         actual.drop_unlisted_tail(&expected);
     }
     let (expected, actual) = (expected.text(), actual.text());
     (expected != actual).then(|| line_diff(&expected, &actual))
+}
+
+/// A known jdtls bug, acknowledged by the Maintainer: javak-lsp is not
+/// compatible with it.
+///
+/// jdtls renders `{@return ...}` Javadoc whose text starts with an inline tag
+/// into garbled markdown: the braces of the tags are kept, the backticks and
+/// brackets land in the wrong place, the spaces after a tag are lost, and
+/// the "Returns" section is left empty. `String.isBlank()` (JDK 25, `{@return
+/// {@code true} if the string is {@linkplain #isEmpty empty} or contains only
+/// {@linkplain Character#isWhitespace(int) white space} codepoints, otherwise
+/// {@code false}}`), recorded from jdtls 1.63.0 twice, is answered as
+///
+/// ```text
+/// Returns .`true}if the string is `[empty}or contains
+/// only](<library>/java.base/java/lang/String.java)[white space}codepoints,
+/// otherwise](<library>/java.base/java/lang/Character.java)`false`
+///
+/// * **Returns:**
+///   *
+/// * **Since:**
+/// ```
+///
+/// where the correct markdown is "Returns `true` if the string is
+/// [empty](...) or contains only [white space](...) codepoints, otherwise
+/// `false`."
+///
+/// What is acknowledged is that one difference and nothing wider. A documentation
+/// is garbled this way when its first paragraph has a `}` that closes nothing
+/// and its "Returns" section is an empty bullet. For such an item of jdtls's
+/// answer, an item of the other answer with the same label and detail whose
+/// first paragraph says the same words (leaving out every mark, link target
+/// and space) is taken to have jdtls's documentation. A different word, any
+/// other line of the item, and a documentation jdtls did not garble are still
+/// compared as they are.
+fn acknowledge_inline_return_bug(expected: &Value, actual: &mut Value) {
+    let Some(garbled) = items_of(expected) else {
+        return;
+    };
+    let items = if actual.is_array() {
+        actual.as_array_mut()
+    } else {
+        actual.get_mut("items").and_then(Value::as_array_mut)
+    };
+    let Some(items) = items else {
+        return;
+    };
+    for jdtls in garbled {
+        let documentation = documentation_text(jdtls);
+        if !is_garbled_inline_return(documentation) {
+            continue;
+        }
+        let words = paragraph_words(documentation);
+        for item in items.iter_mut().filter(|item| {
+            item["label"] == jdtls["label"]
+                && item["detail"] == jdtls["detail"]
+                && paragraph_words(documentation_text(item)) == words
+        }) {
+            item["documentation"] = jdtls["documentation"].clone();
+        }
+    }
+}
+
+fn documentation_text(item: &Value) -> &str {
+    match &item["documentation"] {
+        Value::String(text) => text,
+        other => other["value"].as_str().unwrap_or_default(),
+    }
+}
+
+fn first_paragraph(documentation: &str) -> &str {
+    documentation.split("\n\n").next().unwrap_or_default()
+}
+
+/// A `}` with no `{` open before it, in the first paragraph, and an empty
+/// "Returns" bullet: the signature of [`acknowledge_inline_return_bug`].
+fn is_garbled_inline_return(documentation: &str) -> bool {
+    let mut open = 0usize;
+    let unbalanced = first_paragraph(documentation)
+        .chars()
+        .any(|character| match character {
+            '{' => {
+                open += 1;
+                false
+            }
+            '}' if open == 0 => true,
+            '}' => {
+                open -= 1;
+                false
+            }
+            _ => false,
+        });
+    unbalanced && documentation.contains("* **Returns:**\n  * \n")
+}
+
+/// The words of the first paragraph: link targets dropped, every other
+/// character that is not a letter or a digit a separator.
+fn paragraph_words(documentation: &str) -> Vec<String> {
+    let mut text = String::new();
+    let mut rest = first_paragraph(documentation);
+    while let Some(at) = rest.find("](") {
+        let Some(close) = rest[at..].find(')') else {
+            break;
+        };
+        text.push_str(&rest[..at]);
+        text.push(' ');
+        rest = &rest[at + close + 1..];
+    }
+    text.push_str(rest);
+    text.split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The answer as one editor would show it, one item after another, best
@@ -771,6 +892,66 @@ mod tests {
         assert!(
             difference(&jdtls, &reordered, &fixture(), false).is_some(),
             "ranked above its end"
+        );
+    }
+
+    const GARBLED: &str = "Returns .`true}if the string is `[empty}or contains\nonly](<library>/java.base/java/lang/String.java)[white space}codepoints,\notherwise](<library>/java.base/java/lang/Character.java)`false`\n\n* **Returns:**\n  * \n* **Since:**\n  * 11";
+    const CORRECT: &str = "Returns `true` if the string is [empty](<library>/java.base/java/lang/String.java) or contains only [white space](<library>/java.base/java/lang/Character.java) codepoints, otherwise `false`.\n\n* **Returns:**\n  * `true` if the string is empty\n* **Since:**\n  * 11";
+
+    fn documented(documentation: &str, detail: &str) -> String {
+        let mut item = jdtls_item("isReady", "1", "0", "1", "isReady()");
+        item["detail"] = json!(detail);
+        item["documentation"] = json!({"kind": "markdown", "value": documentation});
+        jdtls_list(json!([item]), range())
+    }
+
+    #[test]
+    fn the_acknowledged_inline_return_garble_is_no_difference_for_the_same_words() {
+        let jdtls = documented(GARBLED, "Foo.isReady() : boolean");
+        let javak = documented(CORRECT, "Foo.isReady() : boolean");
+        assert_eq!(difference(&jdtls, &javak, &fixture(), false), None);
+    }
+
+    #[test]
+    fn only_the_acknowledged_garble_is_hidden() {
+        let jdtls = documented(GARBLED, "Foo.isReady() : boolean");
+        // A different word in the garbled doc's paragraph.
+        let other_word = documented(
+            &CORRECT.replace("otherwise", "else"),
+            "Foo.isReady() : boolean",
+        );
+        // Raw tags are not the same words.
+        let raw = documented(
+            "Returns {@code true} if the string is {@linkplain #isEmpty empty} or contains only {@linkplain Character#isWhitespace(int) white space} codepoints, otherwise {@code false}.",
+            "Foo.isReady() : boolean",
+        );
+        // Another line of the same item.
+        let other_detail = documented(CORRECT, "Foo.isReady() : int");
+        for other in [other_word, raw, other_detail] {
+            assert!(
+                difference(&jdtls, &other, &fixture(), false).is_some(),
+                "{other}"
+            );
+        }
+        // A well-formed documentation that differs is not the garble.
+        let plain = documented(
+            "Returns `true` if ready.\n\n* **Returns:**\n  * `true`",
+            "Foo.isReady() : boolean",
+        );
+        let changed = documented(
+            "Returns `true` if not ready.\n\n* **Returns:**\n  * `true`",
+            "Foo.isReady() : boolean",
+        );
+        assert!(difference(&plain, &changed, &fixture(), false).is_some());
+        // The garble in what is answered, not in jdtls's, is a difference.
+        assert!(
+            difference(
+                &documented(CORRECT, "Foo.isReady() : boolean"),
+                &jdtls,
+                &fixture(),
+                false
+            )
+            .is_some()
         );
     }
 }

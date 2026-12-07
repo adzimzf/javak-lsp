@@ -1,0 +1,22 @@
+//- /com/demo/Source.java
+package com.demo;
+
+class Source {
+    int read(byte[] buffer, int offset, int length) { return 0; }
+    int fill(int[][] grid, String... names) { return 0; }
+    int count(int total) { return 0; }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    /**
+     * Generated: {@link Source#read(byte[], int, int)} and {@linkplain Source#fill(int[][], String...)}.
+     * Written: {@link Source#read(byte[], int, int)
+     * read(byte[], int, int)} and {@linkplain Source#fill(int[][], String...) fill(int[][], String...)}.
+     * No brackets: {@link Source#count(int) count(int)} and {@link Source#count(int)}.
+     */
+    void ru$0n() {}
+}
+//= expected
+{"contents":[{"language":"java","value":"void com.demo.Main.run()"},"Generated: [Source.read(byte \\[\\], int, int)](file:///com/demo/Source.java#4) and [Source.fill(int \\[\\] \\[\\], String)](file:///com/demo/Source.java#5). Written: [read(byte\\[\\], int, int)](file:///com/demo/Source.java#4) and [fill(int\\[\\]\\[\\], String...)](file:///com/demo/Source.java#5). No brackets: [count(int)](file:///com/demo/Source.java#6) and [Source.count(int)](file:///com/demo/Source.java#6).","Source: *[compat](file:///com/demo/Main.java#10)*"]}

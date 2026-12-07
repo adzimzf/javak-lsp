@@ -779,13 +779,28 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
             && is_type_declaration(found.node)
         {
             let qualified = context.snapshot.qualified_type_name(found.file, found.node);
-            if let Some(import) = super::shown::describe_type(
+            let described = super::shown::describe_type(
                 context.snapshot,
                 context.file,
                 &qualified,
                 context.name.start,
             )
-            .and_then(|shown| shown.import)
+            .and_then(|shown| shown.import);
+            // jdtls-compat: a member type the file declares itself is
+            // imported too, as `import com.demo.Connection.Request;`.
+            let import = described.or_else(|| {
+                let own = found.file.uri == context.file.uri
+                    && context
+                        .snapshot
+                        .package(found.file)
+                        .and_then(|package| qualified.strip_prefix(&format!("{package}.")).map(str::to_owned))
+                        .is_some_and(|within| within.contains('.'));
+                let imported = crate::feature::semantic::imports(context.file)
+                    .into_iter()
+                    .any(|import| !import.is_static && import.name == qualified);
+                (own && !imported).then(|| format!("import {qualified};\n"))
+            });
+            if let Some(import) = import
                 && !imports.contains(&import)
             {
                 imports.push(import);

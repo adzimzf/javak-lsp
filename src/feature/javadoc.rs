@@ -847,6 +847,10 @@ fn link_text(target: &str, label: &str, resolve: &dyn Resolve) -> String {
             .replace('#', ".")
             .replace("...", "")
             .replace("[]", &format!(" {KEPT_BACKSLASH}[{KEPT_BACKSLASH}]"))
+    } else if resolve.link(target).is_some() {
+        // A written label's brackets too (`read(byte[], int, int)`), inside a
+        // link.
+        label.replace("[]", &format!("{KEPT_BACKSLASH}[{KEPT_BACKSLASH}]"))
     } else {
         label.to_owned()
     };
@@ -2318,7 +2322,11 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
                 }
             }
             // `{@return the size}` is a sentence of its own.
-            "return" => out.push_str(&format!("Returns {}.", argument.trim_end_matches('.'))),
+            // Its own inline tags (`{@code true}`) are written as usual.
+            "return" => out.push_str(&format!(
+                "Returns {}.",
+                inline_tags(argument, resolve).trim_end_matches('.')
+            )),
             "inheritDoc" => {}
             // A snippet in a block tag: as it is, its lines run together.
             "snippet" => {

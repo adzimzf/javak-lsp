@@ -1344,12 +1344,39 @@ impl Snapshot {
         };
         let Some(constructor) = self
             .created(creation, file)
-            .filter(|found| found.file.library && found.node.kind == "constructor_declaration")
+            .filter(|found| found.node.kind == "constructor_declaration")
         else {
             return Vec::new();
         };
-        let Some(since) = deprecated_since(constructor.node) else {
-            return Vec::new();
+        let since = if constructor.file.library {
+            let Some(since) = deprecated_since(constructor.node) else {
+                return Vec::new();
+            };
+            Some(since)
+        } else {
+            // A constructor of the project: warned of from another file and
+            // outside anything deprecated itself (no version: Eclipse names
+            // one only for a library's).
+            if constructor.file.uri == file.uri
+                || !super::tokens::is_deprecated(constructor.file, constructor.node)
+                || deprecated_since(constructor.node).is_some()
+                || modifiers_text_has_removal(constructor.node)
+                || path_to(&file.tree, creation.start).iter().any(|around| {
+                    matches!(
+                        around.kind.as_str(),
+                        "class_declaration"
+                            | "interface_declaration"
+                            | "enum_declaration"
+                            | "record_declaration"
+                            | "method_declaration"
+                            | "constructor_declaration"
+                            | "field_declaration"
+                    ) && super::tokens::is_deprecated(file, around)
+                })
+            {
+                return Vec::new();
+            }
+            None
         };
         // A call in the arguments that does not resolve (an undefined method)
         // leaves the constructor unresolved too: Eclipse then says no more.
@@ -1378,11 +1405,12 @@ impl Snapshot {
                     .join(", ")
             })
             .unwrap_or_default();
+        let version = since.map(|since| format!(" since version {since}")).unwrap_or_default();
         vec![warning(
             type_node.start,
             type_node.end,
             format!(
-                "The constructor {}({parameters}) is deprecated since version {since}",
+                "The constructor {}({parameters}) is deprecated{version}",
                 constructor.name.text
             ),
         )]
@@ -1398,7 +1426,8 @@ impl Snapshot {
             }
             match node.kind.as_str() {
                 "object_creation_expression" => {
-                    reports.extend(self.deprecated_constructor(file, node))
+                    reports.extend(self.deprecated_constructor(file, node));
+                    reports.extend(self.wrapper_argument_leaks(file, node));
                 }
                 "type_identifier" => {
                     reports.extend(self.deprecated_type_rules(file, node, ancestors));
@@ -3251,19 +3280,69 @@ impl Snapshot {
         )]
     }
 
+    /// A closeable created in the arguments of a wrapper's constructor (a
+    /// class that is a `FilterInputStream`): the wrapper takes the first
+    /// argument over, the others are never closed.
+    fn wrapper_argument_leaks(&self, file: &FileView, creation: &Syn) -> Vec<Report> {
+        let mut reports = Vec::new();
+        let Some(arguments) = creation.child("arguments") else {
+            return reports;
+        };
+        let candidates: Vec<&Syn> = arguments
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .skip(1)
+            .filter(|argument| {
+                argument.kind == "object_creation_expression"
+                    && !argument.children.iter().any(|child| child.kind == "class_body")
+            })
+            .collect();
+        if candidates.is_empty() {
+            return reports;
+        }
+        let Some(wrapper) = self
+            .certain(creation, file)
+            .and_then(|typed| self.of_type(&typed, file))
+        else {
+            return reports;
+        };
+        if !self
+            .with_supertypes(&wrapper)
+            .iter()
+            .any(|above| above.file.library && above.name.text == "FilterInputStream")
+        {
+            return reports;
+        }
+        for argument in candidates {
+            let Some(class) = self
+                .certain(argument, file)
+                .and_then(|typed| self.of_type(&typed, file))
+            else {
+                continue;
+            };
+            if RESOURCE_FREE_TYPES.contains(&class.name.text.as_str()) {
+                continue;
+            }
+            if self
+                .with_supertypes(&class)
+                .iter()
+                .any(|above| matches!(above.name.text.as_str(), "AutoCloseable" | "Closeable"))
+            {
+                reports.push(warning(
+                    argument.start,
+                    argument.end,
+                    "Resource leak: '<unassigned Closeable value>' is never closed".to_string(),
+                ));
+            }
+        }
+        reports
+    }
+
     /// The null a local can only hold where it is dereferenced, and a
     /// resource a local holds that it never closes.
     fn null_and_resource_rules(&self, file: &FileView) -> Vec<Report> {
         let mut reports = Vec::new();
-        const RESOURCE_FREE: &[&str] = &[
-            "ByteArrayInputStream",
-            "ByteArrayOutputStream",
-            "StringReader",
-            "StringWriter",
-            "CharArrayReader",
-            "CharArrayWriter",
-            "StringBufferInputStream",
-        ];
         // A closeable created and dropped on the spot.
         for statement in file
             .tree
@@ -3291,7 +3370,7 @@ impl Snapshot {
             let Some(class) = self.of_type(&typed, file) else {
                 continue;
             };
-            if !class.file.library || RESOURCE_FREE.contains(&class.name.text.as_str()) {
+            if !class.file.library || RESOURCE_FREE_TYPES.contains(&class.name.text.as_str()) {
                 continue;
             }
             if self
@@ -3305,6 +3384,14 @@ impl Snapshot {
                     "Resource leak: '<unassigned Closeable value>' is never closed".to_string(),
                 ));
             }
+        }
+        for creation in file
+            .tree
+            .walk()
+            .into_iter()
+            .filter(|node| node.kind == "object_creation_expression")
+        {
+            reports.extend(self.wrapper_argument_leaks(file, creation));
         }
         for declaration in file
             .tree
@@ -3410,7 +3497,7 @@ impl Snapshot {
                 let Some(class) = self.of_type(&created, file) else {
                     continue;
                 };
-                if !class.file.library || RESOURCE_FREE.contains(&class.name.text.as_str()) {
+                if !class.file.library || RESOURCE_FREE_TYPES.contains(&class.name.text.as_str()) {
                     continue;
                 }
                 let closeable = self
@@ -3451,6 +3538,16 @@ impl Snapshot {
     }
 }
 
+const RESOURCE_FREE_TYPES: &[&str] = &[
+            "ByteArrayInputStream",
+            "ByteArrayOutputStream",
+            "StringReader",
+            "StringWriter",
+            "CharArrayReader",
+            "CharArrayWriter",
+            "StringBufferInputStream",
+        ];
+
 /// The version a library declaration says it is deprecated since:
 /// `@Deprecated(since = "20")`, unless it is also marked for removal (said
 /// otherwise).
@@ -3468,6 +3565,13 @@ fn deprecated_since(declaration: &Syn) -> Option<String> {
     }
     let after = text.split("since=\"").nth(1)?;
     Some(after.split('"').next()?.to_string())
+}
+
+/// Whether a declaration's `@Deprecated` says `forRemoval = true`.
+fn modifiers_text_has_removal(declaration: &Syn) -> bool {
+    declaration
+        .first("modifiers")
+        .is_some_and(|modifiers| collapse(&modifiers.text).contains("forRemoval=true"))
 }
 
 /// The types a `throws` clause lists.

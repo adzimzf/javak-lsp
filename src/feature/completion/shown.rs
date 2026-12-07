@@ -10,7 +10,7 @@
 //! than the whole answer.
 
 use crate::feature::semantic::{
-    FileView, Found, Snapshot, Type, imports, is_type_declaration, parameters, path_to,
+    FileView, Found, Snapshot, Type, imports, is_type_declaration, members_of, parameters, path_to,
 };
 use crate::parser::{Position, Syn};
 
@@ -162,10 +162,21 @@ fn field_owner(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>) -> Strin
         .iter()
         .map(|name| owner.bindings.get(*name).map(|bound| qualified(snapshot, from, bound)))
         .collect();
-    match arguments {
+    // jdtls names the types a member type is nested in before it
+    // (`HttpConnection.Request.body`); a method's detail does not.
+    let qualified = snapshot.qualified_type_name(owner.file, owner.node);
+    let within = snapshot
+        .package(owner.file)
+        .and_then(|package| qualified.strip_prefix(&format!("{package}.")).map(str::to_owned))
+        .unwrap_or(qualified);
+    let enclosing = within
+        .strip_suffix(owner.name.text.as_str())
+        .unwrap_or_default();
+    let owner_written = match arguments {
         Some(arguments) if !arguments.is_empty() => format!("{}<{}>", owner.name.text, arguments.join(",")),
         _ => owner_name(owner, true),
-    }
+    };
+    format!("{enclosing}{owner_written}")
 }
 
 /// `<K, V>` of `<K extends Comparable<K>, V>`, written as JDT does.
@@ -218,7 +229,25 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
         .then(|| constant_value(member))
         .flatten()
         .map(|value| format!("Value: {}", evaluated_integer(&value).unwrap_or(value)));
-    let documentation = match (snapshot.javadoc_summary_of(member), value) {
+    // jdtls-compat quirk: a field with no Javadoc of its own takes the
+    // Javadoc of the method of its name without parameters that its type
+    // declares (`cookies` field, `cookies()` method), not a setter's.
+    let javadoc = snapshot.javadoc_summary_of(member).or_else(|| {
+        let (method, named) = members_of(owner.node)
+            .into_iter()
+            .find(|(method, named)| {
+                method.kind == "method_declaration"
+                    && named.text == member.name.text
+                    && crate::feature::semantic::parameters_of(method).is_empty()
+            })?;
+        snapshot.javadoc_summary_of(&Found {
+            file: owner.file,
+            node: method,
+            name: named,
+            bindings: owner.bindings.clone(),
+        })
+    });
+    let documentation = match (javadoc, value) {
         (Some(javadoc), Some(value)) => Some(format!("{javadoc}\n\n{value}")),
         (javadoc, value) => javadoc.or(value),
     };

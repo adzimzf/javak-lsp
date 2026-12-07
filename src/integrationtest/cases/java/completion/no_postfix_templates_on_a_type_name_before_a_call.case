@@ -1,0 +1,18 @@
+//- /com/demo/Units.java
+package com.demo;
+
+public final class Units {
+    public static int valueOf(String name) {
+        return 0;
+    }
+}
+//- /com/demo/Foo.java
+package com.demo;
+
+public class Foo {
+    int foo() {
+        return Units.$0valueOf("x");
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":21,"line":4},"start":{"character":21,"line":4}},"replace":{"end":{"character":28,"line":4},"start":{"character":21,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["14","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Units.valueOf(String name) : int","filterText":"valueOf(String name) : int","insertText":"valueOf","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"valueOf","labelDetails":{"description":"int","detail":"(String name)"},"sortText":"999998699","textEdit":{"insert":{"end":{"character":21,"line":4},"start":{"character":21,"line":4}},"newText":"valueOf","replace":{"end":{"character":28,"line":4},"start":{"character":21,"line":4}}},"textEditText":"valueOf"},{"command":{"arguments":["14","1"],"command":"java.completion.onDidSelect","title":""},"detail":"class : Class<com.demo.Units>","filterText":"class","insertText":"class","insertTextFormat":2,"insertTextMode":2,"kind":5,"label":"class","labelDetails":{"description":"Class<com.demo.Units>"},"sortText":"999999178","textEdit":{"insert":{"end":{"character":21,"line":4},"start":{"character":21,"line":4}},"newText":"class","replace":{"end":{"character":28,"line":4},"start":{"character":21,"line":4}}},"textEditText":"class"}]}

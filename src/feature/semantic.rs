@@ -1548,6 +1548,20 @@ impl Snapshot {
                     }?;
                     return self.parameter_type_at(&callee, at);
                 }
+                // Whatever stands in a condition is wanted as a `boolean`,
+                // as JDT reads it: `if (text.c|(…) == c)` ranks `contains`
+                // first.
+                "parenthesized_expression"
+                    if expression.kind != "lambda_expression"
+                        && index > 0
+                        && matches!(
+                            path[index - 1].kind.as_str(),
+                            "if_statement" | "while_statement" | "do_statement"
+                        )
+                        && path[index - 1].child("condition").is_some_and(|condition| std::ptr::eq(condition, *ancestor)) =>
+                {
+                    return Some(Type::named("boolean"));
+                }
                 "return_statement" => {
                     let method = path
                         .iter()

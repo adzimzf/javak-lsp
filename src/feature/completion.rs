@@ -350,12 +350,25 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
     let incomplete = ranked.len() > MAX_PROPOSALS;
     ranked.truncate(MAX_PROPOSALS);
     ranked.extend(postfix);
+    // A receiver's members are sorted as jdtls sorts them, by the value of
+    // their relevance, so that equal ones tie as they do there (the client
+    // then orders them by label); the templates after them.
     let proposals = ranked
         .into_iter()
         .enumerate()
         .map(|(position, ranked)| Proposal {
-            // The client keeps the server's order.
-            sort: format!("{position:04}"),
+            sort: if members && ranked.postfix {
+                jdt_sort_text(0)
+            } else if members {
+                jdt_sort_text(jdt_sort_value(
+                    relevance::BASE + ranked.relevance,
+                    ranked.proposal.shown.kind,
+                    ranked.proposal.kind,
+                ))
+            } else {
+                // The client keeps the server's order.
+                format!("{position:04}")
+            },
             ..ranked.proposal
         })
         .collect();
@@ -407,14 +420,11 @@ fn jdt_ordered<R>(
     (proposals, incomplete)
 }
 
-/// What JDT compares a proposal by: what it inserts, a method's
-/// parentheses included (`item()` before `items()`).
+/// What JDT compares a proposal by: the name, a longer one before its
+/// prefix (`notifyAll` before `notify`, `hasHeaderWithValue` before
+/// `hasHeader`).
 fn completion_of(proposal: &Proposal) -> String {
-    if proposal.kind == OfferKind::Method {
-        format!("{}()", proposal.name)
-    } else {
-        proposal.name.clone()
-    }
+    proposal.name.clone()
 }
 
 /// How JDT orders two names of equal relevance and kind: character by
@@ -824,6 +834,10 @@ fn gather(
                     && (known.shown.kind == Some(ItemKind::Snippet))
                         == (offer.shown.kind == Some(ItemKind::Snippet))
                     && (known.kind == OfferKind::Package) == (offer.kind == OfferKind::Package)
+                    // A receiver's field and its method of one name.
+                    && !(known.member
+                        && offer.member
+                        && (known.kind == OfferKind::Method) != (offer.kind == OfferKind::Method))
                     && (known.qualified.is_none()
                         || offer.qualified.is_none()
                         || known.qualified == offer.qualified)
@@ -1210,7 +1224,9 @@ fn members(
                 &declaration,
                 Wanted::Instance,
                 Some(receiver.start),
-                calling,
+                // A value's fields are offered whatever follows the name
+                // (`req.t|(millis)`): jdtls reads the name alone.
+                false,
                 expected,
                 receiver.kind == "super",
                 cast,
@@ -1380,7 +1396,9 @@ fn visible(
     request: Option<&Request<'_>>,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    // The names offered, each with whether it is a method: a Java field and a
+    // method of one name are both offered.
+    let mut seen: Vec<(String, bool)> = Vec::new();
     // The parameter types of each offer's overloads, by offer.
     let mut signatures: Vec<Vec<Vec<String>>> = Vec::new();
     // The overloads declared by a package-private class of the library, in
@@ -1396,7 +1414,11 @@ fn visible(
         })
     };
     let mut request_offset: Option<usize> = None;
-    let mut owners = snapshot.with_supertypes(of);
+    let mut owners = if java {
+        jdt_hierarchy(snapshot, of)
+    } else {
+        snapshot.with_supertypes(of)
+    };
     // Every value is an `Object`, written or not.
     if java
         && !owners.iter().any(|owner| owner.name.text == "Object")
@@ -1442,6 +1464,11 @@ fn visible(
                         .any(|written| written == word)
                 })
             };
+            // A private member is not inherited (JLS 8.2): a subtype's value
+            // has none of its supertypes'.
+            if java && depth > 0 && says("private") {
+                continue;
+            }
             // `Object`'s protected methods (`clone`, `finalize`) are a
             // value's only inside its own type.
             let object_of_interface = java && type_of.name.text == "Object" && type_of.file.library;
@@ -1518,7 +1545,12 @@ fn visible(
                 && package_of(snapshot, type_of.file) != package_of(snapshot, from);
             // An override or a repeat is no new offer: its text is not worth
             // building (the Javadoc of each is read from its file).
-            let known_at = seen.iter().position(|known| *known == named.text);
+            let callable = java
+                && (is_method
+                    || (member.kind == "formal_parameter" && type_of.node.kind == "record_declaration"));
+            let known_at = seen
+                .iter()
+                .position(|(known, method)| *known == named.text && *method == callable);
             if let Some(at) = known_at {
                 let same = |known: &Vec<String>| {
                     known.len() == signature.len()
@@ -1633,7 +1665,7 @@ fn visible(
             {
                 proposed.relevance += relevance::VOID;
             }
-            if let Some(at) = seen.iter().position(|known| *known == named.text) {
+            if let Some(at) = known_at {
                 let offer: &mut Offer = &mut offers[at];
                 // An override of a generic method (`setValue(String)` of
                 // `setValue(V)`) is the same one.
@@ -1661,7 +1693,7 @@ fn visible(
                 }
                 continue;
             }
-            seen.push(named.text.clone());
+            seen.push((named.text.clone(), callable));
             signatures.push(vec![signature]);
             hidden.push(vec![hides]);
             let rank = features(from.language).member_rank(depth, index, &named.text, &member.kind);
@@ -1683,6 +1715,46 @@ fn visible(
         implicit_enum_methods(snapshot, of, expected, &mut offers);
     }
     offers
+}
+
+/// A type and its supertypes in the order JDT's completion visits them: a
+/// type, the interfaces it lists with theirs, then its superclass. A method
+/// both a superclass and an interface of the receiver declare is the
+/// interface's, as the first one found stands for the rest.
+fn jdt_hierarchy<'a>(snapshot: &'a Snapshot, of: &Found<'a>) -> Vec<Found<'a>> {
+    fn visit<'a>(snapshot: &'a Snapshot, found: Found<'a>, family: &mut Vec<Found<'a>>) {
+        let known = family
+            .iter()
+            .any(|known| known.file.uri == found.file.uri && known.name.start == found.name.start);
+        if known || family.len() >= 64 {
+            return;
+        }
+        let (interfaces, classes): (Vec<_>, Vec<_>) = snapshot
+            .supertypes(&found)
+            .into_iter()
+            .partition(|supertype| {
+                matches!(
+                    supertype.node.kind.as_str(),
+                    "interface_declaration" | "annotation_type_declaration"
+                )
+            });
+        family.push(found);
+        for supertype in interfaces.into_iter().chain(classes) {
+            visit(snapshot, supertype, family);
+        }
+    }
+    let mut family = Vec::new();
+    visit(
+        snapshot,
+        Found {
+            file: of.file,
+            node: of.node,
+            name: of.name,
+            bindings: of.bindings.clone(),
+        },
+        &mut family,
+    );
+    family
 }
 
 /// Whether the type `member` of `owner` returns or holds is a reference type

@@ -1,0 +1,15 @@
+//- /com/demo/Connection.java
+package com.demo;
+
+public class Connection {
+    private Connection.Request req;
+
+    void run() {
+        req.va$0
+    }
+
+    public static class Request {
+    }
+}
+//= expected
+{"isIncomplete":false,"items":[{"additionalTextEdits":[{"newText":"\n\nimport com.demo.Connection.Request;\n\n","range":{"end":{"character":0,"line":2},"start":{"character":17,"line":0}}},{"newText":"\n\nimport com.demo.Connection.Request;\n\n","range":{"end":{"character":0,"line":2},"start":{"character":17,"line":0}}}],"command":{"arguments":["19","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates a new variable","documentation":{"kind":"markdown","value":"```java\nRequest req = req;\n```"},"filterText":"req.var","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"var","labelDetails":{"description":"Creates a new variable"},"sortText":"999999999","textEdit":{"newText":"Request ${1:req} = req;${0}","range":{"end":{"character":14,"line":6},"start":{"character":8,"line":6}}}}]}

@@ -19,6 +19,14 @@ the fixture — so this file says where each one comes from.
   javak-lsp answers. A case that fails is a difference from jdtls: fix the
   server, or show with a jdtls run that the expectation is wrong.
 
+One jdtls bug is acknowledged, not copied (`completion.rs`,
+`acknowledge_inline_return_bug`, shared by these cases and the jsoup
+benchmark): jdtls garbles the Javadoc of a `{@return ...}` that starts with
+an inline tag (`String.isBlank()`: ``Returns .`true}if the string is `[empty}or
+contains``). The case `jdk_method_javadoc_with_an_inline_return_tag` keeps
+jdtls's recording, and javak-lsp passes it by saying the same words as
+correct markdown; see the function's comment for the exact rule.
+
 Notes on how an answer is written down:
 
 - A place is written `path:line:column-end`: where the range the server

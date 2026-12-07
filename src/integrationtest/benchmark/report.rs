@@ -677,6 +677,41 @@ mod tests {
     }
 
     #[test]
+    fn the_acknowledged_jdtls_javadoc_garble_is_no_disagreement_but_a_word_is() {
+        let list = |documentation: &str| {
+            serde_json::json!({"isIncomplete": false, "items": [{
+                "label": "isBlank", "kind": 2, "detail": "String.isBlank() : boolean",
+                "documentation": {"kind": "markdown", "value": documentation},
+            }]})
+            .to_string()
+        };
+        let garbled = list(
+            "Returns .`true}if the string is `[empty}or contains\nonly](<library>/java.base/java/lang/String.java)[white space}codepoints,\notherwise](<library>/java.base/java/lang/Character.java)`false`\n\n* **Returns:**\n  * \n* **Since:**\n  * 11",
+        );
+        let correct = list(
+            "Returns `true` if the string is [empty](<library>/java.base/java/lang/String.java) or contains only [white space](<library>/java.base/java/lang/Character.java) codepoints, otherwise `false`.\n\n* **Returns:**\n  * `true`\n* **Since:**\n  * 11",
+        );
+        let changed = correct.replace("otherwise", "else");
+        let completion = |line: &str| {
+            let mut recording = recording("x", vec![("c", line, None)]);
+            recording.answers[0].probe.method = super::super::probe::Method::Completion;
+            recording.answers[0].cursor_line = Some("text.isB".to_owned());
+            recording
+        };
+        assert!(
+            compare(&completion(&garbled), &completion(&correct))
+                .differences
+                .is_empty()
+        );
+        assert_eq!(
+            compare(&completion(&garbled), &completion(&changed))
+                .differences
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn answers_are_compared_as_the_cases_compare_them() {
         // Diagnostics are a set, and none is `null` or `[]`.
         let mut jdtls = recording("jdtls", vec![("d", "[1,2]", None), ("e", "null", None)]);

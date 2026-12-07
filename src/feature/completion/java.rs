@@ -248,9 +248,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         return import_offers(context);
     }
     if let Some(receiver) = receiver_of(path, name) {
-        // `shape.ar|(…)`: a call, and jdtls offers only methods for it —
-        // once a name is begun. With no name yet (`shape.|()`), anything,
-        // fields included, whatever follows.
+        // `Shape.ar|(…)`: a call on a type's own name, which jdtls offers no
+        // member types or implicit enum methods for, once a name is begun.
+        // A value's members are the same whatever follows the name.
         let calling = !prefix.is_empty()
             && path.iter().rev().any(|node| {
                 node.kind == "method_invocation"
@@ -354,7 +354,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 false,
                 Some(&declared),
             ));
-        } else if super::names_a_value(snapshot, file, receiver) || names_a_type {
+        } else if (super::names_a_value(snapshot, file, receiver) || names_a_type)
+            // `Collector.|findFirst(…)`, `Collector.|(…)`: jdtls reads a call
+            // of the type's, whose receiver is no value to postfix.
+            && !(names_a_type
+                && text_after(context).starts_with(|next: char| next == '(' || next.is_alphanumeric() || next == '_' || next == '$'))
+        {
             let written = if names_a_type {
                 None
             } else {

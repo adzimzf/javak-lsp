@@ -1,0 +1,30 @@
+//- /com/demo/Connection.java
+package com.demo;
+
+public class Connection {
+    private Request req;
+
+    void run() {
+        req.s$0
+    }
+
+    private abstract static class Base {
+        private String secret() {
+            return "";
+        }
+
+        private int stash;
+
+        String show() {
+            return "";
+        }
+    }
+
+    public static class Request extends Base {
+        int size() {
+            return 0;
+        }
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":13,"line":6},"start":{"character":12,"line":6}},"replace":{"end":{"character":13,"line":6},"start":{"character":12,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["3","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Base.show() : String","filterText":"show() : String","insertText":"show","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"show","labelDetails":{"description":"String","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":13,"line":6},"start":{"character":12,"line":6}},"newText":"show()","replace":{"end":{"character":13,"line":6},"start":{"character":12,"line":6}}},"textEditText":"show()"},{"command":{"arguments":["3","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Request.size() : int","filterText":"size() : int","insertText":"size","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"size","labelDetails":{"description":"int","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":13,"line":6},"start":{"character":12,"line":6}},"newText":"size()","replace":{"end":{"character":13,"line":6},"start":{"character":12,"line":6}}},"textEditText":"size()"},{"command":{"arguments":["5","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Sends the affected object to a System.out.println(..) call","documentation":{"kind":"markdown","value":"```java\nSystem.out.println(req);\n```"},"filterText":"req.sysout","kind":15,"label":"sysout","labelDetails":{"description":"Sends the affected object to a System.out.println(..) call"},"sortText":"999999999","textEdit":{"newText":"System.out.println(req);${0}","range":{"end":{"character":13,"line":6},"start":{"character":8,"line":6}}}},{"command":{"arguments":["5","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Sends the affected object to a System.out.printf(..) call","documentation":{"kind":"markdown","value":"```java\nSystem.out.printf(\"\", req);\n```"},"filterText":"req.sysouf","kind":15,"label":"sysouf","labelDetails":{"description":"Sends the affected object to a System.out.printf(..) call"},"sortText":"999999999","textEdit":{"newText":"System.out.printf(\"\", req);${0}","range":{"end":{"character":13,"line":6},"start":{"character":8,"line":6}}}},{"command":{"arguments":["5","2"],"command":"java.completion.onDidSelect","title":""},"detail":"Sends the affected object to a System.out.println(..) call","documentation":{"kind":"markdown","value":"```java\nSystem.out.println(\"req = \" + req);\n```"},"filterText":"req.sysoutv","kind":15,"label":"sysoutv","labelDetails":{"description":"Sends the affected object to a System.out.println(..) call"},"sortText":"999999999","textEdit":{"newText":"System.out.println(\"req = \" + req);${0}","range":{"end":{"character":13,"line":6},"start":{"character":8,"line":6}}}},{"command":{"arguments":["5","3"],"command":"java.completion.onDidSelect","title":""},"detail":"Sends the affected object to a System.err.println(..) call","documentation":{"kind":"markdown","value":"```java\nSystem.err.println(req);\n```"},"filterText":"req.syserr","kind":15,"label":"syserr","labelDetails":{"description":"Sends the affected object to a System.err.println(..) call"},"sortText":"999999999","textEdit":{"newText":"System.err.println(req);${0}","range":{"end":{"character":13,"line":6},"start":{"character":8,"line":6}}}}]}
