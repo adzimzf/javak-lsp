@@ -1401,7 +1401,13 @@ impl Snapshot {
                     reports.extend(self.deprecated_constructor(file, node))
                 }
                 "type_identifier" => {
-                    reports.extend(self.deprecated_type_rules(file, node, ancestors))
+                    reports.extend(self.deprecated_type_rules(file, node, ancestors));
+                    // A raw type is warned of wherever the parser recovered.
+                    reports.extend(
+                        self.type_name_rules(file, node, ancestors)
+                            .into_iter()
+                            .filter(|report| report.finding.message.contains(" is a raw type.")),
+                    );
                 }
                 "import_declaration" => reports.extend(self.deprecated_import_rules(file, node)),
                 _ => {}

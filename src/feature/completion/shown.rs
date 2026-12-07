@@ -148,6 +148,26 @@ fn owner_name(owner: &Found<'_>, with_parameters: bool) -> String {
     format!("{}{parameters}", owner.name.text)
 }
 
+/// The owner of a field as its detail starts: the type with the arguments
+/// its receiver binds (`AbstractBag<java.lang.String>`), else its own
+/// parameters.
+fn field_owner(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>) -> String {
+    let declared = owner
+        .node
+        .child("type_parameters")
+        .map(|written| type_parameter_names(&written.text))
+        .unwrap_or_default();
+    let names: Vec<&str> = declared.trim_matches(['<', '>']).split(',').filter(|name| !name.is_empty()).collect();
+    let arguments: Option<Vec<String>> = names
+        .iter()
+        .map(|name| owner.bindings.get(*name).map(|bound| qualified(snapshot, from, bound)))
+        .collect();
+    match arguments {
+        Some(arguments) if !arguments.is_empty() => format!("{}<{}>", owner.name.text, arguments.join(",")),
+        _ => owner_name(owner, true),
+    }
+}
+
 /// `<K, V>` of `<K extends Comparable<K>, V>`, written as JDT does.
 fn type_parameter_names(declared: &str) -> String {
     let inner = declared
@@ -192,22 +212,44 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
     let description = written
         .as_ref()
         .map(|written| jdt_type(snapshot, from, written));
-    // jdtls shows the value a constant is initialized with, where it is a
-    // literal.
-    let documentation = (kind == ItemKind::Constant)
+    // jdtls shows a constant's Javadoc and, under it, the value it is
+    // initialized with, where that is a literal.
+    let value = (kind == ItemKind::Constant)
         .then(|| constant_value(member))
         .flatten()
-        .map(|value| format!("Value: {value}"))
-        .or_else(|| snapshot.javadoc_summary_of(member));
+        .map(|value| format!("Value: {}", evaluated_integer(&value).unwrap_or(value)));
+    let documentation = match (snapshot.javadoc_summary_of(member), value) {
+        (Some(javadoc), Some(value)) => Some(format!("{javadoc}\n\n{value}")),
+        (javadoc, value) => javadoc.or(value),
+    };
     Shown {
         kind: Some(kind),
         detail: description
             .as_ref()
-            .map(|shown| format!("{}.{} : {shown}", owner_name(owner, true), member.name.text)),
+            .map(|shown| format!("{}.{} : {shown}", field_owner(snapshot, from, owner), member.name.text)),
         description,
         documentation,
         ..Shown::default()
     }
+}
+
+/// An integer literal in hexadecimal, binary or octal as the decimal
+/// number it is, as the compiler's constant says it.
+fn evaluated_integer(literal: &str) -> Option<String> {
+    let digits: String = literal.chars().filter(|character| *character != '_').collect();
+    let digits = digits.trim_end_matches(['l', 'L']);
+    let (radix, body) = if let Some(body) = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
+        (16, body)
+    } else if let Some(body) = digits.strip_prefix("0b").or_else(|| digits.strip_prefix("0B")) {
+        (2, body)
+    } else if digits.len() > 1 && digits.starts_with('0') && digits.chars().all(|c| c.is_ascii_digit()) {
+        (8, &digits[1..])
+    } else {
+        return None;
+    };
+    let wide = literal.ends_with(['l', 'L']);
+    let value = u64::from_str_radix(body, radix).ok()?;
+    Some(if wide { (value as i64).to_string() } else { (value as u32 as i32).to_string() })
 }
 
 /// The literal a constant is initialized with, as written.
@@ -256,7 +298,9 @@ pub fn method(
         kind: Some(ItemKind::Method),
         description: returns.clone(),
         detail: Some(detail),
-        documentation: snapshot.javadoc_summary_of(member),
+        documentation: snapshot
+            .javadoc_summary_of(member)
+            .filter(|_| !snapshot.has_member_type_qualified_parameter(member)),
         void: returns.as_deref() == Some("void"),
         ..Shown::default()
     };

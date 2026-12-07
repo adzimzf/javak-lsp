@@ -1,0 +1,24 @@
+//- /com/demo/Pattern.java
+package com.demo;
+
+public final class Pattern {
+    /** Enables canonical equivalence. */
+    public static final int CANON_EQ = 0x80;
+    /** Enables case-insensitive matching. */
+    public static final int CASE_INSENSITIVE = 0x02;
+
+    /** Compiles the pattern. */
+    public static Pattern compile(String regex) {
+        return new Pattern();
+    }
+}
+//- /com/demo/Test.java
+package com.demo;
+
+public class Test {
+    void run() {
+        Pattern valid = Pattern.$0
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}},"replace":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["17","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Pattern.compile(String regex) : Pattern","documentation":{"kind":"markdown","value":"Compiles the pattern.\n\n* **Parameters:**\n  * **regex**"},"filterText":"compile(String regex) : Pattern","insertText":"compile","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"compile","labelDetails":{"description":"Pattern","detail":"(String regex)"},"sortText":"999998699","textEdit":{"insert":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}},"newText":"compile(${1:regex})","replace":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}}},"textEditText":"compile(${1:regex})"},{"command":{"arguments":["17","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Pattern.CANON_EQ : int","documentation":{"kind":"markdown","value":"Enables canonical equivalence.\n\nValue: 128"},"filterText":"CANON_EQ","insertText":"CANON_EQ","insertTextFormat":2,"insertTextMode":2,"kind":21,"label":"CANON_EQ","labelDetails":{"description":"int"},"sortText":"999999178","textEdit":{"insert":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}},"newText":"CANON_EQ","replace":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}}},"textEditText":"CANON_EQ"},{"command":{"arguments":["17","2"],"command":"java.completion.onDidSelect","title":""},"detail":"Pattern.CASE_INSENSITIVE : int","documentation":{"kind":"markdown","value":"Enables case-insensitive matching.\n\nValue: 2"},"filterText":"CASE_INSENSITIVE","insertText":"CASE_INSENSITIVE","insertTextFormat":2,"insertTextMode":2,"kind":21,"label":"CASE_INSENSITIVE","labelDetails":{"description":"int"},"sortText":"999999178","textEdit":{"insert":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}},"newText":"CASE_INSENSITIVE","replace":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}}},"textEditText":"CASE_INSENSITIVE"},{"command":{"arguments":["17","3"],"command":"java.completion.onDidSelect","title":""},"detail":"class : Class<com.demo.Pattern>","filterText":"class","insertText":"class","insertTextFormat":2,"insertTextMode":2,"kind":5,"label":"class","labelDetails":{"description":"Class<com.demo.Pattern>"},"sortText":"999999178","textEdit":{"insert":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}},"newText":"class","replace":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}}},"textEditText":"class"},{"command":{"arguments":["19","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Casts the expression to a new type","documentation":{"kind":"markdown","value":"```java\n(()Pattern)\n```"},"filterText":"Pattern.cast","kind":15,"label":"cast","labelDetails":{"description":"Casts the expression to a new type"},"sortText":"999999999","textEdit":{"newText":"((${1})Pattern)${0}","range":{"end":{"character":32,"line":4},"start":{"character":24,"line":4}}}},{"additionalTextEdits":[{"newText":"","range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}}},{"newText":"","range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}}}],"command":{"arguments":["19","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates a new variable","documentation":{"kind":"markdown","value":"```java\nObject pattern = Pattern;\n```"},"filterText":"Pattern.var","kind":15,"label":"var","labelDetails":{"description":"Creates a new variable"},"sortText":"999999999","textEdit":{"newText":"Object ${1:pattern} = Pattern;${0}","range":{"end":{"character":32,"line":4},"start":{"character":24,"line":4}}}},{"command":{"arguments":["19","2"],"command":"java.completion.onDidSelect","title":""},"detail":"Places the expression in parentheses","documentation":{"kind":"markdown","value":"```java\n(Pattern)\n```"},"filterText":"Pattern.par","kind":15,"label":"par","labelDetails":{"description":"Places the expression in parentheses"},"sortText":"999999999","textEdit":{"newText":"(Pattern)","range":{"end":{"character":32,"line":4},"start":{"character":24,"line":4}}}}]}

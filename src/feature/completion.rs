@@ -101,12 +101,47 @@ pub(super) mod relevance {
     pub const BASE: i32 = 39;
     /// Declared by the receiver's own type, not inherited.
     pub const NON_INHERITED: i32 = 2;
+    /// What JDT adds to [`EXPECTED_TYPE`] where an `Object` is wanted and a
+    /// class or array type that is not a type variable's is offered.
+    pub const PLAIN_EXPECTED_TYPE: i32 = 5;
     /// A method returning nothing where a value is wanted.
     pub const VOID: i32 = -5;
     /// A method declaration implementing an abstract one.
     pub const ABSTRACT_METHOD: i32 = 20;
     /// A method declaration overriding an inherited one.
     pub const OVERRIDE: i32 = 3;
+
+    /// What jdtls adds for a member named like the parameter an argument is
+    /// passed to: 14 for the name (`getKey`, `isKey`, `key`) equal to it,
+    /// 10 for one that starts with it, 4 for one equal but for the case
+    /// (`Key`, `getkey`); a `get`/`is` prefix is dropped before a capital.
+    pub fn name_against_parameter(name: &str, parameter: &str) -> i32 {
+        if parameter.is_empty() {
+            return 0;
+        }
+        let stripped = ["get", "is"].iter().find_map(|prefix| {
+            let rest = name.strip_prefix(prefix)?;
+            rest.chars().next().filter(|first| first.is_uppercase())?;
+            let mut chars = rest.chars();
+            let first = chars.next()?;
+            Some(first.to_lowercase().chain(chars).collect::<String>())
+        });
+        let own = stripped.as_deref().unwrap_or(name);
+        if own == parameter {
+            return 14;
+        }
+        if own.starts_with(parameter) {
+            return 10;
+        }
+        let lowered = |text: &str| text.to_lowercase();
+        let bare = ["get", "is"]
+            .iter()
+            .find_map(|prefix| lowered(name).strip_prefix(prefix).map(str::to_owned));
+        if lowered(name) == lowered(parameter) || bare.is_some_and(|bare| bare == lowered(parameter)) {
+            return 4;
+        }
+        0
+    }
 
     /// What JDT adds for how `name` is spelled against `prefix`: the case
     /// (nothing typed matches any), and the whole name.
@@ -311,11 +346,12 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
         });
     }
     postfix.sort_by(|left, right| left.proposal.sort.cmp(&right.proposal.sort));
-    ranked.extend(postfix);
+    // The templates come after the members, uncounted, as jdtls lists them.
     let incomplete = ranked.len() > MAX_PROPOSALS;
+    ranked.truncate(MAX_PROPOSALS);
+    ranked.extend(postfix);
     let proposals = ranked
         .into_iter()
-        .take(MAX_PROPOSALS)
         .enumerate()
         .map(|(position, ranked)| Proposal {
             // The client keeps the server's order.
@@ -828,7 +864,7 @@ fn contextual(
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
-        return members(snapshot, file, receiver, prefix, false, None, false);
+        return members(snapshot, file, receiver, prefix, false, None, false, None);
     }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
@@ -1026,6 +1062,7 @@ fn members(
     calling: bool,
     expected: Option<&str>,
     cast: bool,
+    request: Option<&Request<'_>>,
 ) -> Vec<Offer> {
     // `names.length` of an array, and nothing else an array has.
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
@@ -1071,7 +1108,9 @@ fn members(
             None,
             calling,
             expected,
+            false,
             cast,
+            None,
         );
         // Its member types (`Order.OrderBuilder`), after its members.
         if file.language == Language::Java && !calling {
@@ -1112,14 +1151,11 @@ fn members(
             offers.push(Offer {
                 name: "class".to_owned(),
                 rank: "9class".to_owned(),
-                kind: OfferKind::Keyword,
+                // A field of the type, as JDT lists it, among the others.
+                kind: OfferKind::Field,
                 member: true,
-                // The type's own, as JDT ranks it: beside what the type
-                // declares, before what it inherits.
-                declarations: vec![Proposed {
-                    relevance: relevance::NON_INHERITED,
-                    ..Proposed::default()
-                }],
+                // Ranked as the type's own fields are, by its name.
+                declarations: vec![Proposed::default()],
                 shown: Shown {
                     kind: Some(ItemKind::Field),
                     detail: Some(format!("class : {literal}")),
@@ -1176,7 +1212,9 @@ fn members(
                 Some(receiver.start),
                 calling,
                 expected,
+                receiver.kind == "super",
                 cast,
+                request,
             )
         })
         .unwrap_or_default();
@@ -1284,6 +1322,44 @@ enum Wanted {
     Everything,
 }
 
+/// What a member completion is asked at.
+pub(crate) struct Request<'a> {
+    /// Where the name being completed begins, plus what is typed of it.
+    pub cursor: Position,
+    /// The types the other overloads of the call being completed in want
+    /// at this argument; a member returning one ranks as the expected type.
+    pub also_expected: &'a [String],
+    /// The name of the parameter at this argument of the first overload
+    /// that has one: a member named like it ranks higher.
+    pub parameter_name: Option<&'a str>,
+}
+
+/// Whether a method takes a parameter that carries an annotation.
+fn has_annotated_parameter(method: &Syn) -> bool {
+    crate::feature::semantic::parameters_of(method)
+        .into_iter()
+        .any(|parameter| {
+            parameter.first("modifiers").is_some_and(|modifiers| {
+                modifiers
+                    .children
+                    .iter()
+                    .any(|child| child.kind.ends_with("annotation"))
+            })
+        })
+}
+
+/// The UTF-16 offset of a position in `text`.
+fn utf16_offset(text: &str, at: Position) -> usize {
+    let mut offset = 0;
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        if index == at.line as usize {
+            return offset + (at.column as usize).min(line.encode_utf16().count());
+        }
+        offset += line.encode_utf16().count();
+    }
+    offset
+}
+
 /// The members of a type and its supertypes that this file may name,
 /// nearest first and in source order.
 ///
@@ -1299,7 +1375,9 @@ fn visible(
     at: Option<Position>,
     calling: bool,
     expected: Option<&str>,
+    via_super: bool,
     cast: bool,
+    request: Option<&Request<'_>>,
 ) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -1317,6 +1395,7 @@ fn visible(
                 && at <= declaration.node.end
         })
     };
+    let mut request_offset: Option<usize> = None;
     let mut owners = snapshot.with_supertypes(of);
     // Every value is an `Object`, written or not.
     if java
@@ -1366,17 +1445,53 @@ fn visible(
             // `Object`'s protected methods (`clone`, `finalize`) are a
             // value's only inside its own type.
             let object_of_interface = java && type_of.name.text == "Object" && type_of.file.library;
-            if object_of_interface && says("protected") && !inside(of) {
+            if object_of_interface && says("protected") && !inside(of) && !via_super {
+                continue;
+            }
+            // `super.` cannot call what the superclass leaves abstract: its
+            // abstract methods, and an interface's without a default body.
+            if via_super
+                && member.kind == "method_declaration"
+                && (says("abstract")
+                    || (type_of.node.kind == "interface_declaration" && !says("default") && !is_static))
+            {
                 continue;
             }
             let offered = match wanted {
                 Wanted::Static => is_static,
                 Wanted::Instance => member.kind != "enum_constant",
                 Wanted::Everything => true,
-            } && (!calling || member.kind == "method_declaration");
+            // A call on a value takes methods only; on a type's own name
+            // jdtls offers its constants too (`Pattern.c|(…)`).
+            } && (!calling
+                || via_super
+                || wanted == Wanted::Static
+                || member.kind == "method_declaration");
             let object_method = object_of_interface && !says("private");
             if !offered || !(object_method || reachable(snapshot, from, &type_of, member)) {
                 continue;
+            }
+            // jdtls quirk, kept for compatibility: a method with an annotated
+            // parameter, declared in another source file, is left out when the
+            // request's offset (UTF-16 units, as written in the request's own
+            // document) falls inside the method's own range in its file.
+            // Nothing else is affected; the offsets are only read for such a
+            // method.
+            if java
+                && request.is_some()
+                && member.kind == "method_declaration"
+                && !type_of.file.library
+                && type_of.file.language == Language::Java
+                && type_of.file.uri != from.uri
+                && has_annotated_parameter(member)
+            {
+                let request = *request_offset
+                    .get_or_insert_with(|| utf16_offset(&from.text, request.map_or(member.start, |request| request.cursor)));
+                if utf16_offset(&type_of.file.text, member.start) <= request
+                    && request < utf16_offset(&type_of.file.text, member.end)
+                {
+                    continue;
+                }
             }
             // Each overload is offered, an override once: as the nearest
             // type declares it.
@@ -1478,14 +1593,36 @@ fn visible(
                 },
             };
             let mut proposed = proposed;
-            if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected)) {
+            if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected))
+                || request.is_some_and(|request| {
+                    request
+                        .also_expected
+                        .iter()
+                        .any(|also| proposed.returns.as_deref() == Some(also.as_str()))
+                })
+            {
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
+            } else if java
+                && expected == Some("Object")
+                && proposed.returns.as_deref().is_some_and(|returns| returns != "void")
+            {
+                // Everything but a void method is an `Object`; JDT weighs a
+                // type that names no type variable a little more.
+                proposed.relevance += relevance::EXPECTED_TYPE
+                    + if names_a_plain_type(&type_of, member) {
+                        relevance::PLAIN_EXPECTED_TYPE
+                    } else {
+                        0
+                    };
             } else if cast
                 && let Some(expected) = expected
                 && let Some(returns) = proposed.returns.as_deref()
                 && castable(snapshot, from, expected, returns)
             {
                 proposed.relevance += relevance::EXPECTED_TYPE;
+            }
+            if let Some(parameter) = request.and_then(|request| request.parameter_name) {
+                proposed.relevance += relevance::name_against_parameter(&named.text, parameter);
             }
             // Where a value is wanted, JDT ranks a method returning none
             // lower.
@@ -1546,6 +1683,37 @@ fn visible(
         implicit_enum_methods(snapshot, of, expected, &mut offers);
     }
     offers
+}
+
+/// Whether the type `member` of `owner` returns or holds is a reference type
+/// written without a type variable of its own, its type's or its method's
+/// (`String`, `Class<?>`, `Object[]`; not `int`, `E`, `List<E>`, `T[]`).
+fn names_a_plain_type(owner: &Found<'_>, member: &Syn) -> bool {
+    const PRIMITIVES: [&str; 8] = [
+        "boolean", "byte", "char", "short", "int", "long", "float", "double",
+    ];
+    let Some(written) = member.child("type").map(|written| written.text.as_str()) else {
+        return false;
+    };
+    if PRIMITIVES.contains(&written.trim_end_matches("[]").trim()) {
+        return false;
+    }
+    let variables = |declared: Option<&Syn>| -> Vec<String> {
+        declared
+            .map(|parameters| {
+                parameters
+                    .all("type_parameter")
+                    .filter_map(|parameter| parameter.first("type_identifier"))
+                    .map(|name| name.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut named = variables(owner.node.child("type_parameters"));
+    named.extend(variables(member.child("type_parameters")));
+    !written
+        .split(|character: char| !(character.is_alphanumeric() || character == '_' || character == '$'))
+        .any(|word| named.iter().any(|variable| variable == word))
 }
 
 /// The static methods every enum has without declaring them, as JDT reads
@@ -1819,6 +1987,8 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             false,
             None,
             false,
+            false,
+            None,
         ));
     }
     // An inner class reads the members of the classes around it too.
@@ -1839,6 +2009,8 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             false,
             None,
             false,
+            false,
+            None,
         ));
     }
     offers

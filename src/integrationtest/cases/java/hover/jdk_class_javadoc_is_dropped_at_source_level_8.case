@@ -1,0 +1,15 @@
+//- source-level: 8
+//- /com/demo/Main.java
+package com.demo;
+
+import java.nio.Buffer;
+import java.nio.ByteBuffer;
+
+class Main {
+    void run(ByteBuffer bytes) {
+        final Buffer$0 buffer = bytes;
+        buffer.mark();
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"java.nio.Buffer"},"Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/nio/Buffer.java)*"]}

@@ -174,17 +174,32 @@ pub(super) struct Context<'a> {
     pub dotted: Option<&'a str>,
 }
 
-/// Whether the text right after an empty name opens an argument list.
-fn followed_by_arguments(file: &FileView, name: &Syn) -> bool {
-    file.text
-        .lines()
-        .nth(name.start.line as usize)
-        .is_some_and(|line| {
-            line.chars()
-                .skip(name.start.column as usize)
-                .find(|character| !character.is_whitespace())
-                == Some('(')
+/// The field `receiver.` begins the initializer of, as the name, the type
+/// it is declared as, and where its declarator starts.
+fn field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, Position)> {
+    let at = path.iter().rposition(|node| node.kind == "variable_declarator")?;
+    let declarator = path[at];
+    let field = path.get(at.checked_sub(1)?)?;
+    if field.kind != "field_declaration" {
+        return None;
+    }
+    let name = declarator.child("name")?;
+    // What the declarator could not read as a value holds the receiver, or
+    // the value is a call on it (`Type.(…)`).
+    declarator
+        .children
+        .iter()
+        .any(|child| {
+            (child.kind == "ERROR" && child.covers(receiver.start))
+                || (child.kind == "method_invocation"
+                    && child.child("object").is_some_and(|object| object.start == receiver.start))
         })
+        .then(|| {
+            field
+                .child("type")
+                .map(|written| (name.text.clone(), type_of_node(written), declarator.start))
+        })
+        .flatten()
 }
 
 /// What a statement the parser could not finish wants of the expression
@@ -234,19 +249,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
     }
     if let Some(receiver) = receiver_of(path, name) {
         // `shape.ar|(…)`: a call, and jdtls offers only methods for it —
-        // once a name is begun; at its start, anything.
-        // `String.|(format, args)`: with no name yet, the arguments after it
-        // make it a call as well.
-        let calling = if prefix.is_empty() {
-            followed_by_arguments(context.written, name)
-        } else {
-            path.iter().rev().any(|node| {
+        // once a name is begun. With no name yet (`shape.|()`), anything,
+        // fields included, whatever follows.
+        let calling = !prefix.is_empty()
+            && path.iter().rev().any(|node| {
                 node.kind == "method_invocation"
                     && node
                         .child("name")
                         .is_some_and(|called| called.start == name.start)
-            })
-        };
+            });
         // `(NodeList) expression.e|(…)`: a cast wants what it may narrow
         // or widen.
         let cast_type = path
@@ -268,16 +279,25 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             })
             .map(|written| written.written());
         let cast = cast_type.is_some();
-        // What the place wants (`int value = Units.|`) ranks first.
-        let expected = path
-            .iter()
-            .rev()
-            .find(|node| {
-                node.children
-                    .iter()
-                    .any(|child| child.start == name.start && child.kind == name.kind)
-            })
-            .and_then(|access| snapshot.expected_type_of(access, file))
+        // What the place wants (`int value = Units.|`) ranks first. An
+        // argument is wanted as the parameter at its position of every
+        // overload of the call, and members are weighed by the name of the
+        // first overload with one, as jdtls reads them.
+        let access = path.iter().rev().find(|node| {
+            node.children
+                .iter()
+                .any(|child| child.start == name.start && child.kind == name.kind)
+        });
+        let argument = access.and_then(|access| snapshot.argument_wanted(access, file));
+        let (own, also_expected, parameter_name) = match argument {
+            Some(wanted) => (
+                wanted.own,
+                wanted.others.iter().map(|other| other.written()).collect::<Vec<_>>(),
+                wanted.name,
+            ),
+            None => (access.and_then(|access| snapshot.expected_type_of(access, file)), Vec::new(), None),
+        };
+        let expected = own
             .map(|expected| expected.written())
             .or(cast_type)
             .or_else(|| expected_from_text(file, path, receiver));
@@ -289,6 +309,14 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             calling,
             expected.as_deref(),
             cast,
+            Some(&super::Request {
+                cursor: Position {
+                    line: name.start.line,
+                    column: name.start.column + prefix.encode_utf16().count() as u32,
+                },
+                also_expected: &also_expected,
+                parameter_name: parameter_name.as_deref(),
+            }),
         );
         // In an annotation's value, `Name.class` only where a class is
         // wanted.
@@ -296,7 +324,8 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             && element_type(context).is_some_and(|wanted| wanted.name != "Class")
         {
             offers.retain(|offer| {
-                !(offer.name == "class" && offer.kind == super::OfferKind::Keyword)
+                !(offer.name == "class"
+                    && offer.shown.detail.as_deref().is_some_and(|detail| detail.starts_with("class : ")))
             });
         }
         // `new com.demo.data.ArrayL|`: the constructors of the types.
@@ -308,7 +337,24 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         let mut offers = offers;
         // `a.var|`: the postfix templates of what the value is.
         let names_a_type = super::names_a_type(snapshot, file, receiver);
-        if super::names_a_value(snapshot, file, receiver) || names_a_type {
+        // `private T name = Type.|` with another member after it: jdtls
+        // reads the unterminated initializer as the expression
+        // `name = Type`, of the type the field is declared as.
+        let initialized = if prefix.is_empty() {
+            field_initialized_by(path, receiver)
+        } else {
+            None
+        };
+        if let Some((declared, written, from)) = initialized {
+            offers.extend(super::templates::postfix(
+                context,
+                receiver,
+                Some(&written),
+                from,
+                false,
+                Some(&declared),
+            ));
+        } else if super::names_a_value(snapshot, file, receiver) || names_a_type {
             let written = if names_a_type {
                 None
             } else {
@@ -320,6 +366,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 written.as_ref(),
                 start,
                 names_a_type,
+                None,
             ));
         }
         for offer in &mut offers {
@@ -1510,11 +1557,12 @@ pub(super) fn starts_with(name: &str, prefix: &str) -> bool {
     name.to_lowercase().starts_with(&prefix.to_lowercase())
 }
 
-/// Whether an offer matches what is typed, as jdtls matches it: a type
-/// whatever the case (`ru` finds `Runnable`), anything else with its
+/// Whether an offer matches what is typed, as jdtls matches it: a type or
+/// a member of a receiver whatever the case (`ru` finds `Runnable`, `c`
+/// finds the constant `CANON_EQ` of `Pattern.c|`), anything else with its
 /// first letter as typed (`A` does not find `args`).
 pub(super) fn matches(offer: &Offer, prefix: &str) -> bool {
-    let is_a_type = offer.rank.starts_with([TYPE, EXPECTED]);
+    let is_a_type = offer.member || offer.rank.starts_with([TYPE, EXPECTED]);
     let first_letter = |text: &str| text.chars().next();
     starts_with(&offer.name, prefix)
         && (is_a_type || first_letter(&offer.name) == first_letter(prefix))
@@ -3045,3 +3093,4 @@ fn is_internal_package(package: &str) -> bool {
         .any(|prefix| package.starts_with(prefix))
         || package.contains(".internal")
 }
+

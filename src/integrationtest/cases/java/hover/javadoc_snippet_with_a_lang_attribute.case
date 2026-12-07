@@ -1,0 +1,25 @@
+//- /test1/Test.java
+package test1;
+public class Test {
+    /**
+     * Copies into the array.
+     * An invocation of this method of the form {@code src.get(a)} behaves in
+     * exactly the same way as the invocation
+     *
+     * <blockquote>{@snippet lang=java :
+     * src.get(a, 0, a.length)
+     * }</blockquote>
+     *
+     * @param dst the array
+     * @return this
+     */
+    public Test get(byte[] dst) {
+        return this;
+    }
+
+    void run(byte[] bytes) {
+        ge$0t(bytes);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"Test test1.Test.get(byte[] dst)"},"Copies into the array. An invocation of this method of the form `src.get(a)` behaves in exactly the same way as the invocation\n>\n>     SNIPPETsrc.get(a, 0, a.length)\n>     SNIPPET\n\n* **Parameters:**\n  * **dst** the array\n* **Returns:**\n  * this\n","Source: *[compat](file:///test1/Test.java#15)*"]}

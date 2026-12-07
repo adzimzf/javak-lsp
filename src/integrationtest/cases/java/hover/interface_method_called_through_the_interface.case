@@ -13,4 +13,4 @@ class Main {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"double com.demo.Shape.area()"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Shape.java#4)*"]}
+{"contents":[{"language":"java","value":"double com.demo.Shape.area()"},"Source: *[compat](file:///com/demo/Shape.java#4)*"]}

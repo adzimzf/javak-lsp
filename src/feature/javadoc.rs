@@ -381,8 +381,22 @@ fn description_prose(text: &str, resolve: &dyn Resolve, snippet_tags: bool) -> S
     if snippet_tags || !text.contains("{@snippet") {
         return prose(text, resolve);
     }
-    let shielded = text.replace("{@snippet", &format!("{SNIPPET_TEXT}@snippet"));
+    let shielded = without_final_snippet_brace(text).replace("{@snippet", &format!("{SNIPPET_TEXT}@snippet"));
     prose_with(&shielded, resolve, false).replace(SNIPPET_TEXT, "{")
+}
+
+/// `text` without the `}` that closes its last `{@snippet` where nothing
+/// but white space follows it: JDT's parser fails inside the tag below Java
+/// 18 and the description ends with the text the snippet holds, the closing
+/// brace not part of it (`ByteBuffer.get(byte[])`, `Buffer`).
+fn without_final_snippet_brace(text: &str) -> String {
+    if let Some(start) = text.rfind("{@snippet")
+        && let Some(end) = closing_brace(&text[start + 1..]).map(|at| start + 1 + at)
+        && text[end + 1..].trim().is_empty()
+    {
+        return format!("{}{}", &text[..end], &text[end + 1..]);
+    }
+    text.to_owned()
 }
 
 /// The `{` of a `{@snippet` that is text, not a tag.
@@ -391,11 +405,12 @@ const SNIPPET_TEXT: char = '\u{e014}';
 fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String {
     // A backtick of the text is not the markup's.
     let text = text.trim().replace('`', &BACKTICK.to_string());
-    let (text, blocks) = if with_snippets {
+    let (text, mut blocks) = if with_snippets {
         snippets(&text)
     } else {
         (text, Vec::new())
     };
+    let text = quoted_code_blocks(&text, &mut blocks);
     let text = marked_broken_anchor_links(&text);
     let text = shielded_code_markup(&text);
     let mut markdown = laid_out_tables(&escaped_markdown(&inline_tags(&html_to_markdown(&text), resolve)))
@@ -413,10 +428,16 @@ fn prose_with(text: &str, resolve: &dyn Resolve, with_snippets: bool) -> String 
 const SNIPPET_OPEN: char = '\u{5}';
 const SNIPPET_CLOSE: char = '\u{6}';
 const SNIPPET_END: char = '\u{7}';
+/// The end of a snippet quoted in a `<blockquote>`: jdtls ends the whole
+/// text with a line break after it.
+const QUOTED_END: char = '\u{e016}';
 
 /// Markdown as it is shown: the line break a snippet ends with kept where
 /// nothing follows it, its mark gone elsewhere.
 fn finished(markdown: String) -> String {
+    if markdown.contains(QUOTED_END) {
+        return format!("{}\n", markdown.replace(QUOTED_END, "").trim_end());
+    }
     match markdown.strip_suffix(SNIPPET_END) {
         Some(rest) => format!("{}\n", rest.replace(SNIPPET_END, "")),
         None => markdown.replace(SNIPPET_END, ""),
@@ -779,7 +800,7 @@ fn see(text: &str, resolve: &dyn Resolve) -> String {
     if let Some((page, anchor)) = target.split_once("##") {
         return format!("{page}{}", after_anchor(anchor, label.trim()));
     }
-    link_text(target, label.trim(), resolve)
+    link_text(target, label.trim(), resolve).replace(KEPT_BACKSLASH, "\\")
 }
 
 /// What follows the page of a link to one of its anchors (`##stdout.encoding
@@ -825,7 +846,7 @@ fn link_text(target: &str, label: &str, resolve: &dyn Resolve) -> String {
             .trim_start_matches('#')
             .replace('#', ".")
             .replace("...", "")
-            .replace("[]", " \\[\\]")
+            .replace("[]", &format!(" {KEPT_BACKSLASH}[{KEPT_BACKSLASH}]"))
     } else {
         label.to_owned()
     };
@@ -853,6 +874,24 @@ fn snippets(text: &str) -> (String, Vec<String>) {
         let body = &inside[..end];
         let code = body.split_once(':').map_or("", |(_, code)| code);
         let code = code.strip_prefix('\n').unwrap_or(code);
+        // A snippet alone in a `<blockquote>` is jdtls's text of it, quoted.
+        let after = &inside[end + 1..];
+        let before = out.trim_end().strip_suffix("<blockquote>");
+        let closing = after.trim_start().strip_prefix("</blockquote>");
+        if let (Some(before), Some(closing)) = (before, closing) {
+            let before = before.trim_end().to_owned();
+            out = before;
+            let lines: Vec<&str> = code.trim_end().lines().map(str::trim).collect();
+            let quoted: String = lines
+                .iter()
+                .enumerate()
+                .map(|(at, line)| format!("\n>     {}{line}", if at == 0 { "SNIPPET" } else { "" }))
+                .collect();
+            out.push_str(&format!("{SNIPPET_OPEN}{}{SNIPPET_CLOSE}", blocks.len()));
+            blocks.push(format!("\n>{quoted}\n>     SNIPPET{QUOTED_END}"));
+            rest = closing;
+            continue;
+        }
         let lines: Vec<String> = code.split('\n').map(highlighted).collect();
         // The mark is a paragraph of its own.
         out.push_str(&format!(
@@ -868,6 +907,47 @@ fn snippets(text: &str) -> (String, Vec<String>) {
     }
     out.push_str(rest);
     (out, blocks)
+}
+
+/// A `<blockquote>` of a sentence and a `<pre>{@code …}</pre>`: jdtls
+/// writes the sentence on the line of the text before it (the blank line
+/// between gone) and the code, each line indented as code, behind a quote
+/// of its own, with no fence. The block goes behind a mark, as a snippet.
+fn quoted_code_blocks(text: &str, blocks: &mut Vec<String>) -> String {
+    const OPEN: &str = "<blockquote>";
+    const CODE: &str = "<pre>{@code";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(OPEN) {
+        let inner_start = start + OPEN.len();
+        let Some(close) = rest[inner_start..].find("</blockquote>") else { break };
+        let inner = &rest[inner_start..inner_start + close];
+        let after = &rest[inner_start + close + "</blockquote>".len()..];
+        let parts = inner.split_once(CODE).and_then(|(sentence, code)| {
+            let code = code.strip_suffix("}</pre>").or_else(|| code.trim_end().strip_suffix("}</pre>"))?;
+            let plain = !sentence.contains(['{', '<', '>']);
+            plain.then_some((sentence.trim(), code))
+        });
+        let Some((sentence, code)) = parts else {
+            out.push_str(&rest[..inner_start]);
+            rest = &rest[inner_start..];
+            continue;
+        };
+        let lines: Vec<String> = code
+            .split('\n')
+            .map(|line| if line.is_empty() { ">".to_owned() } else { format!(">     {line}") })
+            .collect();
+        let before = rest[..start].trim_end();
+        out.push_str(before);
+        if !before.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&format!("{SNIPPET_OPEN}{}{SNIPPET_CLOSE}", blocks.len()));
+        blocks.push(format!("{sentence}\n>\n{}\n", lines.join("\n")));
+        rest = after.trim_start();
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A snippet's line with its `// @highlight substring="…"` applied.
@@ -925,7 +1005,7 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
     // What a block is, as jdtls writes it, and how it follows the one before.
     enum Block {
         Text(String),
-        Quoted(String),
+        Quoted(String, bool),
         /// The code of a `<pre>` in a `<blockquote>`, written quoted.
         QuotedCode(String, bool),
         Code(String),
@@ -945,6 +1025,8 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
     let mut quoted = 0usize;
     // Whether the text before the quote ended on a blank line.
     let mut blank_before = false;
+    // Whether the text before the quote ended with a `</p>`.
+    let mut closed_paragraph_before = false;
     let mut rest = text;
     loop {
         let next = BLOCK_TAGS
@@ -987,7 +1069,7 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
                 } else if matches!(blocks.last(), Some(Block::Bare(..))) {
                     Block::Following(paragraph)
                 } else if quoted > 0 {
-                    Block::Quoted(paragraph)
+                    Block::Quoted(paragraph, closed_paragraph_before)
                 } else {
                     Block::Text(paragraph)
                 });
@@ -1005,13 +1087,18 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
         match tag {
             "<pre>" => in_pre = true,
             "</pre>" => in_pre = false,
-            "<blockquote>" => quoted += 1,
+            "<blockquote>" => {
+                quoted += 1;
+                closed_paragraph_before = segment.trim_end().ends_with("</p>");
+            }
             _ => quoted = quoted.saturating_sub(1),
         }
         rest = &rest[segment.len() + tag.len()..];
     }
     let mut markdown = String::new();
+    let mut after_quoted = false;
     for block in blocks {
+        let quoted_now = matches!(block, Block::Quoted(..));
         let (separator, text) = match block {
             Block::Text(text) => match text.strip_prefix(LINE_AFTER_PARAGRAPH) {
                 Some(rest) => ("\n", rest.to_owned()),
@@ -1031,12 +1118,17 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
                 ),
             ),
             Block::Bare(code, false) => ("\n\n", code),
-            Block::Quoted(text) => (
-                "\n\n",
-                text.lines()
-                    .map(|line| format!("> {line}"))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
+            // The paragraphs of one quote are held apart by a quoted blank
+            // line; the first goes on the line after a closed paragraph.
+            Block::Quoted(text, tight) => (
+                if after_quoted {
+                    "\n>\n"
+                } else if tight {
+                    "\n"
+                } else {
+                    "\n\n"
+                },
+                quoted_lines(&text),
             ),
             // The line of the text before it, then the quote.
             Block::QuotedCode(text, true) => ("\n\n", text),
@@ -1046,6 +1138,7 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
             markdown.push_str(separator);
         }
         markdown.push_str(&text);
+        after_quoted = quoted_now;
     }
     // A `</p>` of no `<p>` at the end is an empty paragraph to jdtls's
     // parser: a break of its own.
@@ -1053,6 +1146,32 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
         markdown.push_str("\n\n<br />");
     }
     markdown
+}
+
+/// `text` with `> ` before each of its lines, but for a line that goes on
+/// an inline tag (`{@link` and the name on the next line) the line before
+/// opened: the tag is read after the quoting.
+fn quoted_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut depth = 0usize;
+    for (at, line) in text.lines().enumerate() {
+        if at > 0 {
+            out.push('\n');
+        }
+        if depth == 0 {
+            out.push_str("> ");
+        }
+        out.push_str(line);
+        let mut characters = line.chars().peekable();
+        while let Some(character) = characters.next() {
+            match character {
+                '{' if depth > 0 || characters.peek() == Some(&'@') => depth += 1,
+                '}' if depth > 0 => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 /// Whether `text` ends with a `</p>` that closes no `<p>`: a block element
@@ -1104,8 +1223,13 @@ fn code_tag_lines(content: &str) -> Option<Vec<String>> {
         return None;
     }
     let code = decode_entities(&body[..end]);
+    // A space between `<pre>` and the tag (`<pre> {@code`) leaves one blank
+    // line before the code, where `<pre>{@code` leaves two (jdtls).
+    let spaced = content.starts_with(char::is_whitespace);
     Some(
-        std::iter::once(String::new())
+        (!spaced)
+            .then(String::new)
+            .into_iter()
             .chain(code.split('\n').map(|line| match line {
                 "" => String::new(),
                 line => format!("    {line}"),
@@ -1458,8 +1582,10 @@ fn marked_headings(text: &str) -> String {
             let tail: String = out.chars().rev().take_while(|c| c.is_whitespace()).collect();
             tail.matches('\n').count() >= 3
         };
+        // The blank lines after a list are the list's own.
+        let after_list = out.trim_end().ends_with("</ul>") || out.trim_end().ends_with("</ol>");
         out.push_str(&rest[at..at + 4]);
-        if two_blank_lines {
+        if two_blank_lines && !after_list {
             out.push(MORE_SPACE);
         }
         rest = &rest[at + 4..];
@@ -1534,8 +1660,9 @@ fn text_after_paragraph_end(text: &str) -> String {
     out
 }
 
-/// A `<blockquote>` with no `<pre>` in it quotes nothing for jdtls: its
-/// text goes on as the text before it.
+/// A `<blockquote>` with no `<pre>` in it quotes nothing for jdtls when its
+/// text starts on the line of the tag: it goes on as the text before it. One
+/// whose text starts on the next line (the JDK's `Buffer`) is quoted.
 fn without_quote_of_inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -1544,7 +1671,8 @@ fn without_quote_of_inline(text: &str) -> String {
         let Some(close) = after.find("</blockquote>") else { break };
         out.push_str(&rest[..open]);
         let inner = &after[..close];
-        if inner.contains("<pre>") || inner.contains("<table>") || inner.contains("<blockquote>") {
+        let block_layout = inner.trim_start_matches([' ', '\t']).starts_with('\n');
+        if block_layout || inner.contains("<pre>") || inner.contains("<table>") || inner.contains("<blockquote>") {
             out.push_str("<blockquote>");
             out.push_str(inner);
             out.push_str("</blockquote>");
@@ -1708,6 +1836,9 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
             .replace(&format!("<h{level}>"), &format!("\n\n{} ", "#".repeat(level)))
             .replace(&format!("</h{level}>"), "\n\n");
     }
+    // A list item that opens a paragraph is a loose item: jdtls writes it
+    // with its lines kept and indented, a blank line between the items.
+    out = out.replace("<li><p>", &format!("{BLOCK}{STAR} "));
     // A paragraph a block element opens keeps its lines; loose text (before
     // the first `<p>`, after a `</pre>`) has them joined, as jdtls's
     // converter joins them.
@@ -1797,6 +1928,7 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         }
         opened = false;
         let mut joined = String::new();
+        let loose_item = block && lines[0].starts_with(&format!("{STAR} "));
         let heading = lines.len() == 2
             && lines[1].len() >= 3
             && (lines[1].chars().all(|c| c == '-') || lines[1].chars().all(|c| c == '='));
@@ -1812,6 +1944,9 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
                 let starts_item = line.starts_with(&format!("{STAR} ")) || line.starts_with('#') || underline;
                 let hard = joined.ends_with([HARD_BREAK, HARD_BREAK_AFTER_SPACE]);
                 joined.push(if block || starts_item || hard { '\n' } else { ' ' });
+                if loose_item && !starts_item {
+                    joined.push_str("  ");
+                }
             }
             joined.push_str(&line);
         }
@@ -1915,6 +2050,11 @@ fn setext_headings(text: &str) -> String {
             let Some(end) = rest[start..].find(&close).map(|at| start + at) else { break };
             result.push_str(&rest[..start]);
             let inner = rest[start + open.len()..end].trim();
+            // The mark of two blank lines before it ([`MORE_SPACE`]) is not
+            // part of the heading's text.
+            let marked = inner.strip_prefix(MORE_SPACE);
+            let heading = marked.map_or_else(|| inner.to_owned(), |text| format!("{MORE_SPACE}{}", text.trim_start()));
+            let inner = heading.as_str();
             let mut plain = String::new();
             let mut in_tag = false;
             for character in inner.chars() {
@@ -1982,7 +2122,18 @@ fn spaced_before_punctuation(text: &str) -> String {
                     || rest.contains('`')
                     || rest.contains("](")
                     || rest.contains('\u{e002}');
-                characters.get(index + 2).is_some_and(|after| *after != '\n') && (!sentence_end || element_follows)
+                // The full stop ends the paragraph, not just its line, where
+                // nothing but space follows it.
+                let text_follows = rest.chars().skip(1).any(|after| !after.is_whitespace());
+                if text_follows {
+                    !sentence_end || element_follows
+                } else {
+                    // Ending the paragraph, it is spaced in the opening
+                    // sentence of a comment (`<i>POSIX character
+                    // classes</i>.` reads `*POSIX character classes* .`),
+                    // not in a `<p>` paragraph.
+                    !in_paragraph_element(&characters[..index])
+                }
             }
             // After other emphasis a full stop is spaced, except in a `<p>`
             // paragraph: jdtls writes `<b>case sensitive</b>. By default`
@@ -2068,6 +2219,10 @@ fn anchors(text: &str) -> String {
 /// it back.
 const SHIELDED_TAG_OPEN: char = '\u{e011}';
 
+/// The spaces a `{@code  - 1}` starts with after its separator, kept from
+/// the pass that joins the words of a line: [`inline_tags`] writes them back.
+const SHIELDED_SPACE: char = '\u{e015}';
+
 /// `text` with the `<` of its `{@code}` and `{@literal}` tags shielded.
 fn shielded_code_markup(text: &str) -> String {
     if !text.contains("{@code") && !text.contains("{@literal") {
@@ -2083,7 +2238,13 @@ fn shielded_code_markup(text: &str) -> String {
         let after = &rest[start..];
         let Some(end) = closing_brace(&after[2..]) else { break };
         out.push_str(&rest[..start]);
-        out.push_str(&after[..end + 3].replace('<', &SHIELDED_TAG_OPEN.to_string()));
+        let mut tag = after[..end + 3].replace('<', &SHIELDED_TAG_OPEN.to_string());
+        if let Some(code) = tag.strip_prefix("{@code  ") {
+            let extra = code.len() - code.trim_start_matches(' ').len();
+            let filler = SHIELDED_SPACE.to_string().repeat(extra + 1);
+            tag = format!("{{@code {filler}{}", code.trim_start_matches(' '));
+        }
+        out.push_str(&tag);
         rest = &after[end + 3..];
     }
     out.push_str(rest);
@@ -2107,7 +2268,11 @@ fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
         };
         let tag = &inside[..end];
         let (name, argument) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
-        let argument = argument.trim();
+        // jdtls keeps the spaces a `{@code  - 1}` starts with, after the one
+        // that separates it from the tag.
+        let spaced = name == "code" && argument.starts_with(SHIELDED_SPACE);
+        let kept = argument.replace(SHIELDED_SPACE, " ");
+        let argument = if spaced { kept.trim_end() } else { argument.trim() };
         match name {
             // jdtls writes a `{@literal ->}` as `-\>`.
             "literal" if argument == "->" => out.push_str(&format!("-{KEPT_BACKSLASH}>")),
@@ -2355,7 +2520,7 @@ mod tests {
         let comment = "/**\n * Is <em>notified</em> or <em>interrupted</em>.\n * By default <b>true</b>, and <i>n</i>; then.\n * See <i>The Spec</i>.\n * <p>\n * More <i>The Spec</i>. Then.\n */";
         assert_eq!(
             markdown(comment),
-            "Is *notified* or *interrupted* . By default **true** , and *n* ; then. See *The Spec*.\n\n\nMore *The Spec* . Then."
+            "Is *notified* or *interrupted* . By default **true** , and *n* ; then. See *The Spec* .\n\n\nMore *The Spec* . Then."
         );
     }
 
@@ -2651,6 +2816,30 @@ mod inherited_hover_tests {
         assert!(!read.contains("{@snippet"), "{read}");
     }
 
+    /// Below Java 18 the `}` that closes the last snippet of a description
+    /// is not part of the text (`ByteBuffer.get(byte[])`).
+    #[test]
+    fn below_java_18_the_closing_brace_of_a_last_snippet_is_dropped() {
+        let comment = "/**\n * Same as\n *\n * {@snippet lang=java :\n *     src.get(a, 0, a.length)\n * }\n *\n * @param dst the array\n */";
+        let names = vec!["dst".to_owned()];
+        assert_eq!(
+            javadoc_markdown_of_method(comment, &Unresolved, None, &[], &names, &[], false),
+            "Same as {@snippet lang=java : src.get(a, 0, a.length)\n\n* **Parameters:**\n  * **dst** the array"
+        );
+    }
+
+    /// A `<blockquote>` whose text starts on the next line is quoted, its
+    /// paragraphs apart by a quoted blank line, and a `<li><p>` is a loose
+    /// item with its lines indented.
+    #[test]
+    fn a_blockquote_in_block_layout_is_quoted_and_a_loose_item_is_indented() {
+        let comment = "/**\n * Has:\n * <blockquote>\n *   <p> One\n *   {@link\n *   Name}. </p>\n *   <p> Two. </p>\n * </blockquote>\n * <h2> Items </h2>\n * <ul>\n *   <li><p> First\n *   line. </p></li>\n *   <li><p> Second. </p></li>\n * </ul>\n */";
+        assert_eq!(
+            markdown(comment),
+            "Has:\n\n> One\n> `Name`.\n>\n> Two.\n\nItems\n-----\n\n* First\n  line.\n\n* Second."
+        );
+    }
+
     /// A `@throws` before the snippet keeps its name.
     #[test]
     fn a_throws_before_a_snippet_keeps_its_name() {
@@ -2684,6 +2873,11 @@ mod inherited_hover_tests {
             markdown("/**\n * Intro.\n * <p>\n * Key with <code><b>abs:</b></code>,\n * use it.\n * </p>\n * E.g.:\n * <blockquote><code>a.attr(\"x\");</code></blockquote>\n */"),
             "Intro.\n\n\nKey with **abs:**,\nuse it.\nE.g.: `a.attr(\"x\");`"
         );
+    }
+
+    #[test]
+    fn code_keeps_the_spaces_it_starts_with() {
+        assert_eq!(markdown("/** To {@code 0} to\n * {@link #length()}{@code  - 1}. */"), "To `0` to length()` - 1`.");
     }
 
     #[test]

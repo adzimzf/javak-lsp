@@ -20,4 +20,4 @@ class Main {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"String com.demo.Shape.label()"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Shape.java#4)*"]}
+{"contents":[{"language":"java","value":"String com.demo.Shape.label()"},"Source: *[compat](file:///com/demo/Shape.java#4)*"]}

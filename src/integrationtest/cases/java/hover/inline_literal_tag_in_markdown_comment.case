@@ -3,4 +3,4 @@ package test;
 /// {@literal List<String> <>*^&`[]}
 public class M$0arkdownLiteral {}
 //= expected
-{"contents":[{"language":"java","value":"test.MarkdownLiteral"},"Source: *[javak-lsp-integrationtest](file:///test/MarkdownLiteral.java#3)*"]}
+{"contents":[{"language":"java","value":"test.MarkdownLiteral"},"Source: *[compat](file:///test/MarkdownLiteral.java#3)*"]}

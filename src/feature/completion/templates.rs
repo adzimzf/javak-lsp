@@ -655,6 +655,7 @@ pub(super) fn postfix(
     written_type: Option<&Type>,
     from: Position,
     as_a_type: bool,
+    initializes: Option<&str>,
 ) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
     if context
@@ -665,13 +666,25 @@ pub(super) fn postfix(
     {
         return Vec::new();
     }
-    let expression = receiver.text.trim();
+    // jdtls offers templates on a type's own name only while no key is
+    // begun (`Pattern.|`, not `Pattern.c|`).
+    if as_a_type && !context.prefix.is_empty() {
+        return Vec::new();
+    }
+    // An unterminated field initializer (`valid = Pattern.|`) is the
+    // assignment jdtls writes the template around.
+    let assignment = initializes.map(|field| format!("{field} = {}", receiver.text.trim()));
+    let expression = assignment.as_deref().unwrap_or(receiver.text.trim());
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
-    let name = if as_a_type {
+    let name = if let Some(field) = initializes {
+        // jdtls names the variable by the field's name, all lower case
+        // (`xmlKeyValid` is `xmlkeyvalid`).
+        field.to_lowercase()
+    } else if as_a_type {
         decapitalized(expression)
     } else {
-        suggested_name(context, receiver)
+        suggested_name(context, receiver, in_call_argument(context))
     };
     let fits = |wants: Wants| -> bool {
         let Some(written) = written_type else {
@@ -787,9 +800,25 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
     (!imports.is_empty()).then(|| imports.concat())
 }
 
+/// Whether the completed expression is an argument of a call, with no
+/// statement or declaration between it and the call.
+fn in_call_argument(context: &Context<'_>) -> bool {
+    for node in context.path.iter().rev() {
+        match node.kind.as_str() {
+            "argument_list" => return true,
+            "variable_declarator" | "block" | "class_body" => return false,
+            kind if kind.ends_with("_statement") || kind.ends_with("_declaration") => {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The name a variable taking `expression` is given: a call's method
 /// name, a variable's name with `2` after it.
-fn suggested_name(context: &Context<'_>, expression: &Syn) -> String {
+fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) -> String {
     match expression.kind.as_str() {
         "method_invocation" => expression
             .child("name")
@@ -801,11 +830,13 @@ fn suggested_name(context: &Context<'_>, expression: &Syn) -> String {
             .chars()
             .all(|character| character.is_alphanumeric() || character == '_') =>
         {
-            let local = context
-                .snapshot
-                .names_in_scope(context.file, expression.start)
-                .iter()
-                .any(|name| *name == expression.text);
+            // jdtls keeps the receiver's name in a call's argument.
+            let local = !in_argument
+                && context
+                    .snapshot
+                    .names_in_scope(context.file, expression.start)
+                    .iter()
+                    .any(|name| *name == expression.text);
             if local {
                 format!("{}2", expression.text)
             } else {

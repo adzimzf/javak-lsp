@@ -7,4 +7,4 @@ class Foo {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"String[] args - com.demo.Foo.main(String[])"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Foo.java#4)*"]}
+{"contents":[{"language":"java","value":"String[] args - com.demo.Foo.main(String[])"},"Source: *[compat](file:///com/demo/Foo.java#4)*"]}

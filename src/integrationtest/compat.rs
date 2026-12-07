@@ -49,7 +49,7 @@
 use std::path::{Path, PathBuf};
 
 use super::cases::{Case, RUN_DIRECTORIES, asked_for, case_files, cases_root, write_answer_block};
-use super::fixture::Fixture;
+use super::fixture::{DEFAULT_SOURCE_LEVEL, Fixture, java_pom};
 use super::request::Kind;
 use super::server::Session;
 
@@ -96,19 +96,72 @@ fn compat() {
 /// sidecar. Returns how many cases were recorded.
 async fn record(command: &str, suffix: &str, language: &str) -> usize {
     let (program, arguments) = split_command(command);
-    let project = tempfile::tempdir().expect("a temporary directory");
-    let project_root = project.path().to_owned();
-    write_project_marks(&project_root, language);
-
     let jdk = recording_jdk();
     let cases: Vec<(PathBuf, Kind)> = cases_of(language)
         .into_iter()
         .filter(|(file, _)| Fixture::parse(&Case::read(file).fixture).jdk == jdk)
         .collect();
     eprintln!("{suffix}: {} cases read against JDK {jdk}", cases.len());
+    // A case that declares a source level (`//- source-level: 8`) needs a
+    // project of that level imported before its first request, so it is
+    // asked of a server of its own; every other case shares one.
+    let mut disagreements = Vec::new();
+    for level in source_levels(&cases) {
+        let group: Vec<(PathBuf, Kind)> = cases
+            .iter()
+            .filter(|(file, _)| source_level_of(file) == level)
+            .cloned()
+            .collect();
+        disagreements.extend(
+            record_group(&program, &arguments, suffix, language, level.as_deref(), &group).await,
+        );
+    }
+    eprintln!(
+        "\n{suffix}: {} of {} cases answered what the case asks; \
+         {} differ:\n\n{}",
+        cases.len() - disagreements.len(),
+        cases.len(),
+        disagreements.len(),
+        disagreements.join("\n")
+    );
+    cases.len()
+}
+
+/// The source level a case file declares, if any.
+fn source_level_of(file: &Path) -> Option<String> {
+    Fixture::parse(&Case::read(file).fixture).source_level
+}
+
+/// Every source level the cases ask for, each once, the default project
+/// (`None`) first when some case wants it.
+fn source_levels(cases: &[(PathBuf, Kind)]) -> Vec<Option<String>> {
+    let mut levels: Vec<Option<String>> = Vec::new();
+    for (file, _) in cases {
+        let level = source_level_of(file);
+        if !levels.contains(&level) {
+            levels.push(level);
+        }
+    }
+    levels.sort();
+    levels
+}
+
+/// Starts one server in a fresh project (at `level`, or the default one)
+/// and records its answer to each of `cases`. Returns the disagreements.
+async fn record_group(
+    program: &str,
+    arguments: &[String],
+    suffix: &str,
+    language: &str,
+    level: Option<&str>,
+    cases: &[(PathBuf, Kind)],
+) -> Vec<String> {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    let project_root = project.path().to_owned();
+    write_project_marks(&project_root, language, level);
     let mut session = Session::spawn(
-        &program,
-        &arguments,
+        program,
+        arguments,
         &project_root,
         &project_root.join(source_directory(language)),
     )
@@ -152,7 +205,7 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
         session.unload(&fixture).await;
         if fixture.files.iter().any(|file| file.path == "pom.xml") {
             // The case brought its own build file and took it away again.
-            write_project_marks(&project_root, language);
+            write_project_marks(&project_root, language, level);
         }
         write_answer_block(file, suffix, &actual);
         if let Some(difference) = kind.difference(&case.expected, &actual, &fixture) {
@@ -169,15 +222,7 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
         );
     }
 
-    eprintln!(
-        "\n{suffix}: {} of {} cases answered what the case asks; \
-         {} differ:\n\n{}",
-        cases.len() - disagreements.len(),
-        cases.len(),
-        disagreements.len(),
-        disagreements.join("\n")
-    );
-    cases.len()
+    disagreements
 }
 
 /// The major version of `JAVA_HOME`'s JDK, the one jdtls reads. It must
@@ -254,7 +299,7 @@ fn cases_of(language: &str) -> Vec<(PathBuf, Kind)> {
 /// What makes the temporary directory a project the server will open: a
 /// build file naming one source root, so every case's package resolves the
 /// same way it does in [`super::server`].
-fn write_project_marks(root: &Path, language: &str) {
+fn write_project_marks(root: &Path, language: &str, level: Option<&str>) {
     std::fs::create_dir_all(root.join(source_directory(language)))
         .expect("the source root is writable");
     let pom = match language {
@@ -262,27 +307,14 @@ fn write_project_marks(root: &Path, language: &str) {
         // multi-module layout would need a real build file; add one when a
         // case needs a dependency, which none does — a case declares every
         // type it uses.
-        "java" => JAVA_POM,
+        "java" => java_pom(level.unwrap_or(DEFAULT_SOURCE_LEVEL)),
         // The Kotlin server reads the source root and the standard library
         // from the build file, as it would in any Maven project.
-        "kotlin" => KOTLIN_POM,
+        "kotlin" => KOTLIN_POM.to_owned(),
         other => panic!("no project is described for {other} yet"),
     };
     std::fs::write(root.join("pom.xml"), pom).expect("the build file is writable");
 }
-
-const JAVA_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
-  <modelVersion>4.0.0</modelVersion>
-  <groupId>javak.lsp</groupId>
-  <artifactId>compat</artifactId>
-  <version>1</version>
-  <properties>
-    <maven.compiler.source>21</maven.compiler.source>
-    <maven.compiler.target>21</maven.compiler.target>
-    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-  </properties>
-</project>
-"#;
 
 const KOTLIN_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -313,10 +345,39 @@ const KOTLIN_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
 </project>
 "#;
 
+#[test]
+fn a_declared_source_level_is_a_session_of_its_own() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let write = |name: &str, text: &str| {
+        let file = directory.path().join(name);
+        std::fs::write(&file, text).expect("a case is writable");
+        (file, Kind::Hover)
+    };
+    let cases = vec![
+        write("plain.case", "//- /A.java\nclass A$0 {}\n//= expected\n"),
+        write(
+            "eight.case",
+            "//- source-level: 8\n//- /A.java\nclass A$0 {}\n//= expected\n",
+        ),
+        write(
+            "eight_again.case",
+            "//- source-level: 8\n//- /A.java\nclass A$0 {}\n//= expected\n",
+        ),
+    ];
+    assert_eq!(source_levels(&cases), vec![None, Some("8".to_owned())]);
+    assert_eq!(source_level_of(&cases[1].0).as_deref(), Some("8"));
+}
+
 /// `cargo test compat -- --ignored` passes the command as one string, so a
 /// program with arguments (`java -jar …`) is split on spaces.
 fn split_command(command: &str) -> (String, Vec<String>) {
     let mut words = command.split_whitespace().map(str::to_owned);
     let program = words.next().expect("a command is not empty");
     (program, words.collect())
+}
+
+#[test]
+fn the_recorded_project_is_named_as_the_harness_workspace() {
+    let name = format!("<artifactId>{}</artifactId>", super::server::PROJECT_NAME);
+    assert!(java_pom(DEFAULT_SOURCE_LEVEL).contains(&name) && KOTLIN_POM.contains(&name));
 }

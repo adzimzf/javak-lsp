@@ -11,4 +11,4 @@ class E<T> {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"T com.demo.E.foo(T s)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/E.java#4)*"]}
+{"contents":[{"language":"java","value":"T com.demo.E.foo(T s)"},"Source: *[compat](file:///com/demo/E.java#4)*"]}

@@ -10,4 +10,4 @@ class Journal {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"void com.demo.Journal.write(String... parts)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Journal.java#4)*"]}
+{"contents":[{"language":"java","value":"void com.demo.Journal.write(String... parts)"},"Source: *[compat](file:///com/demo/Journal.java#4)*"]}

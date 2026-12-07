@@ -1,0 +1,35 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.Iterator;
+
+class Main {
+    int size;
+
+    Main copy(Main other) {
+        Main clone = new Main();
+        clone.size = other.size
+        return clone;
+    }
+
+    Object counter() {
+        return new Object() {
+            public int size() {
+                Iterator iter = new Cursor();
+                return iter.hasNext() ? 1 : 0;
+            }
+
+            class Cursor implements Iterator<String> {
+                public boolean hasNext() {
+                    return false;
+                }
+
+                public String next() {
+                    return "";
+                }
+            }
+        };
+    }
+}
+//= expected
+[{"code":"16777788","message":"Iterator is a raw type. References to generic type Iterator<E> should be parameterized","range":{"end":{"character":24,"line":16},"start":{"character":16,"line":16}},"severity":2,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \":: IdentifierOrNew\" to complete ReferenceExpression","range":{"end":{"character":31,"line":9},"start":{"character":27,"line":9}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \";\" to complete Statement","range":{"end":{"character":31,"line":9},"start":{"character":27,"line":9}},"severity":1,"source":"Java"}]

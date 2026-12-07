@@ -17,4 +17,4 @@ class Main {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"com.demo.Circle.Circle(double radius)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Circle.java#7)*"]}
+{"contents":[{"language":"java","value":"com.demo.Circle.Circle(double radius)"},"Source: *[compat](file:///com/demo/Circle.java#7)*"]}

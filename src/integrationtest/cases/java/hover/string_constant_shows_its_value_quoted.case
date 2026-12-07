@@ -9,4 +9,4 @@ class Config {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"String NAME = \"demo\""},"Source: *[javak-lsp-integrationtest](file:///com/demo/Config.java#4)*"]}
+{"contents":[{"language":"java","value":"String NAME = \"demo\""},"Source: *[compat](file:///com/demo/Config.java#4)*"]}

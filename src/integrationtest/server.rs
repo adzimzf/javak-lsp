@@ -23,8 +23,14 @@ use super::fixture::{Fixture, FixtureFile};
 use crate::indexer::Indexer;
 use crate::indexer::library::Libraries;
 
+/// The project's name. jdtls names a Maven project by its `artifactId`, and
+/// the recorded answers ([`super::compat`]) were made in a project whose
+/// build file says this, so the workspace directory javak-lsp names its
+/// project after must say the same: a hover's `Source: *[<project>](…)*` and
+/// a diagnostic's "project <project>" then compare equal without a strip.
+pub(super) const PROJECT_NAME: &str = "compat";
 /// Where the server is told its workspace is. Nothing is there.
-const MEMORY_ROOT: &str = "/javak-lsp-integrationtest";
+const MEMORY_ROOT: &str = "/compat";
 const PIPE_CAPACITY: usize = 1 << 20;
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How long a case waits for an answer before it takes "nothing" for one.
@@ -109,12 +115,21 @@ impl Session {
         // The workspace directory is named like the in-memory root, inside a
         // temporary parent, so the project name a hover shows is the same on
         // every run.
-        let scratch = fixture.files.iter().any(|file| !file.is_opened()).then(|| {
+        // A case that declares a source level has a project of that level
+        // on disk before the server starts, as jdtls's is ([`super::compat`]):
+        // the level is read when the project is imported.
+        let scratch = (fixture.source_level.is_some()
+            || fixture.files.iter().any(|file| !file.is_opened()))
+        .then(|| {
             let parent = tempfile::tempdir().expect("a temporary directory");
             let directory = parent.path().join(MEMORY_ROOT.trim_start_matches('/'));
             std::fs::create_dir(&directory).expect("a workspace directory");
             for file in &fixture.files {
                 write_file(&directory, file);
+            }
+            if let Some(level) = &fixture.source_level {
+                std::fs::write(directory.join("pom.xml"), super::fixture::java_pom(level))
+                    .expect("the build file is writable");
             }
             (parent, directory)
         });
@@ -875,6 +890,11 @@ fn libraries_named(text: &str, prefixes: &[(String, String)]) -> String {
     }
     named.push_str(rest);
     named
+}
+
+#[test]
+fn the_workspace_is_named_as_the_recorded_project() {
+    assert_eq!(MEMORY_ROOT, format!("/{PROJECT_NAME}"));
 }
 
 #[test]

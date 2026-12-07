@@ -81,3 +81,5 @@ java.base/java/util/Spliterator.java
 java.base/java/nio/ByteBuffer.java
 java.base/java/nio/ByteOrder.java
 java.base/java/util/AbstractCollection.java
+java.base/java/nio/Buffer.java
+java.base/java/util/regex/Pattern.java

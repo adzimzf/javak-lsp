@@ -29,4 +29,4 @@ package lombok;
 public @interface val {
 }
 //= expected
-{"contents":[{"language":"java","value":"Person person - com.demo.Main.run()"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Main.java#7)*"]}
+{"contents":[{"language":"java","value":"Person person - com.demo.Main.run()"},"Source: *[compat](file:///com/demo/Main.java#7)*"]}

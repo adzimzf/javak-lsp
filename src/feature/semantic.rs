@@ -273,6 +273,13 @@ pub(crate) type MethodNames = Arc<std::collections::HashSet<String>>;
 /// What the type parameters of a declaration stand for here.
 pub type Bindings = HashMap<String, Type>;
 
+/// What an argument is wanted as: see `Snapshot::argument_wanted`.
+pub(crate) struct ArgumentWanted {
+    pub own: Option<Type>,
+    pub others: Vec<Type>,
+    pub name: Option<String>,
+}
+
 /// A declaration the server found, and where.
 #[derive(Clone)]
 pub struct Found<'a> {
@@ -1175,7 +1182,14 @@ impl Snapshot {
                 let (name, _) = enclosing_type(&from.tree, at)?;
                 let declaration = self.type_named(&name, from)?;
                 let supertype = self.supertypes(&declaration).into_iter().next()?;
-                Some(Type::named(&supertype.name.text))
+                let mut written = Type::named(&supertype.name.text);
+                // `extends AbstractBag<String>`: the arguments it binds.
+                let arguments: Option<Vec<Type>> = type_parameter_names(supertype.node)
+                    .iter()
+                    .map(|name| supertype.bindings.get(name).cloned())
+                    .collect();
+                written.arguments = arguments.unwrap_or_default();
+                Some(written)
             }
             _ => None,
         }
@@ -1448,6 +1462,67 @@ impl Snapshot {
         None
     }
 
+    /// The type of the parameter at `at` of a method or constructor.
+    fn parameter_type_at(&self, callee: &Found<'_>, at: usize) -> Option<Type> {
+        let parameter = *parameters_of(callee.node).get(at)?;
+        let written = parameter.child("type").map(type_of_node)?;
+        let mut variables = type_parameter_names(callee.node);
+        for enclosing in path_to(&callee.file.tree, callee.node.start) {
+            variables.extend(type_parameter_names(enclosing));
+        }
+        let written = self.anchored(written, callee.file, &variables);
+        Some(substituted(written, &callee.bindings))
+    }
+
+    /// What an argument of a method call is wanted as, as jdtls reads it:
+    /// the type of the parameter at its position of the overload the call
+    /// resolves to, the types the other overloads of the name have at that
+    /// position (whatever the number of arguments written), and the name of
+    /// the first overload declared with a parameter there. One resolution
+    /// of the call serves all three.
+    pub(crate) fn argument_wanted(&self, expression: &Syn, file: &FileView) -> Option<ArgumentWanted> {
+        let path = path_to(&file.tree, expression.start);
+        let list = path.iter().rposition(|node| node.kind == "argument_list")?;
+        let call = path.get(list.checked_sub(1)?)?;
+        if call.kind != "method_invocation" {
+            return None;
+        }
+        let at = path[list]
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .position(|argument| argument.start == expression.start && argument.end == expression.end)?;
+        let callee = self.invoked(call, file)?;
+        let own = self.parameter_type_at(&callee, at);
+        let mut wanted = ArgumentWanted { own, others: Vec::new(), name: None };
+        let owner = path_to(&callee.file.tree, callee.node.start)
+            .into_iter()
+            .rev()
+            .find(|node| is_type_declaration(node))
+            .and_then(|node| self.declared(callee.file, node));
+        let Some(owner) = owner else {
+            return Some(wanted);
+        };
+        let mut overloads = Vec::new();
+        self.members_named(&owner, &callee.name.text, &mut overloads, &mut 0);
+        for overload in overloads.iter().filter(|overload| overload.node.kind == "method_declaration") {
+            let overload = Found { bindings: callee.bindings.clone(), ..overload.clone() };
+            if wanted.name.is_none()
+                && let Some(parameter) = parameters_of(overload.node).get(at)
+                && let Some(name) = parameter.child("name")
+            {
+                wanted.name = Some(name.text.clone());
+            }
+            if let Some(found) = self.parameter_type_at(&overload, at)
+                && wanted.own.as_ref().map(Type::written) != Some(found.written())
+                && !wanted.others.iter().any(|known| known.written() == found.written())
+            {
+                wanted.others.push(found);
+            }
+        }
+        Some(wanted)
+    }
+
     /// The type an expression is wanted as: what the method it is returned
     /// from returns, or what the variable it is assigned to is declared as.
     pub(crate) fn expected_type_of(&self, expression: &Syn, file: &FileView) -> Option<Type> {
@@ -1471,14 +1546,7 @@ impl Snapshot {
                         "explicit_constructor_invocation" => self.chained(call, file),
                         _ => None,
                     }?;
-                    let parameter = *parameters_of(callee.node).get(at)?;
-                    let written = parameter.child("type").map(type_of_node)?;
-                    let mut variables = type_parameter_names(callee.node);
-                    for enclosing in path_to(&callee.file.tree, callee.node.start) {
-                        variables.extend(type_parameter_names(enclosing));
-                    }
-                    let written = self.anchored(written, callee.file, &variables);
-                    return Some(substituted(written, &callee.bindings));
+                    return self.parameter_type_at(&callee, at);
                 }
                 "return_statement" => {
                     let method = path
@@ -3382,7 +3450,17 @@ impl Snapshot {
             java_level(if found.file.library { uri } else { &found.file.uri })
                 .is_none_or(|level| level >= SNIPPET_LEVEL)
         };
-        let documentation = self.javadoc_with(&found, &snippet_tags);
+        // JDT cannot parse a sealed type below Java 17: its Javadoc is lost.
+        let level_of = || java_level(if found.file.library { uri } else { &found.file.uri });
+        let documentation = if found.file.language == Language::Java
+            && is_type_declaration(found.node)
+            && is_sealed(found.node)
+            && level_of().is_some_and(|level| level < SEALED_LEVEL)
+        {
+            None
+        } else {
+            self.javadoc_with(&found, &snippet_tags)
+        };
         Some(HoverText {
             found,
             signature,
@@ -3642,10 +3720,44 @@ impl Snapshot {
         if found.file.language != Language::Java || found.node.kind != "method_declaration" {
             return None;
         }
-        let overridden = self.documenting_overridden(found)?;
+        let overridden = self.documented_overridden(found).or_else(|| self.documenting_overridden(found))?;
         let comment = self.javadoc_comment(&overridden)?;
         let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden }, self.snippet_tags(comment));
         Some(markdown).filter(|markdown| !markdown.is_empty())
+    }
+
+    /// Whether a Java method has a parameter whose type is written with an
+    /// enclosing type as qualifier (`Document.OutputSettings`, or an array
+    /// of it). jdtls gives such a method no documentation in a completion
+    /// list; this mirrors that. A nested type written by simple name, as a
+    /// type argument, or behind a package (`java.lang.String`) is not
+    /// affected, nor is a qualified return type, nor a JDK or library method
+    /// (jdtls reads those docs from attached sources:
+    /// `String.resolveConstantDesc(MethodHandles.Lookup)` keeps its own).
+    pub fn has_member_type_qualified_parameter(&self, method: &Found<'_>) -> bool {
+        if method.file.library
+            || method.file.language != Language::Java
+            || method.node.kind != "method_declaration"
+        {
+            return false;
+        }
+        parameters_of(method.node).into_iter().any(|parameter| {
+            if parameter.kind != "formal_parameter" {
+                return false;
+            }
+            let Some(mut written) = parameter.child("type") else {
+                return false;
+            };
+            if written.kind == "array_type" {
+                match written.child("element") {
+                    Some(element) => written = element,
+                    None => return false,
+                }
+            }
+            written.kind == "scoped_type_identifier"
+                && written.children.len() >= 2
+                && self.type_named(&written.children[0].text, method.file).is_some()
+        })
     }
 
     /// Whether `comment` is read at a Java level that knows `{@snippet}`:
@@ -3660,32 +3772,54 @@ impl Snapshot {
                 .is_none_or(|level| level >= SNIPPET_LEVEL)
     }
 
-    /// `comment` with the `{@inheritDoc}` of its description replaced by
-    /// the description of the method `found` overrides, where it has one.
+    /// `comment` with the `{@inheritDoc}` of its description, or its missing
+    /// description, replaced by the description of the nearest method
+    /// `found` overrides that has one.
     fn description_inherited(&self, found: &Found<'_>, comment: &str) -> Option<String> {
         // `{@inheritDoc}`, or `{@inheritDoc CharSequence}` naming the type.
         const INHERIT: &str = "{@inheritDoc";
-        let body = |line: &str| line.trim_start().trim_start_matches('*').trim_start().to_owned();
-        // The description is what comes before the first block tag.
-        let tags_at = comment.lines().position(|line| body(line).starts_with('@')).unwrap_or(usize::MAX);
-        let in_description = comment.lines().take(tags_at).any(|line| line.contains(INHERIT));
-        if !in_description || found.node.kind != "method_declaration" {
+        if found.node.kind != "method_declaration" {
             return None;
         }
-        let overridden = self.documenting_overridden(found)?;
-        let above = self.javadoc_comment(&overridden)?;
-        let lines: Vec<&str> = above.lines().collect();
-        let description: Vec<String> = lines
-            .iter()
-            .map(|line| line.trim_start().trim_start_matches("/**").trim_end().trim_end_matches("*/"))
-            .map(body)
-            .take_while(|line| !line.starts_with('@'))
-            .collect();
-        let description: Vec<String> = description.into_iter().skip_while(String::is_empty).collect();
-        let description = description.join("\n * ").trim().to_owned();
+        let own = description_of(comment);
+        let missing = own.is_empty();
+        if !missing && !own.contains(INHERIT) {
+            return None;
+        }
+        let overridden = self.documented_overridden(found)?;
+        let description = description_of(self.javadoc_comment(&overridden)?).replace('\n', "\n * ");
+        if missing {
+            // Only block tags (`@throws X {@inheritDoc}`): the description goes
+            // above them.
+            let (opening, rest) = comment.split_once('\n')?;
+            return (opening.trim() == "/**").then(|| format!("{opening}\n * {description}\n{rest}"));
+        }
         let start = comment.find(INHERIT)?;
         let end = start + comment[start..].find('}')? + 1;
         Some(format!("{}{description}{}", &comment[..start], &comment[end..]))
+    }
+
+    /// The method whose description a method's completion item takes where
+    /// it has none of its own, or `{@inheritDoc}`: the nearest one up its
+    /// supertypes that says something, what it specifies (an interface's)
+    /// before what it overrides, as jdtls reads it.
+    fn documented_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        let mut level = self.overridden_nearest(method);
+        for _ in 0..8 {
+            if let Some(found) = level.iter().find(|candidate| {
+                self.javadoc_comment(candidate).is_some_and(|comment| {
+                    let description = description_of(comment);
+                    !description.is_empty() && !description.contains("{@inheritDoc")
+                })
+            }) {
+                return Some(found.clone());
+            }
+            level = level.iter().flat_map(|above| self.overridden_nearest(above)).collect();
+            if level.is_empty() {
+                break;
+            }
+        }
+        None
     }
 
     fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
@@ -3713,6 +3847,20 @@ impl Snapshot {
             .filter(|comment| comment.text.starts_with("/**"))
             .map(|comment| comment.text.as_str())
     }
+}
+
+/// A Javadoc comment's description: what comes before its first block tag,
+/// one line each, without the comment's own markup.
+fn description_of(comment: &str) -> String {
+    let body = |line: &str| line.trim_start().trim_start_matches('*').trim_start().to_owned();
+    let lines: Vec<String> = comment
+        .lines()
+        .map(|line| line.trim_start().trim_start_matches("/**").trim_end().trim_end_matches("*/"))
+        .map(body)
+        .take_while(|line| !line.starts_with('@'))
+        .skip_while(String::is_empty)
+        .collect();
+    lines.join("\n").trim().to_owned()
 }
 
 /// How jdtls says a method overrides another under its description:
@@ -3749,6 +3897,12 @@ struct Linker<'a, 'b> {
 impl Linker<'_, '_> {
     /// The declaration `target` (`#area()`, `Shape#area`, `String`) names.
     fn named(&self, target: &str) -> Option<Found<'_>> {
+        self.named_in(target).map(|(_, found)| found)
+    }
+
+    /// Like `named`, with the type the target is written against (`Set` in
+    /// `Set#stream`), which is not the declaring one for an inherited member.
+    fn named_in(&self, target: &str) -> Option<(Found<'_>, Found<'_>)> {
         let (type_name, member) = target.split_once('#').unwrap_or((target, ""));
         let owner = if type_name.is_empty() {
             if is_type_declaration(self.from.node) {
@@ -3760,11 +3914,12 @@ impl Linker<'_, '_> {
             self.snapshot.type_named(type_name, self.from.file)?
         };
         if member.is_empty() {
-            return Some(owner);
+            return Some((owner.clone(), owner));
         }
         let name = member.split('(').next().unwrap_or(member).trim();
         let Some((_, written)) = member.split_once('(') else {
-            return self.snapshot.member(&owner, name, None);
+            let found = self.snapshot.member(&owner, name, None)?;
+            return Some((owner, found));
         };
         // `padding(int, int)` is a method, the one taking these types.
         let arguments: Vec<String> = written
@@ -3799,13 +3954,25 @@ impl Linker<'_, '_> {
                 .position(|candidate| parameters_of(candidate.node).len() == arguments.len())
         };
         let chosen = by_types.or_else(by_count).unwrap_or(0);
-        (!candidates.is_empty()).then(|| candidates.swap_remove(chosen))
+        (!candidates.is_empty()).then(|| (owner, candidates.swap_remove(chosen)))
+    }
+
+    /// What a link to a library declaration goes to: the type named in the
+    /// link when the member is inherited (`Set#stream` is `Set`'s file, not
+    /// `Collection`'s), as jdtls does.
+    fn linked(&self, target: &str) -> Option<Found<'_>> {
+        let (owner, found) = self.named_in(target)?;
+        Some(if found.file.library && found.file.uri != owner.file.uri {
+            owner
+        } else {
+            found
+        })
     }
 }
 
 impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
     fn link(&self, target: &str) -> Option<String> {
-        let Some(found) = self.named(target) else {
+        let Some(found) = self.linked(target) else {
             // The JDK's javadoc names only what the JDK has, all of which a
             // full JDK holds even where these sources leave it out.
             return self.in_the_jdk(target);
@@ -3821,7 +3988,7 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
 
     fn link_length(&self, target: &str) -> Option<usize> {
         let project = self.snapshot.project.as_ref()?;
-        let found = self.named(target)?;
+        let found = self.linked(target)?;
         if !found.file.library {
             return None;
         }
@@ -4038,6 +4205,16 @@ impl Snapshot {
 /// The Java level from which JDT's Javadoc parser reads `{@snippet}` as a
 /// tag; below it the snippet is text.
 pub const SNIPPET_LEVEL: u32 = 18;
+
+/// The Java level that has sealed types.
+const SEALED_LEVEL: u32 = 17;
+
+/// Whether a type declaration has the `sealed` modifier.
+fn is_sealed(declaration: &Syn) -> bool {
+    declaration
+        .first("modifiers")
+        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "sealed"))
+}
 
 /// How a generic type is shown where it is used rather than declared: with
 /// the arguments written there (`java.util.Map<String, String>`), or none
@@ -6411,7 +6588,7 @@ mod hover_type_arguments {
                 .and_then(|hover| hover.documentation)
                 .unwrap_or_default()
         };
-        assert!(documentation(Some(8)).starts_with("Runs {@snippet : go(); }"), "{}", documentation(Some(8)));
+        assert!(documentation(Some(8)).starts_with("Runs {@snippet : go();"), "{}", documentation(Some(8)));
         assert!(documentation(Some(8)).contains("  * Error if bad\n  * **Error**"), "{}", documentation(Some(8)));
         assert!(!documentation(Some(18)).contains("{@snippet"));
         assert!(!documentation(None).contains("{@snippet"));
