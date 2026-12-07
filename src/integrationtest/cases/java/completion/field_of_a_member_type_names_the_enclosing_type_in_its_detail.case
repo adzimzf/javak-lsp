@@ -1,0 +1,20 @@
+//- /com/demo/Outer.java
+package com.demo;
+
+public class Outer {
+    public static class Inner {
+        public int retries;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+import com.demo.Outer.Inner;
+
+class Main {
+    void run(Inner inner) {
+        inner.ret$0
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":17,"line":6},"start":{"character":14,"line":6}},"replace":{"end":{"character":17,"line":6},"start":{"character":14,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["6","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Outer.Inner.retries : int","filterText":"retries","insertText":"retries","insertTextFormat":2,"insertTextMode":2,"kind":5,"label":"retries","labelDetails":{"description":"int"},"sortText":"999999034","textEdit":{"insert":{"end":{"character":17,"line":6},"start":{"character":14,"line":6}},"newText":"retries","replace":{"end":{"character":17,"line":6},"start":{"character":14,"line":6}}},"textEditText":"retries"}]}

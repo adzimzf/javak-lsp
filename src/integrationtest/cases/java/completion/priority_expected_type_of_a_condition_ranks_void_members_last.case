@@ -1,0 +1,26 @@
+//- /com/demo/Flags.java
+package com.demo;
+
+class Flags {
+    boolean ready() {
+        return true;
+    }
+
+    int rank() {
+        return 0;
+    }
+
+    void rampUp() {
+    }
+}
+//- /com/demo/Check.java
+package com.demo;
+
+class Check {
+    void run(Flags flags) {
+        if (flags.r$0) {
+        }
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}},"replace":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Flags.ready() : boolean","filterText":"ready() : boolean","insertText":"ready","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"ready","labelDetails":{"description":"boolean","detail":"()"},"sortText":"999998555","textEdit":{"insert":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}},"newText":"ready()","replace":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}}},"textEditText":"ready()"},{"command":{"arguments":["2","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Flags.rank() : int","filterText":"rank() : int","insertText":"rank","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"rank","labelDetails":{"description":"int","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}},"newText":"rank()","replace":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}}},"textEditText":"rank()"},{"command":{"arguments":["2","2"],"command":"java.completion.onDidSelect","title":""},"detail":"Flags.rampUp() : void","filterText":"rampUp() : void","insertText":"rampUp","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"rampUp","labelDetails":{"description":"void","detail":"()"},"sortText":"999999115","textEdit":{"insert":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}},"newText":"rampUp();","replace":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}}},"textEditText":"rampUp();"}]}

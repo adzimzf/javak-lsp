@@ -1,0 +1,10 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(String text) {
+        text.isB$0
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":16,"line":4},"start":{"character":13,"line":4}},"replace":{"end":{"character":16,"line":4},"start":{"character":13,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2","0"],"command":"java.completion.onDidSelect","title":""},"detail":"String.isBlank() : boolean","documentation":{"kind":"markdown","value":"Returns .`true}if the string is `[empty}or contains\nonly](<library>/java.base/java/lang/String.java)[white space}codepoints,\notherwise](<library>/java.base/java/lang/Character.java)`false`\n\n* **Returns:**\n  * \n* **Since:**\n  * 11\n* **See Also:**\n  * [Character.isWhitespace(int)](<library>/java.base/java/lang/Character.java)"},"filterText":"isBlank() : boolean","insertText":"isBlank","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"isBlank","labelDetails":{"description":"boolean","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":16,"line":4},"start":{"character":13,"line":4}},"newText":"isBlank()","replace":{"end":{"character":16,"line":4},"start":{"character":13,"line":4}}},"textEditText":"isBlank()"}]}
