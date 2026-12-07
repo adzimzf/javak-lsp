@@ -13,4 +13,4 @@ package test1;
 public class Te$0st {
 }
 //= expected
-{"contents":[{"language":"java","value":"test1.Test"},"A simple program.\n\nclass HelloWorld {  \npublic static void main(String... args) {  \nSystem.out.**println**(\"Hello World!\");  \n}  \n}  \n  \n","Source: *[javak-lsp-integrationtest](file:///test1/Test.java#12)*"]}
+{"contents":[{"language":"java","value":"test1.Test"},"A simple program.\n\nclass HelloWorld {  \npublic static void main(String... args) {  \nSystem.out.**println**(\"Hello World!\");  \n}  \n}  \n  \n","Source: *[compat](file:///test1/Test.java#12)*"]}

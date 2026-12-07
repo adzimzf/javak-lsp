@@ -10,4 +10,4 @@ class E {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"void com.demo.E.foo2(String s, String s2)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/E.java#8)*"]}
+{"contents":[{"language":"java","value":"void com.demo.E.foo2(String s, String s2)"},"Source: *[compat](file:///com/demo/E.java#8)*"]}

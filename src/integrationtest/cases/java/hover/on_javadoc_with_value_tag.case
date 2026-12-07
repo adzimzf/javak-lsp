@@ -57,4 +57,4 @@ public class Foo2 {
 
 }
 //= expected
-{"contents":[{"language":"java","value":"String mySimpleString = \"SimpleStringData\""},"[\"SimpleStringData\"](file:///src/main/java/java/Foo2.java#13) is a simple String","Source: *[javak-lsp-integrationtest](file:///src/main/java/java/Foo2.java#13)*"]}
+{"contents":[{"language":"java","value":"String mySimpleString = \"SimpleStringData\""},"[\"SimpleStringData\"](file:///src/main/java/java/Foo2.java#13) is a simple String","Source: *[compat](file:///src/main/java/java/Foo2.java#13)*"]}

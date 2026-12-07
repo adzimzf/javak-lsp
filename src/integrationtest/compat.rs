@@ -320,3 +320,9 @@ fn split_command(command: &str) -> (String, Vec<String>) {
     let program = words.next().expect("a command is not empty");
     (program, words.collect())
 }
+
+#[test]
+fn the_recorded_project_is_named_as_the_harness_workspace() {
+    let name = format!("<artifactId>{}</artifactId>", super::server::PROJECT_NAME);
+    assert!(JAVA_POM.contains(&name) && KOTLIN_POM.contains(&name));
+}

@@ -17,4 +17,4 @@ class Main {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"void com.demo.Printer.print(String text, int copies)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Printer.java#7)*"]}
+{"contents":[{"language":"java","value":"void com.demo.Printer.print(String text, int copies)"},"Source: *[compat](file:///com/demo/Printer.java#7)*"]}

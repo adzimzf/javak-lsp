@@ -42,4 +42,4 @@ public @interface Singular {
     String value() default "";
 }
 //= expected
-{"contents":[{"language":"java","value":"OrderBuilder com.demo.Order.quantity(int quantity)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Order.java#7)*"]}
+{"contents":[{"language":"java","value":"OrderBuilder com.demo.Order.quantity(int quantity)"},"Source: *[compat](file:///com/demo/Order.java#7)*"]}

@@ -5,4 +5,4 @@ class Bo$0x<T> {
     T content;
 }
 //= expected
-{"contents":[{"language":"java","value":"com.demo.Box<T>"},"Source: *[javak-lsp-integrationtest](file:///com/demo/Box.java#3)*"]}
+{"contents":[{"language":"java","value":"com.demo.Box<T>"},"Source: *[compat](file:///com/demo/Box.java#3)*"]}

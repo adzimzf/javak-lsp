@@ -57,4 +57,4 @@ public class Foo2 {
 
 }
 //= expected
-{"contents":[{"language":"java","value":"void java.Foo2.javadocLinkToMethodInClass()"},"[newMethodBeingLinkedToo](file:///src/main/java/java/Foo2.java#23)","Source: *[javak-lsp-integrationtest](file:///src/main/java/java/Foo2.java#19)*"]}
+{"contents":[{"language":"java","value":"void java.Foo2.javadocLinkToMethodInClass()"},"[newMethodBeingLinkedToo](file:///src/main/java/java/Foo2.java#23)","Source: *[compat](file:///src/main/java/java/Foo2.java#19)*"]}

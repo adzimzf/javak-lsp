@@ -26,4 +26,4 @@ class Main {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"com.demo.NodeFilter"},"Filter interface.\n\n\nDecide whether to:\n\n* continue ([FilterResult.CONTINUE](file:///com/demo/NodeFilter.java#16)),\n* stop ([FilterResult.STOP](file:///com/demo/NodeFilter.java#17)).\n\nThe difference is documented here.\n\n<br />","Source: *[javak-lsp-integrationtest](file:///com/demo/NodeFilter.java#14)*"]}
+{"contents":[{"language":"java","value":"com.demo.NodeFilter"},"Filter interface.\n\n\nDecide whether to:\n\n* continue ([FilterResult.CONTINUE](file:///com/demo/NodeFilter.java#16)),\n* stop ([FilterResult.STOP](file:///com/demo/NodeFilter.java#17)).\n\nThe difference is documented here.\n\n<br />","Source: *[compat](file:///com/demo/NodeFilter.java#14)*"]}

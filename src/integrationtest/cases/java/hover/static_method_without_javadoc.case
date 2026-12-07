@@ -11,4 +11,4 @@ class TextNode {
     }
 }
 //= expected
-{"contents":[{"language":"java","value":"String com.demo.TextNode.stripLeadingWhitespace(String text)"},"Source: *[javak-lsp-integrationtest](file:///com/demo/TextNode.java#8)*"]}
+{"contents":[{"language":"java","value":"String com.demo.TextNode.stripLeadingWhitespace(String text)"},"Source: *[compat](file:///com/demo/TextNode.java#8)*"]}
