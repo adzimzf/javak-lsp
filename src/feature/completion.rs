@@ -241,7 +241,8 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
     let mut ranked = Vec::new();
     for (order, offer) in offers.into_iter().enumerate() {
         let mut relevance = 0;
-        if !prefix.is_empty() && offer.name.starts_with(prefix) {
+        // Nothing typed matches every name's case, as JDT reads it.
+        if offer.name.starts_with(prefix) {
             relevance += relevance::CASE;
         }
         if offer.name == prefix {
@@ -509,6 +510,10 @@ struct Site {
     /// which jdtls reads as the type being completed: a method writes its
     /// name alone.
     bare: bool,
+    /// Where the call statement the name begins ends, past its `;`
+    /// (`currentElement().a|(node);`): jdtls replaces all of it, though the
+    /// parentheses are written already.
+    call_ends: Option<Position>,
 }
 
 impl Site {
@@ -520,11 +525,54 @@ impl Site {
         // `settings().n|(key)`: the call's parentheses are written already.
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
-        let written = rest_of_name.starts_with('(') && !writes_a_call_anyway(file, at, &units[..split]);
+        let call_ends = if file.language == Language::Java { rewritten_call_statement(file, at) } else { None };
+        let written = rest_of_name.starts_with('(')
+            && call_ends.is_none()
+            && !writes_a_call_anyway(file, at, &units[..split]);
         Self {
             bare: starts_a_declaration(&after) || written,
+            call_ends,
         }
     }
+}
+
+/// Where the call statement `receiver.name(…);` ends, `name` being the word
+/// the cursor is in, when jdtls rewrites the whole of it: it writes the
+/// arguments and replaces the call up to its `;`, though the parentheses
+/// are written already.
+///
+/// JDT reads the statement from its start as a member access when the
+/// receiver is an expression (`currentElement().`, `new X().`, `this.`,
+/// `(x).`, a literal), wherever the statement stands, and, when the
+/// receiver is a plain name (`node.`, `Math.`, `System.out.`), only in a
+/// body it recovers its parse of ([`in_recovered_body`]). A call that is
+/// not the whole statement (`a(x).b();`, `y = a(x);`, `f(a(x))`) or has no
+/// `;` right after its `)` is read as written, as is a call whose `;` is
+/// missing.
+fn rewritten_call_statement(file: &FileView, at: Position) -> Option<Position> {
+    let path = path_to(&file.tree, at);
+    let index = path.iter().rposition(|node| {
+        node.kind == "method_invocation"
+            && node.child("object").is_some()
+            && node.child("name").is_some_and(|name| name.start < name.end && name.covers(at))
+    })?;
+    let call = path[index];
+    let statement = path[..index].last().filter(|parent| parent.kind == "expression_statement")?;
+    if statement.end <= call.end || !statement.text.ends_with(';') {
+        return None;
+    }
+    let receiver = call.child("object")?;
+    fn plain_name(node: &Syn) -> bool {
+        match node.kind.as_str() {
+            "identifier" | "type_identifier" | "super" => true,
+            "field_access" | "scoped_identifier" => node
+                .child("object")
+                .or_else(|| node.child("scope"))
+                .is_some_and(plain_name),
+            _ => false,
+        }
+    }
+    (!plain_name(receiver) || in_recovered_body(&path[..index])).then_some(statement.end)
 }
 
 /// Where jdtls writes a method's arguments though `(` follows the name: a
@@ -558,15 +606,26 @@ fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
 }
 
 /// Whether the node at the end of `path` stands in a body JDT recovers its
-/// parse of (`if`, `else`, `while`, `for`, `synchronized`, `switch`, a lambda),
-/// not in a `try`, a `do`, a plain block or the method's own. There a name
-/// followed by `(` is read as a call.
+/// parse of (`if`, `else`, `while`, `synchronized`, `switch`, a lambda's
+/// block, a `for` with a condition, an update or an expression to start
+/// with), not in a `try`, a `do`, an enhanced `for`, a `for` that declares
+/// its variable and has no more, a plain block or the method's own. There
+/// a name followed by `(` is read as a call.
 pub(super) fn in_recovered_body(path: &[&Syn]) -> bool {
     for node in path.iter().rev() {
         match node.kind.as_str() {
-            "if_statement" | "while_statement" | "for_statement" | "enhanced_for_statement"
-            | "synchronized_statement" | "switch_expression" | "switch_statement"
-            | "switch_block" | "lambda_expression" => return true,
+            "if_statement" | "while_statement" | "synchronized_statement" | "switch_expression"
+            | "switch_statement" | "switch_block" | "lambda_expression" => return true,
+            "for_statement"
+                if node.child("condition").is_some()
+                    || node.child("update").is_some()
+                    || node
+                        .children
+                        .iter()
+                        .any(|child| child.field.as_deref() == Some("init") && child.kind != "local_variable_declaration") =>
+            {
+                return true;
+            }
             "method_declaration" | "constructor_declaration" | "class_body" => return false,
             _ => {}
         }
@@ -667,6 +726,7 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
             OfferKind::Type => ItemKind::Class,
         });
     }
+    proposal.shown.call_ends = site.call_ends;
     if proposal.shown.insert.is_some() {
         return;
     }
@@ -1085,6 +1145,30 @@ fn castable(snapshot: &Snapshot, from: &FileView, cast: &str, returns: &str) -> 
     below(&cast, &returns) || below(&returns, &cast)
 }
 
+/// Whether the type written `lower` is a proper subtype of the one written
+/// `upper`, by their simple names.
+fn below_type(snapshot: &Snapshot, from: &FileView, lower: &str, upper: &str) -> bool {
+    let bare = |written: &str| {
+        written
+            .split('<')
+            .next()
+            .unwrap_or(written)
+            .trim()
+            .rsplit('.')
+            .next()
+            .unwrap_or(written)
+            .to_owned()
+    };
+    let (lower, upper) = (bare(lower), bare(upper));
+    lower != upper
+        && snapshot.type_named(&lower, from).is_some_and(|declaration| {
+            snapshot
+                .with_supertypes(&declaration)
+                .iter()
+                .any(|above| above.name.text == upper)
+        })
+}
+
 /// The members of a receiver's type that are visible here.
 fn members(
     snapshot: &Snapshot,
@@ -1188,7 +1272,10 @@ fn members(
                 kind: OfferKind::Field,
                 member: true,
                 // Ranked as the type's own fields are, by its name.
-                declarations: vec![Proposed::default()],
+                declarations: vec![Proposed {
+                    relevance: relevance::NON_INHERITED,
+                    ..Proposed::default()
+                }],
                 shown: Shown {
                     kind: Some(ItemKind::Field),
                     detail: Some(format!("class : {literal}")),
@@ -1641,6 +1728,10 @@ fn visible(
                     && member.kind != "constant_declaration"
                 {
                     relevance::NON_STATIC
+                } else if wanted == Wanted::Static && depth == 0 {
+                    // A static member the type itself declares, asked of
+                    // the type (`Pattern.compile`).
+                    relevance::NON_INHERITED
                 } else {
                     0
                 },
@@ -1661,6 +1752,21 @@ fn visible(
             {
                 // Everything but a void method is an `Object`; JDT weighs a
                 // type that names no type variable a little more.
+                proposed.relevance += relevance::EXPECTED_TYPE
+                    + if names_a_plain_type(&type_of, member) {
+                        relevance::PLAIN_EXPECTED_TYPE
+                    } else {
+                        0
+                    };
+            } else if java
+                && !cast
+                && let Some(expected) = expected
+                && let Some(returns) = proposed.returns.as_deref()
+                && below_type(snapshot, from, returns, expected)
+            {
+                // A subtype of what the place wants (`Node node = x.|`
+                // for a `Document`), weighed as JDT weighs a type that
+                // is not a type variable's.
                 proposed.relevance += relevance::EXPECTED_TYPE
                     + if names_a_plain_type(&type_of, member) {
                         relevance::PLAIN_EXPECTED_TYPE

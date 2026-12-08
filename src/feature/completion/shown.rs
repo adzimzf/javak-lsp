@@ -66,6 +66,9 @@ pub struct Shown {
     /// Where the text it replaces ends, where that is past the cursor
     /// (the `)` of `new Runnable(|)`).
     pub replaces_to: Option<Position>,
+    /// Where the call statement it is written in ends, past its `;`
+    /// (`x().a|(node);`), which jdtls replaces whole from the name's start.
+    pub call_ends: Option<Position>,
     /// A template jdtls sends whole in the list, documentation, filter and
     /// insert text and all, rather than filling it in on resolve (a type's
     /// template).

@@ -950,7 +950,11 @@ pub(crate) fn decompile_pending(root: &Path, options: SyncOptions) -> bool {
 /// this runs: decompiling a few libraries takes minutes the first time.
 /// Returns how many libraries have decompiled sources now, and how many of
 /// them were decompiled by this call.
-pub(crate) fn decompile_saved(root: &Path, options: SyncOptions) -> Option<(usize, usize)> {
+pub(crate) fn decompile_saved(
+    root: &Path,
+    options: SyncOptions,
+    tally: Option<&crate::util::Tally>,
+) -> Option<(usize, usize)> {
     if !decompile_pending(root, options) {
         return None;
     }
@@ -967,7 +971,7 @@ pub(crate) fn decompile_saved(root: &Path, options: SyncOptions) -> Option<(usiz
             .count()
     };
     let before = count(&resolved.dependencies);
-    decompile_libraries_without_sources(root, &tool, &mut resolved, options.decompile);
+    decompile_libraries_without_sources(root, &tool, &mut resolved, options.decompile, tally);
     manifest.dependencies = resolved.dependencies;
     let decompiled = count(&manifest.dependencies);
     save_manifest(root, &manifest).ok()?;
@@ -984,6 +988,7 @@ fn decompile_libraries_without_sources(
     tool: &BuildTool,
     resolved: &mut Resolved,
     mode: DecompileMode,
+    tally: Option<&crate::util::Tally>,
 ) {
     let find_decompiler = || -> Result<PathBuf, String> {
         decompile::cached_decompiler()
@@ -1011,7 +1016,7 @@ fn decompile_libraries_without_sources(
         fetched = Some(decompiler.clone());
         let java = decompile::java_executable().ok_or_else(|| "no `java` found".to_owned())?;
         Ok((java, decompiler?))
-    });
+    }, tally);
     let has_stubs = dependencies
         .iter()
         .filter_map(|dependency| dependency.decompiled.as_deref())

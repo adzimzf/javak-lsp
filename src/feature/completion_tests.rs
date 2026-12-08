@@ -183,3 +183,92 @@ fn a_static_method_of_an_interface_is_not_inherited() {
     let on_the_interface = names("Seq.");
     assert!(on_the_interface.contains(&"compare".to_owned()), "{on_the_interface:?}");
 }
+
+#[test]
+fn a_receivers_members_weigh_the_case_even_where_nothing_is_typed() {
+    let member = |name: &str| Offer {
+        member: true,
+        shown: Shown {
+            kind: Some(ItemKind::Method),
+            ..Shown::default()
+        },
+        ..offer(name, None, OfferKind::Method, None)
+    };
+    // JDT adds the case's points to a name any prefix, the empty one too,
+    // begins: 39 + 10, sixteen times, and 4 for a method.
+    let (bare, _) = proposals(vec![member("length")], "");
+    assert_eq!(bare[0].sort, "999999211");
+    let (typed, _) = proposals(vec![member("length")], "l");
+    assert_eq!(typed[0].sort, "999999211");
+}
+
+/// `statement` with `|` where the cursor stands, in a method of a class
+/// that holds `Holder make()`: what the first method item `name` writes
+/// and where its call statement ends (past its `;`), if jdtls rewrites it.
+fn written_at(body: &str, name: &str) -> (String, Option<Position>) {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  Holder make() {{ return this; }}\n  Holder add(String key) {{ return this; }}\n  void clear() {{}}\n  void m(Holder node) {{\n    {before}{after}\n  }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position { line: 6, column: 4 + before.encode_utf16().count() as u32 };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    let proposal = proposals
+        .into_iter()
+        .find(|proposal| proposal.name == name)
+        .unwrap_or_else(|| panic!("{name} is offered in {body}"));
+    (proposal.shown.insert.unwrap_or(proposal.name), proposal.shown.call_ends)
+}
+
+/// A call that begins a statement, on a receiver that is an expression, is
+/// written whole by jdtls, replaced up to its `;`; on a plain name, only in
+/// a body JDT recovers its parse of; else the name is all it writes.
+#[test]
+fn a_call_statement_on_an_expression_is_rewritten_whole() {
+    let ends = |line: u32, column: u32| Some(Position { line, column });
+    // `    make().a|dd("x");`: the statement ends at column 20.
+    assert_eq!(
+        written_at("make().a|dd(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 20))
+    );
+    // Whatever stands in the word after the cursor, the whole call goes.
+    assert_eq!(
+        written_at("make().ad|d(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 20))
+    );
+    // A `void` method's call ends the statement.
+    assert_eq!(written_at("make().cl|ear();", "clear"), ("clear();".to_owned(), ends(6, 19)));
+    // A blank between `)` and `;` changes nothing.
+    assert_eq!(written_at("make().a|dd(\"x\") ;", "add").1, ends(6, 21));
+    // Not the whole statement, or not ended by a `;`: the name alone.
+    assert_eq!(written_at("make().a|dd(\"x\").make();", "add"), ("add".to_owned(), None));
+    assert_eq!(written_at("Holder h = make().a|dd(\"x\");", "add"), ("add".to_owned(), None));
+    assert_eq!(written_at("make().a|dd(\"x\")", "add"), ("add".to_owned(), None));
+    // A plain name receiver, in a method's own body, a `try`, a block, or an
+    // enhanced `for`: the name alone.
+    assert_eq!(written_at("node.a|dd(\"x\");", "add"), ("add".to_owned(), None));
+    assert_eq!(written_at("try { node.a|dd(\"x\"); } finally { }", "add"), ("add".to_owned(), None));
+    assert_eq!(written_at("for (Holder n : x) node.a|dd(\"x\");", "add"), ("add".to_owned(), None));
+    assert_eq!(written_at("for (;;) node.a|dd(\"x\");", "add"), ("add".to_owned(), None));
+    // In a recovered body, the plain name's call is rewritten as well.
+    assert_eq!(
+        written_at("if (node != null) node.a|dd(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 36))
+    );
+    assert_eq!(
+        written_at("for (int i = 0; i < 1; i++) node.a|dd(\"x\");", "add").0,
+        "add(${1:key})"
+    );
+}
+
+/// Nothing typed after the `.` is no name to rewrite a call around.
+#[test]
+fn no_call_statement_is_rewritten_before_a_name_is_typed() {
+    assert_eq!(written_at("make().|(\"x\");", "add"), ("add".to_owned(), None));
+}

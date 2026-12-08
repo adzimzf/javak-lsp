@@ -27,6 +27,9 @@ use crate::dependency_sync::{
     is_build_file_name, load_manifest, sources_retry_due, sync_fingerprint,
 };
 use crate::indexer::Indexer;
+use crate::util::Tally;
+
+use super::progress::Progress;
 
 #[derive(Default)]
 pub struct DependencySync {
@@ -37,6 +40,11 @@ pub struct DependencySync {
     /// A sync is running; a request meanwhile runs one more after it.
     running: AtomicBool,
     again: AtomicBool,
+    /// The client shows `$/progress`.
+    shows_progress: AtomicBool,
+    /// The first sync has begun: it is the server's start, as jdtls
+    /// shows ("Starting"); a later one is an update.
+    started: AtomicBool,
     /// Run each time the libraries are indexed: what the open files were
     /// told while the index was incomplete may no longer hold.
     on_indexed: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -48,14 +56,34 @@ impl DependencySync {
         let _ = self.on_indexed.set(Box::new(hook));
     }
 
-    /// [`index_libraries`], then the `on_indexed` hook.
+    /// Whether the client shows `$/progress` (`window.workDoneProgress`).
+    pub fn show_progress(&self, shows: bool) {
+        self.shows_progress.store(shows, Ordering::Relaxed);
+    }
+
+    /// Begins the progress of a sync: the server's start the first time.
+    async fn begin_progress(&self, client: &Client, message: &str) -> Progress {
+        let title = if self.started.swap(true, Ordering::AcqRel) {
+            "Updating dependencies"
+        } else {
+            "Starting"
+        };
+        let shows = self.shows_progress.load(Ordering::Relaxed);
+        Progress::begin(client, shows, title, message, Some(0)).await
+    }
+
+    /// [`index_libraries`] — the client told how many jars are read — then
+    /// the `on_indexed` hook.
     async fn index(
         &self,
         root: Option<PathBuf>,
         indexer: Arc<Indexer>,
         client: &Client,
+        progress: &Progress,
     ) -> Indexed {
-        let indexed = index_libraries(root, self.java_home(), indexer, client).await;
+        let tally = Arc::new(Tally::default());
+        let indexing = index_libraries(root, self.java_home(), indexer, client, Arc::clone(&tally));
+        let indexed = progress.track("Indexing libraries", &tally, indexing).await;
         if let Some(hook) = self.on_indexed.get() {
             hook();
         }
@@ -132,8 +160,10 @@ impl DependencySync {
         let Some(root) = root else {
             let this = Arc::clone(self);
             tokio::spawn(async move {
-                let indexed = this.index(None, indexer, &client).await;
+                let progress = this.begin_progress(&client, "Indexing libraries").await;
+                let indexed = this.index(None, indexer, &client, &progress).await;
                 indexed.report(&client).await;
+                progress.end(Some("Ready")).await;
             });
             return;
         };
@@ -155,14 +185,30 @@ impl DependencySync {
     }
 
     async fn run(self: &Arc<Self>, root: &Path, indexer: &Arc<Indexer>, client: &Client) {
+        let progress = self.begin_progress(client, "Indexing libraries").await;
+        self.sync_steps(root, indexer, client, &progress).await;
+        progress.end(Some("Ready")).await;
+    }
+
+    /// The steps of a sync, the client told what runs, and how far it is
+    /// where the work is counted (the jars read, the libraries decompiled).
+    /// The build tool's run is not: it has no percentage.
+    async fn sync_steps(
+        self: &Arc<Self>,
+        root: &Path,
+        indexer: &Arc<Indexer>,
+        client: &Client,
+        progress: &Progress,
+    ) {
         let (mode, options) = self.settings();
         let indexed = self
-            .index(Some(root.to_path_buf()), Arc::clone(indexer), client)
+            .index(Some(root.to_path_buf()), Arc::clone(indexer), client, progress)
             .await;
         indexed.report(client).await;
         if mode == SyncMode::Off {
             return;
         }
+        progress.report(None, "Resolving dependencies").await;
         let blocking_root = root.to_path_buf();
         let outcome = tokio::task::spawn_blocking(move || {
             dependency_sync::sync(&blocking_root, false, options)
@@ -178,7 +224,7 @@ impl DependencySync {
                 decompiled,
             } => {
                 let indexed = self
-                    .index(Some(root.to_path_buf()), Arc::clone(indexer), client)
+                    .index(Some(root.to_path_buf()), Arc::clone(indexer), client, progress)
                     .await;
                 client
                     .log_message(
@@ -202,7 +248,7 @@ impl DependencySync {
             }
         }
         if resolved {
-            self.decompile(root, options, indexer, client).await;
+            self.decompile(root, options, indexer, client, progress).await;
         }
         self.retry_missing_sources(root, options, indexer, client);
     }
@@ -216,6 +262,7 @@ impl DependencySync {
         options: SyncOptions,
         indexer: &Arc<Indexer>,
         client: &Client,
+        progress: &Progress,
     ) {
         let pending_root = root.to_path_buf();
         let pending = tokio::task::spawn_blocking(move || {
@@ -233,19 +280,23 @@ impl DependencySync {
             )
             .await;
         let blocking_root = root.to_path_buf();
-        let decompiled = tokio::task::spawn_blocking(move || {
-            dependency_sync::decompile_saved(&blocking_root, options)
-        })
-        .await
-        .ok()
-        .flatten();
+        let tally = Arc::new(Tally::default());
+        let counted = Arc::clone(&tally);
+        let decompiling = tokio::task::spawn_blocking(move || {
+            dependency_sync::decompile_saved(&blocking_root, options, Some(&counted))
+        });
+        let decompiled = progress
+            .track("Decompiling libraries", &tally, decompiling)
+            .await
+            .ok()
+            .flatten();
         let Some((decompiled, _)) = decompiled.filter(|(_, new)| *new > 0) else {
             // Nothing new (every candidate failed): the index already
             // holds what there is.
             return;
         };
         let indexed = self
-            .index(Some(root.to_path_buf()), Arc::clone(indexer), client)
+            .index(Some(root.to_path_buf()), Arc::clone(indexer), client, progress)
             .await;
         client
             .log_message(
@@ -381,6 +432,7 @@ async fn index_libraries(
     java_home: Option<PathBuf>,
     indexer: Arc<Indexer>,
     client: &Client,
+    tally: Arc<Tally>,
 ) -> Indexed {
     match &root {
         Some(root) => log::info!("dependency sync: indexing libraries of {}", root.display()),
@@ -419,7 +471,7 @@ async fn index_libraries(
         indexed.jdk = platform::jdk_sources(java_home.as_deref());
         jars.extend(indexed.jdk.clone());
         log::info!("dependency sync: indexing {} sources jars", jars.len());
-        indexed.types = indexer.libraries.replace(&jars);
+        indexed.types = indexer.libraries.replace_counted(&jars, Some(&tally));
         // Parse the library files the open files name now, rather than on
         // the first request.
         drop(indexer.snapshot());
