@@ -5,6 +5,7 @@
 
 mod completion_list;
 mod dependencies;
+mod progress;
 pub mod service;
 pub mod java;
 pub mod kotlin;
@@ -126,7 +127,7 @@ impl Backend {
         let outcome = tokio::task::spawn_blocking(move || crate::dependency_sync::decompile::decompile_class(&jar, &entry))
             .await
             .unwrap_or_else(|error| Err(error.to_string()));
-        self.end_progress(progress).await;
+        progress.end(None).await;
         match outcome {
             Ok(_) => {
                 libraries.reread(&file);
@@ -147,46 +148,14 @@ impl Backend {
 
     /// Show `title: message` as work in progress: `$/progress` where the
     /// client shows it, else a message.
-    async fn begin_progress(&self, title: &str, message: &str) -> Option<NumberOrString> {
-        if !self.work_done_progress.load(Ordering::Relaxed) {
+    async fn begin_progress(&self, title: &str, message: &str) -> progress::Progress {
+        let enabled = self.work_done_progress.load(Ordering::Relaxed);
+        if !enabled {
             self.client
                 .show_message(MessageType::INFO, format!("javak-lsp: {title} {message}\u{2026}"))
                 .await;
-            return None;
         }
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let token = NumberOrString::String(format!("javak-lsp/{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-        let created = self
-            .client
-            .send_request::<request::WorkDoneProgressCreate>(WorkDoneProgressCreateParams { token: token.clone() })
-            .await;
-        if created.is_err() {
-            return None;
-        }
-        self.client
-            .send_notification::<notification::Progress>(ProgressParams {
-                token: token.clone(),
-                value: ProgressParamsValue::WorkDone(WorkDoneProgress::Begin(WorkDoneProgressBegin {
-                    title: title.to_owned(),
-                    cancellable: Some(false),
-                    message: Some(message.to_owned()),
-                    percentage: None,
-                })),
-            })
-            .await;
-        Some(token)
-    }
-
-    async fn end_progress(&self, token: Option<NumberOrString>) {
-        let Some(token) = token else {
-            return;
-        };
-        self.client
-            .send_notification::<notification::Progress>(ProgressParams {
-                token,
-                value: ProgressParamsValue::WorkDone(WorkDoneProgress::End(WorkDoneProgressEnd { message: None })),
-            })
-            .await;
+        progress::Progress::begin(&self.client, enabled, title, message, None).await
     }
 
     fn prepared_type_hierarchy(
@@ -1015,6 +984,7 @@ impl LanguageServer for Backend {
             .and_then(|window| window.work_done_progress)
             .unwrap_or(false);
         self.work_done_progress.store(progress, Ordering::Relaxed);
+        self.dependencies.show_progress(progress);
         if !self.indexer.workspace_pinned.load(Ordering::Relaxed) {
             if let Some(root) = params
                 .root_uri

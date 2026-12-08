@@ -136,10 +136,21 @@ impl Libraries {
     /// Index these sources jars, replacing what was indexed before.
     /// Returns how many type declarations were listed.
     pub fn replace(&self, jars: &[PathBuf]) -> usize {
+        self.replace_counted(jars, None)
+    }
+
+    /// [`Self::replace`], counting the jars read in `tally`.
+    pub fn replace_counted(&self, jars: &[PathBuf], tally: Option<&crate::util::Tally>) -> usize {
         let mut listing = Listing::default();
+        if let Some(tally) = tally {
+            tally.set_total(jars.len());
+        }
         for jar in jars {
             if let Err(error) = list_jar(jar, &mut listing) {
                 log::warn!("libraries: cannot read {}: {error}", jar.display());
+            }
+            if let Some(tally) = tally {
+                tally.add_done();
             }
         }
         for files in listing

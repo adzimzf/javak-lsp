@@ -317,7 +317,13 @@ pub(crate) fn decompile_missing_sources(
     dependencies: &mut [ResolvedDependency],
     mode: DecompileMode,
     decompiler: impl FnOnce() -> Result<(PathBuf, PathBuf), String>,
+    tally: Option<&crate::util::Tally>,
 ) {
+    let count_done = || {
+        if let Some(tally) = tally {
+            tally.add_done();
+        }
+    };
     let mut candidates: Vec<(usize, PathBuf, Missing)> = dependencies
         .iter()
         .enumerate()
@@ -333,6 +339,9 @@ pub(crate) fn decompile_missing_sources(
     if candidates.is_empty() {
         return;
     }
+    if let Some(tally) = tally {
+        tally.set_total(candidates.len());
+    }
     if mode == DecompileMode::OnDemand {
         let mut kotlin = Vec::new();
         let mut written = 0usize;
@@ -341,9 +350,11 @@ pub(crate) fn decompile_missing_sources(
                 Ok(Some(stubs)) => {
                     dependencies[index].decompiled = Some(stubs);
                     written += 1;
+                    count_done();
                 }
                 Ok(None) => kotlin.push((index, jar, missing)),
                 Err(message) => {
+                    count_done();
                     remember_failure(&jar, &missing, Output::Stubs, &message);
                     log::warn!(
                         "dependency sync: cannot read the classes of {}: {message}",
@@ -363,6 +374,11 @@ pub(crate) fn decompile_missing_sources(
         }
     }
     candidates.truncate(MAX_DECOMPILED_JARS);
+    if let Some(tally) = tally {
+        // What was read as stubs is counted; the total is those and the
+        // libraries still to decompile.
+        tally.set_total(tally.get().0 + candidates.len());
+    }
     let (java, decompiler) = match decompiler() {
         Ok(found) => found,
         Err(message) => {
@@ -387,7 +403,11 @@ pub(crate) fn decompile_missing_sources(
                     chunk
                         .iter()
                         .filter_map(|(index, jar, missing)| {
-                            match decompile_jar(java, decompiler, jar, missing) {
+                            let decompiled = decompile_jar(java, decompiler, jar, missing);
+                            if let Some(tally) = tally {
+                                tally.add_done();
+                            }
+                            match decompiled {
                                 Ok(sources) => Some((*index, sources)),
                                 Err(message) => {
                                     remember_failure(jar, missing, Output::Decompiled, &message);
