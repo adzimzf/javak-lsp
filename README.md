@@ -215,6 +215,10 @@ formatting, and completion and diagnostics after an edit), asks javak-lsp
 the same about a clean copy, and shows only the answers that differ.
 Recordings and `report.md` are written to `target/jdtls-compat`. jdtls is
 `$JDTLS_CMD`, the `jdtls` on the `PATH`, or a milestone downloaded into
-`~/.cache/javak-lsp/jdtls`. The `jdtls compat` workflow runs the same on
+`~/.cache/javak-lsp/jdtls`. `$JAVA_HOME` must name a JDK with its full
+`lib/src.zip` (on Ubuntu: `apt-get install openjdk-25-source`); without the
+JDK sources javak-lsp cannot see JDK types and every answer that needs one
+shows up as a difference, so the benchmark stops before it starts. jdtls
+1.63 needs Java 25. The `jdtls compat` workflow runs the same on
 every pull request and keeps one comment on it up to date with the result;
 the variables it reads are listed in `src/integrationtest/benchmark/mod.rs`.
