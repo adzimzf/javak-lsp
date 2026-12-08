@@ -1,0 +1,25 @@
+//- /com/demo/Document.java
+package com.demo;
+
+class Document {
+    static class OutputSettings {
+        enum Syntax {
+            html,
+            xml
+        }
+    }
+}
+//- /com/demo/nodes/Attribute.java
+package com.demo.nodes;
+
+import com.demo.Document.OutputSettings.Syntax;
+
+class Attribute {
+    Syntax syntax;
+
+    String html() {
+        return syntax == Syntax.ht$0ml ? "h" : "x";
+    }
+}
+//= expected
+[{"range":{"end":{"character":16,"line":6},"start":{"character":12,"line":6}},"uri":"file:///com/demo/Document.java"}]

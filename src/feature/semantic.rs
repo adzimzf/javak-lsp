@@ -741,7 +741,13 @@ impl Snapshot {
         from: &'a FileView,
     ) -> Option<Found<'a>> {
         let (package, outer) = qualifier.rsplit_once('.').unwrap_or(("", qualifier));
-        let outer = self.type_in_package(outer, Some(package), from.language)?;
+        // `org.demo.Document.OutputSettings`: the outer type may itself be
+        // a member type, reached through the types before it.
+        let outer = self
+            .type_in_package(outer, Some(package), from.language)
+            .or_else(|| {
+                (!package.is_empty()).then(|| self.type_qualified_without_fallback(package, outer, from)).flatten()
+            })?;
         let nested = nested_types(outer.node)
             .into_iter()
             .find(|node| node.child("name").is_some_and(|named| named.text == name))?;
@@ -6625,5 +6631,33 @@ mod hover_type_arguments {
     fn nested_arguments_and_wildcards_keep_their_form() {
         let source = "class Holder {\n  class Box<T, U> {}\n  void m() {\n    Box<Holder.Box<String, Integer>, ? extends Number> b = null;\n  }\n}\n";
         assert_eq!(hover(source, 3, 5), "Holder.Box<Box<String, Integer>, ? extends Number>");
+    }
+}
+
+#[cfg(test)]
+mod definition_of_a_nested_enum_constant {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// `Syntax.html` names the enum constant, not the `html()` method of the
+    /// class that imports `Syntax`.
+    #[test]
+    fn an_imported_nested_enum_constant_is_not_a_method_of_the_same_name() {
+        let document = "package org.demo;\npublic class Document {\n  public static class OutputSettings {\n    public enum Syntax {html, xml}\n  }\n}\n";
+        let attribute = "package org.demo;\nimport org.demo.Document.OutputSettings.Syntax;\npublic class Attribute {\n  public String html() { return \"\"; }\n  boolean m(Syntax syntax) {\n    return syntax == Syntax.html;\n  }\n}\n";
+        let mut indexer = Indexer::new();
+        let document_uri = Url::parse("file:///work/org/demo/Document.java").unwrap();
+        let attribute_uri = Url::parse("file:///work/org/demo/Attribute.java").unwrap();
+        indexer.open(document_uri.clone(), document.to_owned(), Language::Java);
+        indexer.open(attribute_uri.clone(), attribute.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        let found = snapshot
+            .declaration_at(&attribute_uri, Position { line: 5, column: 29 })
+            .expect("a declaration");
+        assert_eq!(found.file.uri, document_uri);
+        assert_eq!(found.name.start.line, 3);
     }
 }
