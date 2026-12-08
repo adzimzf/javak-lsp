@@ -1529,6 +1529,10 @@ impl Snapshot {
         let path = path_to(&file.tree, expression.start);
         for (index, ancestor) in path.iter().enumerate().rev() {
             match ancestor.kind.as_str() {
+                // A statement of a block (the body of a lambda assigned to a
+                // variable, a class body of an anonymous class) is wanted as
+                // nothing: the variable it sits in is not what it yields.
+                "block" | "class_body" => return None,
                 // An argument is wanted as the parameter it is passed to.
                 "argument_list" => {
                     let arguments: Vec<&Syn> = ancestor
