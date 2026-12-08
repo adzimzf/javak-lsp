@@ -301,6 +301,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             .map(|expected| expected.written())
             .or(cast_type)
             .or_else(|| expected_from_text(file, path, receiver));
+        let start = receiver_chain_start(path, receiver);
+        // `take(c.|(1))`: jdtls reads the call as the expression the
+        // template is written around.
+        let call = holds_one_argument(text_after(context))
+            .then(|| super::templates::enclosing_call(context, start, super::in_recovered_body(path)))
+            .flatten();
         let mut offers = members(
             snapshot,
             file,
@@ -318,10 +324,11 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 parameter_name: parameter_name.as_deref(),
             }),
             // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
-            super::in_recovered_body(path)
+            (super::in_recovered_body(path)
                 && text_after(context)
                     .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_')
-                    .starts_with('('),
+                    .starts_with('('))
+                || call.as_ref().is_some_and(|call| call.methods_only),
         );
         // In an annotation's value, `Name.class` only where a class is
         // wanted.
@@ -334,7 +341,6 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             });
         }
         // `new com.demo.data.ArrayL|`: the constructors of the types.
-        let start = receiver_chain_start(path, receiver);
         if creates_an_object(context) || written_after_new(context, start) {
             return creations(context, offers, Some(start));
         }
@@ -358,6 +364,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 from,
                 false,
                 Some(&declared),
+                None,
             ));
         } else if (super::names_a_value(snapshot, file, receiver) || names_a_type)
             // `Collector.|findFirst(…)`, `Collector.|(…)`: jdtls reads a call
@@ -370,13 +377,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             } else {
                 super::type_of_receiver(snapshot, file, receiver)
             };
+            let call = call.filter(|_| !names_a_type);
             offers.extend(super::templates::postfix(
                 context,
                 receiver,
                 written.as_ref(),
-                start,
+                call.as_ref().map_or(start, |call| call.start),
                 names_a_type,
                 None,
+                call.as_ref(),
             ));
         }
         for offer in &mut offers {
@@ -921,6 +930,33 @@ pub(super) fn after_a_type_modifier(context: &Context<'_>) -> bool {
 }
 
 /// The text after what is typed of the name, to the end of the file.
+/// Whether `after`, what follows a member's name, starts the parentheses of
+/// a call with one argument written (`(1)`, `(c`), not none (`()`) or
+/// several (`(1, 2)`): only then does jdtls read the member's call as the
+/// expression its enclosing call's argument holds.
+fn holds_one_argument(after: &str) -> bool {
+    let Some(rest) = after
+        .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_')
+        .strip_prefix('(')
+    else {
+        return false;
+    };
+    let mut nested = 0usize;
+    let mut written = false;
+    for character in rest.chars() {
+        match character {
+            '\n' | ';' => break,
+            '(' | '[' | '{' => nested += 1,
+            ')' | ']' | '}' if nested == 0 => break,
+            ')' | ']' | '}' => nested -= 1,
+            ',' if nested == 0 => return false,
+            character if !character.is_whitespace() => written = true,
+            _ => {}
+        }
+    }
+    written
+}
+
 fn text_after<'a>(context: &'a Context<'_>) -> &'a str {
     let text = &context.written.text;
     offset_of(text, context.name.start)
@@ -3104,3 +3140,19 @@ fn is_internal_package(package: &str) -> bool {
         || package.contains(".internal")
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::holds_one_argument;
+
+    #[test]
+    fn one_written_argument_makes_the_call_the_enclosing_expression() {
+        assert!(holds_one_argument("(1));"));
+        assert!(holds_one_argument("name(c));"));
+        assert!(holds_one_argument("(f(1, 2)), 3);"));
+        assert!(!holds_one_argument("());"));
+        assert!(!holds_one_argument("( ));"));
+        assert!(!holds_one_argument("(1, 2));"));
+        assert!(!holds_one_argument(";"));
+    }
+}

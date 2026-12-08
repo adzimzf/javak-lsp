@@ -544,7 +544,17 @@ fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
     {
         return false;
     }
-    in_recovered_body(&path_to(&file.tree, at))
+    // `take(c.|(1))`: the argument of a call is no call that starts a
+    // statement, whatever body it is in.
+    let mut open = 0usize;
+    for character in started.chars() {
+        match character {
+            '(' => open += 1,
+            ')' => open = open.saturating_sub(1),
+            _ => {}
+        }
+    }
+    open == 0 && in_recovered_body(&path_to(&file.tree, at))
 }
 
 /// Whether the node at the end of `path` stands in a body JDT recovers its
