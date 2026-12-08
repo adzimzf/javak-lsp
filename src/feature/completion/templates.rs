@@ -786,10 +786,11 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
                 context.name.start,
             )
             .and_then(|shown| shown.import);
-            // jdtls-compat: a member type the file declares itself is
-            // imported too, as `import com.demo.Connection.Request;`.
+            // jdtls-compat: a member type of the project, of this file or of
+            // another file of its package, is imported too, as `import
+            // com.demo.Connection.Request;`.
             let import = described.or_else(|| {
-                let own = found.file.uri == context.file.uri
+                let own = !found.file.library
                     && context
                         .snapshot
                         .package(found.file)

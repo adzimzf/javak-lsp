@@ -317,6 +317,11 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 also_expected: &also_expected,
                 parameter_name: parameter_name.as_deref(),
             }),
+            // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
+            super::in_recovered_body(path)
+                && text_after(context)
+                    .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_')
+                    .starts_with('('),
         );
         // In an annotation's value, `Name.class` only where a class is
         // wanted.
