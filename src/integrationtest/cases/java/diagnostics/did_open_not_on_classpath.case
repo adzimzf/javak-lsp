@@ -790,4 +790,4 @@ public class Test{
     }
 }
 //= expected
-[]
+[{"code":"32","message":"Test2.java is not on the classpath of project compat, only syntax errors are reported","range":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"severity":2,"source":"Java"},{"code":"1610612940","message":"Syntax error on token \"clas\", class expected","range":{"end":{"character":11,"line":0},"start":{"character":7,"line":0}},"severity":1,"source":"Java"}]

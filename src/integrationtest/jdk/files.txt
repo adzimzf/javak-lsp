@@ -85,3 +85,6 @@ java.base/java/nio/Buffer.java
 java.base/java/util/regex/Pattern.java
 java.base/java/io/FilterInputStream.java
 java.base/java/net/URL.java
+java.base/java/net/URI.java
+java.base/java/math/BigInteger.java
+java.base/java/security/Certificate.java
