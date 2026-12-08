@@ -1572,6 +1572,19 @@ impl Snapshot {
                 {
                     return Some(Type::named("boolean"));
                 }
+                // The right side of `node = node.|` is wanted as what the
+                // left side is.
+                "assignment_expression" => {
+                    let left = ancestor.child("left")?;
+                    let right = ancestor.child("right")?;
+                    if ancestor.child("operator").is_some_and(|operator| operator.text != "=")
+                        || right.start != expression.start
+                        || right.end != expression.end
+                    {
+                        return None;
+                    }
+                    return self.type_of_expression(left, file);
+                }
                 "return_statement" => {
                     let method = path
                         .iter()

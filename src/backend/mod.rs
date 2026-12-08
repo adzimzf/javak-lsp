@@ -742,6 +742,7 @@ fn java_completion_item(
     imports_at: (tower_lsp::lsp_types::Position, bool),
     cursor_at: tower_lsp::lsp_types::Position,
     listed: Option<(Range, Range)>,
+    word_start: tower_lsp::lsp_types::Position,
 ) -> CompletionItem {
     use crate::feature::completion::ItemKind;
     let mut proposal = proposal;
@@ -792,16 +793,28 @@ fn java_completion_item(
         line: cursor_at.line,
         column: cursor_at.character,
     }));
+    // The call statement `x().a|(node);` jdtls rewrites whole: its edit
+    // replaces the name, parentheses and `;` too, and inserts at the name.
+    let call_ends = shown.call_ends.map(lsp_position);
     let Some((insert, replace)) = listed else {
-        let text_edit = replaces.map(|from| {
-            CompletionTextEdit::Edit(TextEdit {
-                range: Range {
-                    start: lsp_position(from),
-                    end: shown.replaces_to.map_or(cursor_at, lsp_position),
-                },
-                new_text: inserted.clone(),
+        let text_edit = replaces
+            .map(|from| {
+                CompletionTextEdit::Edit(TextEdit {
+                    range: Range {
+                        start: lsp_position(from),
+                        end: shown.replaces_to.map_or(cursor_at, lsp_position),
+                    },
+                    new_text: inserted.clone(),
+                })
             })
-        });
+            .or_else(|| {
+                call_ends.map(|to| {
+                    CompletionTextEdit::Edit(TextEdit {
+                        range: Range { start: word_start, end: to },
+                        new_text: inserted.clone(),
+                    })
+                })
+            });
         return CompletionItem {
             filter_text: Some(proposal.name.clone()),
             insert_text: Some(inserted),
@@ -821,6 +834,7 @@ fn java_completion_item(
             ..CompletionItem::default()
         };
     };
+    let replace = Range { end: call_ends.map_or(replace.end, |to| replace.end.max(to)), ..replace };
     // An item replacing more than the name typed replaces it all, either way.
     let (insert, replace) = match replaces {
         Some(from) => {
@@ -1702,10 +1716,11 @@ impl LanguageServer for Backend {
                 .completion_defaults
                 .load(Ordering::Relaxed)
                 .then(|| default_ranges(&file.text, at.position));
+            let word_start = default_ranges(&file.text, at.position).0.start;
             let eager: Vec<bool> = proposals.iter().map(|proposal| proposal.shown.listed_whole).collect();
             let mut items: Vec<CompletionItem> = proposals
                 .into_iter()
-                .map(|proposal| java_completion_item(proposal, imports_at, at.position, listed))
+                .map(|proposal| java_completion_item(proposal, imports_at, at.position, listed, word_start))
                 .collect();
             if let Some((insert, replace)) = listed {
                 self.completion_lists.defer(&mut items, &eager, insert, replace);
