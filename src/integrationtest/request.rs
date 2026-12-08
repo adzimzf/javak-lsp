@@ -296,6 +296,14 @@ impl Kind {
             {
                 None
             }
+            // jdtls gives the implementations in no fixed order: a set of
+            // locations (duplicates still count).
+            Self::Implementation
+                if location_multiset(expected)
+                    .is_some_and(|expected| location_multiset(actual) == Some(expected)) =>
+            {
+                None
+            }
             _ => (expected != actual).then(|| {
                 format!(
                     "  expected:\n{}  answered:\n{}",
@@ -376,6 +384,17 @@ fn diagnostic_set(answer: &str) -> Option<Vec<String>> {
         Value::Array(items) => items.iter().map(Value::to_string).collect(),
         _ => return None,
     };
+    items.sort();
+    Some(items)
+}
+
+/// The elements of an answer's list in a fixed order, duplicates kept.
+/// `None` when the text is not a list.
+fn location_multiset(answer: &str) -> Option<Vec<String>> {
+    let Value::Array(items) = serde_json::from_str::<Value>(answer).ok()? else {
+        return None;
+    };
+    let mut items: Vec<String> = items.iter().map(Value::to_string).collect();
     items.sort();
     Some(items)
 }
@@ -496,5 +515,39 @@ mod tests {
         assert!(same("null\n", "[]\n"));
         assert!(!same(&format!("[{a}]\n"), &format!("[{a},{b}]\n")));
         assert!(!same("null\n", &format!("[{a}]\n")));
+    }
+
+    fn loc(line: u32) -> String {
+        format!(
+            r#"{{"range":{{"end":{{"character":1,"line":{line}}},"start":{{"character":0,"line":{line}}}}},"uri":"file:///A.java"}}"#
+        )
+    }
+
+    fn same_locations(kind: Kind, expected: &[u32], actual: &[u32]) -> bool {
+        let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n");
+        let list = |lines: &[u32]| {
+            let items: Vec<String> = lines.iter().map(|line| loc(*line)).collect();
+            format!("[{}]\n", items.join(","))
+        };
+        kind.difference(&list(expected), &list(actual), &fixture).is_none()
+    }
+
+    #[test]
+    fn implementations_are_a_set_of_locations() {
+        let k = Kind::Implementation;
+        assert!(same_locations(k, &[1, 2, 3], &[3, 1, 2]));
+        assert!(same_locations(k, &[1, 1, 2], &[2, 1, 1]));
+        assert!(!same_locations(k, &[1, 2, 3], &[1, 2]));
+        assert!(!same_locations(k, &[1, 2], &[1, 2, 3]));
+        assert!(!same_locations(k, &[1, 2, 3], &[1, 2, 4]));
+        assert!(!same_locations(k, &[1, 1, 2], &[1, 2, 2]));
+        assert!(!same_locations(k, &[1, 1, 2], &[1, 2]));
+    }
+
+    #[test]
+    fn other_locations_keep_their_order() {
+        assert!(same_locations(Kind::Definition, &[1, 2, 3], &[1, 2, 3]));
+        assert!(!same_locations(Kind::Definition, &[1, 2, 3], &[3, 1, 2]));
+        assert!(!same_locations(Kind::References, &[1, 2], &[2, 1]));
     }
 }

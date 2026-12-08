@@ -25,6 +25,7 @@ integration cases="":
 #   just benchmark "" "" P0         only P0 requests (P0,P1 for several; default all)
 #
 # javak-lsp vs jdtls on real projects; only the answers that differ are shown.
+# Needs JAVA_HOME at a JDK 25 with its full lib/src.zip (Ubuntu: openjdk-25-source).
 benchmark repos="" seed="" priority="":
     cargo build --release
     JDTLS_COMPAT=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \

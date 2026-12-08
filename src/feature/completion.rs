@@ -544,7 +544,25 @@ fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
     {
         return false;
     }
-    for node in path_to(&file.tree, at).into_iter().rev() {
+    // `take(c.|(1))`: the argument of a call is no call that starts a
+    // statement, whatever body it is in.
+    let mut open = 0usize;
+    for character in started.chars() {
+        match character {
+            '(' => open += 1,
+            ')' => open = open.saturating_sub(1),
+            _ => {}
+        }
+    }
+    open == 0 && in_recovered_body(&path_to(&file.tree, at))
+}
+
+/// Whether the node at the end of `path` stands in a body JDT recovers its
+/// parse of (`if`, `else`, `while`, `for`, `synchronized`, `switch`, a lambda),
+/// not in a `try`, a `do`, a plain block or the method's own. There a name
+/// followed by `(` is read as a call.
+pub(super) fn in_recovered_body(path: &[&Syn]) -> bool {
+    for node in path.iter().rev() {
         match node.kind.as_str() {
             "if_statement" | "while_statement" | "for_statement" | "enhanced_for_statement"
             | "synchronized_statement" | "switch_expression" | "switch_statement"
@@ -878,7 +896,7 @@ fn contextual(
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
-        return members(snapshot, file, receiver, prefix, false, None, false, None);
+        return members(snapshot, file, receiver, prefix, false, None, false, None, false);
     }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
@@ -1077,6 +1095,7 @@ fn members(
     expected: Option<&str>,
     cast: bool,
     request: Option<&Request<'_>>,
+    methods_only: bool,
 ) -> Vec<Offer> {
     // `names.length` of an array, and nothing else an array has.
     if let Some(written) = type_of_receiver(snapshot, file, receiver) {
@@ -1225,8 +1244,10 @@ fn members(
                 Wanted::Instance,
                 Some(receiver.start),
                 // A value's fields are offered whatever follows the name
-                // (`req.t|(millis)`): jdtls reads the name alone.
-                false,
+                // (`req.t|(millis)`): jdtls reads the name alone, except in a
+                // body it recovers its parse of, where `(` after the name
+                // makes a call of it and only methods are offered.
+                methods_only,
                 expected,
                 receiver.kind == "super",
                 cast,

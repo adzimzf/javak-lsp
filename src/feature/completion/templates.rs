@@ -647,6 +647,158 @@ const POSTFIX: &[Postfix] = &[
     },
 ];
 
+/// The call whose argument list holds `receiver.|(`, which jdtls reads as
+/// the start of the expression a postfix template is written around:
+/// `take(c.|(1))` is `take(c` over `take(c.`, not `c` over `c.`.
+pub(super) struct EnclosingCall {
+    /// Where the call's chain (`System.out.println`, `a.b().c`) starts.
+    pub start: Position,
+    /// The text from there up to the receiver's end.
+    pub text: String,
+    /// Whether a local of the receiver's name makes the variable `c2`:
+    /// jdtls looks the name up for a call that starts a statement or a
+    /// declaration's initializer in a plain body, and not in a body it
+    /// recovers its parse of or for an assignment's value.
+    pub names_taken: bool,
+    /// Whether a value's fields are left out, where jdtls reads `name(` as
+    /// a call of the receiver's: in a plain body that holds for an argument
+    /// after the first and for an assignment's value.
+    pub methods_only: bool,
+}
+
+/// The enclosing call of the receiver that starts at `receiver_start` when
+/// `(` follows the member's name on the same line (`take(c.|(1))`), one call
+/// deep: a call inside another one's arguments, a `new` expression, a
+/// parenthesis that is no call's and a keyword's (`if (c.|(1))`) are none.
+pub(super) fn enclosing_call(
+    context: &Context<'_>,
+    receiver_start: Position,
+    recovered: bool,
+) -> Option<EnclosingCall> {
+    let text = &context.written.text;
+    let end = super::java::offset_of(text, receiver_start)?;
+    let line_start = text[..end].rfind('\n').map_or(0, |at| at + 1);
+    let before = &text[line_start..end];
+    // The unmatched `(` before the receiver.
+    let mut depth = 0usize;
+    let mut open = None;
+    for (index, character) in before.char_indices().rev() {
+        match character {
+            ')' => depth += 1,
+            '(' if depth == 0 => {
+                open = Some(index);
+                break;
+            }
+            '(' => depth -= 1,
+            ';' | '{' | '}' => return None,
+            _ => {}
+        }
+    }
+    let open = open?;
+    // The call's chain before it: names joined by dots, a call's own
+    // arguments skipped (`a.b(x).c(`).
+    let is_name = |character: char| character.is_alphanumeric() || matches!(character, '_' | '$');
+    let mut start = open;
+    let mut first = true;
+    loop {
+        let name_end = start;
+        let mut at = name_end;
+        while let Some(character) = before[..at].chars().next_back()
+            && is_name(character)
+        {
+            at -= character.len_utf8();
+        }
+        if at == name_end {
+            return None;
+        }
+        if first {
+            let name = &before[at..name_end];
+            if matches!(
+                name,
+                "if" | "while" | "for" | "switch" | "synchronized" | "catch" | "this" | "super"
+            ) {
+                return None;
+            }
+            first = false;
+        }
+        start = at;
+        if before[..start].ends_with('.') {
+            let mut dot = start - 1;
+            if before[..dot].ends_with(')') {
+                let mut nested = 0usize;
+                let mut found = None;
+                for (index, character) in before[..dot].char_indices().rev() {
+                    match character {
+                        ')' => nested += 1,
+                        '(' => {
+                            nested -= 1;
+                            if nested == 0 {
+                                found = Some(index);
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                dot = found?;
+            }
+            start = dot;
+            // The name before the dot (or before the call's arguments).
+            let before_dot = &before[..start];
+            if before_dot.chars().next_back().is_some_and(is_name) {
+                continue;
+            }
+            return None;
+        }
+        break;
+    }
+    // A call inside another one's arguments is no start of an expression,
+    // and `new Type(c.|(1))` is no call.
+    let ahead = before[..start].trim_end();
+    if ahead.ends_with("new") && !ahead[..ahead.len() - 3].ends_with(is_name) {
+        return None;
+    }
+    if ahead.ends_with('(') || ahead.ends_with(',') {
+        return None;
+    }
+    let names_taken = !recovered && {
+        match ahead.strip_suffix('=') {
+            // `int z = id(c.|(1))` declares, `x = id(c.|(1))` assigns.
+            Some(declared) => {
+                let declared = declared.trim_end();
+                let name_start = declared
+                    .rfind(|character: char| !is_name(character))
+                    .map_or(0, |at| at + 1);
+                let type_end = declared[..name_start].trim_end();
+                type_end.ends_with(|character: char| is_name(character) || matches!(character, '>' | ']'))
+            }
+            None => ahead.is_empty() || ahead.ends_with([';', '{', '}']),
+        }
+    };
+    let later_argument = {
+        let mut nested = 0usize;
+        before[open + 1..].chars().any(|character| {
+            match character {
+                '(' => nested += 1,
+                ')' => nested = nested.saturating_sub(1),
+                ',' if nested == 0 => return true,
+                _ => {}
+            }
+            false
+        })
+    };
+    let assigns = ahead.strip_suffix('=').is_some() && !names_taken && !recovered;
+    Some(EnclosingCall {
+        methods_only: !recovered && (later_argument || assigns),
+        start: Position {
+            line: receiver_start.line,
+            column: before[..start].encode_utf16().count() as u32,
+        },
+        text: before[start..].to_owned(),
+        names_taken,
+    })
+}
+
 /// The postfix templates of `receiver.key|`, the key begun or not: what
 /// fits the expression's type, written over the expression and the key.
 pub(super) fn postfix(
@@ -656,6 +808,7 @@ pub(super) fn postfix(
     from: Position,
     as_a_type: bool,
     initializes: Option<&str>,
+    call: Option<&EnclosingCall>,
 ) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
     if context
@@ -674,7 +827,11 @@ pub(super) fn postfix(
     // An unterminated field initializer (`valid = Pattern.|`) is the
     // assignment jdtls writes the template around.
     let assignment = initializes.map(|field| format!("{field} = {}", receiver.text.trim()));
-    let expression = assignment.as_deref().unwrap_or(receiver.text.trim());
+    let written_expression = call.map(|call| format!("{}{}", call.text, receiver.text.trim()));
+    let expression = assignment
+        .as_deref()
+        .or(written_expression.as_deref())
+        .unwrap_or(receiver.text.trim());
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
     let name = if let Some(field) = initializes {
@@ -684,7 +841,11 @@ pub(super) fn postfix(
     } else if as_a_type {
         decapitalized(expression)
     } else {
-        suggested_name(context, receiver, in_call_argument(context))
+        suggested_name(
+            context,
+            receiver,
+            in_call_argument(context) && !call.is_some_and(|call| call.names_taken),
+        )
     };
     let fits = |wants: Wants| -> bool {
         let Some(written) = written_type else {
@@ -786,10 +947,11 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
                 context.name.start,
             )
             .and_then(|shown| shown.import);
-            // jdtls-compat: a member type the file declares itself is
-            // imported too, as `import com.demo.Connection.Request;`.
+            // jdtls-compat: a member type of the project, of this file or of
+            // another file of its package, is imported too, as `import
+            // com.demo.Connection.Request;`.
             let import = described.or_else(|| {
-                let own = found.file.uri == context.file.uri
+                let own = !found.file.library
                     && context
                         .snapshot
                         .package(found.file)

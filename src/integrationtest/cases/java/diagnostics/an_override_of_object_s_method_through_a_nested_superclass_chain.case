@@ -1,0 +1,29 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static class Base {
+    }
+
+    static class Middle extends Base {
+    }
+
+    static class Leaf extends Middle {
+        @Override
+        public String toString() {
+            return "leaf";
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return this == other;
+        }
+
+        @Override
+        public int hashCode() {
+            return 1;
+        }
+    }
+}
+//= expected
+[]

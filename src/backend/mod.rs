@@ -2362,7 +2362,7 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
 fn goto_implementation_now(indexer: &Indexer, params: request::GotoImplementationParams) -> Result<Option<request::GotoImplementationResponse>> {
         let at = params.text_document_position_params;
         let snapshot = indexer.snapshot();
-        let places: Vec<Location> = snapshot
+        let mut places: Vec<Location> = snapshot
             .implementations_at(&at.text_document.uri, cursor(at.position))
             .into_iter()
             .map(|found| Location {
@@ -2370,6 +2370,13 @@ fn goto_implementation_now(indexer: &Indexer, params: request::GotoImplementatio
                 range: name_range(found.name),
             })
             .collect();
+        // The snapshot lists its files in the order of a hash map, which
+        // differs from run to run; jdtls answers in the order of the files'
+        // paths.
+        places.sort_by(|a, b| {
+            (a.uri.as_str(), a.range.start.line, a.range.start.character)
+                .cmp(&(b.uri.as_str(), b.range.start.line, b.range.start.character))
+        });
         Ok(Some(request::GotoImplementationResponse::Array(places)))
     }
 

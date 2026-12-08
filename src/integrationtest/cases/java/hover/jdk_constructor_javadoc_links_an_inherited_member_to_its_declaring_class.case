@@ -1,0 +1,10 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Throwable t) {
+        throw new Runtime$0Exception(t);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"java.lang.RuntimeException.RuntimeException(Throwable cause)"},"Constructs a new runtime exception with the specified cause and a detail message of `(cause==null ? null : cause.toString())` (which typically contains the class and detail message of `cause`). This constructor is useful for runtime exceptions that are little more than wrappers for other throwables.\n\n* **Parameters:**\n  * **cause** the cause (which is saved for later retrieval by the [getCause()](<library>/java.base/java/lang/Throwable.java) method). (A `null` value is permitted, and indicates that the cause is nonexistent or unknown.)\n* **Since:**\n  * 1.4","Source: *[Java 25.0.5.1 (module: java.base)](<library>/java.base/java/lang/RuntimeException.java)*"]}
