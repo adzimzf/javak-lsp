@@ -174,7 +174,7 @@ fn differs(expected: &Answer, actual: &Answer) -> Option<Vec<String>> {
             Method::DocumentSymbol => without_empty_detail(&answer.answer),
             _ => answer.answer.clone(),
         };
-        shown_lines(&text, method == Method::Diagnostics)
+        shown_lines(&text, matches!(method, Method::Diagnostics | Method::Implementation))
     };
     let diff = diff(&shown(expected), &shown(actual));
     // The rules found a difference the plain lines do not show.
