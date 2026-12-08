@@ -3973,10 +3973,12 @@ impl Linker<'_, '_> {
 
     /// What a link to a library declaration goes to: the type named in the
     /// link when the member is inherited (`Set#stream` is `Set`'s file, not
-    /// `Collection`'s), as jdtls does.
+    /// `Collection`'s), as jdtls does. A member written without a type
+    /// (`#getCause()`) is the declaring type's, inherited or not.
     fn linked(&self, target: &str) -> Option<Found<'_>> {
         let (owner, found) = self.named_in(target)?;
-        Some(if found.file.library && found.file.uri != owner.file.uri {
+        let written = !target.split('#').next().unwrap_or_default().is_empty();
+        Some(if written && found.file.library && found.file.uri != owner.file.uri {
             owner
         } else {
             found
