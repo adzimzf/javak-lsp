@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void known() {
+    }
+
+    void run() {
+        known();
+        this.known();
+        missing(1);
+        this.missing("text");
+    }
+}
+//= expected
+[{"code":"67108964","message":"The method missing(String) is undefined for the type Main","range":{"end":{"character":20,"line":10},"start":{"character":13,"line":10}},"severity":1,"source":"Java"},{"code":"67108964","message":"The method missing(int) is undefined for the type Main","range":{"end":{"character":15,"line":9},"start":{"character":8,"line":9}},"severity":1,"source":"Java"}]

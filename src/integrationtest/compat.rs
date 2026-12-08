@@ -225,18 +225,62 @@ async fn record_group(
     disagreements
 }
 
+/// A `lib/src.zip` smaller than this many entries is not a JDK's own: a
+/// full one holds some fifteen thousand files, the harness's cut ones
+/// ([`super::server::rebuild_jdk`]) under a hundred.
+const FULL_SOURCES: usize = 1000;
+
+/// `JAVA_HOME`, the JDK both servers are asked about, checked to carry the
+/// full sources of its classes. jdtls attaches `lib/src.zip` to the JDK it
+/// reads and javak-lsp reads only sources; a JDK without it (a JRE, Ubuntu's
+/// `openjdk-<major>-jdk` without `openjdk-<major>-source`, whose `src.zip`
+/// is a dangling link) or with a cut one makes jdtls answer from class files
+/// that javak-lsp never sees, and the difference is no javak-lsp bug, so
+/// nothing is recorded or compared until it is fixed. Shared by the
+/// recorder and the benchmark.
+pub(super) fn java_home_with_sources() -> PathBuf {
+    let home = PathBuf::from(std::env::var_os("JAVA_HOME").expect(
+        "set JAVA_HOME to the JDK jdtls should read, the build src/integrationtest/jdk was cut from",
+    ));
+    if let Err(problem) = sources_problem(&home) {
+        panic!("{problem}");
+    }
+    home
+}
+
+/// Why `home`'s JDK cannot be compared against jdtls, if it cannot.
+fn sources_problem(home: &Path) -> Result<(), String> {
+    let sources = home.join("lib/src.zip");
+    if !sources.is_file() {
+        return Err(format!(
+            "{} is missing or a dangling link: without the JDK's sources jdtls answers from class \
+             files javak-lsp cannot see, so every difference would be reported as a javak-lsp bug. \
+             Install the source package of this JDK (Ubuntu: `apt-get install openjdk-<major>-source`, \
+             then check `ls -L {}`) or point JAVA_HOME at a JDK that ships `lib/src.zip`",
+            sources.display(),
+            sources.display()
+        ));
+    }
+    let entries = std::fs::File::open(&sources)
+        .ok()
+        .and_then(|file| zip::ZipArchive::new(file).ok())
+        .map_or(0, |archive| archive.len());
+    if entries < FULL_SOURCES {
+        return Err(format!(
+            "{} holds {entries} files: a JDK's own src.zip has some fifteen thousand. A cut one \
+             (like the harness's, `rebuild_jdk`) leaves types out that jdtls then reads from class \
+             files, and the difference is no javak-lsp bug. Use a JDK with its full sources",
+            sources.display()
+        ));
+    }
+    Ok(())
+}
+
 /// The major version of `JAVA_HOME`'s JDK, the one jdtls reads. It must
 /// carry its sources and match the harness's JDK of that version, or the
 /// two servers would be asked about different JDKs.
 fn recording_jdk() -> String {
-    let home = PathBuf::from(std::env::var_os("JAVA_HOME").expect(
-        "set JAVA_HOME to the JDK jdtls should read, the build src/integrationtest/jdk was cut from",
-    ));
-    assert!(
-        home.join("lib/src.zip").is_file(),
-        "{}/lib/src.zip is missing: without it jdtls answers from class files",
-        home.display()
-    );
+    let home = java_home_with_sources();
     let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();
     let major = super::server::jdk_major(&release)
         .unwrap_or_else(|| panic!("{}/release names no JAVA_VERSION", home.display()));
@@ -380,4 +424,60 @@ fn split_command(command: &str) -> (String, Vec<String>) {
 fn the_recorded_project_is_named_as_the_harness_workspace() {
     let name = format!("<artifactId>{}</artifactId>", super::server::PROJECT_NAME);
     assert!(java_pom(DEFAULT_SOURCE_LEVEL).contains(&name) && KOTLIN_POM.contains(&name));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jdk_with_sources(entries: usize) -> tempfile::TempDir {
+        let home = tempfile::tempdir().expect("a temporary directory");
+        std::fs::create_dir_all(home.path().join("lib")).expect("lib is writable");
+        let mut writer = zip::ZipWriter::new(
+            std::fs::File::create(home.path().join("lib/src.zip")).expect("the zip is writable"),
+        );
+        for number in 0..entries {
+            writer
+                .start_file(
+                    format!("java.base/java/lang/T{number}.java"),
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .expect("an entry starts");
+        }
+        writer.finish().expect("the zip is finished");
+        home
+    }
+
+    #[test]
+    fn a_jdk_without_sources_is_refused() {
+        let home = tempfile::tempdir().expect("a temporary directory");
+        let problem = sources_problem(home.path()).unwrap_err();
+        assert!(problem.contains("missing or a dangling link"), "{problem}");
+    }
+
+    #[test]
+    fn a_dangling_src_zip_link_is_refused() {
+        let home = tempfile::tempdir().expect("a temporary directory");
+        std::fs::create_dir_all(home.path().join("lib")).expect("lib is writable");
+        std::os::unix::fs::symlink(
+            "/nonexistent/openjdk-source/src.zip",
+            home.path().join("lib/src.zip"),
+        )
+        .expect("a link is made");
+        let problem = sources_problem(home.path()).unwrap_err();
+        assert!(problem.contains("missing or a dangling link"), "{problem}");
+    }
+
+    #[test]
+    fn a_cut_src_zip_is_refused() {
+        let home = jdk_with_sources(FULL_SOURCES - 1);
+        let problem = sources_problem(home.path()).unwrap_err();
+        assert!(problem.contains("holds 999 files"), "{problem}");
+    }
+
+    #[test]
+    fn a_full_src_zip_is_accepted() {
+        let home = jdk_with_sources(FULL_SOURCES);
+        assert_eq!(sources_problem(home.path()), Ok(()));
+    }
 }

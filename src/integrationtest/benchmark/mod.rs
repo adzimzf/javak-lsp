@@ -39,6 +39,7 @@
 //! | Variable | Meaning |
 //! | --- | --- |
 //! | `JDTLS_COMPAT=1` | run at all |
+//! | `JAVA_HOME` | **required**: the JDK both servers read, with its full `lib/src.zip` (the run stops at once when it is missing, dangling or a cut one). Ubuntu ships the sources apart: `apt-get install openjdk-25-source`, which fills the `lib/src.zip` link of `/usr/lib/jvm/java-25-openjdk-amd64` |
 //! | `JDTLS_COMPAT_REPOS=jsoup,javapoet` | only these projects |
 //! | `JDTLS_COMPAT_PRIORITY=P0,P1` | only the requests of these priorities (`P0` critical: diagnostics, completion, hover, definition; `P1` essential; `P2` advanced); all by default |
 //! | `JDTLS_COMPAT_FILES`, `_PLACES`, `_EDITS` | how many files, places of each kind per file, and edits per file are asked about (4, 3, 2) |
@@ -82,6 +83,10 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         !selected.is_empty(),
         "JDTLS_COMPAT_REPOS selects no project"
     );
+    // Before anything is cloned or downloaded: a JDK without its sources
+    // makes jdtls answer from class files javak-lsp never sees.
+    let java_home = super::compat::java_home_with_sources();
+    eprintln!("JDK: {}", java_home.display());
     let priorities = priorities();
     eprintln!(
         "priorities: {}",
