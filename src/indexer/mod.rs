@@ -326,6 +326,33 @@ impl Indexer {
         self.below_source_root(uri).is_some()
     }
 
+    /// Where a file that no source root holds is: `Some(Some(project))` in
+    /// a project of the workspace that does not compile it, `Some(None)`
+    /// outside the workspace (a file jdtls puts in its default project).
+    /// `None` for a file a source root holds, a file of the workspace no
+    /// project covers (jdtls then reads it as a project of its own, which
+    /// this does not follow), and where there is no workspace to judge by.
+    pub fn off_classpath(&self, uri: &Url) -> Option<Option<String>> {
+        if self.on_source_root(uri) {
+            return None;
+        }
+        let root = self.workspace_root.get()?;
+        let path = uri.to_file_path().ok()?;
+        let projects = self.projects.read().ok()?;
+        let unread;
+        let projects = if projects.modules.is_empty() {
+            unread = Projects::single(root);
+            &unread
+        } else {
+            &*projects
+        };
+        match projects.module_of(&path) {
+            Some(module) => Some(Some(module.name.clone())),
+            None if !path.starts_with(root) => Some(None),
+            None => None,
+        }
+    }
+
     /// The path of a file below the source root of its module it sits in.
     /// Before the builds are read, the workspace is one module.
     fn below_source_root(&self, uri: &Url) -> Option<String> {

@@ -147,9 +147,13 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
     let exact = STATEMENTS
         .iter()
         .any(|template| template.key == context.prefix);
-    let condition = if exact { "con" } else { "condition" };
+    let condition = if exact {
+        "con".to_owned()
+    } else {
+        super::java::boolean_in_scope(context).unwrap_or_else(|| "condition".to_owned())
+    };
     // A `switch` reads any variable, a null check one of a reference type.
-    let nearest = nearest_variable(context, false);
+    let nearest = nearest_variable(context, true);
     let nearest_reference = nearest_variable(context, true);
     let value = |key: &str| -> String {
         if exact && key == context.prefix && matches!(key, "ifnull" | "ifnotnull") {
@@ -205,7 +209,7 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
                 template.description,
                 template
                     .body
-                    .replace("{condition}", condition)
+                    .replace("{condition}", &condition)
                     .replace("{value}", &value(key)),
             ),
         };
@@ -1148,6 +1152,8 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
             written.name.as_str(),
             "Iterable" | "Collection" | "List" | "Set" | "ArrayList"
         );
+        // A `List` the file does not import is no type jdtls can iterate.
+        let iterable = iterable && context.snapshot.type_is_in_scope(&written.name, context.file);
         if iterable && let Some(element) = written.arguments.first() {
             return Some((element.written(), name));
         }

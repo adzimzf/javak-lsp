@@ -2700,7 +2700,7 @@ impl Snapshot {
 
     /// A type's name written where it names no type, and a generic type
     /// written raw.
-    fn type_name_rules(&self, file: &FileView, name: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
+    pub(super) fn type_name_rules(&self, file: &FileView, name: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
         let Some(parent) = ancestors.last() else {
             return Vec::new();
         };
@@ -2729,7 +2729,19 @@ impl Snapshot {
                 .is_some_and(|written| written.start == name.start),
             _ => false,
         };
-        if !typed_here {
+        // Where a type is named that is no variable's, no method's and no
+        // creation's: a supertype, a `throws`, a type argument, a cast. An
+        // unknown name is an error there as anywhere, but a raw generic
+        // type is warned of only where [`typed_here`] says.
+        let named_elsewhere = !typed_here
+            && match position.kind.as_str() {
+                "superclass" | "type_list" | "throws" | "type_arguments" => true,
+                "cast_expression" => position
+                    .child("type")
+                    .is_some_and(|written| written.start == name.start),
+                _ => false,
+            };
+        if !typed_here && !named_elsewhere {
             return Vec::new();
         }
         let in_scope_variable = ancestors
@@ -2743,16 +2755,7 @@ impl Snapshot {
             .type_named(&name.text, file)
             .filter(|found| self.visible_by_simple_name(found, file));
         let Some(declaration) = declaration else {
-            // Only a name nothing imports, once the JDK is read: an import
-            // of a library not read yet is no error of the name's.
-            // A static import may import a member type too.
-            let imported = imports(file)
-                .iter()
-                .any(|import| import.wildcard || import.last_segment() == name.text);
-            let jdk_read = self
-                .type_named("java.lang.Object", file)
-                .is_some_and(|object| object.file.library);
-            if imported || !jdk_read || file.text.contains("lombok") {
+            if !self.type_is_missing(&name.text, file) {
                 return Vec::new();
             }
             return vec![error(
@@ -2762,7 +2765,8 @@ impl Snapshot {
             )];
         };
         let declared = super::type_parameter_names(declaration.node);
-        let raw = !head_of_generic
+        let raw = typed_here
+            && !head_of_generic
             && !declared.is_empty()
             && declaration.node.kind != "annotation_type_declaration";
         if !raw {
@@ -2782,7 +2786,7 @@ impl Snapshot {
 
     /// Whether a file names a type by its simple name without importing it:
     /// one of its own, of its package or of `java.lang`, or a member type.
-    fn visible_by_simple_name(&self, found: &Found<'_>, file: &FileView) -> bool {
+    pub(super) fn visible_by_simple_name(&self, found: &Found<'_>, file: &FileView) -> bool {
         if found.file.uri == file.uri || found.node.kind == "type_parameter" {
             return true;
         }
@@ -2809,6 +2813,95 @@ impl Snapshot {
                 && (import.wildcard && import.name == package
                     || !import.wildcard && import.name == qualified)
         })
+    }
+
+    /// Whether `file` names a type `name` that nothing answers to: none it
+    /// declares, none of its package or of `java.lang`, none an import
+    /// brings. Said only where the JDK is read and no import may bring it:
+    /// an import of a library not read yet, or of a package all the same,
+    /// is no error of the name's.
+    pub(super) fn type_is_missing(&self, name: &str, file: &FileView) -> bool {
+        let visible = self
+            .type_named(name, file)
+            .filter(|found| self.visible_by_simple_name(found, file));
+        if visible.is_some() || file.text.contains("lombok") || self.libraries_resolving() {
+            return false;
+        }
+        let jdk_read = self
+            .type_named("java.lang.Object", file)
+            .is_some_and(|object| object.file.library);
+        if !jdk_read {
+            return false;
+        }
+        // A static import may import a member type too.
+        !imports(file).iter().any(|import| {
+            let brings = import.wildcard || import.last_segment() == name;
+            brings && (import.is_static || self.import_missing_prefix(&import.name, import.wildcard, file).is_none())
+        })
+    }
+
+    /// How many of the supertypes a declaration writes are types nothing
+    /// answers to ([`Self::type_is_missing`]): Eclipse leaves them out of
+    /// the hierarchy it reads, so the members it finds are those of the
+    /// rest.
+    pub(super) fn missing_supertypes(&self, of: &Found<'_>) -> usize {
+        if of.file.library {
+            return 0;
+        }
+        let mut written: Vec<&Syn> = Vec::new();
+        if of.node.kind == "object_creation_expression" {
+            written.extend(of.node.child("type"));
+        } else {
+            for list in of.node.children.iter().filter(|child| {
+                matches!(
+                    child.kind.as_str(),
+                    "superclass" | "super_interfaces" | "extends_interfaces" | "interface_type_list"
+                )
+            }) {
+                written.extend(super::outermost_types(list));
+            }
+        }
+        written
+            .into_iter()
+            .filter(|named| {
+                let head = if named.kind == "generic_type" { named.children.first() } else { Some(*named) };
+                head.is_some_and(|head| head.kind == "type_identifier" && self.type_is_missing(&head.text, of.file))
+            })
+            .count()
+    }
+
+    /// How many leading segments of an import's name make the first
+    /// package nothing declares, as Eclipse names it (`org.library` of
+    /// `org.library.Base`). `None` where every package the name walks
+    /// through is there, or the walk reaches a type. The type itself (the
+    /// last segment of a single-type import) is not a package.
+    pub(super) fn import_missing_prefix(&self, written: &str, wildcard: bool, file: &FileView) -> Option<usize> {
+        // The JDK's own packages are all there in a JDK, however many of its
+        // sources are read.
+        const JDK_ROOTS: &[&str] = &[
+            "java.", "javax.", "jdk.", "sun.", "com.sun.", "org.w3c.", "org.xml.", "org.ietf.", "org.omg.",
+        ];
+        if JDK_ROOTS.iter().any(|root| written.starts_with(root)) || self.libraries_resolving() {
+            return None;
+        }
+        let segments: Vec<&str> = written.split('.').collect();
+        let packages = if wildcard { segments.len() } else { segments.len().saturating_sub(1) };
+        let mut prefix = String::new();
+        for (index, segment) in segments.iter().take(packages).enumerate() {
+            if !prefix.is_empty() {
+                prefix.push('.');
+            }
+            prefix.push_str(segment);
+            // `org` and `com` are packages of any JDK (`org.w3c`, `com.sun`).
+            if self.package_exists(&prefix) || index == 0 && matches!(*segment, "org" | "com") {
+                continue;
+            }
+            if self.type_named(&prefix, file).is_some() {
+                return None;
+            }
+            return Some(index + 1);
+        }
+        None
     }
 
     /// The checked exceptions a node throws: a `throw`'s, a call's or a
@@ -3197,7 +3290,7 @@ impl Snapshot {
         vec![warning(
             name.start,
             name.end,
-            format!("The type {} is deprecated", name.text),
+            type_deprecation_message(&name.text, &found),
         )]
     }
 
@@ -3231,26 +3324,43 @@ impl Snapshot {
         vec![warning(
             name.start,
             name.end,
-            format!("The type {simple} is deprecated"),
+            type_deprecation_message(simple, &found),
         )]
     }
 
     /// An import of a type its package does not have.
     fn import_rules(&self, file: &FileView, import: &Syn) -> Vec<Report> {
-        if import
-            .children
-            .iter()
-            .any(|child| matches!(child.kind.as_str(), "static" | "asterisk"))
-        {
+        let is = |kind: &str| import.children.iter().any(|child| child.kind == kind);
+        if is("static") {
             return Vec::new();
         }
+        let wildcard = is("asterisk");
         let Some(name) = import
             .children
             .iter()
-            .find(|child| child.kind == "scoped_identifier")
+            .find(|child| child.kind == "scoped_identifier" || wildcard && child.kind == "identifier")
         else {
             return Vec::new();
         };
+        // A package nothing declares: Eclipse names the first one that is not
+        // there, from the start of the name to the end of that segment.
+        let jdk_read = self
+            .type_named("java.lang.Object", file)
+            .is_some_and(|object| object.file.library);
+        if jdk_read
+            && !file.text.contains("lombok")
+            && let Some(count) = self.import_missing_prefix(&collapse(&name.text), wildcard, file)
+        {
+            let mut ends = Vec::new();
+            segment_ends(name, &mut ends);
+            if let Some(end) = ends.get(count - 1) {
+                let written: Vec<String> = collapse(&name.text).split('.').take(count).map(str::to_owned).collect();
+                return vec![error(name.start, *end, format!("The import {} cannot be resolved", written.join(".")))];
+            }
+        }
+        if wildcard {
+            return Vec::new();
+        }
         let written = collapse(&name.text);
         let Some((package, _)) = written.rsplit_once('.') else {
             return Vec::new();
@@ -3547,6 +3657,60 @@ const RESOURCE_FREE_TYPES: &[&str] = &[
             "CharArrayWriter",
             "StringBufferInputStream",
         ];
+
+/// Where each segment of a dotted name ends, from the first.
+fn segment_ends(name: &Syn, ends: &mut Vec<Position>) {
+    match name.kind.as_str() {
+        "scoped_identifier" => {
+            if let Some(scope) = name.child("scope") {
+                segment_ends(scope, ends);
+            }
+            if let Some(last) = name.child("name") {
+                ends.push(last.end);
+            }
+        }
+        _ => ends.push(name.end),
+    }
+}
+
+/// What a library declaration's `@Deprecated` says: the version it is
+/// since, and whether it is marked for removal.
+fn deprecation_of(declaration: &Syn) -> (Option<String>, bool) {
+    let annotation = declaration.first("modifiers").and_then(|modifiers| {
+        modifiers.children.iter().find(|modifier| {
+            modifier.kind == "annotation"
+                && modifier.child("name").is_some_and(|name| {
+                    matches!(name.text.as_str(), "Deprecated" | "java.lang.Deprecated")
+                })
+        })
+    });
+    let Some(annotation) = annotation else {
+        return (None, false);
+    };
+    let text = collapse(&annotation.text);
+    let since = text
+        .split("since=\"")
+        .nth(1)
+        .and_then(|after| after.split('"').next())
+        .map(str::to_owned);
+    (since, text.contains("forRemoval=true"))
+}
+
+/// The message for using a deprecated type: a library's (read from its
+/// class file by Eclipse) names its version and whether it is to go.
+fn type_deprecation_message(simple: &str, library: &Found<'_>) -> String {
+    if !library.file.library {
+        return format!("The type {simple} is deprecated");
+    }
+    match deprecation_of(library.node) {
+        (Some(since), true) => {
+            format!("The type {simple} has been deprecated since version {since} and marked for removal")
+        }
+        (None, true) => format!("The type {simple} has been deprecated and marked for removal"),
+        (Some(since), false) => format!("The type {simple} is deprecated since version {since}"),
+        (None, false) => format!("The type {simple} is deprecated"),
+    }
+}
 
 /// The version a library declaration says it is deprecated since:
 /// `@Deprecated(since = "20")`, unless it is also marked for removal (said

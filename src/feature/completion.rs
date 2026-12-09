@@ -1028,9 +1028,16 @@ fn starts_a_member(path: &[&Syn], name: &Syn) -> bool {
     };
     match at.checked_sub(1).map(|parent| path[parent]) {
         Some(parent) if is_body(parent) => true,
-        Some(parent) if parent.kind == "ERROR" && parent.children.len() == 1 => at
-            .checked_sub(2)
-            .is_some_and(|grandparent| is_body(path[grandparent])),
+        // The name alone, or the name and the `}`s of what the parser could
+        // not close after it (an anonymous class's body in a block).
+        Some(parent)
+            if parent.kind == "ERROR"
+                && parent.children.first().is_some_and(|first| first.start == name.start)
+                && parent.children[1..].iter().all(|child| child.kind == "}") =>
+        {
+            at.checked_sub(2)
+                .is_some_and(|grandparent| is_body(path[grandparent]))
+        }
         _ => false,
     }
 }
@@ -2366,7 +2373,18 @@ fn in_comment_or_string(text: &str, at: Position) -> bool {
         let _ = comment;
         return true;
     }
-    let quotes = before.matches('"').count();
+    // A text block's `"""` opens and closes, whatever lines lie between.
+    let offset: usize = text
+        .lines()
+        .take(at.line as usize)
+        .map(|earlier| earlier.len() + 1)
+        .sum::<usize>()
+        + before.len();
+    let written = text.get(..offset.min(text.len())).unwrap_or(text);
+    if written.matches("\"\"\"").count() % 2 == 1 {
+        return true;
+    }
+    let quotes = before.matches('"').count() - 3 * before.matches("\"\"\"").count();
     quotes % 2 == 1 || in_block_comment(text, at)
 }
 

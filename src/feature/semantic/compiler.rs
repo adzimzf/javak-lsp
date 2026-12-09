@@ -185,6 +185,10 @@ fn rule_problem_id(message: &str) -> Option<u32> {
         })
     } else if message.starts_with("The type ") && message.ends_with(" is deprecated") {
         Some(16_777_221)
+    } else if message.starts_with("The type ") && message.contains(" is deprecated since version ") {
+        Some(16_778_621)
+    } else if message.starts_with("The type ") && message.ends_with(" has been deprecated and marked for removal") {
+        Some(16_778_616)
     } else if message.starts_with("The local variable ") {
         Some(if message.ends_with(" may not have been initialized") {
             536_870_963
@@ -230,7 +234,9 @@ pub fn problem_id(message: &str) -> Option<u32> {
         return Some(id);
     }
     let has = |part: &str| message.contains(part);
-    let id = if message.ends_with("only syntax errors are reported") {
+    let id = if message.ends_with(" is a non-project file, only syntax errors are reported") {
+        16
+    } else if message.ends_with("only syntax errors are reported") {
         32
     } else if message.starts_with("Syntax error, insert ") {
         1_610_612_976
@@ -377,7 +383,12 @@ fn offset_from(start: Position, text: &str, offset: usize) -> Position {
 /// field's initializer or a static block has an error, and every unused
 /// import when the file has an error, though it still says a repeated
 /// import is never used.
-pub fn reports(file: &FileView, on_source_root: bool, elsewhere: Errors) -> Vec<Report> {
+pub fn reports(
+    file: &FileView,
+    on_source_root: bool,
+    elsewhere: Errors,
+    package_types: &dyn Fn(&str) -> Option<HashSet<String>>,
+) -> Vec<Report> {
     if file.language != Language::Java {
         return Vec::new();
     }
@@ -401,7 +412,7 @@ pub fn reports(file: &FileView, on_source_root: bool, elsewhere: Errors) -> Vec<
     if !initializer_fails && !elsewhere.wrong_package {
         reports.extend(unread_fields(file));
     }
-    reports.extend(unused_imports(file, has_errors));
+    reports.extend(unused_imports(file, has_errors, package_types));
     reports.sort_by_key(|report| report.finding.at);
     reports
 }
@@ -560,7 +571,7 @@ type Declared<'a> = (&'a Syn, Vec<String>, Position);
 
 /// The parameter types of a method as written, `String...` for varargs:
 /// `None` where one is not simple enough to compare as text.
-fn parameter_types(method: &Syn) -> Option<Vec<String>> {
+pub(super) fn parameter_types(method: &Syn) -> Option<Vec<String>> {
     let parameters = method.child("parameters")?;
     let mut types = Vec::new();
     for parameter in &parameters.children {
@@ -830,7 +841,11 @@ fn only_written(name: &Syn, ancestors: &[&Syn]) -> bool {
 /// A name mentioned in a comment counts as used: a Javadoc `{@link}` is.
 /// An on-demand import (`java.util.*`) is not checked, nor an import of
 /// the file's own package.
-fn unused_imports(file: &FileView, has_errors: bool) -> Vec<Report> {
+fn unused_imports(
+    file: &FileView,
+    has_errors: bool,
+    package_types: &dyn Fn(&str) -> Option<HashSet<String>>,
+) -> Vec<Report> {
     let declarations: Vec<&Syn> = file.tree.all("import_declaration").collect();
     let written = imports(file);
     let package = file
@@ -856,6 +871,20 @@ fn unused_imports(file: &FileView, has_errors: bool) -> Vec<Report> {
             continue;
         };
         if import.wildcard {
+            // An import of a package's types is used when the file names one
+            // of them. Static ones, and packages whose types are not all
+            // known, are left alone.
+            let unused = !has_errors
+                && !import.is_static
+                && package_types(&import.name)
+                    .is_some_and(|types| !types.iter().any(|name| mentioned.contains(name.as_str())));
+            if unused {
+                reports.push(unnecessary(
+                    name.start,
+                    name.end,
+                    format!("The import {} is never used", import.name),
+                ));
+            }
             continue;
         }
         let repeated = !seen.insert((import.name.clone(), import.is_static));

@@ -27,7 +27,7 @@ use crate::feature::features;
 use crate::feature::semantic::{compiler, Found, Snapshot};
 use crate::indexer::Indexer;
 use crate::language::Language;
-use crate::parser::{Fold, FoldKind, Kind, Outline, Position};
+use crate::parser::{Finding, Fold, FoldKind, Kind, Outline, Position};
 use dependencies::DependencySync;
 
 /// How the protocol names a language.
@@ -310,8 +310,11 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
         if let Some(level) = indexer.java_level_of(uri) {
             findings.extend(syntax.above_java_level(&file.tree, level));
         }
-        findings.extend(snapshot.inapplicable_calls(file));
         let on_source_root = indexer.on_source_root(uri);
+        // Off a source root jdtls reports no problem of what a call takes.
+        if on_source_root {
+            findings.extend(snapshot.inapplicable_calls(file));
+        }
         let mut rules = if on_source_root { snapshot.rule_reports(file) } else { Vec::new() };
         if on_source_root {
             rules.extend(snapshot.type_reports(file));
@@ -322,7 +325,7 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
             any: !findings.is_empty() || !diagnostics.is_empty() || rule_errors,
             wrong_package: !diagnostics.is_empty(),
         };
-        reports = compiler::reports(file, on_source_root, elsewhere);
+        reports = compiler::reports(file, on_source_root, elsewhere, &|package| snapshot.wildcard_package_types(file, package));
         reports.extend(rules);
         // An import that cannot be resolved is not also unused.
         let unresolved: Vec<Position> = reports
@@ -344,6 +347,9 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
         }
     }
     findings.sort_by_key(|finding| finding.at);
+    if language == Language::Java && !snapshot.file(uri).is_some_and(|file| file.library) {
+        diagnostics.splice(0..0, not_on_classpath(indexer, uri, &text));
+    }
     diagnostics.extend(
         findings
             .into_iter()
@@ -364,17 +370,17 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
         // on, where `@Deprecated` has one.
         // Deprecations carry the version they are since only from Java 9
         // on, and an import of a deprecated type is reported only below.
-        if diagnostics.iter().any(|diagnostic| diagnostic.message.contains(" is deprecated")) {
+        if diagnostics.iter().any(|diagnostic| diagnostic.message.contains("deprecated")) {
             let old = indexer.compiler_level_of(uri).is_some_and(|level| level < 9);
             let lines: Vec<&str> = text.lines().collect();
             diagnostics.retain(|diagnostic| {
                 old || !(diagnostic.message.starts_with("The type ")
-                    && diagnostic.message.ends_with(" is deprecated")
+                    && diagnostic.message.contains("deprecated")
                     && lines.get(diagnostic.range.start.line as usize).is_some_and(|line| line.trim_start().starts_with("import ")))
             });
             if old {
                 for diagnostic in &mut diagnostics {
-                    if diagnostic.message.starts_with("The constructor ") {
+                    if diagnostic.message.starts_with("The constructor ") || diagnostic.message.starts_with("The type ") {
                         if let Some(at) = diagnostic.message.find(" is deprecated since version ") {
                             diagnostic.message.truncate(at + " is deprecated".len());
                         }
@@ -408,6 +414,35 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
         });
     }
     diagnostics
+}
+
+/// What jdtls says first of a Java file that no source root of the
+/// workspace holds: it reads only the syntax of such a file, and says so on
+/// the file's first character. A file of no project of the workspace is in
+/// jdtls's default project.
+fn not_on_classpath(indexer: &Indexer, uri: &Url, text: &str) -> Option<Diagnostic> {
+    let project = indexer.off_classpath(uri)?;
+    let name = uri
+        .to_file_path()
+        .ok()?
+        .file_name()?
+        .to_string_lossy()
+        .into_owned();
+    let message = match project {
+        Some(project) => format!("{name} is not on the classpath of project {project}, only syntax errors are reported"),
+        None => format!("{name} is a non-project file, only syntax errors are reported"),
+    };
+    // From the first character to the second, which is on the next line
+    // when the first is a line break.
+    let end = if text.starts_with('\n') { Position { line: 1, column: 0 } } else { Position { line: 0, column: u32::from(!text.is_empty()) } };
+    Some(reported_by_compiler(
+        compiler::Report {
+            finding: Finding { at: Position { line: 0, column: 0 }, end: Some(end), message },
+            level: compiler::Level::Warning,
+            unnecessary: false,
+        },
+        false,
+    ))
 }
 
 fn is_constructor(found: &crate::feature::semantic::Found<'_>) -> bool {
