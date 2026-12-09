@@ -718,7 +718,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 ..Offer::default()
             }];
         }
-        let mut offers = types(context);
+        let mut offers = ranked_types(context, true);
         if prefix.chars().count() == 1 {
             offers = named_by_the_file(context, offers);
         }
@@ -1552,8 +1552,21 @@ fn creations(
                 });
                 // jdtls documents the constructors of a type the place does
                 // not want each with what the first one listed says.
-                let first_documented = (expected.as_deref() != Some(qualified.as_str()))
-                    .then(|| snapshot.javadoc_summary_of(&constructors[0]));
+                // (It looks them up by no parameters: the documentation of the
+                // constructor without any, even one out of reach, else none.)
+                let first_documented = (expected.as_deref() != Some(qualified.as_str())).then(|| {
+                    members_of(found.node)
+                        .into_iter()
+                        .filter(|(member, _)| member.kind == "constructor_declaration")
+                        .map(|(member, named)| Found {
+                            file: found.file,
+                            node: member,
+                            name: named,
+                            bindings: found.bindings.clone(),
+                        })
+                        .find(|constructor| snapshot.parameters_written(constructor).is_empty())
+                        .and_then(|constructor| snapshot.javadoc_summary_of(&constructor))
+                });
                 constructors
                     .iter()
                     .enumerate()
@@ -1602,6 +1615,7 @@ fn creations(
                 kind: super::OfferKind::Type,
                 constructs: true,
                 in_order: true,
+                relevance: offer.relevance,
                 qualified: offer.qualified.clone(),
                 declarations,
                 ..Offer::default()
@@ -1743,7 +1757,7 @@ fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
         {
             let package = snapshot.package(file).unwrap_or_default();
             for (name, declaration) in types_of(file) {
-                if starts_with(name, context.prefix) {
+                if names_a_type_by(name, context.prefix) {
                     let qualified = snapshot.qualified_type_name(file, declaration);
                     let named = package == own_package
                         || imported.iter().any(|import| {
@@ -1909,6 +1923,13 @@ pub(super) fn starts_with(name: &str, prefix: &str) -> bool {
     name.to_lowercase().starts_with(&prefix.to_lowercase())
 }
 
+/// [`starts_with`], or the camel-case match of a type's name.
+fn names_a_type_by(name: &str, prefix: &str) -> bool {
+    starts_with(name, prefix)
+        || (prefix.chars().skip(1).any(char::is_uppercase)
+            && crate::feature::query::camel_case_matches(prefix, name))
+}
+
 /// Whether an offer matches what is typed, as jdtls matches it: a type or
 /// a member of a receiver whatever the case (`ru` finds `Runnable`, `c`
 /// finds the constant `CANON_EQ` of `Pattern.c|`), anything else with its
@@ -1916,6 +1937,9 @@ pub(super) fn starts_with(name: &str, prefix: &str) -> bool {
 pub(super) fn matches(offer: &Offer, prefix: &str) -> bool {
     let is_a_type = offer.member || offer.rank.starts_with([TYPE, EXPECTED]);
     let first_letter = |text: &str| text.chars().next();
+    if offer.kind == super::OfferKind::Type && is_a_type && !offer.member {
+        return names_a_type_by(&offer.name, prefix);
+    }
     starts_with(&offer.name, prefix)
         && (is_a_type || first_letter(&offer.name) == first_letter(prefix))
 }

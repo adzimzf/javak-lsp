@@ -347,9 +347,18 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
         });
     }
     postfix.sort_by(|left, right| left.proposal.sort.cmp(&right.proposal.sort));
-    // The templates come after the members, uncounted, as jdtls lists them.
-    let incomplete = ranked.len() > MAX_PROPOSALS;
-    ranked.truncate(MAX_PROPOSALS);
+    // The templates come after the members, uncounted, as jdtls lists them:
+    // a snippet is none of the 50, wherever it ranks.
+    let counted = ranked.iter().filter(|ranked| members || !ranked.template).count();
+    let incomplete = counted > MAX_PROPOSALS;
+    let mut kept = 0;
+    ranked.retain(|ranked| {
+        if !members && ranked.template {
+            return true;
+        }
+        kept += 1;
+        kept <= MAX_PROPOSALS
+    });
     ranked.extend(postfix);
     // A receiver's members are sorted as jdtls sorts them, by the value of
     // their relevance, so that equal ones tie as they do there (the client

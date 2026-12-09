@@ -524,11 +524,18 @@ impl Libraries {
         let Ok(indexed) = self.by_name.read() else {
             return Vec::new();
         };
+        let typed = prefix;
+        // A capital after the first letter may be a camel-case match
+        // (`IFo` finds `IllegalFormatException`).
+        let camel = typed.chars().skip(1).any(char::is_uppercase);
         let prefix = prefix.to_lowercase();
         let mut found: Vec<(String, Vec<String>)> = indexed
             .types
             .iter()
-            .filter(|(name, _)| name.to_lowercase().starts_with(&prefix))
+            .filter(|(name, _)| {
+                name.to_lowercase().starts_with(&prefix)
+                    || (camel && crate::feature::query::camel_case_matches(typed, name))
+            })
             .map(|(name, files)| {
                 let mut packages: Vec<String> = Vec::new();
                 for file in files {
