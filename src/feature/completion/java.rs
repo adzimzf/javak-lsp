@@ -253,6 +253,117 @@ fn element_pair_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String,
         .then(|| (key.text.clone(), pair.start))
 }
 
+/// What jdtls takes for the expression of `x.|` in a file whose class is
+/// left open at its end.
+struct UnclosedClassExpression {
+    expression: String,
+    from: Position,
+    written: Type,
+    name: String,
+}
+
+/// Where a class is left open (no closing brace), jdtls's postfix engine
+/// starts the expression at the name of the enclosing method's last
+/// parameter, of that parameter's type, and runs it to the dot (measured:
+/// `void m(String s, int i) { s.| ` is `i) { s`, an `int`); a method with
+/// no parameter gets no template.
+fn class_is_open(context: &Context<'_>) -> bool {
+    context.written.tree.walk().iter().any(|node| {
+        node.kind == "class_body"
+            && node.children.last().is_some_and(|last| last.kind == "}" && last.start == last.end)
+    })
+}
+
+fn unclosed_class_expression(
+    context: &Context<'_>,
+    path: &[&Syn],
+    name: &Syn,
+) -> Option<UnclosedClassExpression> {
+    if !class_is_open(context) {
+        return None;
+    }
+    let method = path
+        .iter()
+        .rev()
+        .find(|node| matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration"))?;
+    let parameter = method
+        .child("parameters")?
+        .all("formal_parameter")
+        .last()?;
+    let parameter_name = parameter.child("name")?;
+    let text = &context.written.text;
+    let dot = offset_of(text, name.start)?.checked_sub(1)?;
+    let expression = text.get(offset_of(text, parameter_name.start)?..dot)?.to_owned();
+    let written = type_of_node(parameter.child("type")?);
+    let simple = written.name.rsplit('.').next().unwrap_or(&written.name);
+    let suggested = match simple {
+        "int" | "long" | "short" | "byte" | "char" | "boolean" | "float" | "double" if written.dimensions == 0 => {
+            simple[..1].to_owned()
+        }
+        _ => super::templates::decapitalized(simple),
+    };
+    Some(UnclosedClassExpression { expression, from: parameter_name.start, written, name: suggested })
+}
+
+/// What jdtls writes around `receiver.|`. Its postfix engine reads the
+/// expression from a recovered syntax tree, so what follows the dot decides
+/// whether it can tell the expression's type: if not, only the templates
+/// that fit any expression (`cast`, `par`, `var`) are offered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PostfixShape {
+    Typed,
+    Untyped,
+    None,
+}
+
+/// Measured against jdtls (a recorded answer per row):
+/// - A type's own name at the start of a statement gets nothing.
+/// - Inside an initializer, an argument, a condition or a `return`, a `;`,
+///   `,` or `)` right after the dot leaves the type unknown.
+/// - At the start of a statement, so does a statement that starts with one
+///   of the keywords below, a block, `--`, or a local declaration
+///   (`String x`, `int[] z`); a primitive's declaration, a modifier, a
+///   literal, `new`, `throw` or a call do not.
+fn postfix_shape(context: &Context<'_>, path: &[&Syn], receiver: &Syn, names_a_type: bool) -> PostfixShape {
+    const BREAKS: &[&str] = &[
+        "if", "for", "while", "do", "switch", "try", "synchronized", "assert", "break", "continue",
+        "return", "this", "super", "var",
+    ];
+    let text = &context.written.text;
+    let chain_start = receiver_chain_start(path, receiver);
+    let Some(before) = offset_of(text, chain_start).map(|offset| text[..offset].trim_end()) else {
+        return PostfixShape::Typed;
+    };
+    // A literal's type needs no recovered name.
+    if receiver.kind.ends_with("literal") {
+        return PostfixShape::Typed;
+    }
+    let statement = before.is_empty() || before.ends_with([';', '{', '}']);
+    if names_a_type && statement {
+        return PostfixShape::None;
+    }
+    let after = text_after(context).trim_start();
+    let first = after.chars().next();
+    if !statement {
+        return if matches!(first, Some(';' | ',' | ')')) { PostfixShape::Untyped } else { PostfixShape::Typed };
+    }
+    let word: String = after.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+    if matches!(first, Some('{')) || after.starts_with("--") || BREAKS.contains(&word.as_str()) {
+        return PostfixShape::Untyped;
+    }
+    // `Type name` or `type[]`: a declaration whose type is the dotted name.
+    let rest = after[word.len()..].trim_start();
+    let primitive = ["boolean", "byte", "char", "short", "int", "long", "float", "double"].contains(&word.as_str());
+    let declaration = !word.is_empty()
+        && !word.starts_with(char::is_numeric)
+        && !super::JAVA_KEYWORDS.contains(&word.as_str())
+        && rest.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '[');
+    if declaration || (primitive && rest.starts_with('[')) {
+        return PostfixShape::Untyped;
+    }
+    PostfixShape::Typed
+}
+
 /// The local `String name = """…""".` is the initializer of: jdtls writes a
 /// postfix template around `name = """…"""`, the declaration's own `name =`
 /// included, as the name, the type it is declared as, and where its
@@ -494,16 +605,19 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         // expression goes on with: jdtls writes no template around it.
         let continues = text_after(context)
             .starts_with(|next: char| next.is_alphanumeric() || next == '_' || next == '$');
-        if continues {
+        let shape = postfix_shape(context, path, receiver, names_a_type);
+        if continues || shape == PostfixShape::None {
             // none
         } else if let Some((declared, written, from, as_a_type)) = initialized {
             offers.extend(super::templates::postfix(
                 context,
                 receiver,
-                written.as_ref(),
+                written.as_ref().filter(|_| shape != PostfixShape::Untyped),
                 from,
                 as_a_type,
                 Some(&declared),
+                None,
+                shape == PostfixShape::Untyped,
                 None,
             ));
         } else if (super::names_a_value(snapshot, file, receiver) || names_a_type)
@@ -518,15 +632,25 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 super::type_of_receiver(snapshot, file, receiver)
             };
             let call = call.filter(|_| !names_a_type);
-            offers.extend(super::templates::postfix(
+            // A class the file leaves open makes jdtls's tree begin the
+            // expression at the method's last parameter.
+            let broken = unclosed_class_expression(context, path, name);
+            // ... and none where that method has none.
+            let leaves_open = broken.is_none() && class_is_open(context) && enclosing_kind(path, "method_declaration").is_some();
+            if !leaves_open { offers.extend(super::templates::postfix(
                 context,
                 receiver,
-                written.as_ref(),
-                call.as_ref().map_or(start, |call| call.start),
+                broken
+                    .as_ref()
+                    .map(|broken| &broken.written)
+                    .or(written.as_ref().filter(|_| shape != PostfixShape::Untyped)),
+                broken.as_ref().map_or(call.as_ref().map_or(start, |call| call.start), |broken| broken.from),
                 names_a_type,
                 None,
                 call.as_ref(),
-            ));
+                broken.is_some() || shape == PostfixShape::Untyped,
+                broken.as_ref().map(|broken| (broken.expression.as_str(), broken.name.as_str())),
+            )); }
         }
         for offer in &mut offers {
             // A member type (`Order.OrderBuilder`) is written by its name.

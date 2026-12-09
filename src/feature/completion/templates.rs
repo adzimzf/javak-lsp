@@ -818,6 +818,8 @@ pub(super) fn postfix(
     as_a_type: bool,
     initializes: Option<&str>,
     call: Option<&EnclosingCall>,
+    untyped: bool,
+    around: Option<(&str, &str)>,
 ) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
     if context
@@ -837,13 +839,16 @@ pub(super) fn postfix(
     // assignment jdtls writes the template around.
     let assignment = initializes.map(|field| format!("{field} = {}", receiver.text.trim()));
     let written_expression = call.map(|call| format!("{}{}", call.text, receiver.text.trim()));
-    let expression = assignment
-        .as_deref()
+    let expression = around
+        .map(|(expression, _)| expression)
+        .or(assignment.as_deref())
         .or(written_expression.as_deref())
         .unwrap_or(receiver.text.trim());
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
-    let name = if let Some(field) = initializes {
+    let name = if let Some((_, name)) = around {
+        name.to_owned()
+    } else if let Some(field) = initializes {
         // jdtls names the variable by the field's name, all lower case
         // (`xmlKeyValid` is `xmlkeyvalid`).
         // An annotation's pair has no variable to name: JDT's placeholder.
@@ -919,7 +924,7 @@ pub(super) fn postfix(
     POSTFIX
         .iter()
         .filter(|template| {
-            (!as_a_type || matches!(template.key, "cast" | "par" | "var"))
+            (!(as_a_type || untyped) || matches!(template.key, "cast" | "par" | "var"))
                 && fits(template.wants)
                 && starts_with(template.key, context.prefix)
         })
@@ -1171,7 +1176,7 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
     None
 }
 
-fn decapitalized(name: &str) -> String {
+pub(super) fn decapitalized(name: &str) -> String {
     let simple: String = name
         .chars()
         .take_while(|character| character.is_alphanumeric() || *character == '_')

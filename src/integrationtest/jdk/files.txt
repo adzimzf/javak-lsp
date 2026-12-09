@@ -89,7 +89,6 @@ java.base/java/net/URI.java
 java.base/java/math/BigInteger.java
 java.base/java/security/Certificate.java
 java.base/com/sun/crypto/provider/OAEPParameters.java
-java.base/java/io/ObjectOutputStream.java
 java.base/java/lang/OutOfMemoryError.java
 java.base/java/nio/channels/AlreadyBoundException.java
 java.base/java/nio/channels/AsynchronousCloseException.java

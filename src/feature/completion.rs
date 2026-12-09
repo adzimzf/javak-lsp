@@ -320,7 +320,7 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 .relevance
                 .cmp(&left.relevance)
                 .then(left.proposal.kind.cmp(&right.proposal.kind))
-                .then_with(|| jdt_name_order(&left.completion, &right.completion))
+                .then_with(|| left.completion.cmp(&right.completion))
                 .then_with(|| overload_order(left, right))
         });
     } else {
