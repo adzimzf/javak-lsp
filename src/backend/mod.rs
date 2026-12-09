@@ -791,7 +791,7 @@ fn java_completion_item(
             }
         }
     }
-    let shown = proposal.shown;
+    let mut shown = proposal.shown;
     let item_kind = shown.kind.unwrap_or_default();
     let kind = match item_kind {
         ItemKind::Text => CompletionItemKind::TEXT,
@@ -816,11 +816,21 @@ fn java_completion_item(
             description: shown.description.clone(),
         },
     );
-    let additional_text_edits = shown.import.map(|import| {
+    let receiver_edit = shown.receiver_edit.take().map(|(start, end, new_text)| TextEdit {
+        range: Range { start: lsp_position(start), end: lsp_position(end) },
+        new_text,
+    });
+    let additional_text_edits = shown.import.take().map(|import| {
         let (at, after_a_line) = imports_at;
         let new_text = if after_a_line { format!("\n{}", import.trim_end()) } else { import };
         let edit = TextEdit { range: Range { start: at, end: at }, new_text };
-        if shown.import_twice { vec![edit.clone(), edit] } else { vec![edit] }
+        let mut edits: Vec<TextEdit> = receiver_edit.into_iter().collect();
+        if shown.import_twice {
+            edits.extend([edit.clone(), edit]);
+        } else {
+            edits.push(edit);
+        }
+        edits
     });
     let inserted = shown.insert.unwrap_or(proposal.name.clone());
     // What a qualified name being written is replaced with, whole.

@@ -705,6 +705,23 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
             ..described
         };
     }
+    // A member of a receiver typed by a name the file does not import
+    // imports the type, and writes its name over the declaration's.
+    if let Some((start, end, qualified, generic)) = proposal.shown.receiver_type.take()
+        && let Some(described) = shown::describe_type(world, file, &qualified, at)
+    {
+        let simple = qualified.rsplit('.').next().unwrap_or(&qualified).to_owned();
+        // A name written bare (`List l;`) comes with the type's variables.
+        let parameters = world
+            .type_named(&qualified, file)
+            .and_then(|found| found.node.child("type_parameters").map(|written| written.text.clone()));
+        let text = match parameters {
+            Some(parameters) if !generic => format!("{simple}{}", shown::type_parameter_names(&parameters)),
+            _ => simple,
+        };
+        proposal.shown.receiver_edit = Some((start, end, text));
+        proposal.shown.import = described.import;
+    }
     // A constructor of a type the file does not import imports it.
     if proposal.shown.kind == Some(ItemKind::Constructor)
         && proposal.shown.import.is_none()
@@ -757,7 +774,13 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
 /// What jdtls writes in a `package` or `import` declaration: a package
 /// as `(package)`, replacing the whole dotted name typed, and in an
 /// import, `com.demo.*;` to go on from; a type `Name;`.
-fn in_declarations(offers: &mut [Offer], path: &[&Syn], at: Position, dotted: Option<&str>) {
+fn in_declarations(
+    offers: &mut [Offer],
+    path: &[&Syn],
+    text: &str,
+    at: Position,
+    dotted: Option<&str>,
+) {
     let in_import = enclosing_kind(path, "import_declaration").is_some();
     if !in_import && enclosing_kind(path, "package_declaration").is_none() {
         return;
@@ -779,7 +802,18 @@ fn in_declarations(offers: &mut [Offer], path: &[&Syn], at: Position, dotted: Op
                 };
             }
             OfferKind::Type if in_import => {
-                offer.shown.insert = Some(format!("{};", offer.name));
+                // An import already ended by its `;`, past a name that
+                // follows the cursor, is not ended again.
+                let closed = java::offset_of(text, at)
+                    .and_then(|offset| text.get(offset..))
+                    .is_some_and(|rest| {
+                        rest.trim_start_matches(|character: char| {
+                            character.is_alphanumeric() || matches!(character, '_' | '$')
+                        })
+                        .trim_start_matches([' ', '\t'])
+                        .starts_with(';')
+                    });
+                offer.shown.insert = Some(format!("{}{}", offer.name, if closed { "" } else { ";" }));
                 offer.shown.no_import = true;
             }
             _ => {}
@@ -889,7 +923,7 @@ fn gather(
         contextual(&world, probe_file, &path, name, &prefix, dotted.as_deref())
     };
     if file.language == Language::Java {
-        in_declarations(&mut offers, &path, at, dotted.as_deref());
+        in_declarations(&mut offers, &path, &file.text, at, dotted.as_deref());
         offers.retain(|offer| {
             prefix.is_empty()
                 || java::matches(offer, &prefix)
@@ -1152,6 +1186,18 @@ fn castable(snapshot: &Snapshot, from: &FileView, cast: &str, returns: &str) -> 
     below(&cast, &returns) || below(&returns, &cast)
 }
 
+/// Whether the primitive `lower` widens to the primitive `upper`
+/// (`int` to `double`), a different one.
+fn widens_to(lower: &str, upper: &str) -> bool {
+    const ORDER: [&str; 6] = ["byte", "short", "int", "long", "float", "double"];
+    let rank = |name: &str| ORDER.iter().position(|known| *known == name);
+    match (lower, rank(lower), rank(upper)) {
+        ("char", _, Some(to)) => to >= 2,
+        (_, Some(from), Some(to)) => from < to,
+        _ => false,
+    }
+}
+
 /// Whether the type written `lower` is a proper subtype of the one written
 /// `upper`, by their simple names.
 fn below_type(snapshot: &Snapshot, from: &FileView, lower: &str, upper: &str) -> bool {
@@ -1326,9 +1372,21 @@ fn members(
     let Some(written) = type_of_receiver(snapshot, file, receiver) else {
         return Vec::new();
     };
+    if file.language == Language::Java
+        && let Some(offers) = members_of_unimported(
+            snapshot, file, receiver, &written, methods_only, expected, cast, request,
+        )
+    {
+        return offers;
+    }
     let declaration = snapshot
         .of_type(&written, file)
         .or_else(|| bound_of(snapshot, file, receiver, &written));
+    let raw = file.language == Language::Java
+        && declaration
+            .as_ref()
+            .is_some_and(|declaration| declaration.node.child("type_parameters").is_some())
+        && names_a_raw_type(snapshot, file, receiver);
     let mut offers = declaration
         .map(|declaration| {
             visible(
@@ -1349,6 +1407,9 @@ fn members(
             )
         })
         .unwrap_or_default();
+    if raw {
+        erase_raw_members(snapshot, file, &mut offers);
+    }
     let depth = offers.len();
     for (index, name) in snapshot
         .extension_names(&written, prefix, file)
@@ -1366,6 +1427,204 @@ fn members(
         }
     }
     offers
+}
+
+/// Whether the receiver is written as a generic type named without its
+/// arguments: a variable declared `ArrayList list`, or `new ArrayList() {}`.
+fn names_a_raw_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
+    let written = if receiver.kind == "object_creation_expression" {
+        receiver.child("type")
+    } else if is_identifier(receiver) {
+        snapshot
+            .name_in_scope(&receiver.text, file, receiver.start)
+            .filter(|declared| declared.file.uri == file.uri)
+            .and_then(|declared| declared.node.child("type"))
+    } else {
+        None
+    };
+    written.is_some_and(|written| {
+        matches!(written.kind.as_str(), "type_identifier" | "scoped_type_identifier") && written.text != "var"
+    })
+}
+
+/// `text` with its type arguments dropped and each type variable (a
+/// capital letter, with digits) written as `Object`.
+fn erased(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        let variable = word.chars().next().is_some_and(char::is_uppercase)
+            && word.chars().skip(1).all(|character| character.is_ascii_digit());
+        out.push_str(if variable { "Object" } else { word });
+        word.clear();
+    };
+    for character in text.chars() {
+        if character.is_alphanumeric() || character == '_' || character == '$' {
+            if depth == 0 {
+                word.push(character);
+            }
+            continue;
+        }
+        if depth == 0 {
+            flush(&mut word, &mut out);
+        }
+        match character {
+            '<' => depth += 1,
+            '>' => depth -= 1,
+            _ if depth == 0 => out.push(character),
+            _ => {}
+        }
+    }
+    if depth == 0 {
+        flush(&mut word, &mut out);
+    }
+    out
+}
+
+/// The members of a raw type as JDT writes them: those a generic type
+/// declares with their type arguments dropped and their type variables as
+/// `Object`.
+fn erase_raw_members(snapshot: &Snapshot, file: &FileView, offers: &mut [Offer]) {
+    for offer in offers {
+        for proposed in &mut offer.declarations {
+            let Some(detail) = proposed.shown.detail.as_mut() else { continue };
+            let Some((owner, rest)) = detail.split_once('.') else { continue };
+            let generic = snapshot
+                .type_named(owner, file)
+                .is_some_and(|found| found.node.child("type_parameters").is_some());
+            if !generic {
+                continue;
+            }
+            *detail = format!("{owner}.{}", erased(rest));
+            for parameter in proposed.parameters.iter_mut().flatten() {
+                *parameter = erased(parameter);
+            }
+            if let Some(returns) = proposed.returns.as_mut() {
+                *returns = erased(returns);
+            }
+            if let Some(description) = proposed.shown.description.as_mut() {
+                *description = erased(description);
+            }
+        }
+    }
+}
+
+/// The members of a variable whose declared type the file names without
+/// importing it (`HashMap<String, String> map;` with no import): jdtls
+/// offers those of each type of that name, each qualified, and choosing
+/// one imports its type.
+fn members_of_unimported(
+    snapshot: &Snapshot,
+    file: &FileView,
+    receiver: &Syn,
+    written: &Type,
+    methods_only: bool,
+    expected: Option<&str>,
+    cast: bool,
+    request: Option<&Request<'_>>,
+) -> Option<Vec<Offer>> {
+    if written.dimensions > 0
+        || written.qualifier.is_some() && written.name.contains('.')
+        || !names_a_value(snapshot, file, receiver)
+        || !is_identifier(receiver)
+        || snapshot.type_is_in_scope(&written.name, file)
+        || snapshot
+            .name_in_scope(&written.name, file, receiver.start)
+            .is_some_and(|found| found.node.kind == "type_parameter")
+    {
+        return None;
+    }
+    let declared = snapshot.name_in_scope(&receiver.text, file, receiver.start)?;
+    if declared.file.uri != file.uri {
+        return None;
+    }
+    let written_type = declared.node.child("type")?;
+    let (name_node, generic) = if written_type.kind == "generic_type" {
+        (written_type.children.first()?, true)
+    } else {
+        (written_type, false)
+    };
+    if name_node.kind != "type_identifier" || name_node.text != written.name {
+        return None;
+    }
+    // Every type of the name: the libraries' (not the JDK's internals) and
+    // the workspace's other packages'.
+    let mut qualified: Vec<String> = Vec::new();
+    for file in snapshot.files.iter().filter(|candidate| !(candidate.library && snapshot.libraries().is_some())) {
+        let package = package_of(snapshot, file).unwrap_or_default();
+        for (name, declaration) in types_of(file) {
+            let top_level = file.tree.children.iter().any(|child| std::ptr::eq(child, declaration));
+            if name == written.name && top_level {
+                qualified.push(if package.is_empty() { name.to_owned() } else { format!("{package}.{name}") });
+            }
+        }
+    }
+    if let Some(libraries) = snapshot.libraries() {
+        for (name, packages) in libraries.types_starting_in_packages(&written.name) {
+            if name != written.name {
+                continue;
+            }
+            for package in packages {
+                if !package.is_empty() && !java::is_internal_package(&package) {
+                    qualified.push(format!("{package}.{name}"));
+                }
+            }
+        }
+    }
+    qualified.sort();
+    qualified.dedup();
+    let mut offers: Vec<Offer> = Vec::new();
+    let count = qualified.len();
+    for (position, qualified) in qualified.into_iter().enumerate() {
+        // The type read with the arguments the declaration gives it.
+        let bound = Type {
+            qualifier: qualified.rsplit_once('.').map(|(package, _)| package.to_owned()),
+            ..written.clone()
+        };
+        let Some(declaration) = snapshot
+            .of_type(&bound, file)
+            .or_else(|| snapshot.type_named(&qualified, file))
+        else {
+            continue;
+        };
+        let found = visible(
+            snapshot,
+            file,
+            &declaration,
+            Wanted::Instance,
+            Some(receiver.start),
+            methods_only,
+            expected,
+            false,
+            cast,
+            request,
+        );
+        for mut offer in found {
+            for proposed in &mut offer.declarations {
+                if let Some(detail) = proposed.shown.detail.as_mut()
+                    && let Some(rest) = detail.strip_prefix(&format!("{}.", written.name))
+                {
+                    *detail = format!("{qualified}.{rest}");
+                }
+                proposed.shown.receiver_type =
+                    Some((name_node.start, name_node.end, qualified.clone(), generic));
+                // JDT weighs a class's members a little above an
+                // interface's where the receiver's type is not imported.
+                if declaration.node.kind == "class_declaration" {
+                    proposed.relevance += 1;
+                }
+                // Of equal rank, the types are listed in the order of their
+                // names.
+                proposed.index += (count - position) * 100_000;
+            }
+            match offers.iter_mut().find(|known| known.name == offer.name) {
+                Some(known) => known.declarations.extend(offer.declarations),
+                None => offers.push(offer),
+            }
+        }
+    }
+    (!offers.is_empty()).then_some(offers)
 }
 
 /// The bound a type parameter is declared with: `T extends Animal` is
@@ -1407,6 +1666,13 @@ fn types_in_package(snapshot: &Snapshot, package: &str, prefix: &str) -> Vec<Off
         for (name, _) in types_of(file) {
             if name.starts_with(prefix) && !names.contains(&name.to_owned()) {
                 names.push(name.to_owned());
+            }
+        }
+    }
+    if let Some(libraries) = snapshot.libraries() {
+        for name in libraries.types_in_package(package) {
+            if name.starts_with(prefix) && !names.contains(&name) {
+                names.push(name);
             }
         }
     }
@@ -1562,8 +1828,9 @@ fn visible(
                 continue;
             }
             // A static method of an interface is not inherited (JLS 8.4.8):
-            // `String.compare` is no method, `CharSequence.compare` is.
-            if depth > 0
+            // `String.compare` is no method, `CharSequence.compare` is. Nor
+            // is one called through an instance (JLS 15.12.3).
+            if (depth > 0 || wanted == Wanted::Instance)
                 && is_static
                 && member.kind == "method_declaration"
                 && type_of.node.kind == "interface_declaration"
@@ -1780,6 +2047,15 @@ fn visible(
                     } else {
                         0
                     };
+            } else if java
+                && !cast
+                && let Some(expected) = expected
+                && let Some(returns) = proposed.returns.as_deref()
+                && widens_to(returns, expected)
+            {
+                // A primitive that converts to the wanted one without a
+                // cast (`double d = x.hashCode()`).
+                proposed.relevance += relevance::EXPECTED_TYPE;
             } else if cast
                 && let Some(expected) = expected
                 && let Some(returns) = proposed.returns.as_deref()

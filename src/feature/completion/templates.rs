@@ -141,6 +141,11 @@ const STATEMENTS: &[Statement] = &[
 /// The templates a statement may start with, in jdtls's order, whether a
 /// key is begun or not.
 pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
+    // Only a method's or a constructor's body takes them: an initializer's
+    // is no method for jdtls's snippet context.
+    if in_an_initializer(&context.path) {
+        return Vec::new();
+    }
     // A key typed whole has jdtls write its own short placeholders (`con`,
     // and `obj` for the null check typed); otherwise it writes the
     // template's, the value read being the nearest variable.
@@ -449,7 +454,7 @@ pub(super) fn local_class(context: &Context<'_>) -> Vec<Offer> {
         .skip(context.name.start.column as usize + context.prefix.chars().count())
         .collect();
     let code = rest.split("//").next().unwrap_or_default();
-    if !code.trim().trim_start_matches('}').trim().is_empty() {
+    if !code.trim().trim_start_matches(['}', ';']).trim().is_empty() {
         return Vec::new();
     }
     plain_class(context)
@@ -841,7 +846,12 @@ pub(super) fn postfix(
     let name = if let Some(field) = initializes {
         // jdtls names the variable by the field's name, all lower case
         // (`xmlKeyValid` is `xmlkeyvalid`).
-        field.to_lowercase()
+        // An annotation's pair has no variable to name: JDT's placeholder.
+        if context.path.iter().any(|node| node.kind == "element_value_pair") {
+            "$missing$".to_owned()
+        } else {
+            field.to_lowercase()
+        }
     } else if as_a_type {
         decapitalized(expression)
     } else {
@@ -1171,6 +1181,21 @@ fn decapitalized(name: &str) -> String {
         .next()
         .map(|first| first.to_lowercase().collect::<String>() + characters.as_str())
         .unwrap_or_default()
+}
+
+/// Whether the block the cursor is in is a class's initializer
+/// (`static { | }`, `{ | }`), not a body of code a method owns.
+fn in_an_initializer(path: &[&Syn]) -> bool {
+    for (index, node) in path.iter().enumerate().rev() {
+        match node.kind.as_str() {
+            "static_initializer" => return true,
+            "block" if index > 0 && path[index - 1].kind == "class_body" => return true,
+            "method_declaration" | "constructor_declaration" | "lambda_expression"
+            | "class_body" => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether the cursor is in a block, where a statement may start.

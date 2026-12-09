@@ -73,6 +73,14 @@ pub struct Shown {
     /// insert text and all, rather than filling it in on resolve (a type's
     /// template).
     pub listed_whole: bool,
+    /// The type of the receiver the member is of, where the file names it
+    /// without importing it: where its name is written (start, end), the
+    /// type's qualified name, and whether the declaration gives it
+    /// type arguments. Choosing the member imports the type.
+    pub receiver_type: Option<(Position, Position, String, bool)>,
+    /// What choosing it rewrites of that name ([`Shown::receiver_type`]
+    /// worked out): where, and with what.
+    pub receiver_edit: Option<(Position, Position, String)>,
 }
 
 /// A type as jdtls's labels write it: the name of its declaration, nested
@@ -183,7 +191,7 @@ fn field_owner(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>) -> Strin
 }
 
 /// `<K, V>` of `<K extends Comparable<K>, V>`, written as JDT does.
-fn type_parameter_names(declared: &str) -> String {
+pub fn type_parameter_names(declared: &str) -> String {
     let inner = declared
         .trim()
         .trim_start_matches('<')

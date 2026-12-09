@@ -36,6 +36,7 @@ const METHOD: char = '3';
 pub(super) const KEYWORD_BEFORE_TYPES: char = '4';
 const TYPE: char = '5';
 const PACKAGE: char = '6';
+const VOID_METHOD: char = '7';
 const KEYWORD: char = '9';
 
 /// What may start a compilation unit.
@@ -139,7 +140,10 @@ const STATEMENT_KEYWORDS: &[&str] = &[
 ];
 
 /// What may start an expression inside another.
-const EXPRESSION_KEYWORDS: &[&str] = &["false", "new", "null", "super", "this", "true"];
+const EXPRESSION_KEYWORDS: &[&str] = &[
+    "boolean", "byte", "char", "double", "false", "float", "int", "long", "new", "null", "short",
+    "super", "this", "true",
+];
 
 /// Primitive types and their boxes: a value of one of these is never a
 /// type name, so only what converts to it is offered.
@@ -200,6 +204,53 @@ fn field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, 
                 .map(|written| (name.text.clone(), type_of_node(written), declarator.start))
         })
         .flatten()
+}
+
+/// A field whose initializer the parser could not close, read with the
+/// members after it as one erroneous run in the class body (`int one =
+/// Type.|` before an annotation): the name and the declared type that
+/// run starts with, and where the declarator starts.
+fn loose_field_initialized_by(
+    path: &[&Syn],
+    receiver: &Syn,
+) -> Option<(String, Type, Position)> {
+    let at = path.iter().rposition(|node| node.kind == "ERROR")?;
+    if path.get(at.checked_sub(1)?)?.kind != "class_body" {
+        return None;
+    }
+    let run = &path[at].children;
+    let index = run.iter().position(|child| child.covers(receiver.start))?;
+    if run.get(index.checked_sub(1)?)?.kind != "=" {
+        return None;
+    }
+    let name = run.get(index.checked_sub(2)?)?;
+    let declared = run.get(index.checked_sub(3)?)?;
+    if name.kind != "identifier"
+        || !matches!(
+            declared.kind.as_str(),
+            "integral_type"
+                | "floating_point_type"
+                | "boolean_type"
+                | "type_identifier"
+                | "generic_type"
+                | "array_type"
+                | "scoped_type_identifier"
+        )
+    {
+        return None;
+    }
+    Some((name.text.clone(), type_of_node(declared), name.start))
+}
+
+/// The key of the annotation element `key = Type.|` is the value of, and
+/// where the pair starts: jdtls reads the pair as the assignment it
+/// looks like.
+fn element_pair_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Position)> {
+    let pair = path.iter().rev().find(|node| node.kind == "element_value_pair")?;
+    let key = pair.children.first().filter(|key| key.kind == "identifier")?;
+    let value = pair.children.last()?;
+    (value.start != key.start && value.covers(receiver.start))
+        .then(|| (key.text.clone(), pair.start))
 }
 
 /// The local `String name = """…""".` is the initializer of: jdtls writes a
@@ -427,16 +478,31 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         let initialized = if prefix.is_empty() {
             field_initialized_by(path, receiver)
                 .or_else(|| text_block_initialized_by(path, receiver))
+                .map(|(declared, written, from)| (declared, Some(written), from, false))
+                .or_else(|| {
+                    loose_field_initialized_by(path, receiver)
+                        .map(|(declared, written, from)| (declared, Some(written), from, true))
+                })
+                .or_else(|| {
+                    element_pair_initialized_by(path, receiver)
+                        .map(|(declared, from)| (declared, None, from, names_a_type))
+                })
         } else {
             None
         };
-        if let Some((declared, written, from)) = initialized {
+        // A name right after the cursor (`value.|name(…)`) is what the
+        // expression goes on with: jdtls writes no template around it.
+        let continues = text_after(context)
+            .starts_with(|next: char| next.is_alphanumeric() || next == '_' || next == '$');
+        if continues {
+            // none
+        } else if let Some((declared, written, from, as_a_type)) = initialized {
             offers.extend(super::templates::postfix(
                 context,
                 receiver,
-                Some(&written),
+                written.as_ref(),
                 from,
-                false,
+                as_a_type,
                 Some(&declared),
                 None,
             ));
@@ -571,19 +637,26 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         return offers;
     }
     let mut offers = Vec::new();
-    let only_values = expected
-        .as_ref()
-        .is_some_and(|expected| PRIMITIVE_LIKE.contains(&expected.name.as_str()));
+    let only_values = false;
     offers.extend(
         in_scope(context)
             .into_iter()
             .filter(|value| match &expected {
                 Some(expected) => {
-                    !value.is_void && (!only_values || value.converts_to(context, expected))
+                    value.is_void || !only_values || value.converts_to(context, expected)
                 }
                 None => true,
             })
-            .map(|value| value.offer),
+            .map(|value| {
+                let mut offer = value.offer;
+                // Where a value is wanted, a method returning none comes
+                // after the types that spell the prefix's case, as JDT
+                // ranks it.
+                if value.is_void && expected.is_some() {
+                    offer.rank = format!("{VOID_METHOD}{}", offer.name);
+                }
+                offer
+            }),
     );
     offers.extend(statically_imported(context));
     if !only_values {
@@ -628,7 +701,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         }));
     }
     if super::templates::in_a_block(path) {
-        if starts_a_statement(context) {
+        if starts_a_statement(context) || after_a_declared_name(path, name) {
             offers.extend(super::templates::statements(context));
         }
         // jdtls offers a class wherever a block's line ends, in an
@@ -790,6 +863,29 @@ fn starts_a_statement(context: &Context<'_>) -> bool {
         before = before[..open].trim_end();
     }
     before.is_empty() || before.ends_with([';', '{', '}', ':'])
+}
+
+/// Whether the name follows a local variable's type and name
+/// (`String s |`), which jdtls takes for a statement begun anew.
+fn after_a_declared_name(path: &[&Syn], name: &Syn) -> bool {
+    let Some(parent) = parent_of(path, name).filter(|parent| parent.kind == "ERROR") else {
+        return false;
+    };
+    let before: Vec<&Syn> = parent
+        .children
+        .iter()
+        .take_while(|child| child.start != name.start || child.end != name.end)
+        .collect();
+    matches!(
+        before.as_slice(),
+        [.., declared, variable]
+            if variable.kind == "identifier"
+                && matches!(
+                    declared.kind.as_str(),
+                    "type_identifier" | "integral_type" | "floating_point_type" | "boolean_type"
+                        | "generic_type" | "array_type" | "scoped_type_identifier"
+                )
+    )
 }
 
 /// Where a member starts in a type the parser could not close: the
@@ -3375,7 +3471,7 @@ fn type_relevance(package: &str, named: bool, internal: bool) -> i32 {
     }
 }
 
-fn is_internal_package(package: &str) -> bool {
+pub(super) fn is_internal_package(package: &str) -> bool {
     ["sun.", "com.sun.", "jdk."]
         .iter()
         .any(|prefix| package.starts_with(prefix))
