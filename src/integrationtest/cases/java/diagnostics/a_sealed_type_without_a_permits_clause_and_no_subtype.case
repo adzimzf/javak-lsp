@@ -1,0 +1,7 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+sealed class Main {
+}
+//= expected
+[{"code":"16779076","message":"Sealed type Main lacks a permits clause and no type from the same compilation unit declares Main as its direct supertype","range":{"end":{"character":17,"line":2},"start":{"character":13,"line":2}},"severity":1,"source":"Java"}]

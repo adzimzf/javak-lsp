@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        switch (o) {
+            case String s, Integer i -> {}
+            default -> {}
+        }
+    }
+}
+//= expected
+[{"code":"536872854","message":"Named pattern variables are not allowed here","range":{"end":{"character":25,"line":5},"start":{"character":24,"line":5}},"severity":1,"source":"Java"},{"code":"536872854","message":"Named pattern variables are not allowed here","range":{"end":{"character":36,"line":5},"start":{"character":35,"line":5}},"severity":1,"source":"Java"}]

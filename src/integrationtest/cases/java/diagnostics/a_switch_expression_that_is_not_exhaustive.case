@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int f(Object o) {
+        return switch (o) {
+            case String s -> 1;
+        };
+    }
+}
+//= expected
+[{"code":"1073743531","message":"A switch expression should have a default case","range":{"end":{"character":24,"line":4},"start":{"character":23,"line":4}},"severity":1,"source":"Java"}]

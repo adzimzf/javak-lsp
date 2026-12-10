@@ -1,0 +1,7 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int a[]) {
+}
+//= expected
+[{"code":"1610614499","message":"Extended dimensions are illegal for a record component","range":{"end":{"character":17,"line":2},"start":{"character":16,"line":2}},"severity":1,"source":"Java"}]

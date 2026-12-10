@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o, int n) {
+        n++;
+        switch (o) {
+            case String s when s.length() > n -> {}
+            default -> {}
+        }
+    }
+}
+//= expected
+[{"code":"536871586","message":"Local variable n is required to be final or effectively final based on its usage","range":{"end":{"character":9,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"},{"code":"2099052","message":"Local variable n referenced from a guard must be final or effectively final","range":{"end":{"character":45,"line":6},"start":{"character":44,"line":6}},"severity":1,"source":"Java"}]

@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(String o) {
+        switch (o) {
+            case "a", default -> {}
+        }
+    }
+}
+//= expected
+[{"code":"2099073","message":"A 'default' can occur after 'case' only as a second case label expression and that too only if 'null' precedes  in 'case null, default' ","range":{"end":{"character":29,"line":5},"start":{"character":22,"line":5}},"severity":1,"source":"Java"}]

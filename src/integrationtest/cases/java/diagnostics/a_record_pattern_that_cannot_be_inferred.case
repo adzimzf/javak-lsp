@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    record R<T>(T a) {}
+    void f(String o) {
+        if (o instanceof R(var a)) { }
+    }
+}
+//= expected
+[{"code":"16777232","message":"Incompatible conditional operand types String and Main.R","range":{"end":{"character":33,"line":5},"start":{"character":12,"line":5}},"severity":1,"source":"Java"},{"code":"2099092","message":"Cannot infer record pattern types for R(var a)","range":{"end":{"character":33,"line":5},"start":{"character":25,"line":5}},"severity":1,"source":"Java"}]

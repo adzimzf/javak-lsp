@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        switch (o) {
+            case String s when false -> {}
+            default -> {}
+        }
+    }
+}
+//= expected
+[{"code":"2099068","message":"A case label guard cannot have a constant expression with value as 'false'","range":{"end":{"character":36,"line":5},"start":{"character":31,"line":5}},"severity":1,"source":"Java"}]

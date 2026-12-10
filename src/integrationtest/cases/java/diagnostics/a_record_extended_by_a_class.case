@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main extends R {
+}
+record R(int a) {}
+//= expected
+[{"code":"16778983","message":"The record R cannot be the superclass of Main; a record is final and cannot be extended","range":{"end":{"character":20,"line":2},"start":{"character":19,"line":2}},"severity":1,"source":"Java"}]

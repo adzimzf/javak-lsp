@@ -1,0 +1,7 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+non-sealed class Main {
+}
+//= expected
+[{"code":"16779067","message":"The non-sealed class Main must have a sealed direct supertype","range":{"end":{"character":21,"line":2},"start":{"character":17,"line":2}},"severity":1,"source":"Java"}]

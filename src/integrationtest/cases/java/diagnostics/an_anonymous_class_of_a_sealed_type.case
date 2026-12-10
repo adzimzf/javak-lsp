@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+sealed interface Main permits A {
+}
+final class A implements Main {
+    Main m = new Main() {};
+}
+//= expected
+[{"code":"16779081","message":"An anonymous class cannot subclass a sealed type Main","range":{"end":{"character":21,"line":5},"start":{"character":17,"line":5}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        if (o instanceof static String s) { }
+    }
+}
+//= expected
+[{"code":"536872695","message":"Illegal modifier for the pattern variable s; only final is permitted","range":{"end":{"character":40,"line":4},"start":{"character":39,"line":4}},"severity":1,"source":"Java"}]

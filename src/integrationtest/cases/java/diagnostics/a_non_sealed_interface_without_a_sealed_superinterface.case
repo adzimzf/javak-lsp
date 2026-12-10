@@ -1,0 +1,7 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+non-sealed interface Main {
+}
+//= expected
+[{"code":"16779078","message":"The non-sealed interface Main must have a sealed direct superinterface","range":{"end":{"character":25,"line":2},"start":{"character":21,"line":2}},"severity":1,"source":"Java"}]

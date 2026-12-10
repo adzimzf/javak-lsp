@@ -1,0 +1,7 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(final int a) {
+}
+//= expected
+[{"code":"16778973","message":"A record component a cannot have modifiers","range":{"end":{"character":23,"line":2},"start":{"character":22,"line":2}},"severity":1,"source":"Java"}]

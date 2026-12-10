@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        if (o instanceof String(var a)) { }
+    }
+}
+//= expected
+[{"code":"2099064","message":"Only record types are permitted in a record pattern","range":{"end":{"character":31,"line":4},"start":{"character":25,"line":4}},"severity":1,"source":"Java"}]

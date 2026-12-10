@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main permits A {
+}
+final class A extends Main {}
+//= expected
+[{"code":"16779070","message":"A type declaration Main that has a permits clause should have a sealed modifier","range":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}},"severity":1,"source":"Java"}]

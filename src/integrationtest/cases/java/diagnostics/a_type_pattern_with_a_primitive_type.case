@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        switch (o) {
+            case int i -> {}
+            default -> {}
+        }
+    }
+}
+//= expected
+[{"code":"2099063","message":"Unexpected type int, expected class or array type","range":{"end":{"character":22,"line":5},"start":{"character":17,"line":5}},"severity":1,"source":"Java"}]

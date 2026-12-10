@@ -1,0 +1,7 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<String> {
+}
+//= expected
+[{"code":"16777787","message":"The type parameter String is hiding the type String","range":{"end":{"character":17,"line":2},"start":{"character":11,"line":2}},"severity":2,"source":"Java"}]

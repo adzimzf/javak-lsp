@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int x;
+    Main(int a) {}
+    Main() {
+        this(x);
+    }
+}
+//= expected
+[{"code":"134217863","message":"Cannot refer to an instance field x while explicitly invoking a constructor","range":{"end":{"character":14,"line":6},"start":{"character":13,"line":6}},"severity":1,"source":"Java"}]

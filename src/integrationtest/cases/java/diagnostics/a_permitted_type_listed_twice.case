@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+sealed interface Main permits A, A {
+}
+final class A implements Main {}
+//= expected
+[{"code":"16779072","message":"Duplicate permitted type A","range":{"end":{"character":34,"line":2},"start":{"character":33,"line":2}},"severity":1,"source":"Java"}]

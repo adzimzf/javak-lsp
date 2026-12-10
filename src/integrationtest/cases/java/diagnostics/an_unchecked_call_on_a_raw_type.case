@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(java.util.List l) {
+        l.add("a");
+    }
+}
+//= expected
+[{"code":"16777788","message":"List is a raw type. References to generic type List<E> should be parameterized","range":{"end":{"character":25,"line":3},"start":{"character":11,"line":3}},"severity":2,"source":"Java"},{"code":"16777747","message":"Type safety: The method add(Object) belongs to the raw type List. References to generic type List<E> should be parameterized","range":{"end":{"character":18,"line":4},"start":{"character":8,"line":4}},"severity":2,"source":"Java"}]
