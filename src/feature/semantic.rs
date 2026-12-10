@@ -1210,6 +1210,16 @@ impl Snapshot {
                 &expression.text,
             ))),
             "binary_expression" => {
+                // A comparison or a logical operator yields a boolean,
+                // whatever its operands are (JLS 15.20, 15.21, 15.23, 15.24).
+                if expression.child("operator").is_some_and(|operator| {
+                    matches!(
+                        operator.text.as_str(),
+                        "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||"
+                    )
+                }) {
+                    return Some(Type::named("boolean"));
+                }
                 let left = expression.child("left")?;
                 self.type_of_expression(left, from)
             }

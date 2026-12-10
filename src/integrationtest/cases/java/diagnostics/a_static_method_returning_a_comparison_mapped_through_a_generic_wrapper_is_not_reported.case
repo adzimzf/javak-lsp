@@ -1,0 +1,46 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Function;
+
+class Opt<T> {
+    private final T value;
+
+    private Opt(T value) {
+        this.value = value;
+    }
+
+    static <T> Opt<T> ofNullable(T value) {
+        return new Opt<>(value);
+    }
+
+    <R> Opt<R> map(Function<? super T, ? extends R> mapper) {
+        return new Opt<>(mapper.apply(value));
+    }
+
+    T orElse(T other) {
+        return value != null ? value : other;
+    }
+}
+
+enum PlaceCategoryType {
+    COUNTRY(2);
+
+    private final int dbValue;
+
+    PlaceCategoryType(int dbValue) {
+        this.dbValue = dbValue;
+    }
+
+    int getDbValue() {
+        return dbValue;
+    }
+}
+
+class Main {
+    public static boolean isBelowCountry(Integer category) {
+        return Opt.ofNullable(category).map(c -> c > PlaceCategoryType.COUNTRY.getDbValue()).orElse(false);
+    }
+}
+//= expected
+[]
