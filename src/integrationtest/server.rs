@@ -127,9 +127,21 @@ impl Session {
             for file in &fixture.files {
                 write_file(&directory, file);
             }
+            // The project jdtls is recorded in has a build file at its root
+            // ([`super::compat`]'s `write_project_marks`): a Java case that
+            // brings none gets the same one, so a file outside every build
+            // is outside it for both servers.
+            let brings_build_file = fixture.files.iter().any(|file| file.path == "pom.xml");
+            let only_java = fixture.files.iter().all(|file| !file.path.ends_with(".kt"));
             if let Some(level) = &fixture.source_level {
                 std::fs::write(directory.join("pom.xml"), super::fixture::java_pom(level))
                     .expect("the build file is writable");
+            } else if only_java && !brings_build_file {
+                std::fs::write(
+                    directory.join("pom.xml"),
+                    super::fixture::java_pom(super::fixture::DEFAULT_SOURCE_LEVEL),
+                )
+                .expect("the build file is writable");
             }
             (parent, directory)
         });

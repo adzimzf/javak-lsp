@@ -141,15 +141,24 @@ const STATEMENTS: &[Statement] = &[
 /// The templates a statement may start with, in jdtls's order, whether a
 /// key is begun or not.
 pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
+    // Only a method's or a constructor's body takes them: an initializer's
+    // is no method for jdtls's snippet context.
+    if in_an_initializer(&context.path) {
+        return Vec::new();
+    }
     // A key typed whole has jdtls write its own short placeholders (`con`,
     // and `obj` for the null check typed); otherwise it writes the
     // template's, the value read being the nearest variable.
     let exact = STATEMENTS
         .iter()
         .any(|template| template.key == context.prefix);
-    let condition = if exact { "con" } else { "condition" };
+    let condition = if exact {
+        "con".to_owned()
+    } else {
+        super::java::boolean_in_scope(context).unwrap_or_else(|| "condition".to_owned())
+    };
     // A `switch` reads any variable, a null check one of a reference type.
-    let nearest = nearest_variable(context, false);
+    let nearest = nearest_variable(context, true);
     let nearest_reference = nearest_variable(context, true);
     let value = |key: &str| -> String {
         if exact && key == context.prefix && matches!(key, "ifnull" | "ifnotnull") {
@@ -205,7 +214,7 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
                 template.description,
                 template
                     .body
-                    .replace("{condition}", condition)
+                    .replace("{condition}", &condition)
                     .replace("{value}", &value(key)),
             ),
         };
@@ -445,7 +454,7 @@ pub(super) fn local_class(context: &Context<'_>) -> Vec<Offer> {
         .skip(context.name.start.column as usize + context.prefix.chars().count())
         .collect();
     let code = rest.split("//").next().unwrap_or_default();
-    if !code.trim().trim_start_matches('}').trim().is_empty() {
+    if !code.trim().trim_start_matches(['}', ';']).trim().is_empty() {
         return Vec::new();
     }
     plain_class(context)
@@ -809,6 +818,8 @@ pub(super) fn postfix(
     as_a_type: bool,
     initializes: Option<&str>,
     call: Option<&EnclosingCall>,
+    untyped: bool,
+    around: Option<(&str, &str)>,
 ) -> Vec<Offer> {
     // `this.` and `super.` are no values a template is written around.
     if context
@@ -828,16 +839,24 @@ pub(super) fn postfix(
     // assignment jdtls writes the template around.
     let assignment = initializes.map(|field| format!("{field} = {}", receiver.text.trim()));
     let written_expression = call.map(|call| format!("{}{}", call.text, receiver.text.trim()));
-    let expression = assignment
-        .as_deref()
+    let expression = around
+        .map(|(expression, _)| expression)
+        .or(assignment.as_deref())
         .or(written_expression.as_deref())
         .unwrap_or(receiver.text.trim());
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
-    let name = if let Some(field) = initializes {
+    let name = if let Some((_, name)) = around {
+        name.to_owned()
+    } else if let Some(field) = initializes {
         // jdtls names the variable by the field's name, all lower case
         // (`xmlKeyValid` is `xmlkeyvalid`).
-        field.to_lowercase()
+        // An annotation's pair has no variable to name: JDT's placeholder.
+        if context.path.iter().any(|node| node.kind == "element_value_pair") {
+            "$missing$".to_owned()
+        } else {
+            field.to_lowercase()
+        }
     } else if as_a_type {
         decapitalized(expression)
     } else {
@@ -905,7 +924,7 @@ pub(super) fn postfix(
     POSTFIX
         .iter()
         .filter(|template| {
-            (!as_a_type || matches!(template.key, "cast" | "par" | "var"))
+            (!(as_a_type || untyped) || matches!(template.key, "cast" | "par" | "var"))
                 && fits(template.wants)
                 && starts_with(template.key, context.prefix)
         })
@@ -1148,6 +1167,8 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
             written.name.as_str(),
             "Iterable" | "Collection" | "List" | "Set" | "ArrayList"
         );
+        // A `List` the file does not import is no type jdtls can iterate.
+        let iterable = iterable && context.snapshot.type_is_in_scope(&written.name, context.file);
         if iterable && let Some(element) = written.arguments.first() {
             return Some((element.written(), name));
         }
@@ -1155,7 +1176,7 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
     None
 }
 
-fn decapitalized(name: &str) -> String {
+pub(super) fn decapitalized(name: &str) -> String {
     let simple: String = name
         .chars()
         .take_while(|character| character.is_alphanumeric() || *character == '_')
@@ -1165,6 +1186,21 @@ fn decapitalized(name: &str) -> String {
         .next()
         .map(|first| first.to_lowercase().collect::<String>() + characters.as_str())
         .unwrap_or_default()
+}
+
+/// Whether the block the cursor is in is a class's initializer
+/// (`static { | }`, `{ | }`), not a body of code a method owns.
+fn in_an_initializer(path: &[&Syn]) -> bool {
+    for (index, node) in path.iter().enumerate().rev() {
+        match node.kind.as_str() {
+            "static_initializer" => return true,
+            "block" if index > 0 && path[index - 1].kind == "class_body" => return true,
+            "method_declaration" | "constructor_declaration" | "lambda_expression"
+            | "class_body" => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether the cursor is in a block, where a statement may start.

@@ -167,7 +167,9 @@ impl Snapshot {
             return Vec::new();
         }
         if has_syntax_errors(&file.tree) {
-            return self.deprecation_reports(file);
+            let mut reports = self.deprecation_reports(file);
+            reports.extend(self.resolution_reports(file, true));
+            return reports;
         }
         let mut reports = Vec::new();
         reports.extend(jumps_outside(file));
@@ -186,6 +188,7 @@ impl Snapshot {
         reports.extend(unassigned_reads(file));
         reports.extend(unused(file));
         reports.extend(self.type_rules(file));
+        reports.extend(self.resolution_reports(file, false));
         reports.sort_by_key(|report| report.finding.at);
         reports.dedup_by(|left, right| left.finding == right.finding);
         reports

@@ -1,9 +1,9 @@
 //- /com/demo/Document.java
 package com.demo;
 
-class Document {
-    static class OutputSettings {
-        enum Syntax {
+public class Document {
+    public static class OutputSettings {
+        public enum Syntax {
             html,
             xml
         }
@@ -14,7 +14,7 @@ package com.demo.nodes;
 
 import com.demo.Document.OutputSettings.Syntax;
 
-class Attribute {
+public class Attribute {
     Syntax syntax;
 
     String html() {
@@ -22,4 +22,4 @@ class Attribute {
     }
 }
 //= expected
-[{"range":{"end":{"character":16,"line":6},"start":{"character":12,"line":6}},"uri":"file:///com/demo/Document.java"}]
+[{"range":{"end":{"character":16,"line":5},"start":{"character":12,"line":5}},"uri":"file:///com/demo/Document.java"}]

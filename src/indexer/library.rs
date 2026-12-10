@@ -90,6 +90,9 @@ pub struct Libraries {
     /// Each sources jar's entries its jar ships no class of
     /// ([`unshipped_entries`]), worked out when first asked.
     unshipped: DashMap<PathBuf, Arc<Vec<String>>>,
+    /// The project's dependencies are being resolved: the jars indexed are
+    /// not all of them yet, so a name no jar has is not one there is none of.
+    resolving: std::sync::atomic::AtomicBool,
 }
 
 impl Default for Libraries {
@@ -113,7 +116,19 @@ impl Libraries {
             words: DashMap::new(),
             archives: DashMap::new(),
             unshipped: DashMap::new(),
+            resolving: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Says the project's dependencies are being resolved (or are not any
+    /// more).
+    pub fn set_resolving(&self, resolving: bool) {
+        self.resolving.store(resolving, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Whether the project's dependencies are still being resolved.
+    pub fn is_resolving(&self) -> bool {
+        self.resolving.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether `entry` of the sources jar `jar` is a class its jar ships:
@@ -509,11 +524,18 @@ impl Libraries {
         let Ok(indexed) = self.by_name.read() else {
             return Vec::new();
         };
+        let typed = prefix;
+        // A capital after the first letter may be a camel-case match
+        // (`IFo` finds `IllegalFormatException`).
+        let camel = typed.chars().skip(1).any(char::is_uppercase);
         let prefix = prefix.to_lowercase();
         let mut found: Vec<(String, Vec<String>)> = indexed
             .types
             .iter()
-            .filter(|(name, _)| name.to_lowercase().starts_with(&prefix))
+            .filter(|(name, _)| {
+                name.to_lowercase().starts_with(&prefix)
+                    || (camel && crate::feature::query::camel_case_matches(typed, name))
+            })
             .map(|(name, files)| {
                 let mut packages: Vec<String> = Vec::new();
                 for file in files {

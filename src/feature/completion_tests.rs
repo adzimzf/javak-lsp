@@ -272,3 +272,24 @@ fn a_call_statement_on_an_expression_is_rewritten_whole() {
 fn no_call_statement_is_rewritten_before_a_name_is_typed() {
     assert_eq!(written_at("make().|(\"x\");", "add"), ("add".to_owned(), None));
 }
+
+/// A raw type's members are written as JDT erases them: type arguments
+/// dropped, type variables as `Object`.
+#[test]
+fn a_raw_types_members_are_erased() {
+    assert_eq!(erased("add(E e) : boolean"), "add(Object e) : boolean");
+    assert_eq!(erased("addAll(Collection<? extends E> c) : boolean"), "addAll(Collection c) : boolean");
+    assert_eq!(erased("toArray(T[] a) : T[]"), "toArray(Object[] a) : Object[]");
+    assert_eq!(erased("get(int index) : E"), "get(int index) : Object");
+}
+
+/// A primitive that converts to the wanted one without a cast is a
+/// compatible type; the same one, or a narrower, is not.
+#[test]
+fn a_primitive_widens_to_a_wider_one_only() {
+    assert!(widens_to("int", "double"));
+    assert!(widens_to("char", "int"));
+    assert!(!widens_to("int", "int"));
+    assert!(!widens_to("double", "int"));
+    assert!(!widens_to("char", "short"));
+}

@@ -493,6 +493,9 @@ fn first_repair(root: Node, text: &str) -> Option<Repair> {
         // A `;` tree-sitter assumed is put in, so that what follows reads
         // as it would with it (`x = y // note` and then `else`).
         if error.is_missing() {
+            if let Some(repair) = misspelled_declaration_keyword(error, text) {
+                return Some(repair);
+            }
             if let Some(repair) = label_then_token(error, text) {
                 return Some(repair);
             }
@@ -509,7 +512,7 @@ fn first_repair(root: Node, text: &str) -> Option<Repair> {
             };
             return semicolon_at(offset, text);
         }
-        repaired_by_semicolon(error, text)
+        misspelled_keyword_in_error(error, text).or_else(|| repaired_by_semicolon(error, text))
     })
 }
 
@@ -519,6 +522,98 @@ struct Repair {
     inserted_at: Option<usize>,
     text: String,
     findings: Vec<Finding>,
+}
+
+/// `public clas Test {`: at the top of a file, a name where the `class`,
+/// `interface` or `enum` keyword belongs, with a name and a body after it.
+/// Eclipse says which keyword it wanted on the token itself and reads on as
+/// if it were spelled right; the keyword named is the one the token is
+/// closest to (`class` when none is).
+fn misspelled_declaration_keyword(missing: Node, text: &str) -> Option<Repair> {
+    let declaration = missing.parent()?;
+    let after = token_after(missing)?;
+    if missing.kind() != ";"
+        || declaration.kind() != "local_variable_declaration"
+        || declaration.parent()?.kind() != "program"
+        || !matches!(
+            after.utf8_text(text.as_bytes()).ok()?,
+            "{" | "extends" | "implements" | "permits"
+        )
+    {
+        return None;
+    }
+    let word = declaration.child_by_field_name("type")?;
+    if word.kind() != "type_identifier" || declaration.child_by_field_name("declarator").is_none() {
+        return None;
+    }
+    keyword_repair(word, text)
+}
+
+/// The same, where tree-sitter took the body for a method: the two names
+/// are an error inside a declaration at the top of the file.
+fn misspelled_keyword_in_error(error: Node, text: &str) -> Option<Repair> {
+    let owner = error.parent()?;
+    if owner.parent()?.kind() != "program" {
+        return None;
+    }
+    let mut cursor = owner.walk();
+    let first = owner
+        .children(&mut cursor)
+        .find(|child| child.kind() != "modifiers")?;
+    let tokens = leaves(error);
+    if first.id() != error.id()
+        || tokens.len() < 2
+        || tokens.get(2).is_some_and(|token| token.kind() != "{")
+        || tokens[0].kind() != "type_identifier"
+        || tokens[1].kind() != "identifier"
+    {
+        return None;
+    }
+    keyword_repair(tokens[0], text)
+}
+
+/// `word` read as the declaration keyword it is closest to (`class` when it
+/// is not near any), and Eclipse's complaint about it.
+fn keyword_repair(word: Node, text: &str) -> Option<Repair> {
+    let spelled = word.utf8_text(text.as_bytes()).ok()?;
+    let keyword = ["class", "interface", "enum"]
+        .into_iter()
+        .map(|keyword| (edit_distance(spelled, keyword), keyword))
+        .filter(|&(distance, _)| distance <= 2)
+        .min_by_key(|&(distance, _)| distance)
+        .map_or("class", |(_, keyword)| keyword);
+    let repaired = format!(
+        "{}{keyword}{}",
+        &text[..word.start_byte()],
+        &text[word.end_byte()..]
+    );
+    Some(Repair {
+        inserted_at: None,
+        text: repaired,
+        findings: vec![Finding {
+            at: at(word.start_byte(), text),
+            end: Some(at(word.end_byte(), text)),
+            message: format!("Syntax error on token \"{spelled}\", {keyword} expected"),
+        }],
+    })
+}
+
+/// How many single-character edits turn `a` into `b`.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (diagonal + usize::from(x != *y))
+                .min(row[j] + 1)
+                .min(above + 1);
+            diagonal = above;
+        }
+    }
+    row[b.len()]
 }
 
 /// `continue` and `list.add(x)` on the next line: Eclipse reads `list` as
@@ -845,6 +940,26 @@ pub(super) fn above_java_level(tree: &Syn, level: u32) -> Vec<Finding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_misspelled_declaration_keyword_is_named_on_its_token() {
+        assert_eq!(
+            reported("public clas Test{\n\tprivate x x;\n}\n"),
+            ["1:8 Syntax error on token \"clas\", class expected"]
+        );
+        assert_eq!(
+            reported("public interfce Foo {\n void f();\n}"),
+            ["1:8 Syntax error on token \"interfce\", interface expected"]
+        );
+        assert_eq!(
+            reported("public enm E { A }"),
+            ["1:8 Syntax error on token \"enm\", enum expected"]
+        );
+        assert_eq!(
+            reported("public foo T extends B { int a; }"),
+            ["1:8 Syntax error on token \"foo\", class expected"]
+        );
+    }
 
     fn reported(text: &str) -> Vec<String> {
         syntax_errors(text)

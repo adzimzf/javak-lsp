@@ -23,6 +23,31 @@ pub fn matches(query: &str, name: &str) -> bool {
     (0..segments.len()).any(|skipped| starts_at(&segments[skipped..], &wanted))
 }
 
+/// Whether a type `name` is a camel-case match of what is typed after `new`
+/// or in a type's place, as JDT's `CharOperation.camelCaseMatch` reads it:
+/// the first letters are the same, then each capital of `prefix` is a
+/// capital further on in `name` (letters between skipped) and each other
+/// letter follows the one before (`IFo` finds `IllegalFormatWidthException`,
+/// `NPE` finds `NullPointerException`).
+pub fn camel_case_matches(prefix: &str, name: &str) -> bool {
+    let mut wanted = prefix.chars();
+    let mut offered = name.chars();
+    match (wanted.next(), offered.next()) {
+        (Some(first), Some(other)) if first == other => {}
+        _ => return false,
+    }
+    for letter in wanted {
+        if letter.is_uppercase() {
+            if !offered.any(|other| other == letter) {
+                return false;
+            }
+        } else if offered.next() != Some(letter) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Whether each wanted segment is a prefix of the segment beside it.
 fn starts_at(segments: &[&str], wanted: &[&str]) -> bool {
     wanted.len() <= segments.len()

@@ -171,6 +171,7 @@ impl DependencySync {
             self.again.store(true, Ordering::Release);
             return;
         }
+        indexer.libraries.set_resolving(true);
         let this = Arc::clone(self);
         tokio::spawn(async move {
             loop {
@@ -180,7 +181,13 @@ impl DependencySync {
                     break;
                 }
             }
+            // Only now do the libraries hold what the build has: the
+            // diagnostics that name what they lack are said again.
+            indexer.libraries.set_resolving(false);
             this.running.store(false, Ordering::Release);
+            if let Some(hook) = this.on_indexed.get() {
+                hook();
+            }
         });
     }
 

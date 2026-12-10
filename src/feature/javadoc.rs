@@ -218,6 +218,12 @@ fn complete_with_signature(tags: &mut Vec<(String, String)>, parameters: &[Strin
     *tags = result;
 }
 
+/// The block tags the Javadoc tool itself defines.
+const STANDARD_TAGS: [&str; 12] = [
+    "return", "param", "throws", "exception", "see", "since", "author", "version", "deprecated", "serial",
+    "serialData", "serialField",
+];
+
 /// The mark of a `@throws` whose exception JDT did not read as a name.
 const NAMELESS: char = '\u{e013}';
 
@@ -568,6 +574,7 @@ fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
     let mut open_braces = 0i32;
     // A blank line after a tag's text, before the next tag.
     let mut blank_after_tag = false;
+    let mut blank_after_empty_tag = false;
     for line in lines {
         let starts_tag = open_braces == 0
             && line.trim_start().starts_with('@')
@@ -591,7 +598,17 @@ fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
             {
                 text.push('\n');
             }
+            // A custom tag with no text, a blank line and then a tag: the
+            // line break of the blank line stays with it.
+            if blank_after_empty_tag
+                && let Some((name, text)) = tags.last_mut()
+                && text.is_empty()
+                && !STANDARD_TAGS.contains(&name.as_str())
+            {
+                text.push('\n');
+            }
             blank_after_tag = false;
+            blank_after_empty_tag = false;
             let line = line.trim_start();
             let (tag, rest) = line[1..].split_once(char::is_whitespace).unwrap_or((&line[1..], ""));
             tags.push((tag.to_owned(), rest.trim().to_owned()));
@@ -603,6 +620,7 @@ fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
                 text.push_str(line);
             } else if line.trim().is_empty() {
                 blank_after_tag = !text.is_empty();
+                blank_after_empty_tag = text.is_empty();
             } else {
                 blank_after_tag = false;
                 if !text.is_empty() {
@@ -732,13 +750,17 @@ fn javadoc_with_tags(mut markdown: String, tags: &[(String, String)], resolve: &
         if known.contains(&name.as_str()) || SKIPPED.contains(&name.as_str()) {
             continue;
         }
+        let text_ends_with_break = text.ends_with('\n');
         let text = tag_prose(text, resolve);
         let entries = if text.is_empty() {
             Vec::new()
         } else {
             vec![text]
         };
-        sections.push((format!("**@{name}**"), entries));
+        // A blank line after the tag stays as a line break, as for the
+        // known tags above.
+        let kept_line = if entries.is_empty() && text_ends_with_break { "\n" } else { "" };
+        sections.push((format!("**@{name}**{kept_line}"), entries));
     }
     // The description, a blank line, then the sections one under another.
     let mut lines: Vec<String> = Vec::new();
@@ -809,6 +831,9 @@ fn see(text: &str, resolve: &dyn Resolve) -> String {
 /// alone where the anchor is one name. JDT reads `#` and the name after it
 /// as a member and the rest as text.
 fn after_anchor(anchor: &str, label: &str) -> String {
+    // jdtls reads the label's first line only: what follows the line break
+    // (`optional\noperations`) is dropped.
+    let label = label.trim().lines().next().unwrap_or_default().trim_end();
     let name_end = anchor
         .find(|character: char| !(character.is_alphanumeric() || character == '_' || character == '$'))
         .unwrap_or(anchor.len());
@@ -896,7 +921,7 @@ fn snippets(text: &str) -> (String, Vec<String>) {
             rest = closing;
             continue;
         }
-        let lines: Vec<String> = code.split('\n').map(highlighted).collect();
+        let lines = snippet_lines(code);
         // The mark is a paragraph of its own.
         out.push_str(&format!(
             "<p>{SNIPPET_OPEN}{}{SNIPPET_CLOSE}</p>",
@@ -952,6 +977,43 @@ fn quoted_code_blocks(text: &str, blocks: &mut Vec<String>) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The lines of a snippet's code. A `// @link substring="…" target="…" :`
+/// line is no line: it links the substring in the line after it (or, at
+/// the end of a line, in that line). jdtls writes a linked line as code
+/// with its spaces joined, the linked text as `code`, after `SNIPPET`.
+fn snippet_lines(code: &str) -> Vec<String> {
+    let attribute = |comment: &str| {
+        comment
+            .split_once("substring=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(substring, _)| substring.to_owned())
+    };
+    let linked = |line: &str, substring: &str| {
+        let joined = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("SNIPPET{}", joined.replacen(substring, &format!("`{substring}`"), 1))
+    };
+    let mut lines = Vec::new();
+    let mut pending: Option<String> = None;
+    for line in code.split('\n') {
+        if let Some((before, comment)) = line.split_once("// @link") {
+            let substring = attribute(comment);
+            if before.trim().is_empty() && comment.trim_end().ends_with(':') {
+                pending = substring;
+                continue;
+            }
+            if let Some(substring) = substring {
+                lines.push(linked(before.trim(), &substring));
+                continue;
+            }
+        }
+        match pending.take() {
+            Some(substring) => lines.push(linked(line.trim(), &substring)),
+            None => lines.push(highlighted(line)),
+        }
+    }
+    lines
 }
 
 /// A snippet's line with its `// @highlight substring="…"` applied.
@@ -1573,6 +1635,18 @@ const HTML_TAGS: &[&str] = &[
 /// What marks a heading that two blank lines came before.
 const MORE_SPACE: char = '\u{e009}';
 
+/// `text` without an empty anchor (`<a id="x"></a>`) that ends it.
+fn without_empty_anchor(text: &str) -> &str {
+    let trimmed = text.trim_end();
+    if let Some(open) = trimmed.strip_suffix("</a>").and_then(|rest| rest.rfind("<a ").map(|at| (rest, at))) {
+        let (rest, at) = open;
+        if rest[at..].ends_with('>') && !rest[at..].contains("href") {
+            return &text[..at];
+        }
+    }
+    text
+}
+
 /// `text` with a [`MORE_SPACE`] in the first and second level headings
 /// that follow two blank lines.
 fn marked_headings(text: &str) -> String {
@@ -1580,14 +1654,18 @@ fn marked_headings(text: &str) -> String {
     let mut rest = text;
     while let Some(at) = ["<h1>", "<h2>"].iter().filter_map(|tag| rest.find(tag)).min() {
         out.push_str(&rest[..at]);
-        let before = out.trim_end_matches([' ', '\t', '\r']);
+        // An empty anchor (`<a id="direct"></a>`) is no text: the blank lines
+        // before it count as the heading's.
+        let anchorless = without_empty_anchor(&out);
+        let before = anchorless.trim_end_matches([' ', '\t', '\r']);
         let two_blank_lines = before.ends_with("\n\n\n") || {
             // Lines that hold only spaces are blank too.
-            let tail: String = out.chars().rev().take_while(|c| c.is_whitespace()).collect();
+            let tail: String = anchorless.chars().rev().take_while(|c| c.is_whitespace()).collect();
             tail.matches('\n').count() >= 3
         };
         // The blank lines after a list are the list's own.
-        let after_list = out.trim_end().ends_with("</ul>") || out.trim_end().ends_with("</ol>");
+        // So are those after a `</p>`.
+        let after_list = ["</ul>", "</ol>", "</p>"].iter().any(|tag| out.trim_end().ends_with(tag));
         out.push_str(&rest[at..at + 4]);
         if two_blank_lines && !after_list {
             out.push(MORE_SPACE);
@@ -1606,6 +1684,15 @@ const HARD_BREAK_AFTER_SPACE: char = '\u{e008}';
 /// block element opened: jdtls leaves it in. Any other blank line is none.
 const KEPT_BLANK: char = '\u{e006}';
 
+/// Whether the line is an anchor with no text and no target (`<a id="x"></a>`).
+fn is_empty_anchor(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("<a ") && line.ends_with("</a>") && !line.contains("href") && line.matches('<').count() == 2
+}
+
+/// What marks that a kept blank line was followed by an empty anchor.
+const BLANK_BEFORE_ANCHOR: char = '\u{e021}';
+
 /// `text` without its blank lines, but for [`KEPT_BLANK`]s.
 fn without_blank_lines(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
@@ -1622,12 +1709,20 @@ fn without_blank_lines(text: &str) -> String {
         let before = kept.last().map(|line| line.trim_end());
         let run = lines[at..].iter().take_while(|line| line.trim().is_empty()).count();
         let after = lines[at + run..].first().map(|line| line.trim_start());
+        // An empty anchor is text, but for one a heading follows.
+        let is_anchor_before_text = after.is_some_and(is_empty_anchor)
+            && !lines.get(at + run + 1).is_some_and(|next| next.trim_start().starts_with("<h"));
         let text_both_sides = before.is_some_and(|line| !line.ends_with('>') && line != KEPT_BLANK.to_string())
-            && after.is_some_and(|line| !line.starts_with('<'));
+            && after.is_some_and(|line| !line.starts_with('<') || is_anchor_before_text);
         if text_both_sides {
             // jdtls keeps half of a longer run (rounded up).
             for _ in 0..run.div_ceil(2) {
                 kept.push(KEPT_BLANK.to_string());
+            }
+            // jdtls keeps the line break after text and its blank line where
+            // an empty anchor follows, as the anchor were text.
+            if is_anchor_before_text {
+                kept.push(BLANK_BEFORE_ANCHOR.to_string());
             }
         }
     }
@@ -1831,7 +1926,10 @@ impl NumericEntities for String {
 fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // A blank line is no break in HTML: only an element starts a paragraph.
     let text = without_blank_lines(&marked_headings(text));
-    let mut out = anchors(&text);
+    // An `<i>` that ends with an anchor (`<i><a href="#views">view
+    // buffers</a></i>,`) gets no space before the punctuation after it, as
+    // jdtls writes it: its mark is dropped below.
+    let mut out = anchors(&text.replace("</a></i>", &format!("</a>{LINKED_EMPHASIS}</i>")));
     // jdtls underlines a first and a second level heading, the others it
     // marks with `#`s.
     out = setext_headings(&out);
@@ -1900,6 +1998,7 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
     ] {
         out = out.replace(tag, replacement);
     }
+    let out = out.replace(&format!("{LINKED_EMPHASIS}\u{e002}\u{e001}"), "\u{e002}");
     let out = spaced_before_punctuation(&decode_entities(&out));
     let mut paragraphs = Vec::new();
     let mut opened = false;
@@ -1924,7 +2023,7 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         let lines: Vec<String> = paragraph
             .lines()
             .map(|line| line.replace(BLOCK_MARK, "").split_whitespace().collect::<Vec<_>>().join(" "))
-            .filter(|line| !line.is_empty() && (block || *line != KEPT_BLANK.to_string()))
+            .filter(|line| !line.is_empty() && (block || (*line != KEPT_BLANK.to_string() && *line != BLANK_BEFORE_ANCHOR.to_string())))
             .collect();
         if lines.is_empty() {
             opened = block;
@@ -1936,7 +2035,12 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
         let heading = lines.len() == 2
             && lines[1].len() >= 3
             && (lines[1].chars().all(|c| c == '-') || lines[1].chars().all(|c| c == '='));
+        let mut anchor_follows = false;
         for line in lines {
+            if line == BLANK_BEFORE_ANCHOR.to_string() {
+                anchor_follows = joined.ends_with('\n');
+                continue;
+            }
             if line == KEPT_BLANK.to_string() {
                 if !joined.is_empty() {
                     joined.push('\n');
@@ -1955,7 +2059,10 @@ fn inline_html_to_markdown(text: &str) -> Vec<String> {
             joined.push_str(&line);
         }
         let joined = joined.replace(KEPT_BREAK, "\n");
-        let joined = joined.trim_end_matches('\n').to_owned();
+        let mut joined = joined.trim_end_matches('\n').to_owned();
+        if anchor_follows {
+            joined.push('\n');
+        }
         let joined = joined
             .replace(HARD_BREAK_AFTER_SPACE, "   ")
             .replace(HARD_BREAK, "  ");
@@ -2070,6 +2177,13 @@ fn setext_headings(text: &str) -> String {
                 }
             }
             let width = decode_entities(&plain.replace(MORE_SPACE, "")).split_whitespace().collect::<Vec<_>>().join(" ").chars().count();
+            // The underline is as long as the heading written in Markdown,
+            // so the marks of its emphasis and code count too.
+            let marks: usize = [("<i>", 2), ("<em>", 2), ("<b>", 4), ("<strong>", 4), ("<code>", 2), ("<tt>", 2)]
+                .iter()
+                .map(|(tag, length)| inner.matches(tag).count() * length)
+                .sum();
+            let width = width + marks;
             result.push_str(&format!("\n\n{inner}\n{}\n\n", mark.to_string().repeat(width.max(3))));
             rest = &rest[end + close.len()..];
         }
@@ -2153,6 +2267,9 @@ fn spaced_before_punctuation(text: &str) -> String {
     }
     out
 }
+
+/// What marks an `<i>` that ends with an anchor ([`inline_html_to_markdown`]).
+const LINKED_EMPHASIS: char = '\u{e020}';
 
 /// A backtick the text has, to be escaped ([`escaped_markdown`]).
 const BACKTICK: char = '\u{e003}';

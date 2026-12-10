@@ -3,6 +3,7 @@
 //! names its nodes the way the Java grammar does.
 
 mod checks;
+mod resolve;
 pub mod rules;
 mod typerules;
 mod tokens;
@@ -622,6 +623,34 @@ impl Snapshot {
             .every_file()
             .find(|known| std::ptr::from_ref(*known) as usize == *file)?;
         self.declared(file, at_path(&file.tree, path)?)
+    }
+
+    /// Whether `name` is a type the file at `from` can write by that name:
+    /// one it declares, imports, finds in its package or in `java.lang`.
+    /// [`Self::type_named`] also answers with a type of any package, which a
+    /// file that imports nothing for it does not see.
+    pub fn type_is_in_scope(&self, name: &str, from: &FileView) -> bool {
+        let Some(found) = self.type_named(name, from) else {
+            return false;
+        };
+        if name.contains('.') || std::ptr::eq(found.file, from) {
+            return true;
+        }
+        let qualified = self.qualified_type_name(found.file, found.node);
+        let package = self.package(found.file).unwrap_or_default();
+        if qualified.strip_prefix(&format!("{package}.")).is_some_and(|rest| rest.contains('.')) {
+            return true;
+        }
+        let own = self.package(from).unwrap_or_default();
+        package == own
+            || features(from.language).implicit_packages().contains(&package.as_str())
+            || imports(from).into_iter().any(|import| {
+                if import.wildcard {
+                    import.name == package
+                } else {
+                    import.last_segment() == name && import.name == qualified
+                }
+            })
     }
 
     fn type_named_uncached<'a>(&'a self, name: &str, from: &'a FileView) -> Option<Found<'a>> {
@@ -3747,6 +3776,14 @@ impl Snapshot {
     /// says, as the hover does.
     pub fn javadoc_summary_of(&self, found: &Found<'_>) -> Option<String> {
         if let Some(comment) = self.javadoc_comment(found) {
+            // jdtls reads a completion item's documentation within 750 ms
+            // (`CompletionResolveHandler`, `SimpleTimeLimiter.callWithTimeout`)
+            // and sends none for what it cannot convert in that time:
+            // `java.util.Formatter`'s 89,000-character Javadoc, three times
+            // the next largest one the JDK's types have.
+            if comment.len() > JDTLS_DOCUMENTATION_LIMIT {
+                return None;
+            }
             // `{@inheritDoc}` in its description is the description of the
             // method it overrides.
             let inherited = self.description_inherited(found, comment);
@@ -4225,6 +4262,12 @@ impl Snapshot {
         self.package_exists(&package).then_some(package)
     }
 
+    /// Whether the project's dependencies are still being resolved: what no
+    /// library has is then not what there is none of.
+    pub fn libraries_resolving(&self) -> bool {
+        self.libraries.as_ref().is_some_and(|libraries| libraries.is_resolving())
+    }
+
     /// Whether a file of the workspace or of a library is in `package` or
     /// below it.
     pub fn package_exists(&self, package: &str) -> bool {
@@ -4240,6 +4283,10 @@ impl Snapshot {
         })
     }
 }
+
+/// The most characters of Javadoc jdtls turns into a completion item's
+/// documentation before its 750 ms limit gives up on it.
+const JDTLS_DOCUMENTATION_LIMIT: usize = 65_536;
 
 /// The Java level from which JDT's Javadoc parser reads `{@snippet}` as a
 /// tag; below it the snippet is text.

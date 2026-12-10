@@ -235,7 +235,7 @@ impl Snapshot {
     /// Whether every type above `of` is one the sources declare: only
     /// then are the methods found by name all the methods there are.
     /// `hierarchy` gets `of` and every type above it.
-    fn hierarchy_known(&self, of: &Found<'_>, hierarchy: &mut Vec<usize>) -> bool {
+    pub(super) fn hierarchy_known(&self, of: &Found<'_>, hierarchy: &mut Vec<usize>) -> bool {
         if hierarchy.len() > HIERARCHY_DEPTH {
             return false;
         }
@@ -244,7 +244,7 @@ impl Snapshot {
         // The JDK's sources are all there in a JDK: a type of it these
         // sources leave out is one no method call of the workspace needs.
         let jdk = of.file.library && crate::feature::inlay::jdk_module(&of.file.uri).is_some();
-        (resolved.len() == written_supertypes(of.node) || jdk)
+        (resolved.len() + self.missing_supertypes(of) == written_supertypes(of.node) || jdk)
             && resolved
                 .iter()
                 .all(|supertype| self.hierarchy_known(supertype, hierarchy))
@@ -253,7 +253,7 @@ impl Snapshot {
     /// The type declaring `member` as the compiler names it: `Outer.Inner`
     /// for a member type. `None` for a generic type, whose name the
     /// compiler writes with its parameters.
-    fn type_name_for_message(&self, member: &Found<'_>) -> Option<String> {
+    pub(super) fn type_name_for_message(&self, member: &Found<'_>) -> Option<String> {
         let owner = self.owning_type(member)?;
         let path = path_to(&member.file.tree, owner.name.start);
         let names = path
