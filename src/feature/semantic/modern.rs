@@ -110,6 +110,7 @@ impl Snapshot {
                 self.sealed_rules(file, node, ancestors, reports);
             }
             "object_creation_expression" => self.sealed_anonymous(file, node, reports),
+            "switch_expression" => self.switch_pattern_rules(file, node, ancestors, reports),
             "constructor_declaration" => record_constructor(node, ancestors, reports),
             "compact_constructor_declaration" => compact_constructor(node, ancestors, reports),
             _ => {}

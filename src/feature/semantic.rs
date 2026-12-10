@@ -6,6 +6,7 @@ mod checks;
 mod resolve;
 pub mod rules;
 mod modern;
+mod patterns;
 mod typerules;
 mod tokens;
 mod typecheck;

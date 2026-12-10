@@ -167,7 +167,7 @@ impl Snapshot {
 
     /// Whether a declaration is the class or interface `to` names, or is
     /// below it: `None` where the sources cannot tell.
-    fn is_subtype(&self, from: &Found<'_>, to: &Found<'_>) -> Option<bool> {
+    pub(super) fn is_subtype(&self, from: &Found<'_>, to: &Found<'_>) -> Option<bool> {
         if same(from, to) {
             return Some(true);
         }

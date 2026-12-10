@@ -459,7 +459,7 @@ fn locals_in_block(block: &Syn, scope: &mut Vec<String>, reports: &mut Vec<Repor
 
 /// Whether a statement can end without leaving the method, as JLS 14.22
 /// says, where it is sure: `None` for a statement it does not follow.
-fn completes_normally(statement: &Syn) -> Option<bool> {
+pub(super) fn completes_normally(statement: &Syn) -> Option<bool> {
     match statement.kind.as_str() {
         "return_statement" | "throw_statement" | "break_statement" | "continue_statement" => {
             Some(false)
