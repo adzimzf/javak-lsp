@@ -8,8 +8,8 @@
 //! any other kind.
 
 use super::compiler::Report;
-use super::rules::{error, signature_range};
-use super::{FileView, Snapshot};
+use super::rules::{error, modifiers_say, signature_range};
+use super::{FileView, Snapshot, is_type_declaration, outermost_types, type_of_node};
 use crate::parser::Syn;
 
 /// The modifiers a declaration writes, annotations left out.
@@ -90,7 +90,7 @@ impl Snapshot {
     /// the node a walk has come to.
     pub(super) fn modern_rules(
         &self,
-        _file: &FileView,
+        file: &FileView,
         node: &Syn,
         ancestors: &[&Syn],
         reports: &mut Vec<Report>,
@@ -100,7 +100,16 @@ impl Snapshot {
                 record_header(node, reports);
                 local_type(node, ancestors, reports);
             }
-            "enum_declaration" | "interface_declaration" => local_type(node, ancestors, reports),
+            "enum_declaration" => local_type(node, ancestors, reports),
+            "interface_declaration" => {
+                local_type(node, ancestors, reports);
+                self.sealed_rules(file, node, ancestors, reports);
+            }
+            "class_declaration" => {
+                self.record_superclass(file, node, reports);
+                self.sealed_rules(file, node, ancestors, reports);
+            }
+            "object_creation_expression" => self.sealed_anonymous(file, node, reports),
             "constructor_declaration" => record_constructor(node, ancestors, reports),
             "compact_constructor_declaration" => compact_constructor(node, ancestors, reports),
             _ => {}
@@ -232,5 +241,232 @@ fn compact_constructor(constructor: &Syn, ancestors: &[&Syn], reports: &mut Vec<
                 format!("Illegal explicit assignment of a final field {} in compact constructor", field.text),
             ));
         }
+    }
+}
+
+/// The types a declaration names as its direct supertypes, as written.
+fn direct_supertypes(declaration: &Syn) -> Vec<&Syn> {
+    declaration
+        .children
+        .iter()
+        .filter(|child| matches!(child.kind.as_str(), "superclass" | "super_interfaces" | "extends_interfaces"))
+        .flat_map(|list| outermost_types(list))
+        .collect()
+}
+
+/// Whether a declaration sits in a method's body (or any other place but
+/// a file or a type's body).
+fn is_local(ancestors: &[&Syn]) -> bool {
+    ancestors.last().is_some_and(|parent| {
+        !matches!(parent.kind.as_str(), "program" | "class_body" | "interface_body" | "enum_body" | "enum_body_declarations" | "annotation_type_body")
+    })
+}
+
+/// The last name of a type as written: `Main` of `pkg.Main<T>`.
+fn simple_name(written: &Syn) -> &str {
+    let mut at = written;
+    loop {
+        match at.kind.as_str() {
+            "generic_type" => match at.children.first() {
+                Some(first) => at = first,
+                None => return &at.text,
+            },
+            "scoped_type_identifier" => match at.children.last() {
+                Some(last) => at = last,
+                None => return &at.text,
+            },
+            _ => return &at.text,
+        }
+    }
+}
+
+impl Snapshot {
+    /// A class or interface in a sealed hierarchy: what it permits, what
+    /// permits it, and what it must be declared as.
+    fn sealed_rules(&self, file: &FileView, declaration: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+        let Some(name) = declaration.child("name") else {
+            return;
+        };
+        let is_interface = declaration.kind == "interface_declaration";
+        let sealed = modifiers_say(declaration, "sealed");
+        let non_sealed = modifiers_say(declaration, "non-sealed");
+        let permits = declaration.child("permits");
+        let supertypes = direct_supertypes(declaration);
+        if sealed || non_sealed || permits.is_some() {
+            if non_sealed {
+                self.non_sealed_rules(file, declaration, name, &supertypes, reports);
+            }
+            if let Some(permits) = permits {
+                self.permits_rules(file, declaration, name, permits, sealed, reports);
+            } else if sealed {
+                lacks_permits(file, declaration, name, reports);
+            }
+        }
+        if supertypes.is_empty() {
+            return;
+        }
+        for written in supertypes {
+            let Some(above) = self.of_type(&type_of_node(written), file) else {
+                continue;
+            };
+            if !modifiers_say(above.node, "sealed") {
+                continue;
+            }
+            if is_local(ancestors) {
+                reports.push(error(
+                    written.start,
+                    written.end,
+                    format!("The local type {} may not have a sealed supertype {}", name.text, above.name.text),
+                ));
+                continue;
+            }
+            let permitting = above.node.child("permits");
+            let permitted = match permitting {
+                Some(permits) => outermost_types(permits).into_iter().any(|listed| simple_name(listed) == name.text),
+                None if std::ptr::eq(above.file, file) => true,
+                None => continue,
+            };
+            if !permitted {
+                if !is_interface && above.node.kind == "interface_declaration" {
+                    reports.push(error(
+                        written.start,
+                        written.end,
+                        format!("The type {} that implements the sealed interface {} should be a permitted subtype of {}", name.text, above.name.text, above.name.text),
+                    ));
+                }
+                continue;
+            }
+            if is_interface {
+                if !sealed && !non_sealed {
+                    reports.push(error(
+                        name.start,
+                        name.end,
+                        format!("The interface {} with a sealed direct superinterface {} should be declared either sealed or non-sealed", name.text, above.name.text),
+                    ));
+                }
+            } else if !sealed && !non_sealed && !modifiers_say(declaration, "final") {
+                reports.push(error(
+                    name.start,
+                    name.end,
+                    format!("The class {} with a sealed direct supertype {} should be declared either final, sealed, or non-sealed", name.text, above.name.text),
+                ));
+            }
+        }
+    }
+
+    /// `non-sealed` where no direct supertype is sealed.
+    fn non_sealed_rules(&self, file: &FileView, declaration: &Syn, name: &Syn, supertypes: &[&Syn], reports: &mut Vec<Report>) {
+        let mut known = true;
+        for written in supertypes {
+            match self.of_type(&type_of_node(written), file) {
+                Some(above) if modifiers_say(above.node, "sealed") => return,
+                Some(_) => {}
+                None => known = false,
+            }
+        }
+        if !known {
+            return;
+        }
+        let message = if declaration.kind == "interface_declaration" {
+            format!("The non-sealed interface {} must have a sealed direct superinterface", name.text)
+        } else {
+            format!("The non-sealed class {} must have a sealed direct supertype", name.text)
+        };
+        reports.push(error(name.start, name.end, message));
+    }
+
+    /// A `permits` clause: on a sealed type, listing each type once and
+    /// only types that name this one as a direct supertype.
+    fn permits_rules(&self, file: &FileView, declaration: &Syn, name: &Syn, permits: &Syn, sealed: bool, reports: &mut Vec<Report>) {
+        if !sealed {
+            reports.push(error(
+                name.start,
+                name.end,
+                format!("A type declaration {} that has a permits clause should have a sealed modifier", name.text),
+            ));
+            return;
+        }
+        let listed = outermost_types(permits);
+        let qualified = || self.qualified_type_name(file, declaration);
+        for (index, written) in listed.iter().enumerate() {
+            if listed[..index].iter().any(|earlier| earlier.text == written.text) {
+                reports.push(error(written.start, written.end, format!("Duplicate permitted type {}", written.text)));
+                continue;
+            }
+            let Some(permitted) = self.of_type(&type_of_node(written), file) else {
+                continue;
+            };
+            if !matches!(permitted.node.kind.as_str(), "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration") {
+                continue;
+            }
+            if direct_supertypes(permitted.node).iter().any(|above| simple_name(above) == name.text) {
+                continue;
+            }
+            let message = if declaration.kind == "interface_declaration" {
+                format!("Permitted type {} does not declare {} as direct super interface ", written.text, qualified())
+            } else {
+                format!("Permitted type {} does not declare {} as a direct supertype", written.text, qualified())
+            };
+            reports.push(error(written.start, written.end, message));
+        }
+    }
+
+    /// `class A extends R` where R is a record: final.
+    fn record_superclass(&self, file: &FileView, class: &Syn, reports: &mut Vec<Report>) {
+        let Some(name) = class.child("name") else {
+            return;
+        };
+        let Some(written) = class
+            .child("superclass")
+            .and_then(|superclass| superclass.children.iter().find(|child| child.kind != "extends"))
+        else {
+            return;
+        };
+        let shown = if written.kind == "generic_type" { written.children.first().unwrap_or(written) } else { written };
+        if let Some(above) = self.of_type(&type_of_node(written), file)
+            && above.node.kind == "record_declaration"
+        {
+            reports.push(error(
+                shown.start,
+                shown.end,
+                format!("The record {} cannot be the superclass of {}; a record is final and cannot be extended", above.name.text, name.text),
+            ));
+        }
+    }
+
+    /// `new Sealed() { … }`.
+    fn sealed_anonymous(&self, file: &FileView, creation: &Syn, reports: &mut Vec<Report>) {
+        if creation.first("class_body").is_none() {
+            return;
+        }
+        let Some(written) = creation.child("type") else {
+            return;
+        };
+        if let Some(above) = self.of_type(&type_of_node(written), file)
+            && modifiers_say(above.node, "sealed")
+        {
+            reports.push(error(
+                written.start,
+                written.end,
+                format!("An anonymous class cannot subclass a sealed type {}", above.name.text),
+            ));
+        }
+    }
+}
+
+/// A sealed type with no `permits` clause where no type of the file
+/// names it as a direct supertype.
+fn lacks_permits(file: &FileView, declaration: &Syn, name: &Syn, reports: &mut Vec<Report>) {
+    let named = file.tree.walk().into_iter().any(|node| {
+        is_type_declaration(node)
+            && !std::ptr::eq(node, declaration)
+            && direct_supertypes(node).iter().any(|above| simple_name(above) == name.text)
+    });
+    if !named {
+        reports.push(error(
+            name.start,
+            name.end,
+            format!("Sealed type {} lacks a permits clause and no type from the same compilation unit declares {} as its direct supertype", name.text, name.text),
+        ));
     }
 }
