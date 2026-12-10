@@ -7,6 +7,7 @@
 //! record; dominance needs both types resolved.
 
 use super::compiler::Report;
+use super::modern::components;
 use super::rules::{completes_normally, error};
 use super::{FileView, Snapshot, type_of_node};
 use crate::parser::Syn;
@@ -282,6 +283,211 @@ impl Snapshot {
                     "Illegal fall-through to a pattern".to_owned(),
                 ));
             }
+        }
+    }
+}
+
+/// What the pattern variables a condition introduces when true are named:
+/// those of `instanceof` tests joined by `&&`.
+fn bindings_when_true(expression: &Syn) -> Vec<&Syn> {
+    match expression.kind.as_str() {
+        "instanceof_expression" => expression.child("name").into_iter().collect(),
+        "parenthesized_expression" => expression
+            .children
+            .iter()
+            .find(|child| !matches!(child.kind.as_str(), "(" | ")"))
+            .map(bindings_when_true)
+            .unwrap_or_default(),
+        "binary_expression" if expression.child("operator").is_some_and(|operator| operator.text == "&&") => {
+            let mut names = expression.child("left").map(bindings_when_true).unwrap_or_default();
+            names.extend(expression.child("right").map(bindings_when_true).unwrap_or_default());
+            names
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The type a pattern component writes, as the number of primitive
+/// kinds tell: whether it is a primitive type.
+fn is_primitive_type(written: &Syn) -> bool {
+    matches!(written.kind.as_str(), "integral_type" | "floating_point_type" | "boolean_type")
+}
+
+/// What the compiler names a type in these messages: the types it is
+/// nested in, then its own name, without the package.
+fn displayed(snapshot: &Snapshot, found: &super::Found<'_>) -> String {
+    let qualified = snapshot.qualified_type_name(found.file, found.node);
+    match snapshot.package(found.file) {
+        Some(package) if !package.is_empty() => qualified
+            .strip_prefix(&format!("{package}."))
+            .map_or(qualified.clone(), str::to_owned),
+        _ => qualified,
+    }
+}
+
+impl Snapshot {
+    /// The pattern variable an `instanceof` declares: final, and named once
+    /// in its condition.
+    pub(super) fn pattern_variable_rules(&self, file: &FileView, test: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+        if let Some(pattern) = test.child("pattern") {
+            // A record pattern is tested against what the value can be.
+            self.record_instanceof(file, test, pattern, reports);
+        }
+        let Some(name) = test.child("name") else {
+            return;
+        };
+        // `a instanceof A s && b instanceof B s`: the later `s` is one too many.
+        let mut current = test;
+        for around in ancestors.iter().rev() {
+            match around.kind.as_str() {
+                "parenthesized_expression" => {}
+                "binary_expression" if around.child("operator").is_some_and(|operator| operator.text == "&&") => {
+                    if around.child("right").is_some_and(|right| std::ptr::eq(right, current))
+                        && around
+                            .child("left")
+                            .is_some_and(|left| bindings_when_true(left).iter().any(|earlier| earlier.text == name.text))
+                    {
+                        reports.push(error(
+                            name.start,
+                            name.end,
+                            "A pattern variable with the same name is already defined in the statement".to_owned(),
+                        ));
+                        break;
+                    }
+                }
+                _ => break,
+            }
+            current = around;
+        }
+        if !test.children.iter().any(|child| child.kind == "final") {
+            return;
+        }
+        let Some(statement) = ancestors.iter().rev().find(|node| {
+            matches!(
+                node.kind.as_str(),
+                "if_statement" | "while_statement" | "for_statement" | "do_statement" | "expression_statement" | "local_variable_declaration" | "return_statement"
+            )
+        }) else {
+            return;
+        };
+        for node in statement.walk() {
+            let target = match node.kind.as_str() {
+                "assignment_expression" => node.child("left"),
+                "update_expression" => node.children.iter().find(|child| child.kind == "identifier"),
+                _ => None,
+            };
+            if let Some(target) = target
+                && target.kind == "identifier"
+                && target.text == name.text
+                && target.start > name.end
+            {
+                reports.push(error(
+                    target.start,
+                    target.end,
+                    format!("The pattern variable {} is final and cannot be assigned again", name.text),
+                ));
+            }
+        }
+    }
+
+    /// `value instanceof Generic(…)` or `Final(…)` where the value's class
+    /// is none the record can be.
+    fn record_instanceof(&self, file: &FileView, test: &Syn, pattern: &Syn, reports: &mut Vec<Report>) {
+        let (Some(left), Some(written)) = (test.child("left"), pattern.children.first()) else {
+            return;
+        };
+        let Some(record) = self.of_type(&type_of_node(written), file) else {
+            return;
+        };
+        if record.node.kind != "record_declaration" {
+            return;
+        }
+        let Some(from) = self.certain(left, file) else {
+            return;
+        };
+        if from.dimensions > 0 || from.name == "null" || from.name == "Record" || from.name == "Object" {
+            return;
+        }
+        let Some(value) = self.of_type(&from, file) else {
+            return;
+        };
+        if !matches!(value.node.kind.as_str(), "class_declaration" | "interface_declaration") {
+            return;
+        }
+        if self.is_subtype(&record, &value) != Some(false) {
+            return;
+        }
+        reports.push(error(
+            test.start,
+            test.end,
+            format!("Incompatible conditional operand types {} and {}", displayed(self, &value), displayed(self, &record)),
+        ));
+        if record.node.child("type_parameters").is_some() && written.kind != "generic_type" {
+            reports.push(error(
+                pattern.start,
+                pattern.end,
+                format!("Cannot infer record pattern types for {}", pattern.text),
+            ));
+        }
+    }
+
+    /// A record pattern: of a record, with as many components as it has,
+    /// each of a type its component can have.
+    pub(super) fn record_pattern_rules(&self, file: &FileView, pattern: &Syn, _ancestors: &[&Syn], reports: &mut Vec<Report>) {
+        let Some(written) = pattern.children.first() else {
+            return;
+        };
+        let Some(declaration) = self.of_type(&type_of_node(written), file) else {
+            return;
+        };
+        if !matches!(declaration.node.kind.as_str(), "record_declaration" | "class_declaration" | "interface_declaration" | "enum_declaration") {
+            return;
+        }
+        if declaration.node.kind != "record_declaration" {
+            reports.push(error(
+                written.start,
+                written.end,
+                "Only record types are permitted in a record pattern".to_owned(),
+            ));
+            return;
+        }
+        let Some(body) = pattern.first("record_pattern_body") else {
+            return;
+        };
+        let given: Vec<&Syn> = body
+            .children
+            .iter()
+            .filter(|child| matches!(child.kind.as_str(), "record_pattern_component" | "record_pattern"))
+            .collect();
+        let header = components(declaration.node);
+        if given.len() != header.len() {
+            reports.push(error(
+                pattern.start,
+                pattern.end,
+                "Record pattern should match the signature of the record declaration".to_owned(),
+            ));
+            return;
+        }
+        let variables = super::type_parameter_names(declaration.node);
+        for (component, wanted) in given.into_iter().zip(header) {
+            let (Some(pattern_type), Some(declared)) = (
+                component.children.first().filter(|_| component.kind == "record_pattern_component"),
+                wanted.child("type"),
+            ) else {
+                continue;
+            };
+            if pattern_type.text == "var" || variables.contains(&declared.text) || variables.contains(&pattern_type.text) {
+                continue;
+            }
+            let primitives = is_primitive_type(pattern_type) as u8 + is_primitive_type(declared) as u8;
+            if primitives == 0 || primitives == 2 && pattern_type.text == declared.text {
+                continue;
+            }
+            reports.push(error(
+                component.start,
+                component.end,
+                format!("Record component with type {} is not compatible with type {}", declared.text, pattern_type.text),
+            ));
         }
     }
 }

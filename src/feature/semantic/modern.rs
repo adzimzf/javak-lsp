@@ -23,7 +23,7 @@ fn keywords(declaration: &Syn) -> impl Iterator<Item = &str> {
 }
 
 /// The components of a record, as its header writes them.
-fn components(record: &Syn) -> Vec<&Syn> {
+pub(super) fn components(record: &Syn) -> Vec<&Syn> {
     record
         .child("parameters")
         .map(|parameters| {
@@ -112,6 +112,8 @@ impl Snapshot {
             "object_creation_expression" => self.sealed_anonymous(file, node, reports),
             "switch_expression" => self.switch_pattern_rules(file, node, ancestors, reports),
             "type_identifier" => static_type_variable(node, ancestors, reports),
+            "record_pattern" => self.record_pattern_rules(file, node, ancestors, reports),
+            "instanceof_expression" => self.pattern_variable_rules(file, node, ancestors, reports),
             "type_parameter" => self.hidden_type(file, node, ancestors, reports),
             "synchronized_statement" => self.synchronized_value_based(file, node, reports),
             "method_invocation" => self.raw_invocation(file, node, reports),

@@ -1060,18 +1060,21 @@ impl Snapshot {
             if effectively_final {
                 continue;
             }
-            let read_in_lambda: Vec<&Syn> = uses_of(local, local.callable)
-                .into_iter()
-                .filter(|use_| {
-                    let path = path_to(local.callable, use_.start);
-                    path.iter().any(|node| {
-                        (node.kind == "lambda_expression" || node.kind == "class_body")
-                            && node.start > local.name.start
-                            && !std::ptr::eq(*node, local.callable)
-                    })
-                })
-                .collect();
-            if read_in_lambda.is_empty() {
+            let mut read_in_lambda: Vec<&Syn> = Vec::new();
+            let mut read_in_guard: Vec<&Syn> = Vec::new();
+            for use_ in uses_of(local, local.callable) {
+                let path = path_to(local.callable, use_.start);
+                if path.iter().any(|node| {
+                    (node.kind == "lambda_expression" || node.kind == "class_body")
+                        && node.start > local.name.start
+                        && !std::ptr::eq(*node, local.callable)
+                }) {
+                    read_in_lambda.push(use_);
+                } else if path.iter().any(|node| node.kind == "guard") {
+                    read_in_guard.push(use_);
+                }
+            }
+            if read_in_lambda.is_empty() && read_in_guard.is_empty() {
                 continue;
             }
             for (node, ..) in &writes {
@@ -1082,6 +1085,12 @@ impl Snapshot {
                     continue;
                 }
                 reports.push(on(use_, format!("Local variable {} defined in an enclosing scope must be final or effectively final", use_.text)));
+            }
+            for use_ in read_in_guard {
+                if writes.iter().any(|(node, ..)| node.start == use_.start) {
+                    continue;
+                }
+                reports.push(on(use_, format!("Local variable {} referenced from a guard must be final or effectively final", use_.text)));
             }
         }
         reports.extend(self.final_fields_assigned(file));
