@@ -138,6 +138,13 @@ impl Snapshot {
             if label.items.iter().any(|item| is_pattern(item)) {
                 has_patterns = true;
             }
+            if label.items.iter().filter(|item| is_pattern(item)).count() > 1 {
+                for item in label.items.iter().filter(|item| is_pattern(item)) {
+                    if let Some(name) = item.children.first().and_then(|inner| inner.children.last()).filter(|name| name.kind == "identifier" && item.children.first().is_some_and(|inner| inner.kind == "type_pattern")) {
+                        reports.push(error(name.start, name.end, "Named pattern variables are not allowed here".to_owned()));
+                    }
+                }
+            }
             for (at, item) in label.items.iter().enumerate() {
                 match item.kind.as_str() {
                     "null_literal" => {
@@ -336,6 +343,13 @@ impl Snapshot {
         let Some(name) = test.child("name") else {
             return;
         };
+        if test.children.iter().any(|child| child.kind == "static") {
+            reports.push(error(
+                name.start,
+                name.end,
+                format!("Illegal modifier for the pattern variable {}; only final is permitted", name.text),
+            ));
+        }
         // `a instanceof A s && b instanceof B s`: the later `s` is one too many.
         let mut current = test;
         for around in ancestors.iter().rev() {
@@ -437,6 +451,14 @@ impl Snapshot {
         let Some(written) = pattern.children.first() else {
             return;
         };
+        if written.kind == "array_type" {
+            reports.push(error(
+                pattern.start,
+                pattern.end,
+                "A record pattern may not specify dimensions".to_owned(),
+            ));
+            return;
+        }
         let Some(declaration) = self.of_type(&type_of_node(written), file) else {
             return;
         };

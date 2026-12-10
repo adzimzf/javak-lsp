@@ -205,7 +205,65 @@ fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
         .map(|offset| from + offset)
 }
 
+/// Text tree-sitter-java cannot place that Eclipse's parser reads, and
+/// reports as a problem of the meaning: [`super::gaps`] puts it in the
+/// tree, the rules over it speak.
+fn is_gap(node: Node, text: &str) -> bool {
+    let named = |node: Option<Node>, kind: &str| node.is_some_and(|node| node.kind() == kind);
+    // `R[] (int a)`: the condition lacks its `)`, and `(int a))` is an error.
+    let dimensioned_tail = |error: Node| {
+        error.is_error()
+            && error.child_count() == 2
+            && named(error.child(0), "formal_parameters")
+            && named(error.child(1), ")")
+            && error.prev_sibling().is_some_and(|paren| {
+                paren.kind() == "parenthesized_expression"
+                    && paren.child((paren.child_count().saturating_sub(1)) as u32).is_some_and(|close| close.is_missing() && close.kind() == ")")
+            })
+    };
+    if node.is_missing() {
+        return node.kind() == ")"
+            && node.parent().is_some_and(|paren| paren.kind() == "parenthesized_expression" && paren.next_sibling().is_some_and(dimensioned_tail));
+    }
+    if !node.is_error() {
+        return false;
+    }
+    // `case A a, B b`.
+    if named(node.parent(), "switch_label") {
+        let mut cursor = node.walk();
+        let children: Vec<Node> = node.children(&mut cursor).collect();
+        return children.iter().any(|child| child.kind() == "pattern")
+            && children.iter().all(|child| matches!(child.kind(), "pattern" | ","));
+    }
+    // `o instanceof static String s`.
+    if named(node.prev_sibling(), "instanceof_expression")
+        && node.child_count() == 1
+        && named(node.child(0), "identifier")
+        && node
+            .prev_sibling()
+            .and_then(|test| test.child_by_field_name("right"))
+            .is_some_and(|right| right.kind() == "type_identifier" && right.utf8_text(text.as_bytes()).is_ok_and(|written| written == "static"))
+    {
+        return true;
+    }
+    if dimensioned_tail(node) {
+        return true;
+    }
+    // `this(1);` in a method.
+    node.child_count() == 1
+        && node.child(0).is_some_and(|only| matches!(only.kind(), "this" | "super"))
+        && node.next_sibling().is_some_and(|statement| {
+            statement.kind() == "expression_statement"
+                && statement.start_byte() == node.end_byte()
+                && named(statement.child(0), "parenthesized_expression")
+                && statement.child((statement.child_count().saturating_sub(1)) as u32).is_some_and(|last| last.kind() == ";")
+        })
+}
+
 fn collect(node: Node, text: &str, findings: &mut Vec<Finding>) {
+    if is_gap(node, text) {
+        return;
+    }
     if node.is_missing() {
         missing(node, text, findings);
         return;
@@ -477,6 +535,9 @@ fn first_repair(root: Node, text: &str) -> Option<Repair> {
     while let Some(node) = stack.pop() {
         if errors.len() >= ERRORS_TRIED {
             break;
+        }
+        if is_gap(node, text) {
+            continue;
         }
         if node.is_error() || (node.is_missing() && node.kind() == ";") {
             errors.push(node);

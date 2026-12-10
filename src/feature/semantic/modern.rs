@@ -111,8 +111,11 @@ impl Snapshot {
             }
             "object_creation_expression" => self.sealed_anonymous(file, node, reports),
             "switch_expression" => self.switch_pattern_rules(file, node, ancestors, reports),
+            "underscore_pattern" => self.underscore_name(node, reports),
+            "identifier" if node.text == "_" => self.underscore_name(node, reports),
             "type_identifier" => static_type_variable(node, ancestors, reports),
             "record_pattern" => self.record_pattern_rules(file, node, ancestors, reports),
+            "explicit_constructor_invocation" => self.misplaced_constructor_call(node, ancestors, reports),
             "instanceof_expression" => self.pattern_variable_rules(file, node, ancestors, reports),
             "type_parameter" => self.hidden_type(file, node, ancestors, reports),
             "synchronized_statement" => self.synchronized_value_based(file, node, reports),
@@ -525,7 +528,45 @@ const VALUE_BASED: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The Java level jdtls compiles a project with when no build says: that of
+/// the JDK it runs on, which jdtls 1.63 needs to be 21 or newer. The cases'
+/// answers were recorded with a JDK 21, and a server over a workspace without
+/// a build (the integration tests' in-memory one) knows nothing more.
+const DEFAULT_JAVA_LEVEL: u32 = 21;
+
 impl Snapshot {
+    /// The Java level the file is compiled at.
+    pub(super) fn source_level(&self) -> u32 {
+        self.java_level.unwrap_or(DEFAULT_JAVA_LEVEL)
+    }
+
+    /// `this(…)` in a method: Eclipse reads it as a constructor body's
+    /// statement, which only Java 25 allows to stand elsewhere than first.
+    fn misplaced_constructor_call(&self, call: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+        let in_method = ancestors.iter().rev().find(|node| {
+            matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "compact_constructor_declaration" | "lambda_expression")
+        });
+        if in_method.is_some_and(|node| node.kind == "method_declaration") && self.source_level() < 25 {
+            reports.push(error(
+                call.start,
+                call.end,
+                "The Java feature 'Flexible Constructor Bodies' is only available with source level 25 and above".to_owned(),
+            ));
+        }
+    }
+
+    /// `_` as a name where the source level has no unnamed variables (they
+    /// come with Java 22) and reads `_` as a keyword (since Java 9).
+    fn underscore_name(&self, name: &Syn, reports: &mut Vec<Report>) {
+        if (9..22).contains(&self.source_level()) {
+            reports.push(error(
+                name.start,
+                name.end,
+                "'_' is a keyword from source level 9 onwards, cannot be used as identifier".to_owned(),
+            ));
+        }
+    }
+
     /// `<String>` where `String` is a type the file sees.
     fn hidden_type(&self, file: &FileView, parameter: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
         let Some(name) = parameter.first("type_identifier") else {
@@ -557,7 +598,7 @@ impl Snapshot {
         else {
             return;
         };
-        if self.project.as_ref().and_then(|project| project.compiler_level()).is_some_and(|level| level < 16) {
+        if self.java_level.is_some_and(|level| level < 16) {
             return;
         }
         let Some(written) = self.certain(expression, file) else {

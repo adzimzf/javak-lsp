@@ -5,6 +5,7 @@ use tree_sitter::Node;
 
 mod errors;
 mod folds;
+mod gaps;
 pub mod lombok;
 mod recovery;
 
