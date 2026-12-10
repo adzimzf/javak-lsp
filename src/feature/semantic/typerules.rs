@@ -1656,7 +1656,9 @@ impl Snapshot {
         let Some(wanted) = self.certain(left, file) else {
             return Vec::new();
         };
-        self.mismatch(file, right, &wanted).into_iter().collect()
+        let mut reports: Vec<Report> = self.mismatch(file, right, &wanted).into_iter().collect();
+        reports.extend(self.unchecked(file, right, &wanted));
+        reports
     }
 
     fn return_rules(&self, file: &FileView, statement: &Syn, ancestors: &[&Syn]) -> Vec<Report> {

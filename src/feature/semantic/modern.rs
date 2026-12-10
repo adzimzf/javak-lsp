@@ -120,7 +120,7 @@ impl Snapshot {
             "type_parameter" => self.hidden_type(file, node, ancestors, reports),
             "synchronized_statement" => self.synchronized_value_based(file, node, reports),
             "method_invocation" => self.raw_invocation(file, node, reports),
-            "constructor_declaration" => record_constructor(node, ancestors, reports),
+            "constructor_declaration" => self.record_constructor(file, node, ancestors, reports),
             "compact_constructor_declaration" => compact_constructor(node, ancestors, reports),
             _ => {}
         }
@@ -193,37 +193,52 @@ fn record_of<'a>(ancestors: &[&'a Syn]) -> Option<&'a Syn> {
     }
 }
 
-/// A constructor of a record: a canonical one names its parameters as the
-/// components, any other starts with `this(…)`.
-fn record_constructor(constructor: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
-    let Some(record) = record_of(ancestors) else {
-        return;
-    };
-    let header = components(record);
-    match is_canonical(constructor, &header) {
-        Some(true) => {
-            for (given, wanted) in components(constructor).into_iter().zip(&header) {
-                if let (Some(name), Some(expected)) = (given.child("name"), wanted.child("name"))
-                    && name.text != expected.text
-                {
-                    reports.push(error(
-                        name.start,
-                        name.end,
-                        format!("Illegal parameter name {} in canonical constructor, expected {}, the corresponding component name", name.text, expected.text),
-                    ));
+impl Snapshot {
+    /// A constructor of a record: a canonical one names its parameters as
+    /// the components and types them as they are, any other starts with
+    /// `this(…)`.
+    fn record_constructor(&self, file: &FileView, constructor: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+        let Some(record) = record_of(ancestors) else {
+            return;
+        };
+        let header = components(record);
+        match is_canonical(constructor, &header) {
+            Some(true) => {
+                for (given, wanted) in components(constructor).into_iter().zip(&header) {
+                    if let (Some(name), Some(expected)) = (given.child("name"), wanted.child("name"))
+                        && name.text != expected.text
+                    {
+                        reports.push(error(
+                            name.start,
+                            name.end,
+                            format!("Illegal parameter name {} in canonical constructor, expected {}, the corresponding component name", name.text, expected.text),
+                        ));
+                    }
+                    // `List` for `List<String>`: the same erasure, not the same type.
+                    if let (Some(written), Some(declared)) = (given.child("type"), wanted.child("type"))
+                        && declared.kind == "generic_type"
+                        && matches!(written.kind.as_str(), "type_identifier" | "scoped_type_identifier")
+                        && let Some(found) = self.of_type(&type_of_node(written), file)
+                    {
+                        reports.push(error(
+                            written.start,
+                            written.end,
+                            format!("Type or arity incompatibility in argument {} of canonical constructor in record class", self.qualified_type_name(found.file, found.node)),
+                        ));
+                    }
                 }
             }
-        }
-        Some(false) => {
-            let calls_another = constructor
-                .child("body")
-                .and_then(|body| body.first("explicit_constructor_invocation"))
-                .is_some();
-            if !calls_another && let Some((start, end)) = signature_range(constructor) {
-                reports.push(error(start, end, "A non-canonical constructor must invoke another constructor of the same class".to_owned()));
+            Some(false) => {
+                let calls_another = constructor
+                    .child("body")
+                    .and_then(|body| body.first("explicit_constructor_invocation"))
+                    .is_some();
+                if !calls_another && let Some((start, end)) = signature_range(constructor) {
+                    reports.push(error(start, end, "A non-canonical constructor must invoke another constructor of the same class".to_owned()));
+                }
             }
+            None => {}
         }
-        None => {}
     }
 }
 
