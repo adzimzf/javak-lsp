@@ -170,8 +170,75 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
     ("The type ", 0),
 ];
 
+/// The ids of what [`super::modern`] reports: records, sealed types, local
+/// types, patterns and `switch` over them. Read before the other tables:
+/// some of these messages end as a general one does.
+const MODERN_PROBLEMS: &[(&str, u32)] = &[
+    ("A record component ", 16_778_973),
+    ("Extended dimensions are illegal for a record component", 1_610_614_499),
+    ("Illegal parameter name ", 16_778_974),
+    ("Illegal explicit assignment of a final field ", 16_778_975),
+    ("A non-canonical constructor must invoke another constructor", 16_778_976),
+    ("A local class or interface ", 16_778_977),
+    ("Illegal modifier for the local record ", 16_778_978),
+    ("Illegal modifier for the local interface ", 16_778_981),
+    ("Illegal modifier for local enum ", 16_778_982),
+    ("*a record is final and cannot be extended", 16_778_983),
+    ("Type or arity incompatibility in argument ", 16_778_984),
+    ("*may not have a sealed supertype ", 16_779_080),
+    ("The non-sealed class ", 16_779_067),
+    ("The non-sealed interface ", 16_779_078),
+    ("*that has a permits clause should have a sealed modifier", 16_779_070),
+    ("Duplicate permitted type ", 16_779_072),
+    ("*as direct super interface", 16_779_079),
+    ("*as a direct supertype", 16_779_073),
+    ("*with a sealed direct supertype ", 16_779_066),
+    ("*with a sealed direct superinterface ", 16_779_071),
+    ("Sealed type ", 16_779_076),
+    ("*that implements the sealed interface ", 16_779_069),
+    ("An anonymous class cannot subclass a sealed type ", 16_779_081),
+    ("A case label guard cannot have a constant expression", 2_099_068),
+    ("This case label is dominated by one of the preceding case labels", 2_099_058),
+    ("Named pattern variables are not allowed here", 536_872_854),
+    ("A 'default' can occur after 'case' only as a second case label expression", 2_099_073),
+    ("A null case label has to be either the only expression", 2_099_072),
+    ("*referenced from a guard must be final or effectively final", 2_099_052),
+    ("Illegal fall-through from a case label pattern", 2_099_074),
+    ("Illegal fall-through to a pattern", 2_099_054),
+    ("Switch case cannot have both unconditional pattern and default label", 2_099_059),
+    ("A switch expression should have a default case", 1_073_743_531),
+    ("An enhanced switch statement should be exhaustive", 2_099_060),
+    ("Cannot switch on a value of type ", 16_778_093),
+    ("Unexpected type ", 2_099_063),
+    ("*is final and cannot be assigned again", 536_872_693),
+    ("A pattern variable with the same name is already defined", 536_872_696),
+    ("Illegal modifier for the pattern variable ", 536_872_695),
+    ("A record pattern may not specify dimensions", 536_872_697),
+    ("Record component with type ", 2_099_066),
+    ("Only record types are permitted in a record pattern", 2_099_064),
+    ("Record pattern should match the signature of the record declaration", 2_099_065),
+    ("Cannot infer record pattern types for ", 2_099_092),
+    ("The Java feature 'Flexible Constructor Bodies' is only available", 4_195_411),
+    ("*while explicitly invoking a constructor", 134_217_863),
+    ("Cannot make a static reference to the non-static type ", 536_871_434),
+    ("*is a value-based type which is a discouraged argument", 536_872_732),
+    ("*is hiding the type ", 16_777_787),
+    ("*belongs to the raw type ", 16_777_747),
+    ("'_' is a keyword from source level 9 onwards", 1_610_613_181),
+];
+
 /// The id of what [`super::rules`] reports, where the message is one.
 fn rule_problem_id(message: &str) -> Option<u32> {
+    let modern = MODERN_PROBLEMS.iter().find_map(|(pattern, id)| {
+        let matches = match pattern.strip_prefix('*') {
+            Some(part) => message.contains(part),
+            None => message.starts_with(pattern),
+        };
+        matches.then_some(*id)
+    });
+    if modern.is_some() {
+        return modern;
+    }
     // Messages that start alike and differ further on.
     let specific = if message.starts_with("The constructor ") {
         Some(if message.ends_with(" is not visible") {

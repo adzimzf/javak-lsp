@@ -63,7 +63,7 @@ fn on(node: &Syn, message: String) -> Report {
 
 /// A method's name and its parameters, where Eclipse reports what is wrong
 /// with its declaration: `run()`.
-fn signature_range(method: &Syn) -> Option<(Position, Position)> {
+pub(super) fn signature_range(method: &Syn) -> Option<(Position, Position)> {
     let name = method.child("name")?;
     let end = method
         .child("parameters")

@@ -583,7 +583,9 @@ impl Snapshot {
         each_with_ancestors(
             &file.tree,
             &mut Vec::new(),
-            &mut |node, ancestors| match node.kind.as_str() {
+            &mut |node, ancestors| {
+                self.modern_rules(file, node, ancestors, &mut reports);
+                match node.kind.as_str() {
                 "method_invocation" => {
                     reports.extend(self.call_rules(file, node, ancestors));
                     reports.extend(self.unhandled(file, node, ancestors));
@@ -632,6 +634,7 @@ impl Snapshot {
                     reports.extend(self.deprecated_import_rules(file, node));
                 }
                 _ => {}
+                }
             },
         );
         reports.extend(self.null_and_resource_rules(file));
