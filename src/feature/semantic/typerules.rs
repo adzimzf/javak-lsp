@@ -1657,7 +1657,13 @@ impl Snapshot {
             return Vec::new();
         };
         let mut reports: Vec<Report> = self.mismatch(file, right, &wanted).into_iter().collect();
-        reports.extend(self.unchecked(file, right, &wanted));
+        if wanted.arguments.is_empty() || right.kind != "identifier" {
+            return reports;
+        }
+        let path = path_to(&file.tree, assignment.start);
+        if !super::modern::suppressed(&path, "unchecked") {
+            reports.extend(self.unchecked(file, right, &wanted));
+        }
         reports
     }
 

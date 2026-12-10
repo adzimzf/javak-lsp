@@ -1117,3 +1117,25 @@ mod tests {
         assert!(reported("class A {\n  String s = \"a\\\"b\";\n  String t = \"\"\"\n    x\n    \"\"\";\n  char c = '\"';\n}\n").is_empty());
     }
 }
+
+#[cfg(test)]
+mod gap_tests {
+    use super::syntax_errors;
+
+    #[test]
+    fn what_the_rules_report_as_meaning_is_no_syntax_error() {
+        for text in [
+            "class A { void f(Object o) { switch (o) { case String s, Integer i -> {} default -> {} } } }",
+            "class A { void f(Object o) { if (o instanceof static String s) { } } }",
+            "class A { record R(int a) {} void f(Object o) { if (o instanceof R[] (int a)) { } } }",
+            "class A { A(int a) {} void f() { this(1); } }",
+        ] {
+            assert_eq!(syntax_errors(text), Vec::new(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_missing_semicolon_after_this_is_still_a_syntax_error() {
+        assert!(!syntax_errors("class A { void f() { this } }").is_empty());
+    }
+}

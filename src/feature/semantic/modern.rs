@@ -9,7 +9,7 @@
 
 use super::compiler::Report;
 use super::rules::{error, modifiers_say, signature_range, warning};
-use super::{FileView, Snapshot, is_type_declaration, outermost_types, type_of_node};
+use super::{FileView, Snapshot, imports, is_type_declaration, outermost_types, type_of_node};
 use crate::parser::Syn;
 
 /// The modifiers a declaration writes, annotations left out.
@@ -105,10 +105,7 @@ impl Snapshot {
                 local_type(node, ancestors, reports);
                 self.sealed_rules(file, node, ancestors, reports);
             }
-            "class_declaration" => {
-                self.record_superclass(file, node, reports);
-                self.sealed_rules(file, node, ancestors, reports);
-            }
+            "class_declaration" => self.sealed_rules(file, node, ancestors, reports),
             "object_creation_expression" => self.sealed_anonymous(file, node, reports),
             "switch_expression" => self.switch_pattern_rules(file, node, ancestors, reports),
             "underscore_pattern" => self.underscore_name(node, reports),
@@ -118,8 +115,8 @@ impl Snapshot {
             "explicit_constructor_invocation" => self.misplaced_constructor_call(node, ancestors, reports),
             "instanceof_expression" => self.pattern_variable_rules(file, node, ancestors, reports),
             "type_parameter" => self.hidden_type(file, node, ancestors, reports),
-            "synchronized_statement" => self.synchronized_value_based(file, node, reports),
-            "method_invocation" => self.raw_invocation(file, node, reports),
+            "synchronized_statement" => self.synchronized_value_based(file, node, ancestors, reports),
+            "method_invocation" => self.raw_invocation(file, node, ancestors, reports),
             "constructor_declaration" => self.record_constructor(file, node, ancestors, reports),
             "compact_constructor_declaration" => compact_constructor(node, ancestors, reports),
             _ => {}
@@ -269,6 +266,20 @@ fn compact_constructor(constructor: &Syn, ancestors: &[&Syn], reports: &mut Vec<
     }
 }
 
+/// Whether a declaration around a node carries `@SuppressWarnings` naming
+/// `category` or `all`.
+pub(super) fn suppressed(ancestors: &[&Syn], category: &str) -> bool {
+    let quoted = format!("\"{category}\"");
+    ancestors.iter().any(|declaration| {
+        matches!(
+            declaration.kind.as_str(),
+            "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration" | "method_declaration" | "constructor_declaration" | "field_declaration" | "local_variable_declaration"
+        ) && declaration.first("modifiers").is_some_and(|modifiers| {
+            modifiers.text.contains("SuppressWarnings") && (modifiers.text.contains(&quoted) || modifiers.text.contains("\"all\""))
+        })
+    })
+}
+
 /// The types a declaration names as its direct supertypes, as written.
 fn direct_supertypes(declaration: &Syn) -> Vec<&Syn> {
     declaration
@@ -334,6 +345,18 @@ impl Snapshot {
             let Some(above) = self.of_type(&type_of_node(written), file) else {
                 continue;
             };
+            // `class A extends R` where R is a record: final.
+            if above.node.kind == "record_declaration" {
+                if declaration.child("superclass").is_some_and(|superclass| superclass.start <= written.start && written.end <= superclass.end) {
+                    let shown = if written.kind == "generic_type" { written.children.first().unwrap_or(written) } else { written };
+                    reports.push(error(
+                        shown.start,
+                        shown.end,
+                        format!("The record {} cannot be the superclass of {}; a record is final and cannot be extended", above.name.text, name.text),
+                    ));
+                }
+                continue;
+            }
             if !modifiers_say(above.node, "sealed") {
                 continue;
             }
@@ -433,29 +456,6 @@ impl Snapshot {
                 format!("Permitted type {} does not declare {} as a direct supertype", written.text, qualified())
             };
             reports.push(error(written.start, written.end, message));
-        }
-    }
-
-    /// `class A extends R` where R is a record: final.
-    fn record_superclass(&self, file: &FileView, class: &Syn, reports: &mut Vec<Report>) {
-        let Some(name) = class.child("name") else {
-            return;
-        };
-        let Some(written) = class
-            .child("superclass")
-            .and_then(|superclass| superclass.children.iter().find(|child| child.kind != "extends"))
-        else {
-            return;
-        };
-        let shown = if written.kind == "generic_type" { written.children.first().unwrap_or(written) } else { written };
-        if let Some(above) = self.of_type(&type_of_node(written), file)
-            && above.node.kind == "record_declaration"
-        {
-            reports.push(error(
-                shown.start,
-                shown.end,
-                format!("The record {} cannot be the superclass of {}; a record is final and cannot be extended", above.name.text, name.text),
-            ));
         }
     }
 
@@ -592,11 +592,8 @@ impl Snapshot {
         let own = |declaration: &Syn| is_type_declaration(declaration) && declaration.child("name").is_some_and(|declared| declared.text == name.text);
         let declared_here = file.tree.children.iter().any(own)
             || ancestors.iter().filter(|node| is_type_declaration(node)).any(|owner| owner.child("body").is_some_and(|body| body.children.iter().any(own)));
-        let hidden = declared_here
-            || self.type_named(&name.text, file).is_some_and(|found| {
-                is_type_declaration(found.node) && !std::ptr::eq(found.file, file) && self.type_is_in_scope(&name.text, file)
-            });
-        if hidden {
+        let hidden = declared_here || self.hides_visible_type(file, &name.text);
+        if hidden && !suppressed(ancestors, "hiding") {
             reports.push(warning(
                 name.start,
                 name.end,
@@ -605,8 +602,42 @@ impl Snapshot {
         }
     }
 
+    /// Whether the file sees a type of another file by `name`: one of its
+    /// package, of `java.lang` or an import. Asked of every type
+    /// parameter, so the names nothing declares are told apart without
+    /// the full lookup of a type's name.
+    fn hides_visible_type(&self, file: &FileView, name: &str) -> bool {
+        let own = self.package(file).unwrap_or_default();
+        let named = imports(file);
+        let seen_from_here = |candidate: &FileView| {
+            let package = self.package(candidate).unwrap_or_default();
+            package == own
+                || package == "java.lang"
+                || named.iter().any(|import| {
+                    !import.is_static
+                        && if import.wildcard { import.name == package } else { import.name == format!("{package}.{name}") }
+                })
+        };
+        let in_files = self.every_file().filter(|other| !std::ptr::eq(*other, file)).any(|other| {
+            other
+                .tree
+                .children
+                .iter()
+                .any(|node| is_type_declaration(node) && node.child("name").is_some_and(|declared| declared.text == name))
+                && seen_from_here(other)
+        });
+        if in_files {
+            return true;
+        }
+        // A library's type: its index tells whether any is called so.
+        self.libraries.as_ref().is_some_and(|libraries| !libraries.declaring(name).is_empty())
+            && self.type_named(name, file).is_some_and(|found| {
+                is_type_declaration(found.node) && !std::ptr::eq(found.file, file) && self.type_is_in_scope(name, file)
+            })
+    }
+
     /// `synchronized (value)` of a class the JDK marks as value-based.
-    fn synchronized_value_based(&self, file: &FileView, statement: &Syn, reports: &mut Vec<Report>) {
+    fn synchronized_value_based(&self, file: &FileView, statement: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
         let Some(expression) = statement
             .first("parenthesized_expression")
             .and_then(|parenthesized| parenthesized.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")")))
@@ -627,6 +658,7 @@ impl Snapshot {
         };
         let qualified = self.qualified_type_name(found.file, found.node);
         if found.file.library
+            && !suppressed(ancestors, "synchronization")
             && VALUE_BASED.iter().any(|(package, names)| names.iter().any(|name| qualified == format!("{package}.{name}")))
         {
             reports.push(warning(
@@ -639,7 +671,7 @@ impl Snapshot {
 
     /// `list.add(x)` of a raw `List`: the method takes types that erasure
     /// changes.
-    fn raw_invocation(&self, file: &FileView, call: &Syn, reports: &mut Vec<Report>) {
+    fn raw_invocation(&self, file: &FileView, call: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
         let (Some(object), Some(name)) = (call.child("object"), call.child("name")) else {
             return;
         };
@@ -678,7 +710,7 @@ impl Snapshot {
             changes |= changed;
             erased.push(if parameter.kind == "spread_parameter" { format!("{text}...") } else { text });
         }
-        if !changes {
+        if !changes || suppressed(ancestors, "unchecked") {
             return;
         }
         reports.push(warning(
