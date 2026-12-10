@@ -558,6 +558,21 @@ fn visibility(member: &Syn, in_interface: bool) -> u8 {
     }
 }
 
+/// Whether a node is part of the arguments of `this(…)` or `super(…)` at
+/// the head of a constructor: before the instance exists.
+fn in_constructor_call(ancestors: &[&Syn]) -> bool {
+    for node in ancestors.iter().rev() {
+        match node.kind.as_str() {
+            "explicit_constructor_invocation" => return true,
+            "lambda_expression" | "constructor_declaration" | "method_declaration" | "class_body" => {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The outermost type a node is declared in.
 fn top_level(file: &FileView, at: Position) -> Option<&Syn> {
     path_to(&file.tree, at)
@@ -1957,7 +1972,8 @@ impl Snapshot {
                 | "switch_label"
                 | "resource"
         );
-        if !plain_use || !in_static_method(ancestors) {
+        let early = plain_use && in_constructor_call(ancestors);
+        if !plain_use || !(early || in_static_method(ancestors)) {
             return Vec::new();
         }
         let Some(found) = self.name_in_scope(&name.text, file, name.start) else {
@@ -1973,25 +1989,26 @@ impl Snapshot {
         let Some(owner) = self.owning_type(&found) else {
             return Vec::new();
         };
-        let static_method = ancestors
-            .iter()
-            .rev()
-            .find(|node| node.kind == "method_declaration");
-        let owner_holds_method = static_method.is_some_and(|method| {
+        let holder = ancestors.iter().rev().find(|node| {
+            if early {
+                node.kind == "constructor_declaration"
+            } else {
+                node.kind == "method_declaration"
+            }
+        });
+        let owner_holds_method = holder.is_some_and(|method| {
             self.enclosing(file, method.start)
                 .is_some_and(|enclosing| same(&enclosing, &owner))
         });
         if !owner_holds_method {
             return Vec::new();
         }
-        vec![error(
-            name.start,
-            name.end,
-            format!(
-                "Cannot make a static reference to the non-static field {}",
-                name.text
-            ),
-        )]
+        let message = if early {
+            format!("Cannot refer to an instance field {} while explicitly invoking a constructor", name.text)
+        } else {
+            format!("Cannot make a static reference to the non-static field {}", name.text)
+        };
+        vec![error(name.start, name.end, message)]
     }
 
     /// A class's supertypes: a final class extended, an interface as its
@@ -2707,6 +2724,9 @@ impl Snapshot {
         let Some(parent) = ancestors.last() else {
             return Vec::new();
         };
+        if parent.kind == "scoped_type_identifier" {
+            return self.qualified_type_rules(file, parent, name, ancestors);
+        }
         let head_of_generic = parent.kind == "generic_type"
             && parent
                 .children
@@ -2778,6 +2798,47 @@ impl Snapshot {
         vec![warning(
             name.start,
             name.end,
+            format!(
+                "{} is a raw type. References to generic type {}<{}> should be parameterized",
+                name.text,
+                declaration.name.text,
+                declared.join(",")
+            ),
+        )]
+    }
+
+    /// A type written with its package (`java.util.List l`): a raw type
+    /// where it is the type of a variable, a parameter or a method and
+    /// names a generic type, reported over the whole name.
+    fn qualified_type_rules(&self, file: &FileView, scoped: &Syn, name: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
+        if !scoped.children.last().is_some_and(|last| std::ptr::eq(last, name))
+            || !scoped.text.starts_with(char::is_lowercase)
+        {
+            return Vec::new();
+        }
+        let Some(position) = ancestors.len().checked_sub(2).and_then(|at| ancestors.get(at)) else {
+            return Vec::new();
+        };
+        let typed_here = matches!(
+            position.kind.as_str(),
+            "local_variable_declaration" | "field_declaration" | "formal_parameter" | "method_declaration"
+        ) && position.child("type").is_some_and(|written| written.start == scoped.start);
+        if !typed_here {
+            return Vec::new();
+        }
+        let Some(declaration) = self.type_named(&scoped.text, file).filter(|found| {
+            found.name.text == name.text
+                && found.file.tree.children.iter().any(|node| std::ptr::eq(node, found.node))
+        }) else {
+            return Vec::new();
+        };
+        let declared = super::type_parameter_names(declaration.node);
+        if declared.is_empty() || declaration.node.kind == "annotation_type_declaration" {
+            return Vec::new();
+        }
+        vec![warning(
+            scoped.start,
+            scoped.end,
             format!(
                 "{} is a raw type. References to generic type {}<{}> should be parameterized",
                 name.text,

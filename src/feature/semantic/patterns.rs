@@ -165,8 +165,8 @@ impl Snapshot {
                             && item.children.first().is_some_and(|inner| inner.kind == "type_pattern")
                         {
                             reports.push(error(
-                                primitive.start,
-                                primitive.end,
+                                item.start,
+                                item.end,
                                 format!("Unexpected type {}, expected class or array type", primitive.text),
                             ));
                         }

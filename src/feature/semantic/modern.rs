@@ -8,7 +8,7 @@
 //! any other kind.
 
 use super::compiler::Report;
-use super::rules::{error, modifiers_say, signature_range};
+use super::rules::{error, modifiers_say, signature_range, warning};
 use super::{FileView, Snapshot, is_type_declaration, outermost_types, type_of_node};
 use crate::parser::Syn;
 
@@ -111,6 +111,10 @@ impl Snapshot {
             }
             "object_creation_expression" => self.sealed_anonymous(file, node, reports),
             "switch_expression" => self.switch_pattern_rules(file, node, ancestors, reports),
+            "type_identifier" => static_type_variable(node, ancestors, reports),
+            "type_parameter" => self.hidden_type(file, node, ancestors, reports),
+            "synchronized_statement" => self.synchronized_value_based(file, node, reports),
+            "method_invocation" => self.raw_invocation(file, node, reports),
             "constructor_declaration" => record_constructor(node, ancestors, reports),
             "compact_constructor_declaration" => compact_constructor(node, ancestors, reports),
             _ => {}
@@ -469,5 +473,199 @@ fn lacks_permits(file: &FileView, declaration: &Syn, name: &Syn, reports: &mut V
             name.end,
             format!("Sealed type {} lacks a permits clause and no type from the same compilation unit declares {} as its direct supertype", name.text, name.text),
         ));
+    }
+}
+
+/// A type variable of a class named in one of its static members.
+fn static_type_variable(name: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    let Some(at) = ancestors.iter().rposition(|node| {
+        matches!(
+            node.kind.as_str(),
+            "field_declaration" | "method_declaration" | "static_initializer" | "constructor_declaration" | "class_body" | "interface_body" | "enum_body" | "enum_body_declarations" | "annotation_type_body" | "program"
+        )
+    }) else {
+        return;
+    };
+    let member = ancestors[at];
+    let is_static = match member.kind.as_str() {
+        "static_initializer" => true,
+        "field_declaration" | "method_declaration" => modifiers_say(member, "static"),
+        _ => false,
+    };
+    if !is_static || at < 2 {
+        return;
+    }
+    let owner = ancestors[at - 2];
+    if !matches!(owner.kind.as_str(), "class_declaration" | "record_declaration" | "interface_declaration") {
+        return;
+    }
+    let declares = |declaration: &Syn| {
+        declaration.child("type_parameters").is_some_and(|parameters| {
+            parameters.all("type_parameter").any(|parameter| parameter.first("type_identifier").is_some_and(|declared| declared.text == name.text))
+        })
+    };
+    if declares(owner) && !declares(member) {
+        reports.push(error(
+            name.start,
+            name.end,
+            format!("Cannot make a static reference to the non-static type {}", name.text),
+        ));
+    }
+}
+
+/// The classes the JDK marks `@ValueBased`, by the package they are in.
+const VALUE_BASED: &[(&str, &[&str])] = &[
+    ("java.lang", &["Boolean", "Byte", "Character", "Double", "Float", "Integer", "Long", "Short"]),
+    ("java.util", &["Optional", "OptionalDouble", "OptionalInt", "OptionalLong"]),
+    (
+        "java.time",
+        &["Duration", "Instant", "LocalDate", "LocalDateTime", "LocalTime", "MonthDay", "OffsetDateTime", "OffsetTime", "Period", "Year", "YearMonth", "ZonedDateTime", "ZoneOffset"],
+    ),
+];
+
+impl Snapshot {
+    /// `<String>` where `String` is a type the file sees.
+    fn hidden_type(&self, file: &FileView, parameter: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+        let Some(name) = parameter.first("type_identifier") else {
+            return;
+        };
+        // A type of the file's own: a top-level one, or a member of a type
+        // around the parameter.
+        let own = |declaration: &Syn| is_type_declaration(declaration) && declaration.child("name").is_some_and(|declared| declared.text == name.text);
+        let declared_here = file.tree.children.iter().any(own)
+            || ancestors.iter().filter(|node| is_type_declaration(node)).any(|owner| owner.child("body").is_some_and(|body| body.children.iter().any(own)));
+        let hidden = declared_here
+            || self.type_named(&name.text, file).is_some_and(|found| {
+                is_type_declaration(found.node) && !std::ptr::eq(found.file, file) && self.type_is_in_scope(&name.text, file)
+            });
+        if hidden {
+            reports.push(warning(
+                name.start,
+                name.end,
+                format!("The type parameter {} is hiding the type {}", name.text, name.text),
+            ));
+        }
+    }
+
+    /// `synchronized (value)` of a class the JDK marks as value-based.
+    fn synchronized_value_based(&self, file: &FileView, statement: &Syn, reports: &mut Vec<Report>) {
+        let Some(expression) = statement
+            .first("parenthesized_expression")
+            .and_then(|parenthesized| parenthesized.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")")))
+        else {
+            return;
+        };
+        if self.project.as_ref().and_then(|project| project.compiler_level()).is_some_and(|level| level < 16) {
+            return;
+        }
+        let Some(written) = self.certain(expression, file) else {
+            return;
+        };
+        if written.dimensions > 0 || !VALUE_BASED.iter().any(|(_, names)| names.contains(&written.name.as_str())) {
+            return;
+        }
+        let Some(found) = self.of_type(&written, file) else {
+            return;
+        };
+        let qualified = self.qualified_type_name(found.file, found.node);
+        if found.file.library
+            && VALUE_BASED.iter().any(|(package, names)| names.iter().any(|name| qualified == format!("{package}.{name}")))
+        {
+            reports.push(warning(
+                expression.start,
+                expression.end,
+                format!("{} is a value-based type which is a discouraged argument for the synchronized statement", found.name.text),
+            ));
+        }
+    }
+
+    /// `list.add(x)` of a raw `List`: the method takes types that erasure
+    /// changes.
+    fn raw_invocation(&self, file: &FileView, call: &Syn, reports: &mut Vec<Report>) {
+        let (Some(object), Some(name)) = (call.child("object"), call.child("name")) else {
+            return;
+        };
+        if object.kind != "identifier" {
+            return;
+        }
+        let Some(receiver) = self.certain(object, file) else {
+            return;
+        };
+        if !receiver.arguments.is_empty() || receiver.dimensions > 0 {
+            return;
+        }
+        let Some(declaration) = self.of_type(&receiver, file) else {
+            return;
+        };
+        let owner_parameters = super::type_parameter_names(declaration.node);
+        if owner_parameters.is_empty() {
+            return;
+        }
+        let Some(method) = self.member(&declaration, &name.text, Some((call, file))) else {
+            return;
+        };
+        if method.node.kind != "method_declaration" || modifiers_say(method.node, "static") {
+            return;
+        }
+        let Some(parameters) = method.node.child("parameters") else {
+            return;
+        };
+        let mut erased = Vec::new();
+        let mut changes = false;
+        for parameter in parameters.children.iter().filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter")) {
+            let Some(written) = parameter.child("type") else {
+                return;
+            };
+            let (text, changed) = erasure(written, method.node, declaration.node);
+            changes |= changed;
+            erased.push(if parameter.kind == "spread_parameter" { format!("{text}...") } else { text });
+        }
+        if !changes {
+            return;
+        }
+        reports.push(warning(
+            call.start,
+            call.end,
+            format!(
+                "Type safety: The method {}({}) belongs to the raw type {}. References to generic type {}<{}> should be parameterized",
+                name.text,
+                erased.join(", "),
+                declaration.name.text,
+                declaration.name.text,
+                owner_parameters.join(",")
+            ),
+        ));
+    }
+}
+
+/// A parameter's type as erasure writes it, and whether erasure changed it.
+fn erasure(written: &Syn, method: &Syn, owner: &Syn) -> (String, bool) {
+    match written.kind.as_str() {
+        "generic_type" => (simple_name(written).to_owned(), true),
+        "array_type" => match written.child("element") {
+            Some(element) => {
+                let (text, changed) = erasure(element, method, owner);
+                (format!("{text}[]"), changed)
+            }
+            None => (written.text.clone(), false),
+        },
+        "type_identifier" => {
+            let declared = |declaration: &Syn| -> Option<Option<String>> {
+                let parameters = declaration.child("type_parameters")?;
+                let found = parameters
+                    .all("type_parameter")
+                    .find(|parameter| parameter.first("type_identifier").is_some_and(|name| name.text == written.text))?;
+                Some(
+                    found
+                        .first("type_bound")
+                        .and_then(|bound| outermost_types(bound).first().map(|first| simple_name(first).to_owned())),
+                )
+            };
+            match declared(method).or_else(|| declared(owner)) {
+                Some(bound) => (bound.unwrap_or_else(|| "Object".to_owned()), true),
+                None => (written.text.clone(), false),
+            }
+        }
+        _ => (simple_name(written).to_owned(), false),
     }
 }
