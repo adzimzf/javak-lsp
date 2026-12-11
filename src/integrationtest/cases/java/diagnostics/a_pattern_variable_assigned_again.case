@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        if (o instanceof final String s) {
+            s = "";
+        }
+    }
+}
+//= expected
+[{"code":"536872693","message":"The pattern variable s is final and cannot be assigned again","range":{"end":{"character":13,"line":5},"start":{"character":12,"line":5}},"severity":1,"source":"Java"}]

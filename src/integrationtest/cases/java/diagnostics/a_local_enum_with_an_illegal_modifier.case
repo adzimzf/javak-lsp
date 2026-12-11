@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f() {
+        final enum E { A }
+    }
+}
+//= expected
+[{"code":"16778982","message":"Illegal modifier for local enum E; no explicit modifier is permitted","range":{"end":{"character":20,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"}]

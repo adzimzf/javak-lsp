@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    record R(int a) {}
+    void f(Object o) {
+        if (o instanceof R[] (int a)) { }
+    }
+}
+//= expected
+[{"code":"536872697","message":"A record pattern may not specify dimensions","range":{"end":{"character":36,"line":5},"start":{"character":25,"line":5}},"severity":1,"source":"Java"}]

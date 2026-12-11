@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f() {
+        static record R(int a) {}
+    }
+}
+//= expected
+[{"code":"16778977","message":"A local class or interface R is implicitly static; cannot have explicit static declaration","range":{"end":{"character":23,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        if (o instanceof String s && o instanceof Integer s) { }
+    }
+}
+//= expected
+[{"code":"536872696","message":"A pattern variable with the same name is already defined in the statement","range":{"end":{"character":59,"line":4},"start":{"character":58,"line":4}},"severity":1,"source":"Java"}]

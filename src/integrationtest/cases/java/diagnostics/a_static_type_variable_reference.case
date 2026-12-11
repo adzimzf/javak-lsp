@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<T> {
+    static T t;
+}
+//= expected
+[{"code":"536871434","message":"Cannot make a static reference to the non-static type T","range":{"end":{"character":12,"line":3},"start":{"character":11,"line":3}},"severity":1,"source":"Java"}]

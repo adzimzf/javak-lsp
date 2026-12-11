@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        switch (o) {
+            case CharSequence s -> {}
+            case String s -> {}
+            default -> {}
+        }
+    }
+}
+//= expected
+[{"code":"2099058","message":"This case label is dominated by one of the preceding case labels","range":{"end":{"character":25,"line":6},"start":{"character":17,"line":6}},"severity":1,"source":"Java"}]

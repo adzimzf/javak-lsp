@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Main(int a) {}
+    void f() {
+        this(1);
+    }
+}
+//= expected
+[{"code":"4195411","message":"The Java feature 'Flexible Constructor Bodies' is only available with source level 25 and above","range":{"end":{"character":16,"line":5},"start":{"character":8,"line":5}},"severity":1,"source":"Java"}]

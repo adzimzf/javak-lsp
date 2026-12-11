@@ -5,6 +5,8 @@
 mod checks;
 mod resolve;
 pub mod rules;
+mod modern;
+mod patterns;
 mod typerules;
 mod tokens;
 mod typecheck;
@@ -76,6 +78,9 @@ pub struct Snapshot {
     /// The project the question is asked from, as jdtls's links to the
     /// JDK name it.
     project: Option<LinkProject>,
+    /// The Java level of the file the diagnostics are asked of, where its
+    /// build says it.
+    java_level: Option<u32>,
 }
 
 /// The project a question is asked from, as jdtls names it in a link to
@@ -316,6 +321,7 @@ impl Snapshot {
             method_names: dashmap::DashMap::new(),
             certain_types: dashmap::DashMap::new(),
             project: None,
+            java_level: None,
         }
     }
 
@@ -484,6 +490,12 @@ impl Snapshot {
     /// This snapshot asked from `project` ([`LinkProject`]).
     pub fn in_project(mut self, project: Option<LinkProject>) -> Self {
         self.project = project;
+        self
+    }
+
+    /// This snapshot asked of a file compiled at Java level `level`.
+    pub fn at_java_level(mut self, level: Option<u32>) -> Self {
+        self.java_level = level;
         self
     }
 

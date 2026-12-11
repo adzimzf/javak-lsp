@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    record R(int a) {}
+    void f(Object o) {
+        if (o instanceof R(String a)) { }
+    }
+}
+//= expected
+[{"code":"2099066","message":"Record component with type int is not compatible with type String","range":{"end":{"character":35,"line":5},"start":{"character":27,"line":5}},"severity":1,"source":"Java"}]

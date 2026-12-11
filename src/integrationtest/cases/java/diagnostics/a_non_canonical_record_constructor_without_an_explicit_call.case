@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int a) {
+    Main() {
+    }
+}
+//= expected
+[{"code":"16778976","message":"A non-canonical constructor must invoke another constructor of the same class","range":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

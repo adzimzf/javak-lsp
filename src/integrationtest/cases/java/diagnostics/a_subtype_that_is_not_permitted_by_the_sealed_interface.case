@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+sealed interface Main permits A {
+}
+final class A implements Main {}
+final class B implements Main {}
+//= expected
+[{"code":"16779069","message":"The type B that implements the sealed interface Main should be a permitted subtype of Main","range":{"end":{"character":29,"line":5},"start":{"character":25,"line":5}},"severity":1,"source":"Java"}]

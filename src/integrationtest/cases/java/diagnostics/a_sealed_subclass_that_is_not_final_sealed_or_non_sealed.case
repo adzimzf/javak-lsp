@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+sealed class Main permits A {
+}
+class A extends Main {
+}
+//= expected
+[{"code":"16779066","message":"The class A with a sealed direct supertype Main should be declared either final, sealed, or non-sealed","range":{"end":{"character":7,"line":4},"start":{"character":6,"line":4}},"severity":1,"source":"Java"}]

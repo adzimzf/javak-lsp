@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int a) {
+    Main {
+        this.a = a;
+    }
+}
+//= expected
+[{"code":"16778975","message":"Illegal explicit assignment of a final field a in compact constructor","range":{"end":{"character":14,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

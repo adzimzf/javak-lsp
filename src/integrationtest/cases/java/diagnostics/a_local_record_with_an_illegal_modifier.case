@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f() {
+        public record R(int a) {}
+    }
+}
+//= expected
+[{"code":"16778978","message":"Illegal modifier for the local record R; only final and strictfp are permitted","range":{"end":{"character":23,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

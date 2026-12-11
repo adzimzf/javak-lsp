@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        switch (o) {
+            case String s -> {}
+        }
+    }
+}
+//= expected
+[{"code":"2099060","message":"An enhanced switch statement should be exhaustive; a default label expected","range":{"end":{"character":17,"line":4},"start":{"character":16,"line":4}},"severity":1,"source":"Java"}]

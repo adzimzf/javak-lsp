@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f() {
+        public interface I {}
+    }
+}
+//= expected
+[{"code":"16778981","message":"Illegal modifier for the local interface I; abstract and strictfp are the only modifiers allowed explicitly ","range":{"end":{"character":26,"line":4},"start":{"character":25,"line":4}},"severity":1,"source":"Java"}]

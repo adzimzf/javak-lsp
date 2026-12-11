@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(java.util.List<String> a) {
+    Main(java.util.List a) {
+        this.a = a;
+    }
+}
+//= expected
+[{"code":"16777788","message":"List is a raw type. References to generic type List<E> should be parameterized","range":{"end":{"character":23,"line":3},"start":{"character":9,"line":3}},"severity":2,"source":"Java"},{"code":"16778984","message":"Type or arity incompatibility in argument java.util.List of canonical constructor in record class","range":{"end":{"character":23,"line":3},"start":{"character":9,"line":3}},"severity":1,"source":"Java"},{"code":"16777748","message":"Type safety: The expression of type List needs unchecked conversion to conform to List<String>","range":{"end":{"character":18,"line":4},"start":{"character":17,"line":4}},"severity":2,"source":"Java"}]

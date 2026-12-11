@@ -304,7 +304,7 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
         ));
     }
     let mut findings = syntax.syntax_errors(&text);
-    let snapshot = indexer.snapshot();
+    let snapshot = indexer.snapshot().at_java_level(indexer.java_level_of(uri));
     let mut reports = Vec::new();
     if let Some(file) = snapshot.file(uri) {
         if let Some(level) = indexer.java_level_of(uri) {

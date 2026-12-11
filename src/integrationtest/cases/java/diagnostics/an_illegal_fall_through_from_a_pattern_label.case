@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Object o) {
+        switch (o) {
+            case String s:
+            case Integer i:
+                break;
+            default:
+                break;
+        }
+    }
+}
+//= expected
+[{"code":"2099074","message":"Illegal fall-through from a case label pattern","range":{"end":{"character":25,"line":5},"start":{"character":12,"line":5}},"severity":1,"source":"Java"},{"code":"2099054","message":"Illegal fall-through to a pattern","range":{"end":{"character":26,"line":6},"start":{"character":12,"line":6}},"severity":1,"source":"Java"}]

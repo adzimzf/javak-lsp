@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int a) {
+    Main(int b) {
+        this.a = b;
+    }
+}
+//= expected
+[{"code":"16778974","message":"Illegal parameter name b in canonical constructor, expected a, the corresponding component name","range":{"end":{"character":14,"line":3},"start":{"character":13,"line":3}},"severity":1,"source":"Java"}]

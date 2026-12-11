@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(Integer a) {
+        synchronized (a) { }
+    }
+}
+//= expected
+[{"code":"536872732","message":"Integer is a value-based type which is a discouraged argument for the synchronized statement","range":{"end":{"character":23,"line":4},"start":{"character":22,"line":4}},"severity":2,"source":"Java"}]

@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void f(boolean b) {
+        switch (b) {
+            case true -> {}
+            default -> {}
+        }
+    }
+}
+//= expected
+[{"code":"16778093","message":"Cannot switch on a value of type boolean. Only convertible int values, strings or enum variables are permitted","range":{"end":{"character":17,"line":4},"start":{"character":16,"line":4}},"severity":1,"source":"Java"}]

@@ -17,8 +17,12 @@ const REPAIRS: usize = 8;
 /// The tree of `text`, repaired where a type declaration was lost to an
 /// error; `parse` reads a text into a tree.
 pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn> {
-    let original = parse(text)?;
-    if !lost_a_type(&original) {
+    let mut original = parse(text)?;
+    let (errors, lost) = scan(&original);
+    if !lost {
+        if errors {
+            super::gaps::repair(&mut original);
+        }
         return Some(original);
     }
     let mut best = original.clone();
@@ -61,6 +65,7 @@ pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn>
             graft_into(&mut best, graft);
         }
     }
+    super::gaps::repair(&mut best);
     Some(best)
 }
 
@@ -117,18 +122,24 @@ fn graft_into(node: &mut Syn, graft: Syn) {
     }
 }
 
-/// Whether an error swallowed a type declaration: an `ERROR` node holding
-/// the keyword of one directly.
-fn lost_a_type(tree: &Syn) -> bool {
-    tree.walk().into_iter().any(|node| {
-        node.kind == "ERROR"
-            && node.children.iter().any(|child| {
-                matches!(
-                    child.kind.as_str(),
-                    "class" | "interface" | "enum" | "record"
-                )
-            })
-    })
+/// Whether the tree has an `ERROR` node, and whether an error swallowed a
+/// type declaration: an `ERROR` node holding the keyword of one directly.
+fn scan(tree: &Syn) -> (bool, bool) {
+    if tree.kind == "ERROR" {
+        let lost = tree.children.iter().any(|child| {
+            matches!(child.kind.as_str(), "class" | "interface" | "enum" | "record")
+        });
+        return (true, lost || tree.children.iter().any(|child| scan(child).1));
+    }
+    let mut found = (false, false);
+    for child in &tree.children {
+        let (errors, lost) = scan(child);
+        found = (found.0 || errors, found.1 || lost);
+        if found.1 {
+            break;
+        }
+    }
+    found
 }
 
 /// How much of the file errors hold: the lines of every `ERROR` node with
