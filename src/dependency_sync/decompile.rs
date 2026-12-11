@@ -102,19 +102,28 @@ pub(crate) fn fetch_decompiler_with_maven(root: &Path, launcher: &Path) -> Resul
     let directory = decompiler_dir();
     std::fs::create_dir_all(&directory)
         .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
-    let mut command = launch(launcher);
-    command
-        .current_dir(root)
-        .args(["--batch-mode", "--quiet"])
-        .arg(format!("{}:copy", super::maven::DEPENDENCY_PLUGIN))
-        .arg(format!("-Dartifact={DECOMPILER_COORDINATE}"))
-        .arg(format!("-DoutputDirectory={}", directory.display()));
-    run_tool(
-        command,
-        "fetching the decompiler with Maven",
-        super::SYNC_TIMEOUT,
-    )
-    .map_err(|failure| failure.message())?;
+    let copy = |plugin: &str| {
+        let mut command = launch(launcher);
+        command
+            .current_dir(root)
+            .args(["--batch-mode", "--quiet"])
+            .arg(format!("{plugin}:copy"))
+            .arg(format!("-Dartifact={DECOMPILER_COORDINATE}"))
+            .arg(format!("-DoutputDirectory={}", directory.display()));
+        super::run_tool_raw(
+            command,
+            "fetching the decompiler with Maven",
+            super::SYNC_TIMEOUT,
+        )
+    };
+    // As in the sync: a Maven too old for the newer plugin gets the older one.
+    match copy(super::maven::DEPENDENCY_PLUGIN) {
+        Err(failure) if super::maven::requires_newer_maven(failure.output()) => {
+            copy(super::maven::FALLBACK_DEPENDENCY_PLUGIN)
+        }
+        other => other,
+    }
+    .map_err(|failure| failure.into_failure().message())?;
     cached_decompiler().ok_or_else(|| "Maven didn't copy the decompiler".to_owned())
 }
 

@@ -867,3 +867,157 @@ fn the_build_runs_in_the_one_folder_that_holds_it() {
     write(dir.path(), "pom.xml", "<project/>");
     assert_eq!(build_root(dir.path()), dir.path());
 }
+
+// ── older build tools ────────────────────────────────────────────────────────
+
+/// A fake `mvn` that refuses the 3.8.1 plugin like Maven 3.6.0 does, and
+/// with the older plugin writes the `-DoutputFile` the way plugin 3.1.2 does.
+#[cfg(unix)]
+#[test]
+fn maven_too_old_for_the_plugin_retries_with_the_older_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let calls = dir.path().join("calls.txt");
+    write(
+        dir.path(),
+        "mvn",
+        &format!(
+            r#"echo "$@" >> {calls}
+case "$*" in
+  *dependency-plugin:3.8.1*)
+    echo "[ERROR] Failed to execute goal ...:3.8.1:sources (default-cli) on project demo: The plugin org.apache.maven.plugins:maven-dependency-plugin:3.8.1 requires Maven version 3.6.3 -> [Help 1]"
+    exit 1;;
+esac
+for argument in "$@"; do case "$argument" in -DoutputFile=*) out="${{argument#-DoutputFile=}}";; esac; done
+printf '\nThe following files have been resolved:\n   junit:junit:jar:sources:4.13.2:/r/junit/4.13.2/junit-4.13.2-sources.jar -- module junit (auto)\n   junit:junit:jar:4.13.2:compile:/r/junit/4.13.2/junit-4.13.2.jar -- module junit [auto]\n' >> "$out"
+"#,
+            calls = calls.display()
+        ),
+    );
+    let output = dir.path().join("out.txt");
+    let resolved = maven::resolve(dir.path(), &dir.path().join("mvn"), &output).unwrap();
+    assert_eq!(resolved.dependencies.len(), 1);
+    assert!(resolved.dependencies[0].jar.is_some() && resolved.dependencies[0].sources.is_some());
+    let calls = std::fs::read_to_string(calls).unwrap();
+    assert_eq!(calls.matches("3.8.1:sources").count(), 1, "{calls}");
+    assert!(
+        calls.contains("maven-dependency-plugin:3.1.2:sources"),
+        "{calls}"
+    );
+    assert!(
+        calls.contains("maven-dependency-plugin:3.1.2:list"),
+        "{calls}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn maven_too_old_for_every_plugin_says_which_maven_and_what_to_do() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "mvn",
+        r#"if [ "$1" = "-v" ]; then echo "Apache Maven 2.2.1 (r801777; 2009-08-06)"; exit 0; fi
+echo "[ERROR] The plugin org.apache.maven.plugins:maven-dependency-plugin:3.1.2 requires Maven version 3.0 -> [Help 1]"
+exit 1
+"#,
+    );
+    let output = dir.path().join("out.txt");
+    let failure = maven::resolve(dir.path(), &dir.path().join("mvn"), &output)
+        .map(|_| ())
+        .expect_err("nothing resolved");
+    let message = failure.message();
+    assert!(message.contains("Maven 2.2.1 is too old"), "{message}");
+    assert!(message.contains("at least Maven 3.0"), "{message}");
+    assert!(message.contains("Upgrade Maven"), "{message}");
+    assert!(
+        !message.contains("[ERROR]") && !message.contains("[Help"),
+        "{message}"
+    );
+}
+
+#[test]
+fn maven_unreachable_repository_is_one_short_message() {
+    let output = concat!(
+        "[ERROR] Failed to execute goal on project demo: Could not collect dependencies for project demo:demo:jar:1.0\n",
+        "[ERROR] Failed to read artifact descriptor for qa.unreachable:ghost:jar:1.0\n",
+        "[ERROR] \tCaused by: The following artifacts could not be resolved: qa.unreachable:ghost:pom:1.0 (absent): ",
+        "Could not transfer artifact qa.unreachable:ghost:pom:1.0 from/to qa-unreachable (http://127.0.0.1:9/repo): ",
+        "Connect to 127.0.0.1:9 [/127.0.0.1] failed: Connection refused (connect failed)\n",
+        "[ERROR] -> [Help 1]\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/DependencyResolutionException\n",
+    );
+    let message = maven::explain_failure(Path::new("mvn"), output);
+    assert!(
+        message.contains("127.0.0.1:9") && message.contains("Connection refused"),
+        "{message}"
+    );
+    assert!(
+        message.len() <= 600 && message.lines().count() <= 4,
+        "{message}"
+    );
+    assert!(
+        !message.contains("[ERROR]") && !message.contains("[Help"),
+        "{message}"
+    );
+    // Other failures: Maven's first lines, without its markup.
+    let other = maven::explain_failure(
+        Path::new("mvn"),
+        "[ERROR] Some other problem -> [Help 1]\n[ERROR] [Help 1] http://x\n",
+    );
+    assert_eq!(other, "Maven failed: Some other problem");
+}
+
+#[test]
+fn gradle_without_the_configuration_cache_option_is_recognised() {
+    // Gradle 4.10.3 to 6.5 answer the option javak-lsp passes with their usage text.
+    let usage = "\nUnknown command-line option '--no-configuration-cache'.\n\nUSAGE: gradle [option...] [task...]\n";
+    assert!(gradle::option_unknown(usage));
+    assert!(!gradle::option_unknown(
+        "FAILURE: Build failed with an exception."
+    ));
+}
+
+#[test]
+fn gradle_on_a_java_it_does_not_support_names_the_versions_and_the_fix() {
+    assert!(gradle::java_unsupported(
+        "> BUG! exception in phase 'semantic analysis' in source unit '_BuildScript_' Unsupported class file major version 65"
+    ));
+    assert!(gradle::java_unsupported(
+        "   > Could not initialize class org.codehaus.groovy.vmplugin.v7.Java7"
+    ));
+    assert!(!gradle::java_unsupported(
+        "Could not resolve junit:junit:4.13.2"
+    ));
+    let message = gradle::java_unsupported_message(Some("7.6.6"), Some(21));
+    assert!(
+        message.contains("Gradle 7.6.6 does not support Java 21"),
+        "{message}"
+    );
+    assert!(message.contains("at least 8.5"), "{message}");
+    assert!(
+        message.contains("upgrade Gradle") && message.contains("JAVA_HOME"),
+        "{message}"
+    );
+    // A Java older than the Gradle needs: only a newer Java helps.
+    let old_java = gradle::java_unsupported_message(Some("9.1.0"), Some(8));
+    assert!(!old_java.contains("upgrade"), "{old_java}");
+    assert_eq!(gradle::java_major("21.0.13.1"), Some(21));
+    assert_eq!(gradle::java_major("1.8.0_392"), Some(8));
+    assert_eq!(gradle::minimum_gradle_for_java(25), Some("9.1"));
+    assert_eq!(gradle::minimum_gradle_for_java(99), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn maven_2_failing_with_only_build_error_is_reported_as_too_old() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "mvn",
+        "if [ \"$1\" = \"-v\" ]; then echo \"Apache Maven 2.2.1 (r801777; 2009-08-06)\"; exit 0; fi\necho \"[ERROR] BUILD ERROR\"\nexit 1\n",
+    );
+    let message = maven::explain_failure(&dir.path().join("mvn"), "[ERROR] BUILD ERROR\n");
+    assert_eq!(
+        message,
+        "Maven 2.2.1 is too old: javak-lsp's dependency sync requires at least Maven 3.0. Upgrade Maven (for a wrapper, raise distributionUrl in .mvn/wrapper/maven-wrapper.properties)."
+    );
+}

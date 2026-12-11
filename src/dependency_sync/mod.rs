@@ -1011,12 +1011,17 @@ fn decompile_libraries_without_sources(
     };
     let mut fetched: Option<Result<PathBuf, String>> = None;
     let mut dependencies = std::mem::take(&mut resolved.dependencies);
-    decompile::decompile_missing_sources(&mut dependencies, mode, || {
-        let decompiler = find_decompiler();
-        fetched = Some(decompiler.clone());
-        let java = decompile::java_executable().ok_or_else(|| "no `java` found".to_owned())?;
-        Ok((java, decompiler?))
-    }, tally);
+    decompile::decompile_missing_sources(
+        &mut dependencies,
+        mode,
+        || {
+            let decompiler = find_decompiler();
+            fetched = Some(decompiler.clone());
+            let java = decompile::java_executable().ok_or_else(|| "no `java` found".to_owned())?;
+            Ok((java, decompiler?))
+        },
+        tally,
+    );
     let has_stubs = dependencies
         .iter()
         .filter_map(|dependency| dependency.decompiled.as_deref())
@@ -1092,12 +1097,65 @@ fn run_build_tool(command: Command, description: &str) -> Result<(), BuildToolFa
     run_tool(command, description, SYNC_TIMEOUT)
 }
 
+/// Like [`run_build_tool`], but a run that exits with an error keeps what the
+/// tool printed, for callers that recognise specific failures.
+fn run_build_tool_raw(command: Command, description: &str) -> Result<(), RunFailure> {
+    run_tool_raw(command, description, SYNC_TIMEOUT)
+}
+
+/// Why [`run_tool_raw`] produced no success.
+#[derive(Debug)]
+pub(crate) enum RunFailure {
+    /// The tool could not start, timed out, or could not be waited for.
+    Other(BuildToolFailure),
+    /// The tool ran and exited with an error; `output` is everything it
+    /// printed (stdout, then stderr).
+    Exited {
+        description: String,
+        status: String,
+        output: String,
+    },
+}
+
+impl RunFailure {
+    /// The tool's raw output, empty where it never ran to completion.
+    pub(crate) fn output(&self) -> &str {
+        match self {
+            RunFailure::Exited { output, .. } => output,
+            RunFailure::Other(_) => "",
+        }
+    }
+
+    /// The failure in the generic form: the last lines the tool wrote.
+    pub(crate) fn into_failure(self) -> BuildToolFailure {
+        match self {
+            RunFailure::Other(failure) => failure,
+            RunFailure::Exited {
+                description,
+                status,
+                output,
+            } => BuildToolFailure::Failed(format!(
+                "{description} exited with {status}:\n{}",
+                failure_details(&output)
+            )),
+        }
+    }
+}
+
 /// Run `command` to completion within `timeout`, capturing what it prints.
 fn run_tool(
-    mut command: Command,
+    command: Command,
     description: &str,
     timeout: Duration,
 ) -> Result<(), BuildToolFailure> {
+    run_tool_raw(command, description, timeout).map_err(RunFailure::into_failure)
+}
+
+fn run_tool_raw(
+    mut command: Command,
+    description: &str,
+    timeout: Duration,
+) -> Result<(), RunFailure> {
     // Both streams: Maven reports its `[ERROR]`s on stdout, Gradle and the
     // launcher scripts ("JAVA_HOME is not set") on stderr.
     command
@@ -1105,12 +1163,13 @@ fn run_tool(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let program = command.get_program().to_string_lossy().into_owned();
+    let other = |failure: BuildToolFailure| RunFailure::Other(failure);
     let mut child = command.spawn().map_err(|error| {
-        if error.kind() == std::io::ErrorKind::NotFound {
+        other(if error.kind() == std::io::ErrorKind::NotFound {
             BuildToolFailure::NotFound(program)
         } else {
             BuildToolFailure::Failed(format!("cannot start {description}: {error}"))
-        }
+        })
     })?;
     let stdout_reader = read_to_end_in_background(child.stdout.take());
     let stderr_reader = read_to_end_in_background(child.stderr.take());
@@ -1121,15 +1180,15 @@ fn run_tool(
             Ok(None) if Instant::now() > deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(BuildToolFailure::Failed(format!(
+                return Err(other(BuildToolFailure::Failed(format!(
                     "{description} timed out after {timeout:?}"
-                )));
+                ))));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
             Err(error) => {
-                return Err(BuildToolFailure::Failed(format!(
+                return Err(other(BuildToolFailure::Failed(format!(
                     "{description} failed: {error}"
-                )));
+                ))));
             }
         }
     };
@@ -1139,10 +1198,32 @@ fn run_tool(
         return Ok(());
     }
     let output = format!("{stdout_text}\n{stderr_text}");
-    Err(BuildToolFailure::Failed(format!(
-        "{description} exited with {status}:\n{}",
-        failure_details(&output)
-    )))
+    // Whatever message is shown to the person, the tool's own words stay
+    // available here.
+    log::warn!("dependency sync: {description} exited with {status}; full output:\n{output}");
+    Err(RunFailure::Exited {
+        description: description.to_owned(),
+        status: status.to_string(),
+        output,
+    })
+}
+
+/// The output of a short, read-only probe of a build tool (`mvn -v`,
+/// `gradle --version`), `None` if it can't run. Used only to explain a
+/// failure, never on the success path.
+pub(crate) fn probe_tool(launcher: &Path, argument: &str) -> Option<String> {
+    let mut command = launch(launcher);
+    command
+        .arg(argument)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = command.output().ok()?;
+    Some(format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
 }
 
 fn read_to_end_in_background(
