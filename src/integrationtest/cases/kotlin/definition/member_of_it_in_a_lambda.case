@@ -26,5 +26,5 @@ class Main {
         box.each { it.ar$0ea() }
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Shapes.kt"}]

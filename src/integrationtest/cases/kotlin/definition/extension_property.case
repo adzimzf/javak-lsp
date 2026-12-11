@@ -13,5 +13,5 @@ class Main {
         return circle.diam$0eter
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":19,"line":4},"start":{"character":11,"line":4}},"uri":"file:///com/demo/Circle.kt"}]

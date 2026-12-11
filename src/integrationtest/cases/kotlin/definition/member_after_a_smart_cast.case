@@ -25,5 +25,5 @@ class Main {
         return 0.0
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Shapes.kt"}]
