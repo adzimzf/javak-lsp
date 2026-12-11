@@ -46,3 +46,4 @@ mod completion;
 mod fixture;
 mod request;
 mod server;
+mod toolchain;
