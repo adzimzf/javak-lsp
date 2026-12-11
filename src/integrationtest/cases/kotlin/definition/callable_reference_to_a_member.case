@@ -1,0 +1,17 @@
+//- /com/demo/Node.kt
+package com.demo
+
+class Node(val name: String) {
+    fun number(): Int {
+        return 1
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(nodes: List<Node>): List<Int> {
+        return nodes.map(Node::nu$0mber)
+    }
+}
+//= expected

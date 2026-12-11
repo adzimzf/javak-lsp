@@ -1,0 +1,19 @@
+//- /com/demo/Result.kt
+package com.demo
+
+sealed class Result {
+    class Ok(val value: Int) : Result()
+    object Failed : Result()
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun same(subject: Result, value: Int): Boolean {
+        return when (subject) {
+            is Result.Ok -> if (subject.va$0lue == value) true else false
+            else -> false
+        }
+    }
+}
+//= expected

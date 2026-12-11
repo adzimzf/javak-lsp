@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(pointer: String): String {
+        return pointer.let { it + poi$0nter }
+    }
+}
+//= expected
