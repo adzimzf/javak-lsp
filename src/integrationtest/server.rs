@@ -309,11 +309,21 @@ impl Session {
                 eprintln!("    [{label}] {said}");
                 last_said = said.clone();
             }
-            let text = format!(
-                "{} {}",
-                message["params"]["type"].as_str().unwrap_or_default(),
-                message["params"]["message"].as_str().unwrap_or_default()
-            );
+            // Servers announce readiness in their own words: a status type
+            // or a message (jdtls, javak-lsp), or a notification of their
+            // own whose method and phase say it (the Kotlin LSP's
+            // `intellij/ready-for-test`, `intellij/workspaceImportState`).
+            let text = [
+                message["method"].as_str(),
+                message["params"]["type"].as_str(),
+                message["params"]["message"].as_str(),
+                message["params"]["phase"].as_str(),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
             if let Some((_, after)) = markers.iter().find(|(marker, _)| text.contains(marker)) {
                 // The latest marker says how long to wait: a server that
                 // says it has more to do ("decompiling…") is waited for.

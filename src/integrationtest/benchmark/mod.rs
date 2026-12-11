@@ -1,9 +1,12 @@
-//! javak-lsp against jdtls on real projects.
+//! javak-lsp against jdtls (Java) and the Kotlin LSP (Kotlin) on real
+//! projects.
 //!
 //! The cases ([`super::cases`]) pin one rule each on a few lines of code;
 //! this asks both servers the same questions about whole projects, cloned
-//! from GitHub ([`catalog`]), and shows where their answers differ. For
-//! each project:
+//! from GitHub ([`catalog`]), and shows where their answers differ. The
+//! other server is the one javak-lsp is meant to replace for the project's
+//! language: jdtls for a Java project, the Kotlin LSP for a Kotlin one
+//! (jdtls does not read Kotlin). For each project:
 //!
 //! 1. it is cloned one commit deep into a temporary directory, and its
 //!    build tool (Maven or Gradle) fetches its libraries;
@@ -41,6 +44,7 @@
 //! | `JDTLS_COMPAT=1` | run at all |
 //! | `JAVA_HOME` | **required**: the JDK both servers read, with its full `lib/src.zip` (the run stops at once when it is missing, dangling or a cut one). Ubuntu ships the sources apart: `apt-get install openjdk-25-source`, which fills the `lib/src.zip` link of `/usr/lib/jvm/java-25-openjdk-amd64` |
 //! | `JDTLS_COMPAT_REPOS=jsoup,javapoet` | only these projects |
+//! | `JDTLS_COMPAT_LANGUAGE=kotlin` | only the projects of this language, `java` or `kotlin` (all by default) |
 //! | `JDTLS_COMPAT_PRIORITY=P0,P1` | only the requests of these priorities (`P0` critical: diagnostics, completion, hover, definition; `P1` essential; `P2` advanced); all by default |
 //! | `JDTLS_COMPAT_FILES`, `_PLACES`, `_EDITS` | how many files, places of each kind per file, and edits per file are asked about (4, 3, 2) |
 //! | `JDTLS_COMPAT_SEED` | random questions from this seed, `random` for a new one (printed); the same seed asks the same questions |
@@ -50,7 +54,7 @@
 //! | `JDTLS_COMPAT_COMMENT=1` | comment on the pull request (CI) |
 //! | `JDTLS_COMPAT_PR` | the pull request to comment on, instead of the branch's |
 //! | `JDTLS_COMPAT_STRICT=1` | fail when any answer differs |
-//! | `JDTLS_CMD`, `JAVAK_LSP_CMD` | the servers (default: `jdtls` on the `PATH` or a downloaded milestone; `target/release/javak-lsp`) |
+//! | `JDTLS_CMD`, `KOTLIN_LSP_CMD`, `JAVAK_LSP_CMD` | the servers (default: `jdtls` on the `PATH` or a downloaded milestone; `kotlin-lsp` on the `PATH` or a downloaded release; `target/release/javak-lsp`) |
 
 mod catalog;
 mod prepare;
@@ -62,7 +66,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cases::asked_for;
-use catalog::{REPOS, Repo};
+use catalog::{Language, REPOS, Repo};
 use probe::{Budget, Priority};
 use record::{Recording, Server};
 use report::RepoReport;
@@ -79,9 +83,15 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         return;
     }
     let selected = selected_repos();
+    // The workflow runs one job per language with the same `repos` input: a
+    // job asked only for the other language's projects has nothing to do.
+    if selected.is_empty() && names_a_project_of_another_language() {
+        eprintln!("jdtls compat: skipped, JDTLS_COMPAT_REPOS names no project of this language");
+        return;
+    }
     assert!(
         !selected.is_empty(),
-        "JDTLS_COMPAT_REPOS selects no project"
+        "JDTLS_COMPAT_REPOS and JDTLS_COMPAT_LANGUAGE select no project"
     );
     // Before anything is cloned or downloaded: a JDK without its sources
     // makes jdtls answer from class files javak-lsp never sees.
@@ -98,14 +108,22 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     );
     let out = output_directory();
     std::fs::create_dir_all(&out).expect("the output directory is writable");
-    let jdtls = prepare::jdtls();
     let javak = prepare::javak();
-    eprintln!(
-        "jdtls: {} {}\njavak-lsp: {}",
-        jdtls.program,
-        jdtls.arguments.join(" "),
-        javak.program
-    );
+    eprintln!("javak-lsp: {}", javak.program);
+    // Only the servers the selected projects need are looked for, so a Java
+    // run downloads no Kotlin LSP and a Kotlin run no jdtls.
+    let wants = |language| selected.iter().any(|repo| repo.language == language);
+    let jdtls = wants(Language::Java).then(prepare::jdtls);
+    let kotlin_lsp = wants(Language::Kotlin).then(prepare::kotlin_lsp);
+    for (name, command) in [("jdtls", &jdtls), ("kotlin-lsp", &kotlin_lsp)] {
+        if let Some(command) = command {
+            eprintln!(
+                "{name}: {} {}",
+                command.program,
+                command.arguments.join(" ")
+            );
+        }
+    }
     let budget = Budget {
         files: number("JDTLS_COMPAT_FILES", 4),
         places: number("JDTLS_COMPAT_PLACES", 3),
@@ -128,8 +146,12 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     let mut failures = Vec::new();
     for repo in selected {
         eprintln!("\n▶ {} ({} {})", repo.name, repo.url, repo.rev);
+        let reference = match repo.language {
+            Language::Java => reference_server(&jdtls, repo),
+            Language::Kotlin => reference_server(&kotlin_lsp, repo),
+        };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compare_repo(&runtime, repo, &jdtls, &javak, budget, &priorities, &out)
+            compare_repo(&runtime, repo, reference, &javak, budget, &priorities, &out)
         }));
         match outcome {
             Ok(report) => reports.push(report),
@@ -163,7 +185,7 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     std::fs::write(&report_file, &body).expect("the report is writable");
     eprintln!("report: {}", report_file.display());
     if asked_for("JDTLS_COMPAT_COMMENT") {
-        report::comment_on_pull_request(&report_file);
+        report::comment_on_pull_request(&report_file, &report::comment_mark(&reports));
     }
 
     assert!(
@@ -177,10 +199,20 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     }
 }
 
+/// The server `repo` is compared with: the one found for its language.
+fn reference_server<'a>(
+    found: &'a Option<prepare::ServerCommand>,
+    repo: &Repo,
+) -> &'a prepare::ServerCommand {
+    found
+        .as_ref()
+        .unwrap_or_else(|| panic!("{}: no reference server was prepared", repo.name))
+}
+
 fn compare_repo(
     runtime: &tokio::runtime::Runtime,
     repo: &Repo,
-    jdtls: &prepare::ServerCommand,
+    reference: &prepare::ServerCommand,
     javak: &prepare::ServerCommand,
     budget: Budget,
     priorities: &[Priority],
@@ -196,13 +228,29 @@ fn compare_repo(
     prepare::fetch_dependencies(repo, &pristine);
     // Chosen from the whole set first, so asking for fewer priorities
     // never moves the places the others are asked about.
-    let mut probes = probe::probes(&pristine, budget);
+    let mut probes = probe::probes(&pristine, repo.language, budget);
     probes.retain(|probe| priorities.contains(&probe.method.priority()));
     eprintln!("  {} questions", probes.len());
     let repo_out = out.join(repo.name);
     std::fs::create_dir_all(&repo_out).expect("the output directory is writable");
 
-    let jdtls_file = repo_out.join("jdtls.json");
+    // What the reference server is called in the recordings and the report,
+    // and how it says it has read the project.
+    let (reference_name, extra_arguments, ready_markers) = match repo.language {
+        Language::Java => (
+            "jdtls",
+            vec![
+                "-data".to_owned(),
+                work.path()
+                    .join("jdtls-data")
+                    .to_string_lossy()
+                    .into_owned(),
+            ],
+            record::JDTLS_READY,
+        ),
+        Language::Kotlin => ("kotlin-lsp", Vec::new(), record::KOTLIN_LSP_READY),
+    };
+    let jdtls_file = repo_out.join(format!("{reference_name}.json"));
     let reusable = asked_for("JDTLS_COMPAT_REUSE")
         .then(|| Recording::load(&jdtls_file))
         .flatten()
@@ -221,19 +269,13 @@ fn compare_repo(
             recorded
         }
         None => {
-            let project = work.path().join("jdtls");
+            let project = work.path().join(reference_name);
             prepare::copy_project(&pristine, &project);
             let server = Server {
-                name: "jdtls",
-                command: jdtls.clone(),
-                extra_arguments: vec![
-                    "-data".to_owned(),
-                    work.path()
-                        .join("jdtls-data")
-                        .to_string_lossy()
-                        .into_owned(),
-                ],
-                ready_markers: record::JDTLS_READY,
+                name: reference_name,
+                command: reference.clone(),
+                extra_arguments,
+                ready_markers,
             };
             let recording = runtime.block_on(record::record(
                 &server,
@@ -241,7 +283,7 @@ fn compare_repo(
                 &commit,
                 &project,
                 &probes,
-                &repo_out.join("jdtls.log"),
+                &repo_out.join(format!("{reference_name}.log")),
             ));
             recording.save(&jdtls_file);
             recording
@@ -282,6 +324,13 @@ fn priorities() -> Vec<Priority> {
 }
 
 fn selected_repos() -> Vec<&'static Repo> {
+    let language = std::env::var("JDTLS_COMPAT_LANGUAGE").unwrap_or_default();
+    let language = Some(language.trim())
+        .filter(|language| !language.is_empty() && !language.eq_ignore_ascii_case("all"))
+        .map(|language| {
+            Language::parse(language)
+                .unwrap_or_else(|error| panic!("JDTLS_COMPAT_LANGUAGE: {error}"))
+        });
     let wanted = std::env::var("JDTLS_COMPAT_REPOS").unwrap_or_default();
     let wanted: Vec<&str> = wanted
         .split(',')
@@ -291,7 +340,24 @@ fn selected_repos() -> Vec<&'static Repo> {
     REPOS
         .iter()
         .filter(|repo| wanted.is_empty() || wanted.contains(&repo.name))
+        .filter(|repo| language.is_none_or(|language| repo.language == language))
         .collect()
+}
+
+/// Whether `JDTLS_COMPAT_REPOS` names projects that all exist, none of the
+/// language `JDTLS_COMPAT_LANGUAGE` asks for.
+fn names_a_project_of_another_language() -> bool {
+    let wanted = std::env::var("JDTLS_COMPAT_REPOS").unwrap_or_default();
+    let names: Vec<&str> = wanted
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    !names.is_empty()
+        && std::env::var("JDTLS_COMPAT_LANGUAGE").is_ok_and(|language| !language.trim().is_empty())
+        && names
+            .iter()
+            .all(|name| REPOS.iter().any(|repo| repo.name == *name))
 }
 
 fn output_directory() -> PathBuf {

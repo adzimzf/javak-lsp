@@ -1,6 +1,9 @@
 name: benchmark
 
-# javak-lsp vs jdtls on real projects. The work is the Rust test
+# javak-lsp vs the server it replaces, on real projects: jdtls for the Java
+# projects, the JetBrains Kotlin LSP for the Kotlin ones (jdtls does not read
+# Kotlin). The two jobs run side by side, each commenting on the pull request
+# with a comment of its own. The work is the Rust test
 # `integrationtest::benchmark` (src/integrationtest/benchmark); this only sets up the
 # tools it needs and keeps what it writes.
 on:
@@ -8,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       repos:
-        description: "Projects to compare, comma separated (empty: all)"
+        description: "Projects to compare, comma separated (empty: all). A job skips the names of the other language"
         required: false
         default: ""
       pr:
@@ -31,6 +34,7 @@ concurrency:
 
 jobs:
   compare:
+    name: compare (java, jdtls)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -66,6 +70,7 @@ jobs:
         env:
           JDTLS_COMPAT: "1"
           JDTLS_COMPAT_COMMENT: "1"
+          JDTLS_COMPAT_LANGUAGE: java
           JDTLS_COMPAT_REPOS: ${{ inputs.repos }}
           JDTLS_COMPAT_PR: ${{ inputs.pr || github.event.pull_request.number }}
           # A new random seed each run, printed and shown in the report so
@@ -82,5 +87,60 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: benchmark
+          path: target/jdtls-compat
+          if-no-files-found: ignore
+
+  compare-kotlin:
+    name: compare (kotlin, kotlin-lsp)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      # Not 25 as for jdtls: the Kotlin projects' Gradle wrappers (8.8 and
+      # 9.8) must run on it, and the Kotlin LSP brings its own JVM. The
+      # harness still reads this JDK's full lib/src.zip, which Temurin ships.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache Gradle and the Kotlin LSP
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cache/javak-lsp/kotlin-lsp
+          key: benchmark-kotlin-${{ runner.os }}-${{ hashFiles('src/integrationtest/benchmark/catalog.rs', 'src/integrationtest/benchmark/prepare.rs') }}
+          restore-keys: benchmark-kotlin-${{ runner.os }}-
+
+      - name: Build javak-lsp
+        run: cargo build --release
+
+      - name: Compare with the Kotlin LSP
+        env:
+          JDTLS_COMPAT: "1"
+          JDTLS_COMPAT_COMMENT: "1"
+          JDTLS_COMPAT_LANGUAGE: kotlin
+          JDTLS_COMPAT_REPOS: ${{ inputs.repos }}
+          JDTLS_COMPAT_PR: ${{ inputs.pr || github.event.pull_request.number }}
+          JDTLS_COMPAT_SEED: ${{ inputs.seed || 'random' }}
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          cargo test --release --lib
+          integrationtest::benchmark::javak_answers_what_jdtls_answers_on_real_projects
+          -- --nocapture --test-threads=1
+
+      - name: Keep the recordings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-kotlin
           path: target/jdtls-compat
           if-no-files-found: ignore

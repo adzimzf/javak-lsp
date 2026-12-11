@@ -2,7 +2,8 @@
 //!
 //! A few of its source files are picked, spread over the sorted list, and
 //! in each one the places a developer would ask about: method calls, type
-//! names, field accesses and method declarations, read with tree-sitter.
+//! names, field accesses and method declarations, read with tree-sitter
+//! (the Java or the Kotlin grammar, as the project's language says).
 //! Every pick is deterministic, so a project at the same commit is asked
 //! the same questions by both servers and in every run.
 //!
@@ -15,13 +16,15 @@
 //!
 //! Some questions change the file first, the way typing does: a method
 //! name cut back to its first letter for completion, a call to a method
-//! that does not exist and a missing `;` for diagnostics. The change is
-//! sent as a `didChange`, asked about, and taken back.
+//! that does not exist and a missing `;` (in Kotlin, which has none, a
+//! missing `)`) for diagnostics. The change is sent as a `didChange`,
+//! asked about, and taken back.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::catalog::Language;
 use crate::integrationtest::request::Kind as Request;
 
 /// How much a request matters to a user of the server. `P0` is what makes
@@ -242,12 +245,17 @@ pub(super) struct Budget {
     pub(super) seed: Option<u64>,
 }
 
-/// Every question asked of the project at `root`.
-pub(super) fn probes(root: &Path, budget: Budget) -> Vec<Probe> {
+/// Every question asked of the project at `root`, written in `language`.
+pub(super) fn probes(root: &Path, language: Language, budget: Budget) -> Vec<Probe> {
     let mut probes = Vec::new();
-    for file in pick_files(root, budget.files, &mut Picker::new(budget.seed, "files")) {
+    for file in pick_files(
+        root,
+        language,
+        budget.files,
+        &mut Picker::new(budget.seed, "files"),
+    ) {
         let text = std::fs::read_to_string(root.join(&file)).unwrap_or_default();
-        probes.extend(file_probes(&file, &text, budget));
+        probes.extend(file_probes(&file, &text, language, budget));
     }
     let mut seen = std::collections::HashMap::<String, usize>::new();
     for probe in &mut probes {
@@ -260,17 +268,30 @@ pub(super) fn probes(root: &Path, budget: Budget) -> Vec<Probe> {
     probes
 }
 
+/// Folders of a Kotlin project that hold other projects (the sample and
+/// test projects a library ships), not its own code: a file there is
+/// imported by no build of the project, so neither server can answer.
+const OTHER_PROJECTS: &[&str] = &["samples/", "test-projects/", "buildSrc/", "build-logic/"];
+
 /// `count` main source files, spread over the sorted list: production code
-/// under `src/main/java` where the project has it, of a size worth asking.
-fn pick_files(root: &Path, count: usize, picker: &mut Picker) -> Vec<String> {
+/// under `src/main/java` (`src/main/kotlin`) where the project has it, of a
+/// size worth asking.
+fn pick_files(root: &Path, language: Language, count: usize, picker: &mut Picker) -> Vec<String> {
     let mut all = Vec::new();
     crate::indexer::walk_sources(root, |path| {
         if path
             .extension()
-            .is_some_and(|extension| extension == "java")
+            .is_some_and(|extension| extension == language.extension())
         {
             if let Ok(relative) = path.strip_prefix(root) {
-                all.push(relative.to_string_lossy().replace('\\', "/"));
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                let other_project = language == Language::Kotlin
+                    && OTHER_PROJECTS
+                        .iter()
+                        .any(|folder| relative.contains(folder));
+                if !other_project {
+                    all.push(relative);
+                }
             }
         }
         std::ops::ControlFlow::Continue(())
@@ -278,7 +299,7 @@ fn pick_files(root: &Path, count: usize, picker: &mut Picker) -> Vec<String> {
     all.sort();
     let main: Vec<String> = all
         .iter()
-        .filter(|path| path.contains("src/main/java/"))
+        .filter(|path| path.contains(language.main_sources()))
         .cloned()
         .collect();
     let pool = if main.is_empty() { all } else { main };
@@ -396,11 +417,16 @@ struct Spot {
     qualified: bool,
 }
 
-/// The `;` that ends an expression statement, at its byte offset.
+/// A character whose removal breaks the syntax, at its byte offset: the
+/// `;` that ends a Java expression statement, the `)` that closes the
+/// arguments of a Kotlin call (Kotlin needs no `;`).
 #[derive(Clone)]
-struct Semicolon(usize);
+struct Breakage {
+    offset: usize,
+    note: &'static str,
+}
 
-fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
+fn file_probes(file: &str, text: &str, language: Language, budget: Budget) -> Vec<Probe> {
     let mut probes = Vec::new();
     let whole_file = [
         Method::Diagnostics,
@@ -414,7 +440,7 @@ fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
     for method in whole_file {
         probes.push(probe(file, text, method, 0, "", None));
     }
-    let (spots, semicolons) = spots(text);
+    let (spots, breakages) = spots(text, language);
     let mut picker = Picker::new(budget.seed, file);
     let of_kind = |kind: Kind, picker: &mut Picker| -> Vec<Spot> {
         let mut words = std::collections::HashSet::new();
@@ -552,12 +578,12 @@ fn file_probes(file: &str, text: &str, budget: Budget) -> Vec<Probe> {
             Some(unknown),
         ));
     }
-    if let Some(Semicolon(offset)) = picker.pick(semicolons, 1).into_iter().next() {
+    if let Some(Breakage { offset, note }) = picker.pick(breakages, 1).into_iter().next() {
         let dropped = Edit {
             start: offset,
             end: offset + 1,
             text: String::new(),
-            note: "a `;` removed".to_owned(),
+            note: note.to_owned(),
         };
         probes.push(probe(
             file,
@@ -614,8 +640,15 @@ pub(super) fn position(text: &str, offset: usize) -> (u32, u32) {
 }
 
 /// Every place worth asking about in `text`, in source order, and every
-/// `;` that ends an expression statement.
-fn spots(text: &str) -> (Vec<Spot>, Vec<Semicolon>) {
+/// character whose removal breaks the syntax.
+fn spots(text: &str, language: Language) -> (Vec<Spot>, Vec<Breakage>) {
+    match language {
+        Language::Java => java_spots(text),
+        Language::Kotlin => kotlin_spots(text),
+    }
+}
+
+fn java_spots(text: &str) -> (Vec<Spot>, Vec<Breakage>) {
     let mut parser = tree_sitter::Parser::new();
     parser
         .set_language(&tree_sitter_java::LANGUAGE.into())
@@ -624,7 +657,7 @@ fn spots(text: &str) -> (Vec<Spot>, Vec<Semicolon>) {
         return (Vec::new(), Vec::new());
     };
     let mut spots = Vec::new();
-    let mut semicolons = Vec::new();
+    let mut breakages = Vec::new();
     let mut stack = vec![tree.root_node()];
     let word = |node: tree_sitter::Node| text[node.byte_range()].to_owned();
     while let Some(node) = stack.pop() {
@@ -660,7 +693,10 @@ fn spots(text: &str) -> (Vec<Spot>, Vec<Semicolon>) {
                 }
             }
             "expression_statement" if text[node.byte_range()].ends_with(';') => {
-                semicolons.push(Semicolon(node.end_byte() - 1));
+                breakages.push(Breakage {
+                    offset: node.end_byte() - 1,
+                    note: "a `;` removed",
+                });
             }
             _ => {}
         }
@@ -669,8 +705,101 @@ fn spots(text: &str) -> (Vec<Spot>, Vec<Semicolon>) {
         stack.extend(children.into_iter().rev());
     }
     spots.sort_by_key(|spot| spot.start);
-    semicolons.sort_by_key(|semicolon| semicolon.0);
-    (spots, semicolons)
+    breakages.sort_by_key(|breakage| breakage.offset);
+    (spots, breakages)
+}
+
+/// The last `identifier` child of `node`: the name of a navigation
+/// (`a.b.name`) or of a qualified type (`pkg.Name`).
+fn last_identifier(node: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .filter(|child| child.kind() == "identifier")
+        .last()
+}
+
+/// The Kotlin counterpart of [`java_spots`]. A call is a `call_expression`
+/// whose callee is a name (`run()`) or a navigation (`a.run()`); a
+/// navigation that is no callee is a property access.
+fn kotlin_spots(text: &str) -> (Vec<Spot>, Vec<Breakage>) {
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_kotlin_ng::LANGUAGE.into())
+        .expect("the Kotlin grammar loads");
+    let Some(tree) = parser.parse(text, None) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut spots = Vec::new();
+    let mut breakages = Vec::new();
+    let mut callees = std::collections::HashSet::new();
+    let mut stack = vec![tree.root_node()];
+    let spot = |kind, name: tree_sitter::Node| Spot {
+        kind,
+        start: name.start_byte(),
+        end: name.end_byte(),
+        word: text[name.byte_range()].to_owned(),
+        arguments: None,
+        qualified: false,
+    };
+    while let Some(node) = stack.pop() {
+        match node.kind() {
+            "call_expression" => {
+                let mut cursor = node.walk();
+                let children: Vec<_> = node.named_children(&mut cursor).collect();
+                let arguments = children
+                    .iter()
+                    .find(|child| child.kind() == "value_arguments")
+                    .copied();
+                let callee = children.first().copied();
+                let named = callee.and_then(|callee| match callee.kind() {
+                    "identifier" => Some((callee, false)),
+                    "navigation_expression" => {
+                        callees.insert(callee.id());
+                        last_identifier(callee).map(|name| (name, true))
+                    }
+                    _ => None,
+                });
+                if let Some((name, qualified)) = named {
+                    spots.push(Spot {
+                        arguments: arguments.map(|arguments| arguments.start_byte() + 1),
+                        qualified,
+                        ..spot(Kind::Call, name)
+                    });
+                }
+                if let Some(arguments) = arguments {
+                    let end = arguments.end_byte();
+                    if end > 0 && text[..end].ends_with(')') {
+                        breakages.push(Breakage {
+                            offset: end - 1,
+                            note: "a `)` removed",
+                        });
+                    }
+                }
+            }
+            "navigation_expression" if !callees.contains(&node.id()) => {
+                if let Some(field) = last_identifier(node) {
+                    spots.push(spot(Kind::Field, field));
+                }
+            }
+            "user_type" => {
+                if let Some(name) = last_identifier(node) {
+                    spots.push(spot(Kind::Type, name));
+                }
+            }
+            "function_declaration" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    spots.push(spot(Kind::MethodDeclaration, name));
+                }
+            }
+            _ => {}
+        }
+        let mut cursor = node.walk();
+        let children: Vec<_> = node.children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+    }
+    spots.sort_by_key(|spot| spot.start);
+    breakages.sort_by_key(|breakage| breakage.offset);
+    (spots, breakages)
 }
 
 #[cfg(test)]
@@ -695,7 +824,7 @@ mod tests {
             edits: 1,
             seed: None,
         };
-        let probes = file_probes("a/Main.java", SOURCE, budget);
+        let probes = file_probes("a/Main.java", SOURCE, Language::Java, budget);
         let ids: Vec<&str> = probes.iter().map(|probe| probe.id.as_str()).collect();
         assert!(ids.contains(&"a/Main.java documentSymbol"));
         assert!(ids.contains(&"a/Main.java:6:8 definition"), "{ids:#?}");
@@ -712,7 +841,7 @@ mod tests {
             edits: 1,
             seed,
         };
-        file_probes("a/Main.java", SOURCE, budget)
+        file_probes("a/Main.java", SOURCE, Language::Java, budget)
             .into_iter()
             .map(|probe| probe.id)
             .collect()
@@ -735,7 +864,7 @@ mod tests {
             edits: 1,
             seed: None,
         };
-        let probes = file_probes("a/Main.java", SOURCE, budget);
+        let probes = file_probes("a/Main.java", SOURCE, Language::Java, budget);
         let completion = probes
             .iter()
             .find(|probe| probe.method == Method::Completion && !probe.word.is_empty())
@@ -775,5 +904,114 @@ mod priority_tests {
         assert_eq!(Method::Hover.priority(), Priority::P0);
         assert_eq!(Method::References.priority(), Priority::P1);
         assert_eq!(Method::CodeLens.priority(), Priority::P2);
+    }
+}
+
+#[cfg(test)]
+mod kotlin_tests {
+    use super::*;
+
+    const SOURCE: &str = "package a\n\
+        import kotlin.collections.List\n\
+        class Main {\n\
+            val size = 1\n\
+            fun run(names: MutableList<String>) {\n\
+                names.add(\"x\")\n\
+                println(names.size)\n\
+            }\n\
+        }\n";
+
+    fn budget(edits: usize) -> Budget {
+        Budget {
+            files: 1,
+            places: 3,
+            edits,
+            seed: None,
+        }
+    }
+
+    #[test]
+    fn asks_about_calls_types_properties_and_declarations() {
+        let probes = file_probes("a/Main.kt", SOURCE, Language::Kotlin, budget(1));
+        let ids: Vec<&str> = probes.iter().map(|probe| probe.id.as_str()).collect();
+        assert!(ids.contains(&"a/Main.kt documentSymbol"));
+        // `names.add("x")`: the call, one character into `add`.
+        assert!(ids.contains(&"a/Main.kt:6:8 definition"), "{ids:#?}");
+        assert!(ids.contains(&"a/Main.kt:6:11 signatureHelp"), "{ids:#?}");
+        // `MutableList<String>`: a type.
+        assert!(ids.contains(&"a/Main.kt:5:17 typeHierarchy"), "{ids:#?}");
+        // `names.size`: a property access, no call.
+        assert!(ids.contains(&"a/Main.kt:7:16 hover"), "{ids:#?}");
+        // `fun run`: a declaration.
+        assert!(ids.contains(&"a/Main.kt:5:6 callHierarchy"), "{ids:#?}");
+    }
+
+    #[test]
+    fn a_navigation_that_is_called_is_no_property() {
+        let (spots, _) = spots(SOURCE, Language::Kotlin);
+        let words = |kind| -> Vec<&str> {
+            spots
+                .iter()
+                .filter(|spot| spot.kind == kind)
+                .map(|spot| spot.word.as_str())
+                .collect()
+        };
+        assert_eq!(words(Kind::Field), ["size"]);
+        assert_eq!(words(Kind::Call), ["add", "println"]);
+        assert!(
+            spots
+                .iter()
+                .any(|spot| spot.word == "add" && spot.qualified)
+        );
+        assert!(
+            spots
+                .iter()
+                .any(|spot| spot.word == "println" && !spot.qualified)
+        );
+    }
+
+    #[test]
+    fn completion_is_asked_with_the_name_cut_back_and_a_paren_is_dropped() {
+        let probes = file_probes("a/Main.kt", SOURCE, Language::Kotlin, budget(1));
+        let completion = probes
+            .iter()
+            .find(|probe| probe.method == Method::Completion && !probe.word.is_empty())
+            .expect("a completion probe");
+        let edited = completion.edit.as_ref().unwrap().apply(SOURCE);
+        assert!(edited.contains("names.a(\"x\")"), "{edited}");
+        let broken = probes
+            .iter()
+            .find(|probe| probe.id.ends_with("after a `)` removed"))
+            .expect("a diagnostics probe with a `)` removed");
+        let edited = broken.edit.as_ref().unwrap().apply(SOURCE);
+        assert_eq!(edited.matches('(').count(), edited.matches(')').count() + 1);
+        assert!(
+            !probes.iter().any(|probe| probe.id.contains("`;`")),
+            "Kotlin has no `;` to drop"
+        );
+    }
+
+    #[test]
+    fn only_the_projects_own_kotlin_is_picked() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let body = "fun f() {}\n".repeat(50);
+        for file in [
+            "lib/src/main/kotlin/a/Own.kt",
+            "lib/src/test/kotlin/a/OwnTest.kt",
+            "samples/app/src/main/kotlin/a/Sample.kt",
+            "build-logic/src/main/kotlin/a/Plugin.kt",
+            "lib/src/main/java/a/Other.java",
+        ] {
+            let path = root.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, &body).unwrap();
+        }
+        let picked = pick_files(
+            root.path(),
+            Language::Kotlin,
+            10,
+            &mut Picker::new(None, "files"),
+        );
+        assert_eq!(picked, ["lib/src/main/kotlin/a/Own.kt"]);
     }
 }

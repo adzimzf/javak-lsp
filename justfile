@@ -24,17 +24,28 @@ integration cases="":
 #   just benchmark jsoup 42         replay the random questions of seed 42
 #   just benchmark "" "" P0         only P0 requests (P0,P1 for several; default all)
 #
-# javak-lsp vs jdtls on real projects; only the answers that differ are shown.
+# javak-lsp vs jdtls on real Java projects; only the answers that differ are shown.
 # Needs JAVA_HOME at a JDK 25 with its full lib/src.zip (Ubuntu: openjdk-25-source).
 benchmark repos="" seed="" priority="":
     cargo build --release
-    JDTLS_COMPAT=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \
+    JDTLS_COMPAT=1 JDTLS_COMPAT_LANGUAGE=java JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \
         cargo test --release --lib {{benchmark_test}} -- --nocapture --test-threads=1
 
 # The same, asking jdtls again only when the project or the questions changed.
 benchmark-quick repos="" seed="" priority="":
     cargo build --release
-    JDTLS_COMPAT=1 JDTLS_COMPAT_REUSE=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \
+    JDTLS_COMPAT=1 JDTLS_COMPAT_LANGUAGE=java JDTLS_COMPAT_REUSE=1 JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \
+        cargo test --release --lib {{benchmark_test}} -- --nocapture --test-threads=1
+
+#   just benchmark-kotlin                 every Kotlin project
+#   just benchmark-kotlin strikt 42       one project, the questions of seed 42
+#
+# javak-lsp vs the JetBrains Kotlin LSP on real Kotlin projects (jdtls does not
+# read Kotlin). The Kotlin LSP is downloaded once into ~/.cache/javak-lsp, or
+# KOTLIN_LSP_CMD names it. Needs JAVA_HOME at a JDK with its full lib/src.zip.
+benchmark-kotlin repos="" seed="" priority="":
+    cargo build --release
+    JDTLS_COMPAT=1 JDTLS_COMPAT_LANGUAGE=kotlin JDTLS_COMPAT_REPOS="{{repos}}" JDTLS_COMPAT_SEED="{{seed}}" JDTLS_COMPAT_PRIORITY="{{priority}}" \
         cargo test --release --lib {{benchmark_test}} -- --nocapture --test-threads=1
 
 #   just jdtls                      every Java case
