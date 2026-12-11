@@ -15,7 +15,29 @@ use crate::integrationtest::request::without_empty_detail;
 
 /// Marks the pull request comment this report owns, so a later run
 /// replaces it instead of adding another.
-const COMMENT_MARK: &str = "<!-- javak-lsp-jdtls-compat -->";
+/// The mark of a pull request comment: one per reference server, so the
+/// Java run (jdtls) and the Kotlin run (the Kotlin LSP) each keep a comment
+/// of their own instead of replacing each other's.
+pub(super) fn comment_mark(reports: &[RepoReport]) -> String {
+    format!(
+        "<!-- javak-lsp-{}-compat -->",
+        reference_names(reports, "-")
+    )
+}
+
+/// The reference servers of `reports`, each once, joined by `separator`.
+fn reference_names(reports: &[RepoReport], separator: &str) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for report in reports {
+        if !names.contains(&report.reference.as_str()) {
+            names.push(&report.reference);
+        }
+    }
+    if names.is_empty() {
+        names.push("jdtls");
+    }
+    names.join(separator)
+}
 /// GitHub refuses a comment longer than 65536 characters.
 const COMMENT_LIMIT: usize = 60_000;
 /// How many diff lines one question shows.
@@ -50,6 +72,10 @@ const ALL_METHODS: [Method; 23] = [
 
 pub(super) struct RepoReport {
     pub(super) repo: String,
+    /// The server javak-lsp is compared with: `jdtls` for a Java project,
+    /// `kotlin-lsp` for a Kotlin one. The fields below still say `jdtls`:
+    /// they hold the reference server's side.
+    pub(super) reference: String,
     pub(super) commit: String,
     pub(super) total: usize,
     /// Per request: how many answers agree, of how many asked.
@@ -128,6 +154,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
     }
     RepoReport {
         repo: jdtls.repo.clone(),
+        reference: jdtls.server.clone(),
         commit: jdtls.commit.clone(),
         total: jdtls.answers.len() - jdtls_failed.len(),
         by_method,
@@ -174,7 +201,10 @@ fn differs(expected: &Answer, actual: &Answer) -> Option<Vec<String>> {
             Method::DocumentSymbol => without_empty_detail(&answer.answer),
             _ => answer.answer.clone(),
         };
-        shown_lines(&text, matches!(method, Method::Diagnostics | Method::Implementation))
+        shown_lines(
+            &text,
+            matches!(method, Method::Diagnostics | Method::Implementation),
+        )
     };
     let diff = diff(&shown(expected), &shown(actual));
     // The rules found a difference the plain lines do not show.
@@ -311,19 +341,21 @@ pub(super) fn print(reports: &[RepoReport]) {
             paint(
                 "1",
                 &format!(
-                    "━━ {} @ {} — {}/{} agree with jdtls",
+                    "━━ {} @ {} — {}/{} agree with {}",
                     report.repo,
                     short(&report.commit),
                     report.agreed(),
-                    report.total
+                    report.total,
+                    report.reference
                 )
             )
         );
         for (id, said) in &report.jdtls_failed {
             eprintln!(
-                "\n{} {} — jdtls failed, not compared: {said}",
+                "\n{} {} — {} failed, not compared: {said}",
                 paint("90", "∅"),
-                id
+                id,
+                report.reference
             );
         }
         for difference in &report.differences {
@@ -351,7 +383,16 @@ pub(super) fn print(reports: &[RepoReport]) {
             }
         }
     }
-    eprintln!("\n{}", paint("1", "Summary (- jdtls, + javak-lsp)"));
+    eprintln!(
+        "\n{}",
+        paint(
+            "1",
+            &format!(
+                "Summary (- {}, + javak-lsp)",
+                reference_names(reports, " / ")
+            )
+        )
+    );
     eprintln!("{}", summary_table(reports));
 }
 
@@ -361,9 +402,10 @@ fn short(commit: &str) -> &str {
 
 fn summary_table(reports: &[RepoReport]) -> String {
     let mut table = String::new();
+    let reference = reference_names(reports, " / ");
     let _ = writeln!(
         table,
-        "| project | agree | jdtls import | javak import | jdtls answers | javak answers |"
+        "| project | agree | {reference} import | javak import | {reference} answers | javak answers |"
     );
     let _ = writeln!(table, "| --- | --- | --- | --- | --- | --- |");
     for report in reports {
@@ -442,17 +484,21 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
         None => "Evenly spaced questions.\n\n".to_owned(),
     };
     let failed: usize = reports.iter().map(|report| report.jdtls_failed.len()).sum();
+    let reference = reference_names(reports, " / ");
     let left_out = if failed == 0 {
         String::new()
     } else {
-        format!(" {failed} more questions were not compared: jdtls failed on them (below).")
+        format!(" {failed} more questions were not compared: {reference} failed on them (below).")
     };
     let mut body = format!(
-        "{COMMENT_MARK}\n## javak-lsp vs jdtls\n\n{questions}**{agreed}/{total}** answers agree with jdtls.{left_out}\n\n{}",
+        "{}\n## javak-lsp vs {reference}\n\n{questions}**{agreed}/{total}** answers agree with {reference}.{left_out}\n\n{}",
+        comment_mark(reports),
         summary_table(reports)
     );
     if failed > 0 {
-        body.push_str("\n<details><summary>Not compared: jdtls failed</summary>\n\n");
+        body.push_str(&format!(
+            "\n<details><summary>Not compared: {reference} failed</summary>\n\n"
+        ));
         for report in reports {
             for (id, said) in &report.jdtls_failed {
                 let _ = writeln!(body, "- `{id}`: {said}");
@@ -511,7 +557,7 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
 /// an earlier run added. Needs `gh` and `GITHUB_REPOSITORY`; the pull
 /// request is `JDTLS_COMPAT_PR`, else the open one whose head is this
 /// branch.
-pub(super) fn comment_on_pull_request(body_file: &Path) {
+pub(super) fn comment_on_pull_request(body_file: &Path, mark: &str) {
     let Ok(repository) = std::env::var("GITHUB_REPOSITORY") else {
         eprintln!("not commenting: GITHUB_REPOSITORY is not set");
         return;
@@ -548,7 +594,7 @@ pub(super) fn comment_on_pull_request(body_file: &Path) {
         "--paginate",
         &format!("repos/{repository}/issues/{pull_request}/comments"),
         "--jq",
-        &format!(".[] | select(.body | contains(\"{COMMENT_MARK}\")) | .id"),
+        &format!(".[] | select(.body | contains(\"{mark}\")) | .id"),
     ])
     .and_then(|ids| ids.lines().next().map(str::to_owned));
     let body = format!("body=@{}", body_file.display());
@@ -634,6 +680,28 @@ mod tests {
             answer_seconds: 0.0,
             answers,
         }
+    }
+
+    #[test]
+    fn each_reference_server_keeps_a_comment_of_its_own() {
+        let java = compare(
+            &recording("jdtls", vec![("one", "x", None)]),
+            &recording("javak-lsp", vec![("one", "x", None)]),
+        );
+        let kotlin = compare(
+            &recording("kotlin-lsp", vec![("one", "x", None)]),
+            &recording("javak-lsp", vec![("one", "y", None)]),
+        );
+        // The Java comment keeps the mark it always had, so a pull request
+        // that has one updates it.
+        assert_eq!(comment_mark(&[java]), "<!-- javak-lsp-jdtls-compat -->");
+        let markdown = markdown(&[kotlin], None);
+        assert!(
+            markdown
+                .starts_with("<!-- javak-lsp-kotlin-lsp-compat -->\n## javak-lsp vs kotlin-lsp")
+        );
+        assert!(markdown.contains("**0/1** answers agree with kotlin-lsp."));
+        assert!(!markdown.contains("jdtls"));
     }
 
     #[test]

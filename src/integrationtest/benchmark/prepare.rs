@@ -13,6 +13,10 @@ const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 6
 /// The jdtls milestone downloaded when none is installed.
 const JDTLS_VERSION: &str = "1.63.0";
 
+/// The Kotlin LSP (JetBrains) release downloaded when none is installed:
+/// the standalone archive of this build, which carries its own JVM.
+const KOTLIN_LSP_VERSION: &str = "271.3588.0";
+
 /// The Lombok jdtls loads as a Java agent, as vscode-java does with the
 /// one it bundles.
 const LOMBOK_VERSION: &str = "1.18.48";
@@ -125,7 +129,12 @@ pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
 fn build_directory(repo: &Repo, project: &Path) -> PathBuf {
     let files: &[&str] = match repo.build {
         Build::Maven => &["pom.xml"],
-        Build::Gradle => &["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+        Build::Gradle => &[
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts",
+        ],
     };
     let holds_build = |directory: &Path| files.iter().any(|file| directory.join(file).is_file());
     if holds_build(project) {
@@ -244,6 +253,67 @@ pub(super) fn javak() -> ServerCommand {
             panic!("no javak-lsp binary: run `cargo build --release` or set JAVAK_LSP_CMD")
         });
     ServerCommand::parse(&binary.to_string_lossy())
+}
+
+/// The Kotlin LSP: `KOTLIN_LSP_CMD` as it is, else the `kotlin-lsp` on the
+/// `PATH`, else the release in the cache, downloaded when it is not there
+/// yet. It speaks LSP over `--stdio`.
+pub(super) fn kotlin_lsp() -> ServerCommand {
+    if let Ok(command) = std::env::var("KOTLIN_LSP_CMD") {
+        return ServerCommand::parse(&command);
+    }
+    let program = on_path("kotlin-lsp").unwrap_or_else(download_kotlin_lsp);
+    ServerCommand {
+        program: program.to_string_lossy().into_owned(),
+        arguments: vec!["--stdio".to_owned()],
+    }
+}
+
+/// `bin/intellij-server` of the Kotlin LSP in
+/// `~/.cache/javak-lsp/kotlin-lsp`, downloaded and unpacked when it is not
+/// there yet.
+fn download_kotlin_lsp() -> PathBuf {
+    let home = std::env::var("HOME").expect("HOME is set");
+    let directory = Path::new(&home)
+        .join(".cache/javak-lsp/kotlin-lsp")
+        .join(KOTLIN_LSP_VERSION);
+    let launcher = directory
+        .join(format!("kotlin-server-{KOTLIN_LSP_VERSION}"))
+        .join("bin/intellij-server");
+    if launcher.is_file() {
+        return launcher;
+    }
+    std::fs::create_dir_all(&directory).expect("the cache is writable");
+    let tarball = directory.join("kotlin-lsp.tar.gz");
+    eprintln!("downloading the Kotlin LSP {KOTLIN_LSP_VERSION}");
+    run(
+        Command::new("curl")
+            .args(["-fsSL", "-o"])
+            .arg(&tarball)
+            .arg(format!(
+                "https://download.jetbrains.com/language-server/kotlin-server/\
+                 {KOTLIN_LSP_VERSION}/kotlin-server-{KOTLIN_LSP_VERSION}.tar.gz"
+            )),
+        "curl kotlin-lsp",
+    )
+    .expect("the Kotlin LSP downloads");
+    run(
+        Command::new("tar")
+            .arg("-xzf")
+            .arg(&tarball)
+            .arg("-C")
+            .arg(&directory),
+        "tar",
+    )
+    .expect("the Kotlin LSP unpacks");
+    let _ = std::fs::remove_file(&tarball);
+    assert!(
+        launcher.is_file(),
+        "{} is in the archive",
+        launcher.display()
+    );
+    make_executable(&launcher);
+    launcher
 }
 
 fn on_path(program: &str) -> Option<PathBuf> {
