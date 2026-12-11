@@ -13,5 +13,5 @@ class Main {
         printer.print(text = "page", cop$0ies = 2)
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":34,"line":3},"start":{"character":28,"line":3}},"uri":"file:///com/demo/Printer.kt"}]

@@ -7,5 +7,5 @@ class Main {
         return "Hello $na$0me!"
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":16,"line":4},"start":{"character":12,"line":4}},"uri":"file:///com/demo/Main.kt"}]

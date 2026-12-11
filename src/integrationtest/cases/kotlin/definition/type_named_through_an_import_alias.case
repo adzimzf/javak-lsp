@@ -16,5 +16,5 @@ class Main {
         return Rou$0nd()
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":32,"line":2},"start":{"character":27,"line":2}},"uri":"file:///com/demo/Main.kt"}]
