@@ -1289,7 +1289,7 @@ impl LanguageServer for Backend {
     ) -> Result<Option<GotoDefinitionResponse>> {
         let at = params.text_document_position_params;
         let snapshot = self.indexer.snapshot();
-        let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
+        let Some(found) = snapshot.definition_at(&at.text_document.uri, cursor(at.position))
         else {
             // jdtls answers the `length` of an array with no place.
             if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {

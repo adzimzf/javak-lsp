@@ -660,7 +660,7 @@ impl Snapshot {
                 if import.wildcard {
                     import.name == package
                 } else {
-                    import.last_segment() == name && import.name == qualified
+                    import.visible_name() == name && import.name == qualified
                 }
             })
     }
@@ -681,12 +681,13 @@ impl Snapshot {
         }
         let imported = imports(from)
             .into_iter()
-            .find(|import| !import.wildcard && import.last_segment() == name);
+            .find(|import| !import.wildcard && import.visible_name() == name);
         let prefer = from.language;
         if let Some(import) = imported {
             // A single-type import decides what the name is: where it names
             // nothing, the name is nothing, not a type of the same name in
-            // some other package.
+            // some other package. An aliased one names its own type.
+            let name = import.last_segment();
             return self
                 .type_in_package(name, Some(import.qualifier()), prefer)
                 .or_else(|| self.type_qualified_without_fallback(import.qualifier(), name, from));
@@ -918,6 +919,16 @@ impl Snapshot {
                 }
             }
         }
+        // Kotlin reads what a class's companion object holds as the class's
+        // own: `Circle.PI`, or `PI` inside `Circle`.
+        if candidates.is_empty() && of.file.language == Language::Kotlin {
+            for companion in of.node.child("body").into_iter().flat_map(|body| &body.children) {
+                if companion.kind == "companion_object" {
+                    let holder = Found { node: companion, ..of.clone() };
+                    self.members_named(&holder, name, &mut candidates, &mut 0);
+                }
+            }
+        }
         // A call means a method, not a field of the same name.
         if call.is_some() && candidates.iter().any(|candidate| is_callable(candidate.node)) {
             candidates.retain(|candidate| is_callable(candidate.node));
@@ -1118,10 +1129,21 @@ impl Snapshot {
         let at = expression.start;
         match expression.kind.as_str() {
             "identifier" => {
-                let declaration = self.name_in_scope(&expression.text, from, at)?;
+                if from.language == Language::Kotlin
+                    && let Some(narrowed) = smart_cast(expression, from)
+                {
+                    return Some(narrowed);
+                }
+                let Some(declaration) = self.name_in_scope(&expression.text, from, at) else {
+                    if from.language == Language::Kotlin && expression.text == "it" {
+                        return self.implicit_lambda_parameter(expression, from);
+                    }
+                    return None;
+                };
                 self.type_of_declaration(&declaration)
             }
             "this" => Some(Type::named(&enclosing_type(&from.tree, at)?.0)),
+            "named_argument" => self.type_of_expression(expression.child("value")?, from),
             // `String.class` is a `Class<String>`.
             "class_literal" => {
                 let named = expression.children.first().map(type_of_node)?;
@@ -1161,7 +1183,11 @@ impl Snapshot {
                     Some(declaration) => self.declared(owner.file, declaration)?,
                     None => self
                         .member(&owner, &field.text, None)
-                        .or_else(|| self.java_getter(&owner, &field.text, from))?,
+                        .or_else(|| self.java_getter(&owner, &field.text, from))
+                        .or_else(|| {
+                            let receiver = self.type_of_expression(object, from)?;
+                            self.extension_property(&receiver, &field.text, from)
+                        })?,
                 };
                 // `Token.TokenType`: a member type, named in full so that it
                 // is not taken for another type of its simple name.
@@ -1387,6 +1413,10 @@ impl Snapshot {
                 .map(type_of_node)
                 .map(|element| Type { dimensions: element.dimensions + 1, ..element }),
             "instanceof_expression" | "lambda_expression" => self.inferred(declaration),
+            // A Kotlin lambda's parameter: written, or what the call gives.
+            "variable_declaration" => {
+                return self.kotlin_lambda_parameter_type(declaration);
+            }
             "enum_constant" => Some(Type::named(&enclosing_type(&declaration.file.tree, node.start)?.0)),
             "class_declaration" | "record_declaration" | "interface_declaration"
             | "enum_declaration" => Some(Type::named(&node.child("name")?.text)),
@@ -1470,6 +1500,79 @@ impl Snapshot {
         let element = iterable.bindings.get(&parameter)?.clone();
         // `Iterable<? extends Shape>` gives a `Shape`.
         Some(Type { wildcard: None, ..element }).filter(|element| element.name != "?")
+    }
+
+    /// The type of `x` in `{ x -> … }`: the one written for it, else the
+    /// one the function type the lambda is passed as gives it.
+    fn kotlin_lambda_parameter_type(&self, declaration: &Found<'_>) -> Option<Type> {
+        let path = path_to(&declaration.file.tree, declaration.node.start);
+        let lambda = path.iter().rev().find(|node| node.kind == "lambda_literal")?;
+        let parameters = lambda.first("lambda_parameters")?;
+        let at = parameters
+            .children
+            .iter()
+            .filter(|child| child.kind == "variable_declaration")
+            .position(|child| child.start == declaration.node.start)?;
+        if let Some(written) = declaration.node.children.iter().find(|child| {
+            matches!(child.kind.as_str(), "type_identifier" | "generic_type" | "scoped_type_identifier")
+        }) {
+            return Some(type_of_node(written));
+        }
+        self.lambda_signature(lambda, declaration.file)?.into_iter().nth(at)
+    }
+
+    /// `it` in a Kotlin lambda written without parameters: the one
+    /// parameter of the function type it is passed as.
+    fn implicit_lambda_parameter(&self, expression: &Syn, from: &FileView) -> Option<Type> {
+        let path = path_to(&from.tree, expression.start);
+        let lambda = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "lambda_literal" && node.first("lambda_parameters").is_none())?;
+        let mut types = self.lambda_signature(lambda, from)?;
+        (types.len() == 1).then(|| types.remove(0))
+    }
+
+    /// The parameter types of the function type a Kotlin lambda is passed
+    /// as, read from the call it is an argument of: `(Circle) -> Unit` of
+    /// `fun each(action: (Circle) -> Unit)`.
+    fn lambda_signature(&self, lambda: &Syn, from: &FileView) -> Option<Vec<Type>> {
+        let path = path_to(&from.tree, lambda.start);
+        let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
+        let parent = *path.get(index.checked_sub(1)?)?;
+        let call = *path.get(index.checked_sub(2)?)?;
+        let position = match parent.kind.as_str() {
+            "annotated_lambda" => None,
+            "argument_list" => parent
+                .children
+                .iter()
+                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+                .position(|child| child.start == lambda.start),
+            _ => return None,
+        };
+        if call.kind != "method_invocation" || (parent.kind == "argument_list" && position.is_none()) {
+            return None;
+        }
+        let callee = self.invoked(call, from)?;
+        let parameters = parameters_of(callee.node);
+        let parameter = match position {
+            Some(at) => parameters.get(at)?,
+            None => parameters.last()?,
+        };
+        let function = parameter.child("type").filter(|written| written.kind == "function_type")?;
+        let types = function.first("function_type_parameters")?;
+        // `T.() -> R` has a receiver and no `it`.
+        if function.children.iter().any(|child| child.kind == "receiver_type") {
+            return None;
+        }
+        Some(
+            types
+                .children
+                .iter()
+                .filter(|child| matches!(child.kind.as_str(), "type_identifier" | "generic_type" | "scoped_type_identifier"))
+                .map(|child| substituted(type_of_node(child), &callee.bindings))
+                .collect(),
+        )
     }
 
     /// The type the functional interface of a lambda gives the parameter
@@ -2218,6 +2321,47 @@ impl Snapshot {
         self.chosen(candidates, arguments, from)
     }
 
+    /// The Kotlin extension property `name` a value of type `receiver`
+    /// has, where the file at `from` sees it (`val Circle.diameter`): one
+    /// declared on its type or the nearest of its supertypes.
+    fn extension_property<'a>(&'a self, receiver: &Type, name: &str, from: &'a FileView) -> Option<Found<'a>> {
+        if from.language != Language::Kotlin {
+            return None;
+        }
+        let mut receivers: Vec<String> = self
+            .of_type(receiver, from)
+            .map(|owner| self.with_supertypes(&owner).iter().map(|member| member.name.text.clone()).collect())
+            .unwrap_or_default();
+        if !receivers.contains(&receiver.name) {
+            receivers.insert(0, receiver.name.clone());
+        }
+        receivers.push("Any".to_owned());
+        let packages = self.packages_seen(from, Some(name));
+        let mut best: Option<(usize, Found<'a>)> = None;
+        for file in std::iter::once(from).chain(self.every_file()) {
+            let seen = std::ptr::eq(file, from)
+                || (file.language == Language::Kotlin && packages.contains(&self.package(file).unwrap_or_default()));
+            if !seen || (!std::ptr::eq(file, from) && file.uri == from.uri) {
+                continue;
+            }
+            for declaration in file.tree.children.iter().filter(|node| node.kind == "field_declaration") {
+                let Some(written) = declaration.child("receiver").map(type_of_node) else {
+                    continue;
+                };
+                let named = declaration
+                    .all("variable_declarator")
+                    .find_map(|declarator| declarator.child("name").filter(|declared| declared.text == name));
+                let (Some(named), Some(rank)) = (named, receivers.iter().position(|known| *known == written.name)) else {
+                    continue;
+                };
+                if best.as_ref().is_none_or(|(nearest, _)| rank < *nearest) {
+                    best = Some((rank, Found { file, node: declaration, name: named, bindings: Bindings::new() }));
+                }
+            }
+        }
+        best.map(|(_, found)| found)
+    }
+
     /// The top-level functions called `name` the file at `from` sees: its
     /// own, then those of its package, of what it imports and of its
     /// language's default imports, in the workspace and in its libraries.
@@ -2746,9 +2890,17 @@ pub struct Import {
     pub name: String,
     pub wildcard: bool,
     pub is_static: bool,
+    /// Kotlin's `import a.B as C`: the name the file knows it by.
+    pub alias: Option<String>,
 }
 
 impl Import {
+    /// The name the file writes for what it imports: its alias, else the
+    /// last segment of its name.
+    pub(crate) fn visible_name(&self) -> &str {
+        self.alias.as_deref().unwrap_or_else(|| self.last_segment())
+    }
+
     pub(crate) fn last_segment(&self) -> &str {
         last_segment(&self.name)
     }
@@ -2771,10 +2923,16 @@ pub(crate) fn imports(file: &FileView) -> Vec<Import> {
                 .trim()
                 .trim_end_matches(';')
                 .trim();
+            // `com.other.Circle as Round`
+            let (name, alias) = match name.split_once(" as ") {
+                Some((name, alias)) => (name.trim(), Some(alias.trim().to_owned())),
+                None => (name, None),
+            };
             Import {
                 wildcard: name.ends_with(".*"),
                 name: name.trim_end_matches(".*").trim_end_matches('.').to_owned(),
                 is_static,
+                alias,
             }
         })
         .collect()
@@ -3011,6 +3169,14 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
                 declarations.push((node, name));
             }
         }
+        // `{ x, y -> … }` of Kotlin.
+        "lambda_literal" => {
+            for parameter in node.first("lambda_parameters").into_iter().flat_map(|list| list.all("variable_declaration")) {
+                if let Some(name) = parameter.first("identifier") {
+                    declarations.push((parameter, name));
+                }
+            }
+        }
         // A local of one `case` is in scope in the cases after it.
         "switch_block" => {
             for group in node.children.iter().filter(|child| child.kind == "switch_block_statement_group") {
@@ -3124,6 +3290,46 @@ fn first_expression(node: &Syn) -> Option<&Syn> {
 
 /// What the name at the cursor means: its declaration, wherever it is.
 impl Snapshot {
+    /// Where a go-to-definition at `at` goes: the declaration the name
+    /// means, or for a Kotlin type written by its import alias
+    /// (`Round` of `import a.Circle as Round`), the alias itself.
+    pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
+        self.alias_at(uri, at).or_else(|| self.declaration_at(uri, at))
+    }
+
+    fn alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
+        let file = self.file(uri)?;
+        if file.language != Language::Kotlin {
+            return None;
+        }
+        let name = identifier_at(&file.tree, at)?;
+        let path = path_to(&file.tree, name.start);
+        if path.iter().any(|node| node.kind == "import_declaration") {
+            return None;
+        }
+        // A member selected through a receiver is not the type.
+        let parent = parent_of(&path, name)?;
+        let selected = match parent.kind.as_str() {
+            "method_invocation" => parent.child("name").is_some_and(|child| child.start == name.start) && parent.child("object").is_some(),
+            "field_access" => parent.child("field").is_some_and(|child| child.start == name.start),
+            _ => false,
+        };
+        if selected {
+            return None;
+        }
+        let (import, alias) = file.tree.all("import_declaration").find_map(|import| {
+            let alias = import
+                .children
+                .iter()
+                .skip_while(|child| child.kind != "as")
+                .find(|child| child.kind == "identifier")?;
+            (alias.text == name.text).then_some((import, alias))
+        })?;
+        // A local or a member of that name hides the alias.
+        let means = self.name_in_scope(&name.text, file, name.start)?;
+        is_type_declaration(means.node).then_some(Found { file, node: import, name: alias, bindings: Bindings::new() })
+    }
+
     pub fn declaration_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         let file = self.file(uri)?;
         // `break`, `continue` and a `{@link}` are not identifiers.
@@ -3294,13 +3500,15 @@ impl Snapshot {
             "method_invocation" if names_it("name") => self.invoked(parent, file),
             "field_access" if names_it("field") => {
                 let object = parent.child("object")?;
-                let member = self
-                    .type_of_expression(object, file)
-                    .and_then(|receiver| self.members_holder(&receiver, file, object.start))
+                let receiver = self.type_of_expression(object, file);
+                let member = receiver
+                    .as_ref()
+                    .and_then(|receiver| self.members_holder(receiver, file, object.start))
                     .and_then(|owner| {
                         self.member(&owner, &name.text, None)
                             .or_else(|| self.java_getter(&owner, &name.text, file))
-                    });
+                    })
+                    .or_else(|| self.extension_property(receiver.as_ref()?, &name.text, file));
                 // `org.demo.Shape.ORIGIN`: a type named in full.
                 member
                     .or_else(|| self.dotted_type(parent, file))
@@ -3326,6 +3534,23 @@ impl Snapshot {
                     self.of_type(&written, file)?
                 };
                 self.member(&owner, &name.text, None)
+            }
+            // `printer.print(copies = 2)`: the parameter of the call.
+            "named_argument" if names_it("key") => {
+                let path = path_to(&file.tree, name.start);
+                let call = path.iter().rev().find(|node| node.kind == "method_invocation")?;
+                let callee = self.invoked(call, file)?;
+                parameters_of(callee.node)
+                    .into_iter()
+                    .find_map(|parameter| {
+                        let named = parameter.child("name")?;
+                        (named.text == name.text).then_some(Found {
+                            file: callee.file,
+                            node: parameter,
+                            name: named,
+                            bindings: Bindings::new(),
+                        })
+                    })
             }
             "element_value_pair" if names_it("key") => {
                 let path = path_to(&file.tree, name.start);
@@ -3391,6 +3616,80 @@ fn is_loop_or_switch(node: &Syn) -> bool {
             | "do_statement"
             | "switch_expression"
     )
+}
+
+/// What Kotlin knows a variable to be where the cursor is, after an `is`
+/// test: in the branch `if (shape is Circle) …` or `when (shape) { is
+/// Circle -> … }` runs, and to the right of `shape is Circle && …`.
+fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
+    let at = variable.start;
+    let path = path_to(&from.tree, at);
+    for (index, node) in path.iter().enumerate().rev() {
+        let inside = |part: &Syn| part.start <= at && at < part.end;
+        match node.kind.as_str() {
+            "if_expression" => {
+                let condition = node.child("condition")?;
+                let in_consequence = condition.end <= at
+                    && !node.children.iter().any(|child| child.kind == "else" && child.start <= at);
+                if in_consequence && let Some(written) = narrowed_by(condition, &variable.text) {
+                    return Some(type_of_node(written));
+                }
+            }
+            "binary_expression" if node.child("operator").is_some_and(|operator| operator.text == "&&") => {
+                let (left, right) = (node.child("left")?, node.child("right")?);
+                if inside(right) && let Some(written) = narrowed_by(left, &variable.text) {
+                    return Some(type_of_node(written));
+                }
+            }
+            "when_entry" => {
+                let arrow = node.children.iter().find(|child| child.kind == "->")?;
+                let entry = node.child("condition")?;
+                if at < arrow.end {
+                    continue;
+                }
+                let when = path.get(index.checked_sub(1)?)?;
+                let subject = when
+                    .first("when_subject")
+                    .and_then(|subject| subject.children.iter().find(|child| child.kind == "identifier"));
+                let written = match subject {
+                    Some(subject) if subject.text == variable.text && entry.kind == "type_test" => {
+                        entry.children.iter().find(|child| !matches!(child.kind.as_str(), "is" | "!is"))
+                            .filter(|_| entry.children.iter().any(|child| child.kind == "is"))
+                    }
+                    None => narrowed_by(entry, &variable.text),
+                    _ => None,
+                };
+                if let Some(written) = written {
+                    return Some(type_of_node(written));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The type `condition` tests `variable` for with `is`, where it holds in
+/// whatever the condition guards: `a is B`, or one of the `&&` operands.
+fn narrowed_by<'a>(condition: &'a Syn, variable: &str) -> Option<&'a Syn> {
+    match condition.kind.as_str() {
+        "is_expression" => {
+            let left = condition.child("left")?;
+            let positive = condition.children.iter().any(|child| child.kind == "is");
+            (positive && left.kind == "identifier" && left.text == variable)
+                .then(|| condition.child("right"))
+                .flatten()
+        }
+        "parenthesized_expression" => condition
+            .children
+            .iter()
+            .find_map(|inner| narrowed_by(inner, variable)),
+        "binary_expression" if condition.child("operator").is_some_and(|operator| operator.text == "&&") => {
+            narrowed_by(condition.child("left")?, variable)
+                .or_else(|| narrowed_by(condition.child("right")?, variable))
+        }
+        _ => None,
+    }
 }
 
 /// The identifier `at` is in, or the one that ends there.

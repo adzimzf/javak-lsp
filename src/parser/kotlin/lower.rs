@@ -54,6 +54,7 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "boolean_literal" => leaf(node, node.text.trim()),
         "user_type" | "nullable_type" | "non_nullable_type" => written_type(node),
         "type_parameters" => type_parameters(node),
+        "string_literal" => string_literal(node, context),
         _ => renamed(node, &node.kind, context),
     }
 }
@@ -428,6 +429,7 @@ fn property(node: &Syn, context: Context) -> Syn {
         }
     }
     let value_lowered = value.is_some();
+    let has_receiver = node.children.iter().any(|child| child.kind == ".");
     // The value sits inside the declarator; anything after it (a getter,
     // a delegate) is kept as it is.
     for child in &node.children {
@@ -435,7 +437,21 @@ fn property(node: &Syn, context: Context) -> Syn {
             child.kind.as_str(),
             "modifiers" | "val" | "var" | "variable_declaration" | "="
         ) || (value_lowered && value.is_some_and(|value| value.start == child.start));
-        if !is_part {
+        if is_part {
+            continue;
+        }
+        // The type an extension property extends: `Circle` of
+        // `val Circle.diameter`.
+        let is_receiver = has_receiver
+            && matches!(
+                child.kind.as_str(),
+                "user_type" | "nullable_type" | "non_nullable_type" | "parenthesized_type"
+            );
+        if is_receiver {
+            lowered
+                .children
+                .push(with_field(written_type(child), "receiver"));
+        } else {
             lowered.children.push(lower_node(child, context));
         }
     }
@@ -644,8 +660,119 @@ fn argument_list(node: &Syn) -> Syn {
                 .rev()
                 .find(|inner| !is_punctuation(inner))
                 .unwrap_or(child);
-            lower_node(value, Context::Block)
+            let value = lower_node(value, Context::Block);
+            // `name = value`: the parameter it names, then the value.
+            let label = child
+                .children
+                .iter()
+                .position(|inner| inner.kind == "=")
+                .and_then(|assigned| child.children[..assigned].first())
+                .filter(|label| label.kind == "identifier");
+            match label {
+                Some(label) if label.start != value.start => spanning(
+                    "named_argument",
+                    None,
+                    child,
+                    vec![
+                        with_field(leaf(label, "identifier"), "key"),
+                        with_field(value, "value"),
+                    ],
+                ),
+                _ => value,
+            }
         })
         .collect();
     lowered
+}
+
+/// A string with the names its `$name` templates read: the grammar keeps
+/// the `$` and the name after it as plain text, so the name is split off
+/// into an `identifier` the semantic layer can resolve.
+fn string_literal(node: &Syn, context: Context) -> Syn {
+    let mut lowered = leaf(node, "string_literal");
+    let mut dollar_end: Option<Position> = None;
+    for child in &node.children {
+        let after_dollar = dollar_end == Some(child.start);
+        dollar_end = None;
+        if child.kind != "string_content" {
+            lowered.children.push(lower_node(child, context));
+            continue;
+        }
+        if child.text == "$" {
+            dollar_end = Some(child.end);
+        }
+        let length = if after_dollar {
+            child
+                .text
+                .chars()
+                .take_while(|character| character.is_alphanumeric() || *character == '_')
+                .count()
+        } else {
+            0
+        };
+        let first_is_name = child
+            .text
+            .chars()
+            .next()
+            .is_some_and(|first| first.is_alphabetic() || first == '_');
+        if length == 0 || !first_is_name {
+            lowered.children.push(lower_node(child, context));
+            continue;
+        }
+        let name: String = child.text.chars().take(length).collect();
+        let columns: u32 = name.chars().map(|character| character.len_utf16() as u32).sum();
+        let mut identifier = leaf(child, "identifier");
+        identifier.end = Position {
+            line: child.start.line,
+            column: child.start.column + columns,
+        };
+        identifier.text = name;
+        let rest: String = child.text.chars().skip(length).collect();
+        lowered.children.push(identifier.clone());
+        if !rest.is_empty() {
+            let mut rest_node = leaf(child, "string_content");
+            rest_node.start = identifier.end;
+            rest_node.text = rest;
+            lowered.children.push(rest_node);
+        }
+    }
+    lowered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::GRAMMAR;
+    use super::*;
+
+    fn lowered(text: &str) -> Syn {
+        lower(&GRAMMAR.snapshot(text).expect("a tree"))
+    }
+
+    fn identifiers_named<'a>(tree: &'a Syn, name: &str) -> Vec<&'a Syn> {
+        tree.walk()
+            .into_iter()
+            .filter(|node| node.kind == "identifier" && node.text == name)
+            .collect()
+    }
+
+    #[test]
+    fn a_name_in_a_simple_string_template_is_an_identifier() {
+        let tree = lowered("fun f(name: String) = \"Hello $name!\"\n");
+        let read = identifiers_named(&tree, "name");
+        // The parameter, then the template's read of it.
+        assert_eq!(read.len(), 2);
+        assert_eq!((read[1].start.column, read[1].end.column), (30, 34));
+    }
+
+    #[test]
+    fn a_named_argument_keeps_its_label_and_its_value() {
+        let tree = lowered("fun f() { g(copies = 2) }\n");
+        let named = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "named_argument")
+            .expect("a named argument");
+        assert_eq!(named.child("key").map(|key| key.text.as_str()), Some("copies"));
+        assert_eq!(named.child("value").map(|value| value.text.as_str()), Some("2"));
+    }
 }
