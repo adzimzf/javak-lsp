@@ -1,6 +1,7 @@
 //! How the protocol names Kotlin.
 
-use super::{LanguageProtocol, reported};
+use super::LanguageProtocol;
+use super::diagnostics::reported;
 use crate::parser::Position;
 use tower_lsp::lsp_types::Diagnostic;
 
