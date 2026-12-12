@@ -1,0 +1,24 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+class Builder {
+    fun fail(): Nothing {
+        throw IllegalStateException()
+    }
+}
+
+fun check(block: Builder.() -> Unit) {
+    Builder().block()
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        check {
+            fa$0il()
+        }
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Builder.kt"}]

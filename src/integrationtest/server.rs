@@ -890,7 +890,7 @@ fn mask(value: &Value, prefixes: &[(String, String)]) -> Value {
 /// of the machine that recorded it. A place below a masked directory (the
 /// fixture, its project) is the fixture's, not a library's, and is left.
 fn libraries_named(text: &str, prefixes: &[(String, String)]) -> String {
-    const STARTS: [&str; 2] = ["jdt://contents/", "file://"];
+    const STARTS: [&str; 3] = ["jdt://contents/", "file://", "jar://"];
     // Where a URI ends inside markdown or a signature: a link's `)`, a
     // quote, a space.
     let ends = |c: char| c.is_whitespace() || matches!(c, ')' | ']' | '"' | '\'' | '`' | '<' | '>');
@@ -949,6 +949,30 @@ fn a_jar_place_names_the_jar() {
         libraries_named(javak, &prefixes),
         "<library>/spring-web-5.3.39.jar/org/springframework/web/Foo.java"
     );
+}
+
+#[test]
+fn a_sources_jar_place_of_the_kotlin_lsp_names_the_jar_like_javak_lsp_does() {
+    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
+    let kotlin_lsp = "jar:///root/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.4.21/31672572c7a0ed30a6050ad8a607887719890381/kotlin-stdlib-2.4.21-sources.jar!/jvmMain/kotlin/String.kt";
+    let javak = "file:///tmp/x/sources/kotlin-stdlib-2.4.21-sources-0123456789abcdef/jvmMain/kotlin/String.kt";
+    let named = "<library>/kotlin-stdlib-2.4.21.jar/jvmMain/kotlin/String.kt";
+    assert_eq!(libraries_named(kotlin_lsp, &prefixes), named);
+    assert_eq!(libraries_named(javak, &prefixes), named);
+    assert_eq!(
+        libraries_named(
+            "jar:///root/.gradle/caches/modules-2/files-2.1/io.arrow-kt/arrow-core-jvm/1.2.4/280e89f3ac4588495a48469f3b77fab7b0e4aec0/arrow-core-jvm-1.2.4-sources.jar!/commonMain/arrow/core/Either.kt",
+            &prefixes
+        ),
+        "<library>/arrow-core-jvm-1.2.4.jar/commonMain/arrow/core/Either.kt"
+    );
+}
+
+#[test]
+fn a_class_file_in_a_binary_jar_is_not_named_as_a_source_place() {
+    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
+    let class = "jar:///root/.gradle/caches/9.8.1/generated-gradle-jars/gradle-api-9.8.1.jar!/org/gradle/declarative/dsl/schema/DataType.class";
+    assert_eq!(libraries_named(class, &prefixes), class);
 }
 
 #[test]
@@ -1222,6 +1246,19 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
             "{LIBRARY}/{container}/{}/{name}.java",
             package.replace('.', "/")
         ));
+    }
+    // The Kotlin LSP points into the sources jar a library publishes
+    // (`jar:///…/kotlin-stdlib-2.4.21-sources.jar!/jvmMain/kotlin/String.kt`),
+    // where javak-lsp points at the same file extracted from it. The jar is
+    // named as javak-lsp names it (`kotlin-stdlib-2.4.21.jar`). A class file
+    // in a binary jar is no source file, and is left as it is.
+    if let Some(jar) = uri.strip_prefix("jar://") {
+        let (jar, inside) = jar.split_once("!/")?;
+        let name = jar.rsplit('/').next()?.strip_suffix("-sources.jar")?;
+        if inside.is_empty() || name.is_empty() {
+            return None;
+        }
+        return Some(format!("{LIBRARY}/{name}.jar/{inside}"));
     }
     let path = uri.strip_prefix("file://")?;
     let (_, extracted) = path.split_once("/sources/")?;

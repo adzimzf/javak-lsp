@@ -1112,7 +1112,27 @@ impl Snapshot {
             let most = fitting.iter().map(|candidate| parameters_of(candidate.node).len()).max()?;
             fitting.into_iter().find(|candidate| parameters_of(candidate.node).len() == most)
         };
-        let fits = exact.or_else(wider).or_else(spread);
+        // A Kotlin argument whose type the sources do not give (`listOf(…)`)
+        // refutes no overload: the one with as many parameters as arguments
+        // goes before one that spreads its last parameter, as the Kotlin
+        // compiler prefers a call that needs no vararg expansion.
+        let unrefuted = || {
+            if from.language != Language::Kotlin {
+                return None;
+            }
+            same_count.iter().find(|candidate| {
+                wanted(candidate).iter().enumerate().all(|(index, wanted)| {
+                    match (wanted, given_at(index)) {
+                        (Some(wanted), Some(given)) => {
+                            wanted.name == given.name || accepted_at(index).contains(&wanted.name)
+                        }
+                        (_, None) => true,
+                        (None, Some(_)) => false,
+                    }
+                })
+            })
+        };
+        let fits = exact.or_else(wider).or_else(unrefuted).or_else(spread);
         // Short of a fit, an overload taking as many arguments as are
         // passed, before one that cannot take them.
         let chosen = fits.or_else(|| same_count.first())?;
@@ -1529,7 +1549,9 @@ impl Snapshot {
             .iter()
             .rev()
             .find(|node| node.kind == "lambda_literal" && node.first("lambda_parameters").is_none())?;
-        let mut types = self.lambda_signature(lambda, from)?;
+        let Some(mut types) = self.lambda_signature(lambda, from) else {
+            return self.stdlib_lambda_parameter(lambda, from);
+        };
         (types.len() == 1).then(|| types.remove(0))
     }
 
@@ -1537,6 +1559,14 @@ impl Snapshot {
     /// as, read from the call it is an argument of: `(Circle) -> Unit` of
     /// `fun each(action: (Circle) -> Unit)`.
     fn lambda_signature(&self, lambda: &Syn, from: &FileView) -> Option<Vec<Type>> {
+        let (receiver, parameters) = self.lambda_function(lambda, from)?;
+        // `T.() -> R` has a receiver and no `it`.
+        receiver.is_none().then_some(parameters)
+    }
+
+    /// The receiver and the parameter types of the function type a Kotlin
+    /// lambda is passed as: `Builder` and none for `Builder.() -> Unit`.
+    fn lambda_function(&self, lambda: &Syn, from: &FileView) -> Option<(Option<Type>, Vec<Type>)> {
         let path = path_to(&from.tree, lambda.start);
         let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
         let parent = *path.get(index.checked_sub(1)?)?;
@@ -1561,18 +1591,76 @@ impl Snapshot {
         };
         let function = parameter.child("type").filter(|written| written.kind == "function_type")?;
         let types = function.first("function_type_parameters")?;
-        // `T.() -> R` has a receiver and no `it`.
-        if function.children.iter().any(|child| child.kind == "receiver_type") {
+        let is_type = |child: &&Syn| matches!(child.kind.as_str(), "type_identifier" | "generic_type" | "scoped_type_identifier");
+        // The type written before the `.` of `Builder.() -> Unit`.
+        let receiver = function
+            .children
+            .iter()
+            .take_while(|child| child.kind != "function_type_parameters")
+            .find(is_type)
+            .map(|written| substituted(type_of_node(written), &callee.bindings));
+        let parameters = types
+            .children
+            .iter()
+            .filter(is_type)
+            .map(|child| substituted(type_of_node(child), &callee.bindings))
+            .collect();
+        Some((receiver, parameters))
+    }
+
+    /// The type `this` is without a label where `at` is in a Kotlin file:
+    /// the receiver of the nearest lambda written `Builder.() -> Unit`, or
+    /// of the extension function around it.
+    fn implicit_receiver(&self, file: &FileView, at: Position) -> Option<Type> {
+        for ancestor in path_to(&file.tree, at).into_iter().rev() {
+            match ancestor.kind.as_str() {
+                "lambda_literal" => {
+                    if let Some(receiver) = self.lambda_function(ancestor, file).and_then(|(receiver, _)| receiver) {
+                        return Some(receiver);
+                    }
+                }
+                "method_declaration" => {
+                    return ancestor.child("receiver").map(type_of_node);
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// `it` of a Kotlin lambda passed to a standard library function no
+    /// source declares: the element of the collection it is called on
+    /// (`filter` of a `List<T>`), or the value itself (`let`, `also`).
+    fn stdlib_lambda_parameter(&self, lambda: &Syn, from: &FileView) -> Option<Type> {
+        let path = path_to(&from.tree, lambda.start);
+        let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
+        let call = *path.get(index.checked_sub(2)?)?;
+        if call.kind != "method_invocation" || path.get(index - 1)?.kind != "annotated_lambda" {
             return None;
         }
-        Some(
-            types
-                .children
-                .iter()
-                .filter(|child| matches!(child.kind.as_str(), "type_identifier" | "generic_type" | "scoped_type_identifier"))
-                .map(|child| substituted(type_of_node(child), &callee.bindings))
-                .collect(),
-        )
+        let name = call.child("name")?;
+        let receiver = match call.child("object") {
+            Some(object) => self.type_of_expression(object, from)?,
+            None => self.implicit_receiver(from, call.start)?,
+        };
+        match name.text.as_str() {
+            "let" | "also" | "takeIf" | "takeUnless" => Some(receiver),
+            "filter" | "filterNot" | "map" | "mapNotNull" | "flatMap" | "forEach" | "onEach" | "any" | "all" | "none"
+            | "count" | "first" | "firstOrNull" | "last" | "lastOrNull" | "find" | "findLast" | "takeWhile"
+            | "dropWhile" | "partition" | "groupBy" | "associateBy" | "associateWith" | "sortedBy"
+            | "sortedByDescending" | "maxBy" | "minBy" | "maxByOrNull" | "minByOrNull" | "sumOf" | "distinctBy"
+            | "indexOfFirst" | "indexOfLast"
+                if receiver.dimensions == 0
+                    && matches!(
+                        receiver.name.as_str(),
+                        "List" | "MutableList" | "Set" | "MutableSet" | "Collection" | "MutableCollection" | "Iterable"
+                            | "MutableIterable" | "Sequence"
+                    ) =>
+            {
+                receiver.arguments.into_iter().next()
+            }
+            _ => None,
+        }
     }
 
     /// The type the functional interface of a lambda gives the parameter
@@ -1771,8 +1859,7 @@ impl Snapshot {
     /// its bounds'.
     fn members_holder<'a>(&'a self, receiver: &Type, from: &'a FileView, at: Position) -> Option<Found<'a>> {
         self.of_type(receiver, from).or_else(|| {
-            let variable = from.language == Language::Java
-                && receiver.qualifier.is_none()
+            let variable = receiver.qualifier.is_none()
                 && receiver.arguments.is_empty()
                 && receiver.dimensions == 0;
             variable.then(|| self.name_in_scope(&receiver.name, from, at)).flatten()
@@ -2042,9 +2129,30 @@ impl Snapshot {
                     self.member(&object, &name.text, passed)
                 });
         } else {
-            member = self
-                .enclosing(file, name.start)
-                .and_then(|owner| self.member(&owner, &name.text, passed));
+            // The receivers around the call, innermost first: a lambda
+            // written `Builder.() -> Unit`, the type an extension extends,
+            // the class.
+            for ancestor in path_to(&file.tree, name.start).iter().rev() {
+                let receiver = match ancestor.kind.as_str() {
+                    "lambda_literal" => self.lambda_function(ancestor, file).and_then(|(receiver, _)| receiver),
+                    "method_declaration" => ancestor.child("receiver").map(type_of_node),
+                    _ => None,
+                };
+                let found = match receiver {
+                    Some(receiver) => self
+                        .members_holder(&receiver, file, name.start)
+                        .and_then(|owner| self.member(&owner, &name.text, passed)),
+                    None if is_type_declaration(ancestor) || is_anonymous_class(ancestor) => self
+                        .enclosing(file, ancestor.start)
+                        .filter(|owner| std::ptr::eq(owner.node, *ancestor))
+                        .and_then(|owner| self.member(&owner, &name.text, passed)),
+                    None => None,
+                };
+                if found.is_some() {
+                    member = found;
+                    break;
+                }
+            }
         }
         if member.is_some() || !features(file.language).has_top_level_functions() {
             return member;
