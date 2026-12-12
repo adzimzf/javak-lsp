@@ -240,7 +240,16 @@ fn compare_repo(
     let build_dir = prepare::build_directory(repo, &pristine);
     let selection = jdk::select(repo, &pristine, &build_dir, installed)
         .unwrap_or_else(|error| panic!("{error}"));
-    let environment = selection.environment(std::env::var_os("PATH"));
+    let mut environment = selection.environment(std::env::var_os("PATH"));
+    if repo.language == Language::Kotlin {
+        // Some projects' build scripts cast publishing credentials to
+        // `String` while configuring (strikt's `published` plugin), so
+        // without them Gradle fails before any module exists and the Kotlin
+        // LSP imports nothing. Gradle reads these as project properties.
+        for property in ["ossrhToken", "ossrhTokenPassword"] {
+            environment.push((format!("ORG_GRADLE_PROJECT_{property}"), "unused".to_owned()));
+        }
+    }
     let jdk_name = selection.jdk.describe();
     eprintln!("  JDK: {jdk_name}: {}", selection.why);
     prepare::fetch_dependencies(repo, &pristine, &environment);
@@ -306,6 +315,9 @@ fn compare_repo(
                 &probes,
                 &repo_out.join(format!("{reference_name}.log")),
             ));
+            if repo.language == Language::Kotlin {
+                assert_kotlin_lsp_imported(&repo_out.join(format!("{reference_name}.log")));
+            }
             recording.save(&jdtls_file);
             recording
         }
@@ -414,4 +426,36 @@ fn number(variable: &str, default: usize) -> usize {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(default)
+}
+
+/// The Kotlin LSP answers `[]`/`null` for everything outside the open file
+/// when its Gradle build fails to load or configure, and that would be
+/// recorded as its truth. Its own log (named on the `Log file:` line it
+/// prints) says so: a failed build stops the run. A dependency one module
+/// cannot resolve (strikt's docs module needs repositories that are gone)
+/// leaves the other modules imported, so it is only reported.
+fn assert_kotlin_lsp_imported(stderr_log: &Path) {
+    let printed = std::fs::read_to_string(stderr_log).unwrap_or_default();
+    let Some(log) = printed
+        .lines()
+        .find_map(|line| line.strip_prefix("Log file: "))
+    else {
+        return;
+    };
+    let log = std::fs::read_to_string(log.trim()).unwrap_or_default();
+    let error = log
+        .lines()
+        .find(|line| line.contains("[IMPORT ERR]") && !line.trim_end().ends_with("[IMPORT ERR]:"))
+        .map(|line| line.split("[IMPORT ERR]:").last().unwrap_or(line).trim());
+    let build_failed = ["Load build failed", "Configure build failed", "Run build failed"]
+        .iter()
+        .any(|stage| log.contains(&format!("[IMPORT PROGRESS]: {stage}")));
+    match (build_failed, error) {
+        (true, error) => panic!(
+            "the Kotlin LSP could not import the project, so its answers are not a reference: {}",
+            error.unwrap_or("its Gradle build failed")
+        ),
+        (false, Some(error)) => eprintln!("  kotlin-lsp: imported with an error: {error}"),
+        (false, None) => {}
+    }
 }

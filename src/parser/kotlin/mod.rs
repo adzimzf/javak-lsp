@@ -48,7 +48,7 @@ impl Syntax for Kotlin {
 
     fn tree(&self, text: &str) -> Syn {
         GRAMMAR
-            .snapshot(text)
+            .snapshot(&annotation_hidden_from_constructor(text))
             .map_or_else(empty_tree, |tree| lower::lower(&tree))
     }
 
@@ -65,5 +65,97 @@ impl Syntax for Kotlin {
 
     fn folds(&self, text: &str) -> Vec<Fold> {
         GRAMMAR.folds(text)
+    }
+}
+
+
+/// The text with an annotation of a primary constructor written on a line of
+/// its own (`class Regex` / `@PublishedApi` / `internal constructor(…)`)
+/// blanked out: the grammar reads nothing of the class after it, no body
+/// and no members. The blanks keep every other position where it is, and an
+/// annotation of a constructor tells no definition anything.
+fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("constructor") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut blank = Vec::new();
+    for (index, line) in lines.iter().enumerate().skip(1) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let constructor = match words.as_slice() {
+            [first, ..] if first.starts_with("constructor") => true,
+            [modifier, second, ..] => {
+                matches!(*modifier, "internal" | "private" | "protected" | "public") && second.starts_with("constructor")
+            }
+            _ => false,
+        };
+        let above = lines[index - 1].trim();
+        let annotation = above.starts_with('@')
+            && above.len() > 1
+            && above[1..].chars().next().is_some_and(char::is_alphabetic)
+            && above.split_whitespace().count() == 1
+            && above.matches('(').count() == above.matches(')').count();
+        // The line above the annotation is the class's header, not a body
+        // member: it is not a line of a body when it opens none.
+        let header_above = index >= 2
+            && ["class ", "object ", "interface "].iter().any(|keyword| {
+                let written = lines[index - 2].trim_start();
+                written.contains(keyword) && !written.contains('{') && !written.contains('(')
+            });
+        if constructor && annotation && header_above {
+            blank.push(index - 1);
+        }
+    }
+    if blank.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let hidden: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| if blank.contains(&index) { " ".repeat(line.len()) } else { (*line).to_owned() })
+        .collect();
+    std::borrow::Cow::Owned(hidden.join("\n"))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(node: &Syn, kind: &str, found: &mut Vec<String>) {
+        if node.kind == kind {
+            found.push(node.text.clone());
+        }
+        for child in &node.children {
+            kinds(child, kind, found);
+        }
+    }
+
+    #[test]
+    fn a_call_with_arguments_and_a_trailing_lambda_is_one_call() {
+        let tree = Kotlin.tree("fun f() = assert(\"x\") { s -> g(s) }\n");
+        let mut calls = Vec::new();
+        kinds(&tree, "method_invocation", &mut calls);
+        assert_eq!(calls[0], "assert(\"x\") { s -> g(s) }");
+        let mut wrapped = Vec::new();
+        kinds(&tree, "call_expression", &mut wrapped);
+        assert!(wrapped.is_empty());
+    }
+
+    #[test]
+    fn a_name_in_backticks_is_the_name_inside() {
+        let tree = Kotlin.tree("fun f() {\n  it.`is`(1)\n}\n");
+        let mut names = Vec::new();
+        kinds(&tree, "identifier", &mut names);
+        assert!(names.contains(&"is".to_owned()), "{names:?}");
+    }
+
+    #[test]
+    fn an_annotation_alone_on_a_line_before_a_primary_constructor_keeps_the_body() {
+        let text = "class Regex\n@PublishedApi\ninternal constructor(p: P) {\n  fun find() {}\n}\n";
+        let tree = Kotlin.tree(text);
+        let mut methods = Vec::new();
+        kinds(&tree, "method_declaration", &mut methods);
+        assert_eq!(methods, vec!["fun find() {}"]);
     }
 }

@@ -670,7 +670,23 @@ impl Snapshot {
             return self.type_qualified(qualifier, last, from);
         }
         if let Some(declaration) = self.declared_type(from, name) {
-            return self.declared(from, declaration);
+            // In Kotlin a single-type import hides a top-level type of the
+            // file or its package of the same name: `import filepeek.FilePeek`
+            // names the library class in the file that declares an
+            // `object FilePeek`.
+            let hidden = from.language == Language::Kotlin
+                && from.tree.children.iter().any(|top| std::ptr::eq(top, declaration))
+                && imports(from).into_iter().any(|import| {
+                    !import.wildcard
+                        && import.visible_name() == name
+                        && import.qualifier() != self.package(from).unwrap_or_default()
+                        && self
+                            .type_in_package(import.last_segment(), Some(import.qualifier()), from.language)
+                            .is_some()
+                });
+            if !hidden {
+                return self.declared(from, declaration);
+            }
         }
         // A member type the file's classes inherit (`Method` in a class
         // that implements `Connection`) hides an import of the name.
@@ -999,10 +1015,23 @@ impl Snapshot {
             .iter()
             .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
             .collect();
-        let same_count: Vec<&Found<'a>> = candidates
+        let mut same_count: Vec<&Found<'a>> = candidates
             .iter()
             .filter(|candidate| parameters_of(candidate.node).len() == passed.len())
             .collect();
+        // Where Kotlin has no overload of that many parameters, one whose
+        // other parameters have default values takes the call: `fail()` is
+        // `fail(description: String? = null, cause: Throwable? = null)`.
+        if same_count.is_empty() && from.language == Language::Kotlin {
+            same_count = candidates
+                .iter()
+                .filter(|candidate| {
+                    let defaulted = defaulted_parameters(candidate.node);
+                    defaulted.len() > passed.len() && defaulted[passed.len()..].iter().all(|defaulted| *defaulted)
+                })
+                .collect();
+            same_count.sort_by_key(|candidate| parameters_of(candidate.node).len());
+        }
         // Each argument is typed once, however many overloads there are.
         let given: Vec<std::cell::OnceCell<Option<Type>>> =
             passed.iter().map(|_| std::cell::OnceCell::new()).collect();
@@ -1027,6 +1056,7 @@ impl Snapshot {
         let wanted = |candidate: &Found<'_>| -> Vec<Option<Type>> {
             parameters_of(candidate.node)
                 .iter()
+                .take(passed.len())
                 .map(|parameter| parameter.child("type").map(type_of_node))
                 .collect()
         };
@@ -1178,6 +1208,17 @@ impl Snapshot {
                 if field.kind == "this" {
                     return Some(type_of_node(object));
                 }
+                // `Circle::class` is a `KClass<Circle>`.
+                if from.language == Language::Kotlin
+                    && field.text == "class"
+                    && expression.children.iter().any(|child| child.kind == "." && child.text == "::")
+                {
+                    return Some(Type {
+                        arguments: vec![Type::named(&object.text)],
+                        qualifier: Some("kotlin.reflect".to_owned()),
+                        ..Type::named("KClass")
+                    });
+                }
                 let owner = match self.type_of_expression(object, from) {
                     Some(receiver) => self.members_holder(&receiver, from, object.start)?,
                     // `Token.TokenType.StartTag`: the object names a type.
@@ -1203,6 +1244,7 @@ impl Snapshot {
                     Some(declaration) => self.declared(owner.file, declaration)?,
                     None => self
                         .member(&owner, &field.text, None)
+                        .filter(|member| !is_private_java_field(member, from))
                         .or_else(|| self.java_getter(&owner, &field.text, from))
                         .or_else(|| {
                             let receiver = self.type_of_expression(object, from)?;
@@ -1227,10 +1269,12 @@ impl Snapshot {
                     return Some(Type::named(&method.name.text));
                 }
                 let returned = self.type_of_declaration(&method)?;
-                let returned = self
-                    .inferred_from_arguments(&method, &returned, expression, from)
-                    .unwrap_or(returned);
-                Some(self.unbound_variable_erased(&method, returned))
+                // A type variable the arguments bind is what they bind it to,
+                // even to a variable of the caller's of the same name.
+                match self.inferred_from_arguments(&method, &returned, expression, from) {
+                    Some(inferred) => Some(inferred),
+                    None => Some(self.unbound_variable_erased(&method, returned)),
+                }
             }
             "object_creation_expression" => expression.child("type").map(type_of_node),
             // `new Node[0]` is a `Node[]`.
@@ -1259,6 +1303,14 @@ impl Snapshot {
                 let mut element = self.type_of_expression(array, from)?;
                 element.dimensions = element.dimensions.saturating_sub(1);
                 Some(element)
+            }
+            // `names[0]` of a Kotlin value is what its `get` operator returns.
+            "index_expression" => {
+                let indexed = expression.children.first()?;
+                let receiver = self.type_of_expression(indexed, from)?;
+                let owner = self.members_holder(&receiver, from, indexed.start)?;
+                let getter = self.member(&owner, "get", None).filter(|getter| is_callable(getter.node))?;
+                self.type_of_declaration(&getter)
             }
             "string_literal" => Some(Type::named("String")),
             "decimal_integer_literal" | "hex_integer_literal" | "binary_integer_literal"
@@ -1443,7 +1495,21 @@ impl Snapshot {
             _ => node.child("type").map(type_of_node),
         }?;
         let written = if written.name == "var" {
-            self.inferred(declaration).unwrap_or(written)
+            let inferred = self.inferred(declaration);
+            // What a Kotlin initializer builds is named where it is written:
+            // `FilePeek` of `val peek = FilePeek()` is the class its file
+            // imports, whatever file reads the property.
+            match inferred {
+                Some(inferred) if declaration.file.language == Language::Kotlin => {
+                    let mut variables = type_parameter_names(node);
+                    for enclosing in path_to(&declaration.file.tree, node.start) {
+                        variables.extend(type_parameter_names(enclosing));
+                    }
+                    self.anchored(inferred, declaration.file, &variables)
+                }
+                Some(inferred) => inferred,
+                None => written,
+            }
         } else if declaration.file.language == Language::Java {
             // Read where it is written: `Node` in a file importing
             // `org.demo.Node` is that one, wherever the declaration is used.
@@ -1498,8 +1564,27 @@ impl Snapshot {
                     .child("name")
                     .is_some_and(|name| name.text == declaration.name.text)
             })?;
-        let value = declarator.child("value")?;
+        let Some(value) = declarator.child("value") else {
+            return self.delegated_type(declaration);
+        };
         self.type_of_expression(value, declaration.file)
+    }
+
+    /// What a Kotlin property delegated to `lazy { … }` is: the type of
+    /// the last expression of the lambda.
+    fn delegated_type(&self, declaration: &Found<'_>) -> Option<Type> {
+        let delegate = declaration.node.first("property_delegate")?;
+        let lazy = delegate
+            .children
+            .iter()
+            .find(|child| child.kind == "method_invocation" && child.child("name").is_some_and(|name| name.text == "lazy"))?;
+        let lambda = lazy.first("annotated_lambda")?.first("lambda_literal")?;
+        let last = lambda
+            .children
+            .iter()
+            .rfind(|child| !matches!(child.kind.as_str(), "{" | "}" | "->" | "lambda_parameters"))?;
+        let last = if last.kind == "expression_statement" { first_expression(last)? } else { last };
+        self.type_of_expression(last, declaration.file)
     }
 
     /// What an enhanced `for` takes out of a value of type `iterated`: an
@@ -1559,9 +1644,10 @@ impl Snapshot {
     /// as, read from the call it is an argument of: `(Circle) -> Unit` of
     /// `fun each(action: (Circle) -> Unit)`.
     fn lambda_signature(&self, lambda: &Syn, from: &FileView) -> Option<Vec<Type>> {
+        // `T.() -> R` has a receiver and no `it`: it has no parameter. In
+        // `T.(U) -> R` the receiver is `this` and the parameter is `U`.
         let (receiver, parameters) = self.lambda_function(lambda, from)?;
-        // `T.() -> R` has a receiver and no `it`.
-        receiver.is_none().then_some(parameters)
+        (receiver.is_none() || !parameters.is_empty()).then_some(parameters)
     }
 
     /// The receiver and the parameter types of the function type a Kotlin
@@ -2037,6 +2123,18 @@ impl Snapshot {
         Some(Found { file, node, name, bindings: Bindings::new() })
     }
 
+    /// The member of a type a Kotlin file imports by name
+    /// (`import com.google.protobuf.Internal.getDefaultInstance`).
+    fn imported_member<'a>(&'a self, name: &str, call: Option<(&Syn, &FileView)>, from: &'a FileView) -> Option<Found<'a>> {
+        imports(from)
+            .into_iter()
+            .filter(|import| !import.wildcard && !import.is_static && import.visible_name() == name)
+            .find_map(|import| {
+                let owner = self.type_named(import.qualifier(), from).filter(|owner| is_type_declaration(owner.node))?;
+                self.member(&owner, import.last_segment(), call)
+            })
+    }
+
     /// A member a `import static` names, by the type it is imported from.
     fn statically_imported<'a>(&'a self, name: &str, from: &'a FileView) -> Option<Found<'a>> {
         imports(from)
@@ -2161,6 +2259,11 @@ impl Snapshot {
         if let Some(function) = self.chosen(candidates, arguments, file) {
             return Some(function);
         }
+        // `import org.demo.Util.make`: a member of a class or object, named
+        // by its import.
+        if let Some(imported) = self.imported_member(&name.text, passed, file) {
+            return Some(imported);
+        }
         let class = self.type_named(&name.text, file)?;
         let constructor = self.member(&class, &class.name.text, passed);
         constructor.or(Some(class))
@@ -2198,7 +2301,9 @@ impl Snapshot {
     /// The getter a Kotlin property read of a Java class means: `radius`
     /// of `getRadius()`. (`isEmpty` reads `isEmpty()` by its own name.)
     fn java_getter<'a>(&'a self, owner: &Found<'a>, property: &str, from: &FileView) -> Option<Found<'a>> {
-        if from.language != Language::Kotlin || owner.file.language != Language::Java {
+        // The getter is a Java method: of the owner, or of a supertype of a
+        // Kotlin class or of a type variable's bound.
+        if from.language != Language::Kotlin {
             return None;
         }
         let mut characters = property.chars();
@@ -2208,7 +2313,11 @@ impl Snapshot {
         self.members_named(owner, &getter, &mut found, &mut 0);
         found
             .into_iter()
-            .find(|candidate| candidate.node.kind == "method_declaration" && parameters_of(candidate.node).is_empty())
+            .find(|candidate| {
+                candidate.file.language == Language::Java
+                    && candidate.node.kind == "method_declaration"
+                    && parameters_of(candidate.node).is_empty()
+            })
     }
 
     /// The Kotlin top-level function `name` a Java call through a file's
@@ -2446,7 +2555,21 @@ impl Snapshot {
         receivers.push("Any".to_owned());
         let packages = self.packages_seen(from, Some(name));
         let mut best: Option<(usize, Found<'a>)> = None;
-        for file in std::iter::once(from).chain(self.every_file()) {
+        // The libraries' files declaring an extension of one of those types
+        // by that name, read now.
+        let mut library_files: Vec<&'a FileView> = Vec::new();
+        if let Some(libraries) = &self.libraries {
+            for receiver in receivers.iter().map(String::as_str).chain(["*"]) {
+                for candidate in libraries.declaring_function(&extension_key(receiver, name)) {
+                    if packages.contains(&candidate.package)
+                        && let Some(file) = self.library_file(&candidate)
+                    {
+                        library_files.push(file);
+                    }
+                }
+            }
+        }
+        for file in std::iter::once(from).chain(self.every_file()).chain(library_files) {
             let seen = std::ptr::eq(file, from)
                 || (file.language == Language::Kotlin && packages.contains(&self.package(file).unwrap_or_default()));
             if !seen || (!std::ptr::eq(file, from) && file.uri == from.uri) {
@@ -2651,6 +2774,18 @@ impl Snapshot {
 
 /// Whether a declaration is a Kotlin `expect` one, whose body is its
 /// platform's `actual` declaration.
+/// Whether `member` is a private field of a Java class that the Kotlin file
+/// `from` reads by name: it is not the field, but the getter, that it means.
+fn is_private_java_field(member: &Found<'_>, from: &FileView) -> bool {
+    from.language == Language::Kotlin
+        && member.file.language == Language::Java
+        && member.node.kind == "field_declaration"
+        && member
+            .node
+            .first("modifiers")
+            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "private"))
+}
+
 fn is_expected(declaration: &Syn) -> bool {
     declaration
         .children
@@ -3215,6 +3350,27 @@ pub fn components_of(declaration: &Syn) -> Vec<(&Syn, &Syn)> {
 }
 
 /// The parameters a method or constructor declares.
+/// For each parameter of a Kotlin function, whether it has a default value:
+/// the `=` after it.
+fn defaulted_parameters(declaration: &Syn) -> Vec<bool> {
+    let Some(parameters) = declaration.child("parameters") else {
+        return Vec::new();
+    };
+    let mut defaulted: Vec<bool> = Vec::new();
+    for child in &parameters.children {
+        match child.kind.as_str() {
+            "formal_parameter" | "spread_parameter" => defaulted.push(false),
+            "=" => {
+                if let Some(last) = defaulted.last_mut() {
+                    *last = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    defaulted
+}
+
 pub fn parameters_of(declaration: &Syn) -> Vec<&Syn> {
     if declaration.kind == "formal_parameters" {
         return declaration
@@ -3621,6 +3777,7 @@ impl Snapshot {
                     .and_then(|receiver| self.members_holder(receiver, file, object.start))
                     .and_then(|owner| {
                         self.member(&owner, &name.text, None)
+                            .filter(|member| !is_private_java_field(member, file))
                             .or_else(|| self.java_getter(&owner, &name.text, file))
                     })
                     .or_else(|| self.extension_property(receiver.as_ref()?, &name.text, file));

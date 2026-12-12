@@ -93,20 +93,22 @@ impl SourceLayout for Kotlin {
             }
             // `fun` is a modifier of `fun interface` too.
             let mut words = line.split_whitespace().skip_while(|word| {
-                *word != "fun" && (MODIFIERS.contains(word) || word.starts_with('@'))
+                !matches!(*word, "fun" | "val" | "var") && (MODIFIERS.contains(word) || word.starts_with('@'))
             });
-            if words.next() != Some("fun") || words.next() == Some("interface") {
+            let keyword = words.next();
+            if !matches!(keyword, Some("fun" | "val" | "var")) || words.next() == Some("interface") {
                 continue;
             }
+            let property = keyword != Some("fun");
             // What a library keeps to itself is not looked for from outside.
             let hidden = line
                 .split_whitespace()
-                .take_while(|word| *word != "fun")
+                .take_while(|word| !matches!(*word, "fun" | "val" | "var"))
                 .any(|word| word == "private" || word == "internal");
             if hidden {
                 continue;
             }
-            let Some(name) = function_key(line) else {
+            let Some(name) = function_key(line, property) else {
                 continue;
             };
             if !functions.contains(&name) {
@@ -126,8 +128,13 @@ pub fn extension_key(receiver: &str, name: &str) -> String {
 
 /// What a `fun` line declares: its name, after the receiver's type when
 /// it is an extension ([`extension_key`]).
-fn function_key(line: &str) -> Option<String> {
-    let after_fun = line.split_once("fun ")?.1.trim_start();
+fn function_key(line: &str, property: bool) -> Option<String> {
+    let keyword = if property {
+        ["val ", "var "].iter().filter_map(|keyword| line.split_once(keyword)).min_by_key(|(before, _)| before.len())?
+    } else {
+        line.split_once("fun ")?
+    };
+    let after_fun = keyword.1.trim_start();
     let (type_parameters, rest) = match after_fun.strip_prefix('<') {
         Some(rest) => {
             let end = closing_angle(rest)?;
@@ -144,7 +151,9 @@ fn function_key(line: &str) -> Option<String> {
         match character {
             '<' => depth += 1,
             '>' => depth = depth.saturating_sub(1),
-            '(' if depth == 0 => break,
+            '(' if depth == 0 && !property => break,
+            ':' | '=' if depth == 0 && property => break,
+            _ if depth == 0 && property && character.is_whitespace() => break,
             _ if depth == 0 => signature.push(character),
             _ => {}
         }
@@ -165,8 +174,10 @@ fn function_key(line: &str) -> Option<String> {
     if !is_name {
         return None;
     }
+    // A property is looked up as an extension only: its own name is not a
+    // function a call finds.
     let Some(receiver) = receiver else {
-        return Some(name.to_owned());
+        return (!property).then(|| name.to_owned());
     };
     let receiver = receiver
         .trim()
@@ -246,7 +257,9 @@ mod tests {
                     public inline fun <T, reified R : Comparable<R>> T.also(block: (T) -> Unit): T = this\n\
                     public fun CharSequence?.isNullOrEmpty(): Boolean = false\n\
                     public fun <K, V> kotlin.collections.Map<out K, V>.toList(): List<Pair<K, V>> = TODO()\n\
-                    internal fun <K, V> Map<out K, V>.`get or null`(key: K) = null\n";
+                    internal fun <K, V> Map<out K, V>.`get or null`(key: K) = null\n\
+                    public val <T : Any> KClass<T>.java: Class<T>\n    get() = x\n\
+                    public val Int.size = 1\nprivate val Int.hidden = 1\nval top = 1\n";
         assert_eq!(
             Kotlin.library_functions(text),
             vec![
@@ -255,7 +268,9 @@ mod tests {
                 "println",
                 "*.also",
                 "CharSequence.isNullOrEmpty",
-                "Map.toList"
+                "Map.toList",
+                "KClass.java",
+                "Int.size"
             ]
         );
         assert_eq!(
