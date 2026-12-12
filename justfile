@@ -6,6 +6,46 @@ benchmark_test := "integrationtest::benchmark::javak_answers_what_jdtls_answers_
 test:
     cargo test
 
+# Architecture linter (rules: ARCHITECTURE.md). Developer and QA run it before
+# they finish; CI runs it on every pull request. Each check prints what breaks
+# it, all three run, and any failure fails the recipe.
+lint:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    max_lines=1500
+    max_named=5
+    failed=0
+
+    echo "== clippy: no warning"
+    cargo clippy --all-targets -- -D warnings || failed=1
+
+    echo "== max-lines: no .rs file over $max_lines lines"
+    long=$(find src -name '*.rs' -print0 | xargs -0 wc -l | awk -v max="$max_lines" '$2 != "total" && $1 > max')
+    if [ -n "$long" ]; then echo "$long"; failed=1; fi
+
+    # Only language.rs, interop/, java/ and kotlin/ modules, and test code may
+    # name a language freely. Any other file may name one at most max_named
+    # times; past that, call a trait method. A file's tests start at its first
+    # #[cfg(test)]; comment lines do not count.
+    echo "== language: at most $max_named Language::Java / Language::Kotlin per file outside the allowlist"
+    named=$(find src -name '*.rs' \
+            -not -path 'src/language.rs' \
+            -not -path 'src/integrationtest/*' \
+            -not -path 'src/interop/*' \
+            -not -path '*/java/*' -not -path '*/kotlin/*' \
+            -not -name 'tests.rs' -not -name '*_tests.rs' -print0 |
+        xargs -0 awk -v max="$max_named" '
+            FNR == 1 { skip = 0; n = 0 }
+            /^[[:space:]]*#\[cfg\(test\)\]/ { skip = 1 }
+            !skip && !/^[[:space:]]*\/\// && /Language::(Java|Kotlin)/ {
+                n++
+                if (n == max + 1) print FILENAME ": more than " max " uses, first past the limit at line " FNR ": " $0
+            }')
+    if [ -n "$named" ]; then echo "$named"; failed=1; fi
+
+    if [ "$failed" -ne 0 ]; then echo "linter failed"; exit 1; fi
+    echo "linter ok"
+
 #   just integration                                          run all test cases
 #   just integration java                                     run all java test cases
 #   just integration java::completion                         run all java completion test cases

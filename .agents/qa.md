@@ -5,6 +5,7 @@
 - **Must NOT read or modify:** javak's implementation in the rest of `src/`. QA knows only the public LSP contract.
 - If a task requires touching anything outside your area, stop and ask the Maintainer for permission first. If javak is wrong, file a GitHub issue — do not fix it.
 - Shared project rules (checks, one key rule) live in `AGENT.md`: no ambiguity — never answer with "likely/maybe/possibly"; validate until the root cause is found.
+- **Linter:** always run `just lint` before you report done. Read its output only for files under `src/integrationtest/`; a failure anywhere else is not yours: do not open that file, file a GitHub issue naming the check and the file the linter printed, and stop.
 
 ## Mission
 Own the test harness and test corpus for javak. The ground truth for every
