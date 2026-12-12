@@ -1,0 +1,95 @@
+//! Where the two languages meet: rules that depend on both the file a name
+//! is written in (the consumer) and the file its declaration lives in (the
+//! owner). They answer from the two languages alone, so lookup, references,
+//! rename and hover cannot disagree about them; each caller keeps reading
+//! its own trees.
+
+use crate::language::Language;
+
+/// Whether a file of `consumer` reaches a Kotlin `object` or companion
+/// through the static field it is compiled to (`Registry.INSTANCE`,
+/// `Circle.Companion`).
+pub fn reads_singleton_fields(consumer: Language) -> bool {
+    matches!(consumer, Language::Java)
+}
+
+/// Whether a type of `owner` read from `consumer` is a Kotlin singleton
+/// reached through its compiled static field.
+pub fn is_singleton_field_owner(consumer: Language, owner: Language) -> bool {
+    matches!((consumer, owner), (Language::Java, Language::Kotlin))
+}
+
+/// Whether a file of `consumer` calls a Kotlin top-level function through
+/// the facade class its file is compiled to (`ShapesKt.unitCircle()`).
+pub fn calls_through_facade_classes(consumer: Language) -> bool {
+    matches!(consumer, Language::Java)
+}
+
+/// Whether the top-level declarations of a file written in `language` are
+/// compiled to a facade class of that file.
+pub fn has_facade_class(language: Language) -> bool {
+    matches!(language, Language::Kotlin)
+}
+
+/// Whether `consumer` calls the declaration of `owner` through the
+/// accessors the property is compiled to (`getRadius()` of `val radius`).
+pub fn calls_property_accessors(consumer: Language, owner: Language) -> bool {
+    matches!((consumer, owner), (Language::Java, Language::Kotlin))
+}
+
+/// Whether a file of `consumer` can read a property of a Java class that
+/// is a getter there.
+pub fn reads_getters_as_properties(consumer: Language) -> bool {
+    matches!(consumer, Language::Kotlin)
+}
+
+/// Whether `consumer` reads a member of `owner` as a property by way of
+/// the Java getter: `radius` of `getRadius()`, and the getter instead of a
+/// private field of that name.
+pub fn reads_getter_as_property(consumer: Language, owner: Language) -> bool {
+    matches!((consumer, owner), (Language::Kotlin, Language::Java))
+}
+
+/// The language that reaches a declaration of `owner` by another name, and
+/// the names it writes: a Kotlin property through its Java `getRadius()`
+/// and `setRadius()`, a Java getter read from Kotlin as the property
+/// `radius`. `property` says the declaration is a Kotlin property;
+/// `getter` that it is a Java method without parameters.
+pub fn accessor_names(
+    owner: Language,
+    name: &str,
+    property: bool,
+    getter: bool,
+) -> Option<(Language, Vec<String>)> {
+    let capitalized = |rest: &str| {
+        let mut characters = rest.chars();
+        characters
+            .next()
+            .map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
+    };
+    match owner {
+        Language::Kotlin if property => {
+            let names = match name
+                .strip_prefix("is")
+                .filter(|rest| rest.starts_with(char::is_uppercase))
+            {
+                Some(rest) => vec![name.to_owned(), format!("set{rest}")],
+                None => capitalized(name)
+                    .map(|rest| vec![format!("get{rest}"), format!("set{rest}")])
+                    .unwrap_or_default(),
+            };
+            Some((Language::Java, names))
+        }
+        Language::Java if getter => {
+            let property = name.strip_prefix("get").and_then(|rest| {
+                let mut characters = rest.chars();
+                characters
+                    .next()
+                    .filter(|first| first.is_uppercase())
+                    .map(|first| format!("{}{}", first.to_lowercase(), characters.as_str()))
+            });
+            Some((Language::Kotlin, property.into_iter().collect()))
+        }
+        _ => None,
+    }
+}

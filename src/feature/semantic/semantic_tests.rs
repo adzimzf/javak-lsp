@@ -1,0 +1,201 @@
+mod library_search_tests {
+    use crate::feature::semantic::{decoded_unicode_escapes, labels_case, writes_word};
+
+    #[test]
+    fn a_library_integer_constant_is_decimal() {
+        assert_eq!(
+            crate::feature::semantic::decimal_integer("0x00000100", "int").as_deref(),
+            Some("256")
+        );
+        assert_eq!(
+            crate::feature::semantic::decimal_integer("0xFFFFFFFF", "int").as_deref(),
+            Some("-1")
+        );
+        assert_eq!(
+            crate::feature::semantic::decimal_integer("1_000L", "long").as_deref(),
+            Some("1000")
+        );
+        assert_eq!(
+            crate::feature::semantic::decimal_integer("-0b11", "int").as_deref(),
+            Some("-3")
+        );
+        assert_eq!(
+            crate::feature::semantic::decimal_integer("1 << 3", "int"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_unicode_escape_of_a_constant_is_the_character() {
+        assert_eq!(decoded_unicode_escapes("'\\uFFFD'"), "'\u{fffd}'");
+        assert_eq!(decoded_unicode_escapes("\"\\uuu0041b\""), "\"Ab\"");
+        assert_eq!(
+            decoded_unicode_escapes("\"\\uD83D\\uDE00\""),
+            "\"\u{1F600}\""
+        );
+        // Escaped backslash, a lone surrogate, other escapes and plain text.
+        assert_eq!(decoded_unicode_escapes("\"\\\\u0041\""), "\"\\\\u0041\"");
+        assert_eq!(decoded_unicode_escapes("'\\uD83D'"), "'\\uD83D'");
+        assert_eq!(decoded_unicode_escapes("'\\n' + 1"), "'\\n' + 1");
+        assert_eq!(decoded_unicode_escapes("\"\\u00zz\""), "\"\\u00zz\"");
+    }
+
+    #[test]
+    fn a_case_label_names_its_constant() {
+        assert!(labels_case("switch (p) {\n  case RUNTIME:\n}", "RUNTIME"));
+        assert!(!labels_case("switch (p) { case RUNTIME_ONLY: }", "RUNTIME"));
+        assert!(!labels_case("String showcase RUNTIME;", "RUNTIME"));
+        assert!(!labels_case("int caseRUNTIME;", "RUNTIME"));
+    }
+
+    #[test]
+    fn a_word_is_written_whole() {
+        assert!(writes_word(
+            "import org.springframework.http.HttpStatus;",
+            "HttpStatus"
+        ));
+        assert!(!writes_word("HttpStatusCode code;", "HttpStatus"));
+    }
+}
+
+mod hover_type_arguments {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    fn hover(source: &str, line: u32, column: u32) -> String {
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        snapshot
+            .hover_at(&uri, Position { line, column })
+            .map(|hover| hover.signature)
+            .unwrap_or_default()
+    }
+
+    /// jdtls writes `Box<Item>` for a `Box<Holder.Item>`.
+    #[test]
+    fn a_nested_type_argument_is_named_by_its_simple_name() {
+        let source = "class Holder {\n  class Item {}\n  class Box<T> {}\n  void m() {\n    Box<Holder.Item> b = null;\n  }\n}\n";
+        assert_eq!(hover(source, 4, 5), "Holder.Box<Item>");
+    }
+
+    #[test]
+    fn a_constructor_hover_lists_what_it_throws() {
+        let source = "class Holder {\n  Holder(int n) throws java.io.IOException, IllegalStateException {}\n  void m() throws Exception { new Holder(1); }\n}\n";
+        assert_eq!(
+            hover(source, 2, 38),
+            "Holder.Holder(int n) throws java.io.IOException, IllegalStateException"
+        );
+    }
+
+    #[test]
+    fn a_qualified_bound_of_a_type_parameter_is_its_simple_name() {
+        let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  void n() { m(1); }\n}\n";
+        assert_eq!(
+            hover(source, 1, 59),
+            "<T extends Number & Comparable<T>> T Holder.m(T t)"
+        );
+    }
+
+    /// Where a generic method is called, jdtls shows the type arguments the
+    /// call binds in place of its type parameters, a primitive boxed.
+    #[test]
+    fn a_call_shows_the_type_arguments_it_binds() {
+        let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  <T> T get(String key, Class<T> type) { return null; }\n  <T> java.util.List<T> one(T o) { return null; }\n  void n(String s) {\n    m(1);\n    get(s, String.class);\n    one(s);\n    this.<Integer>one(null);\n  }\n}\n";
+        assert_eq!(hover(source, 5, 4), "<Integer> Integer Holder.m(Integer t)");
+        assert_eq!(
+            hover(source, 6, 5),
+            "<String> String Holder.get(String key, Class<String> type)"
+        );
+        assert_eq!(
+            hover(source, 7, 5),
+            "<String> List<String> Holder.one(String o)"
+        );
+        assert_eq!(
+            hover(source, 8, 20),
+            "<Integer> List<Integer> Holder.one(Integer o)"
+        );
+    }
+
+    /// A comment is read at the Java level of its project: below 18 a
+    /// snippet is text.
+    #[test]
+    fn a_snippet_is_text_below_java_18() {
+        let source = "class Holder {\n  /**\n   * Runs {@snippet :\n   * go();\n   * }\n   * @throws Error if bad\n   */\n  void run() throws Error {}\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Holder.java").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        let documentation = |level: Option<u32>| {
+            snapshot
+                .hover_at_with(&uri, Position { line: 7, column: 8 }, &|_| level)
+                .and_then(|hover| hover.documentation)
+                .unwrap_or_default()
+        };
+        assert!(
+            documentation(Some(8)).starts_with("Runs {@snippet : go();"),
+            "{}",
+            documentation(Some(8))
+        );
+        assert!(
+            documentation(Some(8)).contains("  * Error if bad\n  * **Error**"),
+            "{}",
+            documentation(Some(8))
+        );
+        assert!(!documentation(Some(18)).contains("{@snippet"));
+        assert!(!documentation(None).contains("{@snippet"));
+    }
+
+    /// At its declaration a generic method shows its type parameters.
+    #[test]
+    fn the_declaration_shows_its_type_parameters() {
+        let source = "class Holder {\n  <T> java.util.List<T> one(T o) { return null; }\n  void n(String s) {\n    one(s);\n  }\n}\n";
+        assert_eq!(hover(source, 1, 25), "<T> List<T> Holder.one(T o)");
+    }
+
+    #[test]
+    fn nested_arguments_and_wildcards_keep_their_form() {
+        let source = "class Holder {\n  class Box<T, U> {}\n  void m() {\n    Box<Holder.Box<String, Integer>, ? extends Number> b = null;\n  }\n}\n";
+        assert_eq!(
+            hover(source, 3, 5),
+            "Holder.Box<Box<String, Integer>, ? extends Number>"
+        );
+    }
+}
+
+mod definition_of_a_nested_enum_constant {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// `Syntax.html` names the enum constant, not the `html()` method of the
+    /// class that imports `Syntax`.
+    #[test]
+    fn an_imported_nested_enum_constant_is_not_a_method_of_the_same_name() {
+        let document = "package org.demo;\npublic class Document {\n  public static class OutputSettings {\n    public enum Syntax {html, xml}\n  }\n}\n";
+        let attribute = "package org.demo;\nimport org.demo.Document.OutputSettings.Syntax;\npublic class Attribute {\n  public String html() { return \"\"; }\n  boolean m(Syntax syntax) {\n    return syntax == Syntax.html;\n  }\n}\n";
+        let indexer = Indexer::new();
+        let document_uri = Url::parse("file:///work/org/demo/Document.java").unwrap();
+        let attribute_uri = Url::parse("file:///work/org/demo/Attribute.java").unwrap();
+        indexer.open(document_uri.clone(), document.to_owned(), Language::Java);
+        indexer.open(attribute_uri.clone(), attribute.to_owned(), Language::Java);
+        let snapshot = indexer.snapshot();
+        let found = snapshot
+            .declaration_at(
+                &attribute_uri,
+                Position {
+                    line: 5,
+                    column: 29,
+                },
+            )
+            .expect("a declaration");
+        assert_eq!(found.file.uri, document_uri);
+        assert_eq!(found.name.start.line, 3);
+    }
+}

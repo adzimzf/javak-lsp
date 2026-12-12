@@ -131,4 +131,89 @@ impl LanguageFeatures for Java {
             Literal::Boolean => "boolean",
         }
     }
+
+    /// A workspace type in a `java` package is one only the JDK may declare: jdtls's search finds none, and hover shows nothing.
+    fn reserves_java_packages_for_jdk(&self) -> bool {
+        true
+    }
+
+    /// Whether a class sees the member types of its supertypes by simple name, and they hide an import of the name.
+    fn inherits_member_types(&self) -> bool {
+        true
+    }
+
+    /// Whether every type has the members of `Object` (and an enum those of `Enum`) without declaring a supertype in the file.
+    fn finds_object_members_implicitly(&self) -> bool {
+        true
+    }
+
+    /// Whether the type a declaration writes is read where it is written (`Node` in a file importing `org.demo.Node`), whatever file uses the declaration.
+    fn anchors_written_types_at_declaration(&self) -> bool {
+        true
+    }
+
+    /// Whether an array's size is read as the field `length`.
+    fn has_array_length_field(&self) -> bool {
+        true
+    }
+
+    /// Whether the Javadoc of a sealed type is lost below the language level that introduced `sealed`, as JDT cannot parse the type.
+    fn parses_sealed_types_by_level(&self) -> bool {
+        true
+    }
+
+    /// Whether documentation comments are Javadoc: hover, completion and references read them.
+    fn has_javadoc(&self) -> bool {
+        true
+    }
+
+    /// Whether a method without a comment is documented by the method it overrides, which hover names under the description.
+    fn inherits_method_documentation(&self) -> bool {
+        true
+    }
+
+    /// Whether a type parameter is documented by the Javadoc of what declares it.
+    fn documents_type_parameters_by_owner(&self) -> bool {
+        true
+    }
+
+    /// Whether hover names a declaration with its package and every type it is nested in.
+    fn qualifies_hover_names(&self) -> bool {
+        true
+    }
+
+    /// Whether hover shows a generic method at a call with its type parameters as the call binds them.
+    fn binds_type_parameters_in_hover(&self) -> bool {
+        true
+    }
+
+    /// Whether hover lists what a constructor throws.
+    fn lists_constructor_exceptions(&self) -> bool {
+        true
+    }
+
+    /// Whether hover shows a type parameter with its bounds (`T extends Node`).
+    fn shows_type_parameter_bounds(&self) -> bool {
+        true
+    }
+
+    /// Whether completion gives a method no documentation where a parameter's type is written with an enclosing type as qualifier, as jdtls does.
+    fn hides_docs_of_member_qualified_parameters(&self) -> bool {
+        true
+    }
+
+    /// Whether the library sources are searched for the uses of a declaration and for the types below a type.
+    fn searches_library_sources(&self) -> bool {
+        true
+    }
+
+    /// Whether renaming a method renames every method an override ties it to, however far.
+    fn renames_overriders_together(&self) -> bool {
+        true
+    }
+
+    /// Whether a name after a dot may mean a local or a parameter of that name, not only a type.
+    fn name_after_dot_may_be_local(&self) -> bool {
+        true
+    }
 }

@@ -119,4 +119,64 @@ impl LanguageFeatures for Kotlin {
             Literal::Boolean => "Boolean",
         }
     }
+
+    /// Whether a single-type import hides a top-level type of the file or its package of the same name.
+    fn import_hides_declared_type(&self) -> bool {
+        true
+    }
+
+    /// Whether a class's companion object holds members that are read as the class's own.
+    fn has_companion_objects(&self) -> bool {
+        true
+    }
+
+    /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
+    fn has_default_arguments(&self) -> bool {
+        true
+    }
+
+    /// Whether a call whose arguments' types the sources do not give prefers the overload with as many parameters as arguments over one that spreads its last parameter.
+    fn prefers_overload_without_vararg_expansion(&self) -> bool {
+        true
+    }
+
+    /// Whether a check or cast narrows the type of a name in the code it guards.
+    fn has_smart_casts(&self) -> bool {
+        true
+    }
+
+    /// Whether a lambda with one parameter and none declared names it `it`.
+    fn has_implicit_lambda_parameter(&self) -> bool {
+        true
+    }
+
+    /// Whether `Type::class` is a reference to the class (`KClass<Type>`).
+    fn has_class_reference_operator(&self) -> bool {
+        true
+    }
+
+    /// Whether the type inferred from an initializer is named where it is written, whatever file reads the declaration.
+    fn anchors_inferred_types_at_declaration(&self) -> bool {
+        true
+    }
+
+    /// Whether a call without a receiver is made on an implicit one: a lambda's receiver, the type an extension extends, the class.
+    fn has_implicit_receivers(&self) -> bool {
+        true
+    }
+
+    /// Whether a property can extend a type from outside it (`val Circle.diameter`).
+    fn has_extension_properties(&self) -> bool {
+        true
+    }
+
+    /// Whether an import renames what it brings (`import a.Circle as Round`).
+    fn has_import_aliases(&self) -> bool {
+        true
+    }
+
+    /// Whether calling a parameter or a local of a function type names that variable.
+    fn invokes_function_typed_values(&self) -> bool {
+        true
+    }
 }

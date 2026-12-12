@@ -1,0 +1,574 @@
+//! What the name at the cursor means: its declaration, wherever it is.
+
+use super::*;
+
+/// What the name at the cursor means: its declaration, wherever it is.
+impl Snapshot {
+    /// Where a go-to-definition at `at` goes: the declaration the name
+    /// means, or for a Kotlin type written by its import alias
+    /// (`Round` of `import a.Circle as Round`), the alias itself.
+    pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
+        self.alias_at(uri, at)
+            .or_else(|| self.declaration_at(uri, at))
+    }
+
+    pub(super) fn alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
+        let file = self.file(uri)?;
+        if !features(file.language).has_import_aliases() {
+            return None;
+        }
+        let name = identifier_at(&file.tree, at)?;
+        let path = path_to(&file.tree, name.start);
+        if path.iter().any(|node| node.kind == "import_declaration") {
+            return None;
+        }
+        // A member selected through a receiver is not the type.
+        let parent = parent_of(&path, name)?;
+        let selected = match parent.kind.as_str() {
+            "method_invocation" => {
+                parent
+                    .child("name")
+                    .is_some_and(|child| child.start == name.start)
+                    && parent.child("object").is_some()
+            }
+            "field_access" => parent
+                .child("field")
+                .is_some_and(|child| child.start == name.start),
+            _ => false,
+        };
+        if selected {
+            return None;
+        }
+        let (import, alias) = file.tree.all("import_declaration").find_map(|import| {
+            let alias = import
+                .children
+                .iter()
+                .skip_while(|child| child.kind != "as")
+                .find(|child| child.kind == "identifier")?;
+            (alias.text == name.text).then_some((import, alias))
+        })?;
+        // A local or a member of that name hides the alias.
+        let means = self.name_in_scope(&name.text, file, name.start)?;
+        is_type_declaration(means.node).then_some(Found {
+            file,
+            node: import,
+            name: alias,
+            bindings: Bindings::new(),
+        })
+    }
+
+    pub fn declaration_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
+        let file = self.file(uri)?;
+        // `break`, `continue` and a `{@link}` are not identifiers.
+        let at_the_cursor = path_to(&file.tree, at);
+        if let Some(found) = self.label_at(&at_the_cursor, file) {
+            return Some(found);
+        }
+        if let Some(found) = self.javadoc_reference_at(&at_the_cursor, file, at) {
+            return Some(found);
+        }
+        if let Some(found) = self.chained_at(&at_the_cursor, file) {
+            return Some(found);
+        }
+        if let Some(found) = self.superclass_at(&at_the_cursor, file) {
+            return Some(found);
+        }
+        let name = identifier_at(&file.tree, at)?;
+        if let Some(declared) = self.declares(file, name) {
+            return Some(declared);
+        }
+        let path = path_to(&file.tree, name.start);
+        // `com.demo.shapes.Circle` names one type, not four.
+        let dotted = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "scoped_type_identifier");
+        if let Some(dotted) = dotted {
+            let ends_there = dotted
+                .children
+                .last()
+                .is_some_and(|last| last.start == name.start);
+            if ends_there {
+                // `new Document.OutputSettings()` calls a constructor.
+                let creation = path.iter().rev().find(|node| {
+                    node.kind == "object_creation_expression"
+                        && node.child("type").is_some_and(|created| {
+                            created.start == dotted.start && created.end == dotted.end
+                        })
+                });
+                if let Some(creation) = creation {
+                    return self.created(creation, file);
+                }
+                return self.type_named(&dotted.text, file);
+            }
+        }
+        let parent = parent_of(&path, name);
+        self.meaning_of(name, parent, file)
+    }
+
+    /// Whether the identifier is the name of a declaration: then it means
+    /// that declaration, whatever else carries the same name.
+    pub(super) fn declares<'a>(&'a self, file: &'a FileView, name: &'a Syn) -> Option<Found<'a>> {
+        let path = path_to(&file.tree, name.start);
+        let declaration = path.iter().rev().find(|node| {
+            declared_name(node).is_some_and(|declared| declared.start == name.start)
+        })?;
+        Some(Found {
+            file,
+            node: declaration,
+            name,
+            bindings: Bindings::new(),
+        })
+    }
+
+    /// The cursor on the `this` or `super` of `this(…)` or `super(…)`: the
+    /// constructor it calls, as jdtls answers.
+    pub(super) fn chained_at<'a>(
+        &'a self,
+        path: &[&'a Syn],
+        file: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let [.., invocation, keyword] = path else {
+            return None;
+        };
+        if invocation.kind != "explicit_constructor_invocation"
+            || !matches!(keyword.kind.as_str(), "this" | "super")
+            || invocation.child("constructor")?.start != keyword.start
+        {
+            return None;
+        }
+        self.chained(invocation, file)
+    }
+
+    /// The cursor on `super`: the class it stands for.
+    pub(super) fn superclass_at<'a>(
+        &'a self,
+        path: &[&'a Syn],
+        file: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let at = path.last()?.start;
+        let on_super = path
+            .iter()
+            .flat_map(|node| node.children.iter())
+            .any(|child| child.kind == "super" && (child.covers(at) || child.end == at));
+        if !on_super {
+            return None;
+        }
+        let class = path.iter().rev().find(|node| is_type_declaration(node))?;
+        let of = Found {
+            file,
+            node: class,
+            name: class.child("name")?,
+            bindings: Bindings::new(),
+        };
+        self.supertypes(&of).into_iter().next()
+    }
+
+    /// The `break` or `continue` at `at` in `uri`, if the cursor is on one.
+    pub fn jump_at(&self, uri: &Url, at: Position) -> Option<&Syn> {
+        let file = self.file(uri)?;
+        path_to(&file.tree, at)
+            .into_iter()
+            .rev()
+            .find(|node| matches!(node.kind.as_str(), "break_statement" | "continue_statement"))
+    }
+
+    /// `break`/`continue`, with a label or without: the loop they leave.
+    pub(super) fn label_at<'a>(
+        &'a self,
+        path: &[&'a Syn],
+        file: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let jump = path
+            .iter()
+            .rev()
+            .find(|node| matches!(node.kind.as_str(), "break_statement" | "continue_statement"))?;
+        let label = jump.children.iter().find(|child| is_identifier(child));
+        let loop_or_label = match label {
+            Some(label) => path.iter().find(|node| {
+                node.kind == "labeled_statement"
+                    && node
+                        .children
+                        .first()
+                        .is_some_and(|named| named.text == label.text)
+            })?,
+            None => path.iter().rev().find(|node| is_loop_or_switch(node))?,
+        };
+        Some(Found {
+            file,
+            node: loop_or_label,
+            name: loop_or_label.children.first()?,
+            bindings: Bindings::new(),
+        })
+    }
+
+    /// `{@link #area()}` in a javadoc comment: the member it names.
+    pub(super) fn javadoc_reference_at<'a>(
+        &'a self,
+        path: &[&'a Syn],
+        file: &'a FileView,
+        at: Position,
+    ) -> Option<Found<'a>> {
+        let comment = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "block_comment")?;
+        let line = comment
+            .text
+            .lines()
+            .nth((at.line - comment.start.line) as usize)?;
+        let linked = line.split_once("{@link")?.1;
+        let name: String = linked
+            .trim()
+            .trim_start_matches('#')
+            .chars()
+            .take_while(|character| character.is_alphanumeric() || *character == '_')
+            .collect();
+        let of = self.enclosing(file, comment.start)?;
+        self.member(&of, &name, None)
+    }
+
+    /// The declaration the identifier `name` refers to, read from what it
+    /// sits in: a call's name is a method of its receiver, a field access
+    /// is a member of its object, anything else is resolved by scope.
+    pub(super) fn meaning_of<'a>(
+        &'a self,
+        name: &Syn,
+        parent: Option<&'a Syn>,
+        file: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let parent = parent?;
+        let names_it = |field: &str| {
+            parent
+                .child(field)
+                .is_some_and(|child| child.start == name.start)
+        };
+        match parent.kind.as_str() {
+            "method_invocation" if names_it("name") => self.invoked(parent, file).or_else(|| {
+                // `action()` of a parameter or a local of a function type
+                // (`invoke`) names that variable.
+                if !features(file.language).invokes_function_typed_values()
+                    || parent.child("object").is_some()
+                {
+                    return None;
+                }
+                self.name_in_scope(&name.text, file, name.start)
+            }),
+            "field_access" if names_it("field") => {
+                let object = parent.child("object")?;
+                let receiver = self.type_of_expression(object, file);
+                let member = receiver
+                    .as_ref()
+                    .and_then(|receiver| self.members_holder(receiver, file, object.start))
+                    .and_then(|owner| {
+                        self.member(&owner, &name.text, None)
+                            .filter(|member| !is_private_java_field(member, file))
+                            .or_else(|| self.java_getter(&owner, &name.text, file))
+                    })
+                    .or_else(|| self.extension_property(receiver.as_ref()?, &name.text, file));
+                // `org.demo.Shape.ORIGIN`: a type named in full.
+                member
+                    .or_else(|| self.dotted_type(parent, file))
+                    .or_else(|| {
+                        let means = self.name_in_scope(&name.text, file, name.start)?;
+                        // After a dot Kotlin never means a local or a
+                        // parameter of that name, only a type.
+                        (features(file.language).name_after_dot_may_be_local()
+                            || is_type_declaration(means.node))
+                        .then_some(means)
+                    })
+            }
+            // `import static org.demo.Shape.Kind.ROUND;`: the types on the
+            // way are named in full.
+            "scoped_identifier" if names_it("name") => self
+                .dotted_type(parent, file)
+                .or_else(|| self.name_in_scope(&name.text, file, name.start)),
+            "object_creation_expression" => self.created(parent, file),
+            "method_reference" => {
+                let receiver = parent.children.first()?;
+                let owner = if receiver.start == name.start {
+                    return self.name_in_scope(&name.text, file, name.start);
+                } else if is_identifier(receiver) {
+                    self.type_named(&receiver.text, file).or_else(|| {
+                        let written = self.type_of_expression(receiver, file)?;
+                        self.of_type(&written, file)
+                    })?
+                } else {
+                    let written = self.type_of_expression(receiver, file)?;
+                    self.of_type(&written, file)?
+                };
+                self.member(&owner, &name.text, None)
+            }
+            // `printer.print(copies = 2)`: the parameter of the call.
+            "named_argument" if names_it("key") => {
+                let path = path_to(&file.tree, name.start);
+                let call = path
+                    .iter()
+                    .rev()
+                    .find(|node| node.kind == "method_invocation")?;
+                let callee = self.invoked(call, file)?;
+                parameters_of(callee.node)
+                    .into_iter()
+                    .find_map(|parameter| {
+                        let named = parameter.child("name")?;
+                        (named.text == name.text).then_some(Found {
+                            file: callee.file,
+                            node: parameter,
+                            name: named,
+                            bindings: Bindings::new(),
+                        })
+                    })
+            }
+            "element_value_pair" if names_it("key") => {
+                let path = path_to(&file.tree, name.start);
+                let annotation = path.iter().rev().find(|node| {
+                    matches!(node.kind.as_str(), "annotation" | "marker_annotation")
+                })?;
+                let declaration = self.type_named(&annotation.child("name")?.text, file)?;
+                self.member(&declaration, &name.text, None)
+            }
+            "switch_label" => {
+                let switch = self.switch_of(file, name.start)?;
+                self.member(&switch, &name.text, None)
+            }
+            _ => self.name_in_scope(&name.text, file, name.start),
+        }
+    }
+
+    /// The type a dotted name of identifiers names in full
+    /// (`org.demo.Outer.Inner`), if it names one.
+    pub(super) fn dotted_type<'a>(&'a self, dotted: &Syn, file: &'a FileView) -> Option<Found<'a>> {
+        let written: String = dotted
+            .text
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect();
+        let is_dotted = written.contains('.')
+            && written.split('.').all(|part| {
+                !part.is_empty()
+                    && part.chars().all(|character| {
+                        character.is_alphanumeric() || matches!(character, '_' | '$')
+                    })
+            });
+        if !is_dotted {
+            return None;
+        }
+        self.type_named(&written, file)
+    }
+
+    /// The type a `switch` switches on: a `case` label names its members.
+    pub(crate) fn switch_of<'a>(&'a self, file: &'a FileView, at: Position) -> Option<Found<'a>> {
+        let path = path_to(&file.tree, at);
+        let switch = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "switch_expression")?;
+        let condition = switch.child("condition")?;
+        let inner = condition
+            .children
+            .iter()
+            .find(|child| !matches!(child.kind.as_str(), "(" | ")"))?;
+        let written = self.type_of_expression(inner, file)?;
+        self.of_type(&written, file)
+    }
+}
+
+/// Whether two methods' erased parameter types agree, a type variable
+/// (`?`) agreeing with any type.
+pub(super) fn same_erasure(left: &[String], right: &[String]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| left == right || left == "?" || right == "?")
+}
+
+/// What a `break` or `continue` with no label leaves.
+pub(super) fn is_loop_or_switch(node: &Syn) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "while_statement"
+            | "for_statement"
+            | "enhanced_for_statement"
+            | "do_statement"
+            | "switch_expression"
+    )
+}
+
+/// What Kotlin knows a variable to be where the cursor is, after an `is`
+/// test: in the branch `if (shape is Circle) …` or `when (shape) { is
+/// Circle -> … }` runs, and to the right of `shape is Circle && …`.
+pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
+    let at = variable.start;
+    let path = path_to(&from.tree, at);
+    for (index, node) in path.iter().enumerate().rev() {
+        let inside = |part: &Syn| part.start <= at && at < part.end;
+        match node.kind.as_str() {
+            "if_expression" => {
+                let condition = node.child("condition")?;
+                let in_consequence = condition.end <= at
+                    && !node
+                        .children
+                        .iter()
+                        .any(|child| child.kind == "else" && child.start <= at);
+                if in_consequence && let Some(written) = narrowed_by(condition, &variable.text) {
+                    return Some(type_of_node(written));
+                }
+            }
+            "binary_expression"
+                if node
+                    .child("operator")
+                    .is_some_and(|operator| operator.text == "&&") =>
+            {
+                let (left, right) = (node.child("left")?, node.child("right")?);
+                if inside(right)
+                    && let Some(written) = narrowed_by(left, &variable.text)
+                {
+                    return Some(type_of_node(written));
+                }
+            }
+            "when_entry" => {
+                let arrow = node.children.iter().find(|child| child.kind == "->")?;
+                let entry = node.child("condition")?;
+                if at < arrow.end {
+                    continue;
+                }
+                let when = path.get(index.checked_sub(1)?)?;
+                let subject = when.first("when_subject").and_then(|subject| {
+                    subject
+                        .children
+                        .iter()
+                        .find(|child| child.kind == "identifier")
+                });
+                let written = match subject {
+                    Some(subject) if subject.text == variable.text && entry.kind == "type_test" => {
+                        entry
+                            .children
+                            .iter()
+                            .find(|child| !matches!(child.kind.as_str(), "is" | "!is"))
+                            .filter(|_| entry.children.iter().any(|child| child.kind == "is"))
+                    }
+                    None => narrowed_by(entry, &variable.text),
+                    _ => None,
+                };
+                if let Some(written) = written {
+                    return Some(type_of_node(written));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The type `condition` tests `variable` for with `is`, where it holds in
+/// whatever the condition guards: `a is B`, or one of the `&&` operands.
+pub(super) fn narrowed_by<'a>(condition: &'a Syn, variable: &str) -> Option<&'a Syn> {
+    match condition.kind.as_str() {
+        "is_expression" => {
+            let left = condition.child("left")?;
+            let positive = condition.children.iter().any(|child| child.kind == "is");
+            (positive && left.kind == "identifier" && left.text == variable)
+                .then(|| condition.child("right"))
+                .flatten()
+        }
+        "parenthesized_expression" => condition
+            .children
+            .iter()
+            .find_map(|inner| narrowed_by(inner, variable)),
+        "binary_expression"
+            if condition
+                .child("operator")
+                .is_some_and(|operator| operator.text == "&&") =>
+        {
+            narrowed_by(condition.child("left")?, variable)
+                .or_else(|| narrowed_by(condition.child("right")?, variable))
+        }
+        _ => None,
+    }
+}
+
+/// The identifier `at` is in, or the one that ends there.
+pub(super) fn identifier_at(tree: &Syn, at: Position) -> Option<&Syn> {
+    first_identifier(tree, at, &|node| node.start <= at && at < node.end)
+        .or_else(|| first_identifier(tree, at, &|node| node.end == at))
+}
+
+/// The first identifier, in tree order, that `accepts`: only the nodes
+/// covering `at` are entered, where every identifier asked for lies.
+pub(super) fn first_identifier<'a>(
+    node: &'a Syn,
+    at: Position,
+    accepts: &dyn Fn(&Syn) -> bool,
+) -> Option<&'a Syn> {
+    if is_identifier(node) && accepts(node) {
+        return Some(node);
+    }
+    node.children
+        .iter()
+        .filter(|child| child.covers(at))
+        .find_map(|child| first_identifier(child, at, accepts))
+}
+
+/// The identifier a declaration names, where it names one. A field or a
+/// local declares one name per declarator, so it is not one of these.
+pub(super) fn declared_name(node: &Syn) -> Option<&Syn> {
+    let names_itself = matches!(
+        node.kind.as_str(),
+        "class_declaration"
+            | "record_declaration"
+            | "interface_declaration"
+            | "enum_declaration"
+            | "annotation_type_declaration"
+            | "annotation_type_element_declaration"
+            | "enum_constant"
+            | "method_declaration"
+            | "constructor_declaration"
+            | "compact_constructor_declaration"
+            | "variable_declarator"
+            | "formal_parameter"
+            | "catch_formal_parameter"
+            | "resource"
+            | "type_pattern"
+            | "enhanced_for_statement"
+    );
+    if names_itself {
+        return node.child("name");
+    }
+    if node.kind == "type_parameter" {
+        return node.first("type_identifier");
+    }
+    if node.kind == "record_pattern_component" {
+        return node
+            .children
+            .last()
+            .filter(|name| name.kind == "identifier");
+    }
+    if node.kind == "spread_parameter" {
+        return node
+            .all("variable_declarator")
+            .next()
+            .and_then(|declarator| declarator.child("name"));
+    }
+    None
+}
+
+pub fn is_identifier(node: &Syn) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "identifier" | "type_identifier" | "field_identifier"
+    )
+}
+
+/// `text` on one line, every run of whitespace a single space.
+pub(super) fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The node whose child `name` is, in a path that ends at it.
+pub(super) fn parent_of<'a>(path: &[&'a Syn], name: &Syn) -> Option<&'a Syn> {
+    let at = path
+        .iter()
+        .rposition(|node| node.start == name.start && node.kind == name.kind)?;
+    path.get(at.checked_sub(1)?).copied()
+}
