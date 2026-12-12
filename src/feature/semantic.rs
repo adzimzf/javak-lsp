@@ -2141,7 +2141,10 @@ impl Snapshot {
                 let found = match receiver {
                     Some(receiver) => self
                         .members_holder(&receiver, file, name.start)
-                        .and_then(|owner| self.member(&owner, &name.text, passed)),
+                        .and_then(|owner| self.member(&owner, &name.text, passed))
+                        // Called without a receiver, an extension of the
+                        // implicit one is what `this.name(…)` would call.
+                        .or_else(|| self.extension(&receiver, &name.text, arguments, file)),
                     None if is_type_declaration(ancestor) || is_anonymous_class(ancestor) => self
                         .enclosing(file, ancestor.start)
                         .filter(|owner| std::ptr::eq(owner.node, *ancestor))
