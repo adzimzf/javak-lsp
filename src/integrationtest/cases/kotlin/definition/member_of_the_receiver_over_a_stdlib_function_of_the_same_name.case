@@ -10,4 +10,4 @@ class Builder {
 fun Builder.hasLength(expected: Int) = assert$0("has length $expected") {
 }
 //= expected
-[]
+[{"range":{"end":{"character":14,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Builder.kt"}]

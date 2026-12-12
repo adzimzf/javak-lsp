@@ -9,4 +9,4 @@ fun withModule(name: String, vararg names: String): Int {
     return withMo$0dule(listOf(name, *names))
 }
 //= expected
-[]
+[{"range":{"end":{"character":14,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Main.kt"}]

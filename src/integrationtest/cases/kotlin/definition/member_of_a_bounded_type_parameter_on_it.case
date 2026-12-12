@@ -11,4 +11,4 @@ fun <T : Named> List<T>.named(name: String): List<T> {
     return filter { it.mat$0ches(name) }
 }
 //= expected
-[]
+[{"range":{"end":{"character":15,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Named.kt"}]

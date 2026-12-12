@@ -5,4 +5,4 @@ class Core(val node: String) {
     val text: String by lazy { no$0de }
 }
 //= expected
-[]
+[{"range":{"end":{"character":19,"line":2},"start":{"character":15,"line":2}},"uri":"file:///com/demo/Core.kt"}]
