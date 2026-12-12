@@ -1,0 +1,8 @@
+//- /com/demo/Core.kt
+package com.demo
+
+class Core(val node: String) {
+    val text: String by lazy { no$0de }
+}
+//= expected
+[]

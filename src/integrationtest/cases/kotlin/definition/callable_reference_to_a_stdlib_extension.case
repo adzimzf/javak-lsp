@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun lower(text: String): Boolean {
+        return text.all(Char::isLower$0Case)
+    }
+}
+//= expected
+[]
+//= kotlinlsp
+null

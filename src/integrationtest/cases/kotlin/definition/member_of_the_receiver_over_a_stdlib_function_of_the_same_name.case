@@ -1,0 +1,13 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+class Builder {
+    fun assert(description: String, block: () -> Unit) {
+        block()
+    }
+}
+
+fun Builder.hasLength(expected: Int) = assert$0("has length $expected") {
+}
+//= expected
+[]

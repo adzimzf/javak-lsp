@@ -1,0 +1,26 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+class Builder {
+    fun fail(): Nothing {
+        throw IllegalStateException()
+    }
+}
+
+fun check(block: Builder.() -> Unit) {
+    Builder().block()
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        check {
+            fa$0il()
+        }
+    }
+}
+//= expected
+[]
+//= kotlinlsp
+null

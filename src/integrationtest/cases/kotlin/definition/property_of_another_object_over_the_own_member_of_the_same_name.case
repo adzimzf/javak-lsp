@@ -1,0 +1,16 @@
+//- /com/demo/File.kt
+package com.demo
+
+class File {
+    val packagee: String = "com.demo"
+}
+//- /com/demo/Core.kt
+package com.demo
+
+class Core(val containingFile: File) {
+    val packagee: Int = 0
+
+    val name: String by lazy { containingFile.pack$0agee }
+}
+//= expected
+[]

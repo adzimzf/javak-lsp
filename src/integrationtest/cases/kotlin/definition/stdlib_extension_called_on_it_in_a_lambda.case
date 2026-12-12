@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun endingWith(names: List<String>, suffix: String): List<String> {
+        return names.filter { it.endsW$0ith(suffix) }
+    }
+}
+//= expected
+[]
