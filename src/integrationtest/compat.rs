@@ -249,7 +249,7 @@ pub(super) fn java_home_with_sources() -> PathBuf {
 }
 
 /// Why `home`'s JDK cannot be compared against jdtls, if it cannot.
-fn sources_problem(home: &Path) -> Result<(), String> {
+pub(super) fn sources_problem(home: &Path) -> Result<(), String> {
     let sources = home.join("lib/src.zip");
     if !sources.is_file() {
         return Err(format!(

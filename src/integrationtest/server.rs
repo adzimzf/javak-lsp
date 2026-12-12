@@ -101,6 +101,8 @@ pub(super) struct Session {
     patience: Duration,
     /// What the server said it can do in its `initialize` answer.
     capabilities: Value,
+    /// The JDK the server was started with, when it is not `JAVA_HOME`'s.
+    java_home: Option<PathBuf>,
     _host: Option<Host>,
     _child: Option<tokio::process::Child>,
     /// The directory an in-memory server reads unopened files from, removed
@@ -161,6 +163,7 @@ impl Session {
             disk: None,
             patience: PATIENCE,
             capabilities: Value::Null,
+            java_home: None,
             _host: Some(host),
             _child: None,
             _scratch: scratch,
@@ -203,6 +206,7 @@ impl Session {
             disk: Some(source_root.to_owned()),
             patience: CHILD_PATIENCE,
             capabilities: Value::Null,
+            java_home: None,
             _host: None,
             _child: Some(child),
             _scratch: None,
@@ -221,9 +225,11 @@ impl Session {
         project_root: &Path,
         stderr: std::process::Stdio,
         patience: Duration,
+        environment: &[(String, String)],
     ) -> Self {
         let mut child = tokio::process::Command::new(program)
             .args(arguments)
+            .envs(environment.iter().map(|(name, value)| (name, value)))
             .current_dir(project_root)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -245,6 +251,10 @@ impl Session {
             disk: None,
             patience,
             capabilities: Value::Null,
+            java_home: environment
+                .iter()
+                .find(|(name, _)| name == "JAVA_HOME")
+                .map(|(_, home)| PathBuf::from(home)),
             _host: None,
             _child: Some(child),
             _scratch: None,
@@ -724,7 +734,7 @@ impl Session {
             "initializationOptions": {
                 "settings": {"java": {
                     "signatureHelp": {"enabled": true},
-                    "configuration": java_runtimes(),
+                    "configuration": java_runtimes(self.java_home.as_deref()),
                 }},
                 // Without it jdtls answers nothing for a declaration in the
                 // JDK or a library, which an editor opens through `jdt://`.
@@ -1278,8 +1288,11 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
 /// and gives a Java 8 project the oldest that runs it (a JDK 21 beside
 /// the JDK 25 both are started with): the two would answer from different
 /// JDKs. Without `JAVA_HOME`, jdtls chooses as it does.
-fn java_runtimes() -> Value {
-    let Some(home) = std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from) else {
+fn java_runtimes(started_with: Option<&Path>) -> Value {
+    let Some(home) = started_with
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from))
+    else {
         return json!({});
     };
     let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();

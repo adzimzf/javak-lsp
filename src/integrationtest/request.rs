@@ -247,6 +247,27 @@ impl Kind {
         session.masked(&answer).to_string() + "\n"
     }
 
+    /// `written`, where the benchmark records it: on a real project a
+    /// server with no location says `null` or `[]`, and one with no hover
+    /// `null` or empty contents; they are the same nothing
+    /// ([`Self::difference_in`] reads them so), so every server's nothing
+    /// is recorded as one and the recordings can be diffed as they are. The
+    /// cases keep to the exact answer.
+    pub(super) fn nothing_alike(self, written: String) -> String {
+        let nothing = match self {
+            Self::Definition | Self::Declaration | Self::TypeDefinition | Self::Implementation => {
+                "[]"
+            }
+            Self::Hover => "null",
+            _ => return written,
+        };
+        if says_nothing(&written) {
+            nothing.to_owned() + "\n"
+        } else {
+            written
+        }
+    }
+
     /// `None` when `actual` answers what `expected` asks, otherwise how the
     /// two differ. A completion is compared as an editor uses it
     /// ([`super::completion`]); every other answer as it was sent.
@@ -473,6 +494,23 @@ mod tests {
         Kind::Diagnostics
             .difference(expected, actual, &fixture)
             .is_none()
+    }
+
+    #[test]
+    fn the_benchmark_records_every_nothing_alike() {
+        for nothing in ["null\n", "[]\n"] {
+            assert_eq!(Kind::Definition.nothing_alike(nothing.to_owned()), "[]\n");
+            assert_eq!(Kind::TypeDefinition.nothing_alike(nothing.to_owned()), "[]\n");
+        }
+        assert_eq!(
+            Kind::Hover.nothing_alike("{\"contents\":\"\"}\n".to_owned()),
+            "null\n"
+        );
+        assert_eq!(Kind::Hover.nothing_alike("[]\n".to_owned()), "null\n");
+        // An answer is left as it is, and so is a request whose nothing differs.
+        let answer = "[{\"range\":1}]\n";
+        assert_eq!(Kind::Definition.nothing_alike(answer.to_owned()), answer);
+        assert_eq!(Kind::References.nothing_alike("null\n".to_owned()), "null\n");
     }
 
     #[test]

@@ -71,7 +71,7 @@ pub(super) fn clone(repo: &Repo, destination: &Path) -> String {
 /// Asks the project's build tool for its libraries and their sources, so
 /// neither server is the one that pays for the download. A failure is
 /// reported and not fatal: each server still imports what it can.
-pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
+pub(super) fn fetch_dependencies(repo: &Repo, project: &Path, environment: &[(String, String)]) {
     let nested = build_directory(repo, project);
     let project = nested.as_path();
     let started = std::time::Instant::now();
@@ -97,6 +97,7 @@ pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
                     // processor too old for the JDK, such as Lombok).
                     .args(["-Dmaven.main.skip=true", "compile"])
                     .args(["dependency:resolve", "dependency:sources"])
+                    .envs(environment.iter().map(|(name, value)| (name, value)))
                     .current_dir(project),
                 "maven",
             )
@@ -106,6 +107,7 @@ pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
             run_logged(
                 Command::new(gradle(project))
                     .args(["--no-daemon", "--console=plain", "dependencies"])
+                    .envs(environment.iter().map(|(name, value)| (name, value)))
                     .current_dir(project),
                 "gradle",
             )
@@ -126,7 +128,7 @@ pub(super) fn fetch_dependencies(repo: &Repo, project: &Path) {
 /// Where the build is: `project`, or the one folder below it that holds a
 /// build when the root has none (eladmin keeps its backend in `eladmin/`),
 /// as the servers find it themselves.
-fn build_directory(repo: &Repo, project: &Path) -> PathBuf {
+pub(super) fn build_directory(repo: &Repo, project: &Path) -> PathBuf {
     let files: &[&str] = match repo.build {
         Build::Maven => &["pom.xml"],
         Build::Gradle => &[
