@@ -501,7 +501,10 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
         comment_mark(reports),
         summary_table(reports)
     );
-    let jdks: Vec<_> = reports.iter().filter(|report| !report.jdk.is_empty()).collect();
+    let jdks: Vec<_> = reports
+        .iter()
+        .filter(|report| !report.jdk.is_empty())
+        .collect();
     if !jdks.is_empty() {
         body.push_str("\nJDK each project and both servers ran on:\n");
         for report in jdks {

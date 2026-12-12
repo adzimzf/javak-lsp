@@ -8,8 +8,8 @@
 pub mod java;
 pub mod kotlin;
 pub mod library;
-pub mod words;
 pub mod project;
+pub mod words;
 
 use std::collections::HashSet;
 use std::ops::ControlFlow;
@@ -20,11 +20,11 @@ use std::sync::{Arc, OnceLock, RwLock};
 use dashmap::DashMap;
 use tower_lsp::lsp_types::{Location, Position, Range, SymbolInformation, SymbolKind, Url};
 
-use crate::feature::query;
-use crate::feature::semantic::{types_of, FileView, Snapshot};
-use crate::language::Language;
-use crate::parser::{syntax, Kind, Syn, Syntax};
 use crate::dependency_sync::ReportedModule;
+use crate::feature::query;
+use crate::feature::semantic::{FileView, Snapshot, types_of};
+use crate::language::Language;
+use crate::parser::{Kind, Syn, Syntax, syntax};
 use library::Libraries;
 use project::Projects;
 
@@ -63,7 +63,14 @@ const SUPERTYPE_ROUNDS: usize = 4;
 /// Directories never searched for sources: version control, IDE state and
 /// build output.
 pub const NOT_SOURCES: &[&str] = &[
-    ".git", ".gradle", ".idea", ".kotlin", "build", "target", "out", "node_modules",
+    ".git",
+    ".gradle",
+    ".idea",
+    ".kotlin",
+    "build",
+    "target",
+    "out",
+    "node_modules",
 ];
 
 /// Calls `visit` with every file below `root`, skipping [`NOT_SOURCES`] and
@@ -180,7 +187,9 @@ impl Indexer {
     /// that asks ([`Self::is_declared`]): that list is a parse of its own.
     pub fn list_declared_names(&self) {
         for document in self.on_disk.iter() {
-            document.declared.get_or_init(|| syntax(document.language).declared_names(&document.text));
+            document
+                .declared
+                .get_or_init(|| syntax(document.language).declared_names(&document.text));
         }
     }
 
@@ -261,7 +270,9 @@ impl Indexer {
         let projects = self.projects.read().ok()?;
         let module = match projects.module_of(&path) {
             Some(module) => module.clone(),
-            None => Projects::single(self.workspace_root.get()?).modules.remove(0),
+            None => Projects::single(self.workspace_root.get()?)
+                .modules
+                .remove(0),
         };
         let maven = module.dir.join("pom.xml").is_file();
         Some(crate::feature::semantic::LinkProject::new(
@@ -291,7 +302,10 @@ impl Indexer {
 
     /// The files an editor has open.
     pub fn open_uris(&self) -> Vec<Url> {
-        self.documents.iter().map(|document| document.key().clone()).collect()
+        self.documents
+            .iter()
+            .map(|document| document.key().clone())
+            .collect()
     }
 
     pub fn text(&self, uri: &Url) -> Option<String> {
@@ -436,7 +450,8 @@ fn is_identifier(word: &str) -> bool {
     characters
         .next()
         .is_some_and(|first| first.is_alphabetic() || first == '_' || first == '$')
-        && characters.all(|character| character.is_alphanumeric() || character == '_' || character == '$')
+        && characters
+            .all(|character| character.is_alphanumeric() || character == '_' || character == '$')
 }
 
 impl Indexer {
@@ -451,7 +466,10 @@ impl Indexer {
         // The library files the open ones name are read up front; what a
         // file on disk names is read when an answer needs it.
         let libraries = self.library_files_named_by(&files);
-        files.extend(self.closed_documents().map(|document| document.view(document.key())));
+        files.extend(
+            self.closed_documents()
+                .map(|document| document.view(document.key())),
+        );
         files.extend(libraries);
         Snapshot::new(files).reading(Some(Arc::clone(&self.libraries)))
     }
@@ -574,7 +592,13 @@ impl Indexer {
         self.documents
             .iter()
             .chain(self.closed_documents())
-            .map(|document| (document.key().clone(), document.language, document.text.clone()))
+            .map(|document| {
+                (
+                    document.key().clone(),
+                    document.language,
+                    document.text.clone(),
+                )
+            })
             .collect()
     }
 
@@ -627,7 +651,9 @@ impl Indexer {
                     let mut outer: Vec<&crate::parser::Outline> = outline
                         .iter()
                         .filter(|other| {
-                            is_type(other) && other.start <= entry.start && entry.end <= other.end
+                            is_type(other)
+                                && other.start <= entry.start
+                                && entry.end <= other.end
                                 && (other.start, other.end) != (entry.start, entry.end)
                         })
                         .collect();
@@ -683,15 +709,33 @@ mod tests {
         std::fs::write(sources.join("notes.txt"), "not a source").unwrap();
         std::fs::write(directory.path().join("target/classes/Built.java"), "").unwrap();
         let indexer = Indexer::new();
-        indexer.workspace_root.set(directory.path().to_owned()).unwrap();
-        assert_eq!(indexer.read_workspace(), 1, "build output and other files are not read");
+        indexer
+            .workspace_root
+            .set(directory.path().to_owned())
+            .unwrap();
+        assert_eq!(
+            indexer.read_workspace(),
+            1,
+            "build output and other files are not read"
+        );
 
         let uri = Url::from_file_path(sources.join("Greeter.java")).unwrap();
-        indexer.open(uri.clone(), "class Greeter { int edited; }".to_owned(), Language::Java);
+        indexer.open(
+            uri.clone(),
+            "class Greeter { int edited; }".to_owned(),
+            Language::Java,
+        );
         let snapshot = indexer.snapshot();
-        let greeters: Vec<_> = snapshot.files.iter().filter(|file| file.uri == uri).collect();
+        let greeters: Vec<_> = snapshot
+            .files
+            .iter()
+            .filter(|file| file.uri == uri)
+            .collect();
         assert_eq!(greeters.len(), 1, "an open file is in the snapshot once");
-        assert!(greeters[0].text.contains("edited"), "with the editor's text");
+        assert!(
+            greeters[0].text.contains("edited"),
+            "with the editor's text"
+        );
 
         std::fs::remove_file(sources.join("Greeter.java")).unwrap();
         indexer.close(&uri);
@@ -725,16 +769,20 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let jar = library::tests::jar(
             directory.path(),
-            &[(
-                "com/acme/Greeter.java",
-                "package com.acme;\n\npublic class Greeter extends Base {\n    public String greet() {\n        return \"\";\n    }\n}\n",
-            ), (
-                "com/acme/Base.java",
-                "package com.acme;\n\npublic class Base {\n    public void close() {\n    }\n}\n",
-            ), (
-                "com/acme/Unused.java",
-                "package com.acme;\n\npublic class Unused {\n}\n",
-            )],
+            &[
+                (
+                    "com/acme/Greeter.java",
+                    "package com.acme;\n\npublic class Greeter extends Base {\n    public String greet() {\n        return \"\";\n    }\n}\n",
+                ),
+                (
+                    "com/acme/Base.java",
+                    "package com.acme;\n\npublic class Base {\n    public void close() {\n    }\n}\n",
+                ),
+                (
+                    "com/acme/Unused.java",
+                    "package com.acme;\n\npublic class Unused {\n}\n",
+                ),
+            ],
         );
         let mut indexer = Indexer::new();
         indexer.libraries = Arc::new(Libraries::extracting_into(directory.path().join("sources")));
@@ -754,7 +802,13 @@ mod tests {
             .collect();
         assert_eq!(libraries, vec!["Greeter.java", "Base.java"]);
         let found = snapshot
-            .declaration_at(&main, crate::parser::Position { line: 6, column: 18 })
+            .declaration_at(
+                &main,
+                crate::parser::Position {
+                    line: 6,
+                    column: 18,
+                },
+            )
             .unwrap();
         assert!(found.file.library);
         assert!(found.file.uri.to_file_path().unwrap().is_file());
@@ -850,13 +904,22 @@ mod tests {
         indexer.libraries = Arc::new(Libraries::extracting_into(directory.path().join("sources")));
         indexer.libraries.replace(&[jdk, stdlib]);
         let uri = Url::parse(&format!("file:///work/{path}")).unwrap();
-        indexer.open(uri.clone(), text.to_owned(), Language::of_path(path).unwrap());
+        indexer.open(
+            uri.clone(),
+            text.to_owned(),
+            Language::of_path(path).unwrap(),
+        );
         (directory, indexer, uri)
     }
 
     /// Where the declaration of what stands at `needle` (its `nth`
     /// character) is: the library file's path below its jar, and the line.
-    fn declared_at(indexer: &Indexer, uri: &Url, needle: &str, nth: usize) -> Option<(String, u32)> {
+    fn declared_at(
+        indexer: &Indexer,
+        uri: &Url,
+        needle: &str,
+        nth: usize,
+    ) -> Option<(String, u32)> {
         let text = indexer.text(uri).unwrap();
         let at = text.find(needle).unwrap() + nth;
         let line = text[..at].matches('\n').count() as u32;
@@ -864,8 +927,13 @@ mod tests {
         let snapshot = indexer.snapshot();
         let found = snapshot.declaration_at(uri, crate::parser::Position { line, column })?;
         let path = found.file.uri.path().to_owned();
-        let below_jar = path.split_once("-sources-").or_else(|| path.split_once("src-"))?.1;
-        let below_jar = below_jar.split_once('/').map_or(below_jar, |(_, entry)| entry);
+        let below_jar = path
+            .split_once("-sources-")
+            .or_else(|| path.split_once("src-"))?
+            .1;
+        let below_jar = below_jar
+            .split_once('/')
+            .map_or(below_jar, |(_, entry)| entry);
         Some((below_jar.to_owned(), found.name.start.line))
     }
 
@@ -954,7 +1022,10 @@ mod tests {
         let offered: Vec<String> = crate::feature::completion::offers(
             &snapshot,
             file,
-            crate::parser::Position { line: 4, column: 12 },
+            crate::parser::Position {
+                line: 4,
+                column: 12,
+            },
             None,
         )
         .into_iter()

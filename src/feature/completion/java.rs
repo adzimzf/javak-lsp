@@ -181,7 +181,9 @@ pub(super) struct Context<'a> {
 /// The field `receiver.` begins the initializer of, as the name, the type
 /// it is declared as, and where its declarator starts.
 fn field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, Position)> {
-    let at = path.iter().rposition(|node| node.kind == "variable_declarator")?;
+    let at = path
+        .iter()
+        .rposition(|node| node.kind == "variable_declarator")?;
     let declarator = path[at];
     let field = path.get(at.checked_sub(1)?)?;
     if field.kind != "field_declaration" {
@@ -196,7 +198,9 @@ fn field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, 
         .any(|child| {
             (child.kind == "ERROR" && child.covers(receiver.start))
                 || (child.kind == "method_invocation"
-                    && child.child("object").is_some_and(|object| object.start == receiver.start))
+                    && child
+                        .child("object")
+                        .is_some_and(|object| object.start == receiver.start))
         })
         .then(|| {
             field
@@ -210,10 +214,7 @@ fn field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, 
 /// members after it as one erroneous run in the class body (`int one =
 /// Type.|` before an annotation): the name and the declared type that
 /// run starts with, and where the declarator starts.
-fn loose_field_initialized_by(
-    path: &[&Syn],
-    receiver: &Syn,
-) -> Option<(String, Type, Position)> {
+fn loose_field_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Type, Position)> {
     let at = path.iter().rposition(|node| node.kind == "ERROR")?;
     if path.get(at.checked_sub(1)?)?.kind != "class_body" {
         return None;
@@ -246,8 +247,14 @@ fn loose_field_initialized_by(
 /// where the pair starts: jdtls reads the pair as the assignment it
 /// looks like.
 fn element_pair_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, Position)> {
-    let pair = path.iter().rev().find(|node| node.kind == "element_value_pair")?;
-    let key = pair.children.first().filter(|key| key.kind == "identifier")?;
+    let pair = path
+        .iter()
+        .rev()
+        .find(|node| node.kind == "element_value_pair")?;
+    let key = pair
+        .children
+        .first()
+        .filter(|key| key.kind == "identifier")?;
     let value = pair.children.last()?;
     (value.start != key.start && value.covers(receiver.start))
         .then(|| (key.text.clone(), pair.start))
@@ -270,7 +277,10 @@ struct UnclosedClassExpression {
 fn class_is_open(context: &Context<'_>) -> bool {
     context.written.tree.walk().iter().any(|node| {
         node.kind == "class_body"
-            && node.children.last().is_some_and(|last| last.kind == "}" && last.start == last.end)
+            && node
+                .children
+                .last()
+                .is_some_and(|last| last.kind == "}" && last.start == last.end)
     })
 }
 
@@ -282,27 +292,35 @@ fn unclosed_class_expression(
     if !class_is_open(context) {
         return None;
     }
-    let method = path
-        .iter()
-        .rev()
-        .find(|node| matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration"))?;
-    let parameter = method
-        .child("parameters")?
-        .all("formal_parameter")
-        .last()?;
+    let method = path.iter().rev().find(|node| {
+        matches!(
+            node.kind.as_str(),
+            "method_declaration" | "constructor_declaration"
+        )
+    })?;
+    let parameter = method.child("parameters")?.all("formal_parameter").last()?;
     let parameter_name = parameter.child("name")?;
     let text = &context.written.text;
     let dot = offset_of(text, name.start)?.checked_sub(1)?;
-    let expression = text.get(offset_of(text, parameter_name.start)?..dot)?.to_owned();
+    let expression = text
+        .get(offset_of(text, parameter_name.start)?..dot)?
+        .to_owned();
     let written = type_of_node(parameter.child("type")?);
     let simple = written.name.rsplit('.').next().unwrap_or(&written.name);
     let suggested = match simple {
-        "int" | "long" | "short" | "byte" | "char" | "boolean" | "float" | "double" if written.dimensions == 0 => {
+        "int" | "long" | "short" | "byte" | "char" | "boolean" | "float" | "double"
+            if written.dimensions == 0 =>
+        {
             simple[..1].to_owned()
         }
         _ => super::templates::decapitalized(simple),
     };
-    Some(UnclosedClassExpression { expression, from: parameter_name.start, written, name: suggested })
+    Some(UnclosedClassExpression {
+        expression,
+        from: parameter_name.start,
+        written,
+        name: suggested,
+    })
 }
 
 /// What jdtls writes around `receiver.|`. Its postfix engine reads the
@@ -324,10 +342,27 @@ enum PostfixShape {
 ///   of the keywords below, a block, `--`, or a local declaration
 ///   (`String x`, `int[] z`); a primitive's declaration, a modifier, a
 ///   literal, `new`, `throw` or a call do not.
-fn postfix_shape(context: &Context<'_>, path: &[&Syn], receiver: &Syn, names_a_type: bool) -> PostfixShape {
+fn postfix_shape(
+    context: &Context<'_>,
+    path: &[&Syn],
+    receiver: &Syn,
+    names_a_type: bool,
+) -> PostfixShape {
     const BREAKS: &[&str] = &[
-        "if", "for", "while", "do", "switch", "try", "synchronized", "assert", "break", "continue",
-        "return", "this", "super", "var",
+        "if",
+        "for",
+        "while",
+        "do",
+        "switch",
+        "try",
+        "synchronized",
+        "assert",
+        "break",
+        "continue",
+        "return",
+        "this",
+        "super",
+        "var",
     ];
     let text = &context.written.text;
     let chain_start = receiver_chain_start(path, receiver);
@@ -345,15 +380,25 @@ fn postfix_shape(context: &Context<'_>, path: &[&Syn], receiver: &Syn, names_a_t
     let after = text_after(context).trim_start();
     let first = after.chars().next();
     if !statement {
-        return if matches!(first, Some(';' | ',' | ')')) { PostfixShape::Untyped } else { PostfixShape::Typed };
+        return if matches!(first, Some(';' | ',' | ')')) {
+            PostfixShape::Untyped
+        } else {
+            PostfixShape::Typed
+        };
     }
-    let word: String = after.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+    let word: String = after
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+        .collect();
     if matches!(first, Some('{')) || after.starts_with("--") || BREAKS.contains(&word.as_str()) {
         return PostfixShape::Untyped;
     }
     // `Type name` or `type[]`: a declaration whose type is the dotted name.
     let rest = after[word.len()..].trim_start();
-    let primitive = ["boolean", "byte", "char", "short", "int", "long", "float", "double"].contains(&word.as_str());
+    let primitive = [
+        "boolean", "byte", "char", "short", "int", "long", "float", "double",
+    ]
+    .contains(&word.as_str());
     let declaration = !word.is_empty()
         && !word.starts_with(char::is_numeric)
         && !super::JAVA_KEYWORDS.contains(&word.as_str())
@@ -372,7 +417,9 @@ fn text_block_initialized_by(path: &[&Syn], receiver: &Syn) -> Option<(String, T
     if receiver.kind != "string_literal" || !receiver.text.starts_with("\"\"\"") {
         return None;
     }
-    let at = path.iter().rposition(|node| node.kind == "variable_declarator")?;
+    let at = path
+        .iter()
+        .rposition(|node| node.kind == "variable_declarator")?;
     let declarator = path[at];
     let local = path.get(at.checked_sub(1)?)?;
     if local.kind != "local_variable_declaration" {
@@ -425,8 +472,14 @@ fn variable_name_after_primitive(context: &Context<'_>) -> Option<Vec<Offer>> {
     }
     let text = text_before(context);
     let line = text.rsplit('\n').next()?;
-    let (before, word) = line.trim_end_matches(' ').rsplit_once(|c: char| !c.is_alphanumeric()).map_or(("", line.trim_end_matches(' ')), |(before, word)| (before, word));
-    let declares = line.ends_with(' ') && (before.trim().is_empty() || before.trim().ends_with([';', '{', '}']));
+    let (before, word) = line
+        .trim_end_matches(' ')
+        .rsplit_once(|c: char| !c.is_alphanumeric())
+        .map_or(("", line.trim_end_matches(' ')), |(before, word)| {
+            (before, word)
+        });
+    let declares = line.ends_with(' ')
+        && (before.trim().is_empty() || before.trim().ends_with([';', '{', '}']));
     let initial = match word {
         "int" => 'i',
         "long" => 'l',
@@ -438,7 +491,11 @@ fn variable_name_after_primitive(context: &Context<'_>) -> Option<Vec<Offer>> {
         "double" => 'd',
         _ => return None,
     };
-    if !declares || text_after(context).trim_start().starts_with(|c: char| c.is_alphanumeric()) {
+    if !declares
+        || text_after(context)
+            .trim_start()
+            .starts_with(|c: char| c.is_alphanumeric())
+    {
         return None;
     }
     let name = initial.to_string();
@@ -473,12 +530,16 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
     }
     // A type argument (`Box<Do|>`): any type fits, which JDT weighs in.
     if enclosing_kind(path, "type_arguments").is_some()
-        && !path.iter().any(|node| node.kind == "object_creation_expression")
+        && !path
+            .iter()
+            .any(|node| node.kind == "object_creation_expression")
         && prefix.chars().next().is_some_and(char::is_uppercase)
     {
         let mut offers = ranked_types(context, true);
         for offer in &mut offers {
-            offer.relevance = offer.relevance.map(|relevance| relevance + super::relevance::EXPECTED_TYPE);
+            offer.relevance = offer
+                .relevance
+                .map(|relevance| relevance + super::relevance::EXPECTED_TYPE);
         }
         return offers;
     }
@@ -509,7 +570,11 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     .position(|node| node.start == access.start && node.end == access.end)?;
                 let parent = path.get(at.checked_sub(1)?)?;
                 (parent.kind == "cast_expression")
-                    .then(|| parent.child("type").map(crate::feature::semantic::type_of_node))
+                    .then(|| {
+                        parent
+                            .child("type")
+                            .map(crate::feature::semantic::type_of_node)
+                    })
                     .flatten()
             })
             .map(|written| written.written());
@@ -527,10 +592,18 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         let (own, also_expected, parameter_name) = match argument {
             Some(wanted) => (
                 wanted.own,
-                wanted.others.iter().map(|other| other.written()).collect::<Vec<_>>(),
+                wanted
+                    .others
+                    .iter()
+                    .map(|other| other.written())
+                    .collect::<Vec<_>>(),
                 wanted.name,
             ),
-            None => (access.and_then(|access| snapshot.expected_type_of(access, file)), Vec::new(), None),
+            None => (
+                access.and_then(|access| snapshot.expected_type_of(access, file)),
+                Vec::new(),
+                None,
+            ),
         };
         let expected = own
             .map(|expected| expected.written())
@@ -540,28 +613,34 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         // `take(c.|(1))`: jdtls reads the call as the expression the
         // template is written around.
         let call = holds_one_argument(text_after(context))
-            .then(|| super::templates::enclosing_call(context, start, super::in_recovered_body(path)))
+            .then(|| {
+                super::templates::enclosing_call(context, start, super::in_recovered_body(path))
+            })
             .flatten();
         let mut offers = members(
             snapshot,
             file,
             receiver,
             prefix,
-            calling,
-            expected.as_deref(),
-            cast,
-            Some(&super::Request {
-                cursor: Position {
-                    line: name.start.line,
-                    column: name.start.column + prefix.encode_utf16().count() as u32,
-                },
-                also_expected: &also_expected,
-                parameter_name: parameter_name.as_deref(),
-            }),
+            super::Ask {
+                calling,
+                expected: expected.as_deref(),
+                cast,
+                request: Some(&super::Request {
+                    cursor: Position {
+                        line: name.start.line,
+                        column: name.start.column + prefix.encode_utf16().count() as u32,
+                    },
+                    also_expected: &also_expected,
+                    parameter_name: parameter_name.as_deref(),
+                }),
+            },
             // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
             (super::in_recovered_body(path)
                 && text_after(context)
-                    .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_')
+                    .trim_start_matches(|character: char| {
+                        character.is_alphanumeric() || character == '_'
+                    })
                     .starts_with('('))
                 || call.as_ref().is_some_and(|call| call.methods_only),
         );
@@ -572,7 +651,11 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         {
             offers.retain(|offer| {
                 !(offer.name == "class"
-                    && offer.shown.detail.as_deref().is_some_and(|detail| detail.starts_with("class : ")))
+                    && offer
+                        .shown
+                        .detail
+                        .as_deref()
+                        .is_some_and(|detail| detail.starts_with("class : ")))
             });
         }
         // `new com.demo.data.ArrayL|`: the constructors of the types.
@@ -580,7 +663,6 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             return creations(context, offers, Some(start));
         }
         // `java.util.List|`: the type, written as qualified as it is.
-        let mut offers = offers;
         // `a.var|`: the postfix templates of what the value is.
         let names_a_type = super::names_a_type(snapshot, file, receiver);
         // `private T name = Type.|` with another member after it: jdtls
@@ -612,13 +694,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             offers.extend(super::templates::postfix(
                 context,
                 receiver,
-                written.as_ref().filter(|_| shape != PostfixShape::Untyped),
-                from,
-                as_a_type,
-                Some(&declared),
-                None,
-                shape == PostfixShape::Untyped,
-                None,
+                super::templates::Around {
+                    written_type: written.as_ref().filter(|_| shape != PostfixShape::Untyped),
+                    from,
+                    as_a_type,
+                    initializes: Some(&declared),
+                    call: None,
+                    untyped: shape == PostfixShape::Untyped,
+                    around: None,
+                },
             ));
         } else if (super::names_a_value(snapshot, file, receiver) || names_a_type)
             // `Collector.|findFirst(…)`, `Collector.|(…)`: jdtls reads a call
@@ -636,21 +720,33 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             // expression at the method's last parameter.
             let broken = unclosed_class_expression(context, path, name);
             // ... and none where that method has none.
-            let leaves_open = broken.is_none() && class_is_open(context) && enclosing_kind(path, "method_declaration").is_some();
-            if !leaves_open { offers.extend(super::templates::postfix(
-                context,
-                receiver,
-                broken
-                    .as_ref()
-                    .map(|broken| &broken.written)
-                    .or(written.as_ref().filter(|_| shape != PostfixShape::Untyped)),
-                broken.as_ref().map_or(call.as_ref().map_or(start, |call| call.start), |broken| broken.from),
-                names_a_type,
-                None,
-                call.as_ref(),
-                broken.is_some() || shape == PostfixShape::Untyped,
-                broken.as_ref().map(|broken| (broken.expression.as_str(), broken.name.as_str())),
-            )); }
+            let leaves_open = broken.is_none()
+                && class_is_open(context)
+                && enclosing_kind(path, "method_declaration").is_some();
+            if !leaves_open {
+                offers.extend(super::templates::postfix(
+                    context,
+                    receiver,
+                    super::templates::Around {
+                        written_type: broken
+                            .as_ref()
+                            .map(|broken| &broken.written)
+                            .or(written.as_ref().filter(|_| shape != PostfixShape::Untyped)),
+                        from: broken
+                            .as_ref()
+                            .map_or(call.as_ref().map_or(start, |call| call.start), |broken| {
+                                broken.from
+                            }),
+                        as_a_type: names_a_type,
+                        initializes: None,
+                        call: call.as_ref(),
+                        untyped: broken.is_some() || shape == PostfixShape::Untyped,
+                        around: broken
+                            .as_ref()
+                            .map(|broken| (broken.expression.as_str(), broken.name.as_str())),
+                    },
+                ));
+            }
         }
         for offer in &mut offers {
             // A member type (`Order.OrderBuilder`) is written by its name.
@@ -1554,19 +1650,20 @@ fn creations(
                 // not want each with what the first one listed says.
                 // (It looks them up by no parameters: the documentation of the
                 // constructor without any, even one out of reach, else none.)
-                let first_documented = (expected.as_deref() != Some(qualified.as_str())).then(|| {
-                    members_of(found.node)
-                        .into_iter()
-                        .filter(|(member, _)| member.kind == "constructor_declaration")
-                        .map(|(member, named)| Found {
-                            file: found.file,
-                            node: member,
-                            name: named,
-                            bindings: found.bindings.clone(),
-                        })
-                        .find(|constructor| snapshot.parameters_written(constructor).is_empty())
-                        .and_then(|constructor| snapshot.javadoc_summary_of(&constructor))
-                });
+                let first_documented =
+                    (expected.as_deref() != Some(qualified.as_str())).then(|| {
+                        members_of(found.node)
+                            .into_iter()
+                            .filter(|(member, _)| member.kind == "constructor_declaration")
+                            .map(|(member, named)| Found {
+                                file: found.file,
+                                node: member,
+                                name: named,
+                                bindings: found.bindings.clone(),
+                            })
+                            .find(|constructor| snapshot.parameters_written(constructor).is_empty())
+                            .and_then(|constructor| snapshot.javadoc_summary_of(&constructor))
+                    });
                 constructors
                     .iter()
                     .enumerate()
@@ -2103,7 +2200,11 @@ fn in_scope<'a>(context: &Context<'a>) -> Vec<Value<'a>> {
                 let spelled = format!("this.{}", named.text);
                 for proposed in &mut offer.declarations {
                     if let Some(detail) = proposed.shown.detail.as_mut() {
-                        *detail = detail.replacen(&format!(".{} ", named.text), &format!(".{spelled} "), 1);
+                        *detail = detail.replacen(
+                            &format!(".{} ", named.text),
+                            &format!(".{spelled} "),
+                            1,
+                        );
                     }
                 }
                 offer.rank = format!("{FIELD}{spelled}");
@@ -2267,7 +2368,12 @@ pub(super) fn variables_in_scope(context: &Context<'_>, references_only: bool) -
         .filter_map(|parameter| parameter.children.iter().find(|child| is_identifier(child)))
         .map(|named| named.text.clone())
         .collect();
-    let primitive = |written: &str| is_primitive(written.trim()) || parameters.iter().any(|parameter| parameter == written.trim());
+    let primitive = |written: &str| {
+        is_primitive(written.trim())
+            || parameters
+                .iter()
+                .any(|parameter| parameter == written.trim())
+    };
     let mut names: Vec<String> = Vec::new();
     if let Some(name) = declaring(context) {
         let written = written_declaration(context).map(|(written, _)| written.written());
@@ -3038,11 +3144,10 @@ fn overridable(context: &Context<'_>) -> Vec<Offer> {
         .find(|node| is_type_declaration(node) || node.kind == "class_body")
         .filter(|body| body.kind == "class_body")
         .and_then(|body| {
-            context
-                .path
-                .iter()
-                .rev()
-                .find(|node| node.kind == "object_creation_expression" && node.children.iter().any(|child| child.start == body.start))
+            context.path.iter().rev().find(|node| {
+                node.kind == "object_creation_expression"
+                    && node.children.iter().any(|child| child.start == body.start)
+            })
         })
         .and_then(|creation| creation.child("type"))
         .and_then(|created| snapshot.type_named(&created.text, context.file));
@@ -3130,7 +3235,11 @@ fn overridable(context: &Context<'_>) -> Vec<Offer> {
             if anonymous.is_some() {
                 proposed.shown.insert = Some(format!(
                     "public {} {}({}) {{}};",
-                    proposed.shown.description.clone().unwrap_or_else(|| "void".to_owned()),
+                    proposed
+                        .shown
+                        .description
+                        .clone()
+                        .unwrap_or_else(|| "void".to_owned()),
                     named.text,
                     proposed.parameters.clone().unwrap_or_default().join(", ")
                 ));
@@ -3452,7 +3561,8 @@ fn import_offers(context: &Context<'_>) -> Vec<Offer> {
             let closed = text_after(context).trim_start().starts_with(';');
             for (member, named, declaring) in own_members(context, &owner, Wanted::Static) {
                 // What a type inherits is not what it declares to import.
-                if declaring.node.start != owner.node.start || declaring.file.uri != owner.file.uri {
+                if declaring.node.start != owner.node.start || declaring.file.uri != owner.file.uri
+                {
                     continue;
                 }
                 let is_method = member.kind == "method_declaration";
@@ -3462,7 +3572,12 @@ fn import_offers(context: &Context<'_>) -> Vec<Offer> {
                     name: named,
                     bindings: declaring.bindings.clone(),
                 };
-                let mut offer = member_offer(context, &declaring, &found, if is_method { METHOD } else { FIELD });
+                let mut offer = member_offer(
+                    context,
+                    &declaring,
+                    &found,
+                    if is_method { METHOD } else { FIELD },
+                );
                 for proposed in &mut offer.declarations {
                     // A static import names a member, not a call: the name
                     // and the types its parameters have.
@@ -3476,7 +3591,10 @@ fn import_offers(context: &Context<'_>) -> Vec<Offer> {
                             && let Some(open) = detail.find('(')
                             && let Some(close) = detail[open..].find(')')
                         {
-                            detail.replace_range(open..open + close + 1, &format!("({})", parameters.join(", ")));
+                            detail.replace_range(
+                                open..open + close + 1,
+                                &format!("({})", parameters.join(", ")),
+                            );
                         }
                     }
                     proposed.names.clear();
@@ -3485,7 +3603,8 @@ fn import_offers(context: &Context<'_>) -> Vec<Offer> {
                         proposed.shown.documentation = None;
                     }
                     proposed.shown.snippet = false;
-                    proposed.shown.insert = Some(format!("{}{}", named.text, if closed { "" } else { ";" }));
+                    proposed.shown.insert =
+                        Some(format!("{}{}", named.text, if closed { "" } else { ";" }));
                 }
                 offers.push(offer);
             }
@@ -3498,18 +3617,24 @@ fn import_offers(context: &Context<'_>) -> Vec<Offer> {
                     for proposed in &mut offer.declarations {
                         if let Some(parameters) = proposed.parameters.as_mut() {
                             for parameter in parameters.iter_mut() {
-                                *parameter = parameter.rsplit_once(' ').map_or(parameter.clone(), |(written, _)| written.to_owned());
+                                *parameter = parameter
+                                    .rsplit_once(' ')
+                                    .map_or(parameter.clone(), |(written, _)| written.to_owned());
                             }
                             if let Some(detail) = proposed.shown.detail.as_mut()
                                 && let Some(open) = detail.find('(')
                                 && let Some(close) = detail[open..].find(')')
                             {
-                                detail.replace_range(open..open + close + 1, &format!("({})", parameters.join(", ")));
+                                detail.replace_range(
+                                    open..open + close + 1,
+                                    &format!("({})", parameters.join(", ")),
+                                );
                             }
                         }
                         proposed.names.clear();
                         proposed.shown.snippet = false;
-                        proposed.shown.insert = Some(format!("{}{}", offer.name, if closed { "" } else { ";" }));
+                        proposed.shown.insert =
+                            Some(format!("{}{}", offer.name, if closed { "" } else { ";" }));
                     }
                     offer.rank = format!("{METHOD}{}", offer.name);
                 }
@@ -3625,7 +3750,6 @@ pub(super) fn is_internal_package(package: &str) -> bool {
         .any(|prefix| package.starts_with(prefix))
         || package.contains(".internal")
 }
-
 
 #[cfg(test)]
 mod tests {

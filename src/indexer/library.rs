@@ -123,7 +123,8 @@ impl Libraries {
     /// Says the project's dependencies are being resolved (or are not any
     /// more).
     pub fn set_resolving(&self, resolving: bool) {
-        self.resolving.store(resolving, std::sync::atomic::Ordering::Release);
+        self.resolving
+            .store(resolving, std::sync::atomic::Ordering::Release);
     }
 
     /// Whether the project's dependencies are still being resolved.

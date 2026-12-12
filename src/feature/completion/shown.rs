@@ -168,23 +168,38 @@ fn field_owner(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>) -> Strin
         .child("type_parameters")
         .map(|written| type_parameter_names(&written.text))
         .unwrap_or_default();
-    let names: Vec<&str> = declared.trim_matches(['<', '>']).split(',').filter(|name| !name.is_empty()).collect();
+    let names: Vec<&str> = declared
+        .trim_matches(['<', '>'])
+        .split(',')
+        .filter(|name| !name.is_empty())
+        .collect();
     let arguments: Option<Vec<String>> = names
         .iter()
-        .map(|name| owner.bindings.get(*name).map(|bound| qualified(snapshot, from, bound)))
+        .map(|name| {
+            owner
+                .bindings
+                .get(*name)
+                .map(|bound| qualified(snapshot, from, bound))
+        })
         .collect();
     // jdtls names the types a member type is nested in before it
     // (`HttpConnection.Request.body`); a method's detail does not.
     let qualified = snapshot.qualified_type_name(owner.file, owner.node);
     let within = snapshot
         .package(owner.file)
-        .and_then(|package| qualified.strip_prefix(&format!("{package}.")).map(str::to_owned))
+        .and_then(|package| {
+            qualified
+                .strip_prefix(&format!("{package}."))
+                .map(str::to_owned)
+        })
         .unwrap_or(qualified);
     let enclosing = within
         .strip_suffix(owner.name.text.as_str())
         .unwrap_or_default();
     let owner_written = match arguments {
-        Some(arguments) if !arguments.is_empty() => format!("{}<{}>", owner.name.text, arguments.join(",")),
+        Some(arguments) if !arguments.is_empty() => {
+            format!("{}<{}>", owner.name.text, arguments.join(","))
+        }
         _ => owner_name(owner, true),
     };
     format!("{enclosing}{owner_written}")
@@ -244,13 +259,11 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
     // Javadoc of the method of its name without parameters that its type
     // declares (`cookies` field, `cookies()` method), not a setter's.
     let javadoc = snapshot.javadoc_summary_of(member).or_else(|| {
-        let (method, named) = members_of(owner.node)
-            .into_iter()
-            .find(|(method, named)| {
-                method.kind == "method_declaration"
-                    && named.text == member.name.text
-                    && crate::feature::semantic::parameters_of(method).is_empty()
-            })?;
+        let (method, named) = members_of(owner.node).into_iter().find(|(method, named)| {
+            method.kind == "method_declaration"
+                && named.text == member.name.text
+                && crate::feature::semantic::parameters_of(method).is_empty()
+        })?;
         snapshot.javadoc_summary_of(&Found {
             file: owner.file,
             node: method,
@@ -264,9 +277,13 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
     };
     Shown {
         kind: Some(kind),
-        detail: description
-            .as_ref()
-            .map(|shown| format!("{}.{} : {shown}", field_owner(snapshot, from, owner), member.name.text)),
+        detail: description.as_ref().map(|shown| {
+            format!(
+                "{}.{} : {shown}",
+                field_owner(snapshot, from, owner),
+                member.name.text
+            )
+        }),
         description,
         documentation,
         ..Shown::default()
@@ -276,20 +293,36 @@ pub fn field(snapshot: &Snapshot, from: &FileView, owner: &Found<'_>, member: &F
 /// An integer literal in hexadecimal, binary or octal as the decimal
 /// number it is, as the compiler's constant says it.
 fn evaluated_integer(literal: &str) -> Option<String> {
-    let digits: String = literal.chars().filter(|character| *character != '_').collect();
+    let digits: String = literal
+        .chars()
+        .filter(|character| *character != '_')
+        .collect();
     let digits = digits.trim_end_matches(['l', 'L']);
-    let (radix, body) = if let Some(body) = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
+    let (radix, body) = if let Some(body) = digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+    {
         (16, body)
-    } else if let Some(body) = digits.strip_prefix("0b").or_else(|| digits.strip_prefix("0B")) {
+    } else if let Some(body) = digits
+        .strip_prefix("0b")
+        .or_else(|| digits.strip_prefix("0B"))
+    {
         (2, body)
-    } else if digits.len() > 1 && digits.starts_with('0') && digits.chars().all(|c| c.is_ascii_digit()) {
+    } else if digits.len() > 1
+        && digits.starts_with('0')
+        && digits.chars().all(|c| c.is_ascii_digit())
+    {
         (8, &digits[1..])
     } else {
         return None;
     };
     let wide = literal.ends_with(['l', 'L']);
     let value = u64::from_str_radix(body, radix).ok()?;
-    Some(if wide { (value as i64).to_string() } else { (value as u32 as i32).to_string() })
+    Some(if wide {
+        (value as i64).to_string()
+    } else {
+        (value as u32 as i32).to_string()
+    })
 }
 
 /// The literal a constant is initialized with, as written.

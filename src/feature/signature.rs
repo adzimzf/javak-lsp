@@ -431,7 +431,7 @@ fn code_characters(text: &str, at: Position) -> Vec<(char, Position)> {
             }
             '/' if characters.peek() == Some(&'/') => {
                 step(character, &mut line, &mut column);
-                while let Some(inner) = characters.next() {
+                for inner in characters.by_ref() {
                     step(inner, &mut line, &mut column);
                     if inner == '\n' {
                         break;
@@ -442,7 +442,7 @@ fn code_characters(text: &str, at: Position) -> Vec<(char, Position)> {
             '/' if characters.peek() == Some(&'*') => {
                 let mut previous = ' ';
                 step(character, &mut line, &mut column);
-                while let Some(inner) = characters.next() {
+                for inner in characters.by_ref() {
                     step(inner, &mut line, &mut column);
                     if previous == '*' && inner == '/' {
                         break;

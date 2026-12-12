@@ -564,7 +564,10 @@ fn in_constructor_call(ancestors: &[&Syn]) -> bool {
     for node in ancestors.iter().rev() {
         match node.kind.as_str() {
             "explicit_constructor_invocation" => return true,
-            "lambda_expression" | "constructor_declaration" | "method_declaration" | "class_body" => {
+            "lambda_expression"
+            | "constructor_declaration"
+            | "method_declaration"
+            | "class_body" => {
                 return false;
             }
             _ => {}
@@ -595,12 +598,9 @@ impl Snapshot {
     /// Every rule of the module, for the file.
     pub(super) fn type_rules(&self, file: &FileView) -> Vec<Report> {
         let mut reports = Vec::new();
-        each_with_ancestors(
-            &file.tree,
-            &mut Vec::new(),
-            &mut |node, ancestors| {
-                self.modern_rules(file, node, ancestors, &mut reports);
-                match node.kind.as_str() {
+        each_with_ancestors(&file.tree, &mut Vec::new(), &mut |node, ancestors| {
+            self.modern_rules(file, node, ancestors, &mut reports);
+            match node.kind.as_str() {
                 "method_invocation" => {
                     reports.extend(self.call_rules(file, node, ancestors));
                     reports.extend(self.unhandled(file, node, ancestors));
@@ -649,9 +649,8 @@ impl Snapshot {
                     reports.extend(self.deprecated_import_rules(file, node));
                 }
                 _ => {}
-                }
-            },
-        );
+            }
+        });
         reports.extend(self.null_and_resource_rules(file));
         reports
     }
@@ -1423,7 +1422,9 @@ impl Snapshot {
                     .join(", ")
             })
             .unwrap_or_default();
-        let version = since.map(|since| format!(" since version {since}")).unwrap_or_default();
+        let version = since
+            .map(|since| format!(" since version {since}"))
+            .unwrap_or_default();
         vec![warning(
             type_node.start,
             type_node.end,
@@ -2012,9 +2013,15 @@ impl Snapshot {
             return Vec::new();
         }
         let message = if early {
-            format!("Cannot refer to an instance field {} while explicitly invoking a constructor", name.text)
+            format!(
+                "Cannot refer to an instance field {} while explicitly invoking a constructor",
+                name.text
+            )
         } else {
-            format!("Cannot make a static reference to the non-static field {}", name.text)
+            format!(
+                "Cannot make a static reference to the non-static field {}",
+                name.text
+            )
         };
         vec![error(name.start, name.end, message)]
     }
@@ -2728,7 +2735,12 @@ impl Snapshot {
 
     /// A type's name written where it names no type, and a generic type
     /// written raw.
-    pub(super) fn type_name_rules(&self, file: &FileView, name: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
+    pub(super) fn type_name_rules(
+        &self,
+        file: &FileView,
+        name: &Syn,
+        ancestors: &[&Syn],
+    ) -> Vec<Report> {
         let Some(parent) = ancestors.last() else {
             return Vec::new();
         };
@@ -2818,25 +2830,48 @@ impl Snapshot {
     /// A type written with its package (`java.util.List l`): a raw type
     /// where it is the type of a variable, a parameter or a method and
     /// names a generic type, reported over the whole name.
-    fn qualified_type_rules(&self, file: &FileView, scoped: &Syn, name: &Syn, ancestors: &[&Syn]) -> Vec<Report> {
-        if !scoped.children.last().is_some_and(|last| std::ptr::eq(last, name))
+    fn qualified_type_rules(
+        &self,
+        file: &FileView,
+        scoped: &Syn,
+        name: &Syn,
+        ancestors: &[&Syn],
+    ) -> Vec<Report> {
+        if !scoped
+            .children
+            .last()
+            .is_some_and(|last| std::ptr::eq(last, name))
             || !scoped.text.starts_with(char::is_lowercase)
         {
             return Vec::new();
         }
-        let Some(position) = ancestors.len().checked_sub(2).and_then(|at| ancestors.get(at)) else {
+        let Some(position) = ancestors
+            .len()
+            .checked_sub(2)
+            .and_then(|at| ancestors.get(at))
+        else {
             return Vec::new();
         };
         let typed_here = matches!(
             position.kind.as_str(),
-            "local_variable_declaration" | "field_declaration" | "formal_parameter" | "method_declaration"
-        ) && position.child("type").is_some_and(|written| written.start == scoped.start);
+            "local_variable_declaration"
+                | "field_declaration"
+                | "formal_parameter"
+                | "method_declaration"
+        ) && position
+            .child("type")
+            .is_some_and(|written| written.start == scoped.start);
         if !typed_here {
             return Vec::new();
         }
         let Some(declaration) = self.type_named(&scoped.text, file).filter(|found| {
             found.name.text == name.text
-                && found.file.tree.children.iter().any(|node| std::ptr::eq(node, found.node))
+                && found
+                    .file
+                    .tree
+                    .children
+                    .iter()
+                    .any(|node| std::ptr::eq(node, found.node))
         }) else {
             return Vec::new();
         };
@@ -2908,7 +2943,11 @@ impl Snapshot {
         // A static import may import a member type too.
         !imports(file).iter().any(|import| {
             let brings = import.wildcard || import.last_segment() == name;
-            brings && (import.is_static || self.import_missing_prefix(&import.name, import.wildcard, file).is_none())
+            brings
+                && (import.is_static
+                    || self
+                        .import_missing_prefix(&import.name, import.wildcard, file)
+                        .is_none())
         })
     }
 
@@ -2927,7 +2966,10 @@ impl Snapshot {
             for list in of.node.children.iter().filter(|child| {
                 matches!(
                     child.kind.as_str(),
-                    "superclass" | "super_interfaces" | "extends_interfaces" | "interface_type_list"
+                    "superclass"
+                        | "super_interfaces"
+                        | "extends_interfaces"
+                        | "interface_type_list"
                 )
             }) {
                 written.extend(super::outermost_types(list));
@@ -2936,8 +2978,14 @@ impl Snapshot {
         written
             .into_iter()
             .filter(|named| {
-                let head = if named.kind == "generic_type" { named.children.first() } else { Some(*named) };
-                head.is_some_and(|head| head.kind == "type_identifier" && self.type_is_missing(&head.text, of.file))
+                let head = if named.kind == "generic_type" {
+                    named.children.first()
+                } else {
+                    Some(*named)
+                };
+                head.is_some_and(|head| {
+                    head.kind == "type_identifier" && self.type_is_missing(&head.text, of.file)
+                })
             })
             .count()
     }
@@ -2947,17 +2995,34 @@ impl Snapshot {
     /// `org.library.Base`). `None` where every package the name walks
     /// through is there, or the walk reaches a type. The type itself (the
     /// last segment of a single-type import) is not a package.
-    pub(super) fn import_missing_prefix(&self, written: &str, wildcard: bool, file: &FileView) -> Option<usize> {
+    pub(super) fn import_missing_prefix(
+        &self,
+        written: &str,
+        wildcard: bool,
+        file: &FileView,
+    ) -> Option<usize> {
         // The JDK's own packages are all there in a JDK, however many of its
         // sources are read.
         const JDK_ROOTS: &[&str] = &[
-            "java.", "javax.", "jdk.", "sun.", "com.sun.", "org.w3c.", "org.xml.", "org.ietf.", "org.omg.",
+            "java.",
+            "javax.",
+            "jdk.",
+            "sun.",
+            "com.sun.",
+            "org.w3c.",
+            "org.xml.",
+            "org.ietf.",
+            "org.omg.",
         ];
         if JDK_ROOTS.iter().any(|root| written.starts_with(root)) || self.libraries_resolving() {
             return None;
         }
         let segments: Vec<&str> = written.split('.').collect();
-        let packages = if wildcard { segments.len() } else { segments.len().saturating_sub(1) };
+        let packages = if wildcard {
+            segments.len()
+        } else {
+            segments.len().saturating_sub(1)
+        };
         let mut prefix = String::new();
         for (index, segment) in segments.iter().take(packages).enumerate() {
             if !prefix.is_empty() {
@@ -3407,11 +3472,9 @@ impl Snapshot {
             return Vec::new();
         }
         let wildcard = is("asterisk");
-        let Some(name) = import
-            .children
-            .iter()
-            .find(|child| child.kind == "scoped_identifier" || wildcard && child.kind == "identifier")
-        else {
+        let Some(name) = import.children.iter().find(|child| {
+            child.kind == "scoped_identifier" || wildcard && child.kind == "identifier"
+        }) else {
             return Vec::new();
         };
         // A package nothing declares: Eclipse names the first one that is not
@@ -3426,8 +3489,16 @@ impl Snapshot {
             let mut ends = Vec::new();
             segment_ends(name, &mut ends);
             if let Some(end) = ends.get(count - 1) {
-                let written: Vec<String> = collapse(&name.text).split('.').take(count).map(str::to_owned).collect();
-                return vec![error(name.start, *end, format!("The import {} cannot be resolved", written.join(".")))];
+                let written: Vec<String> = collapse(&name.text)
+                    .split('.')
+                    .take(count)
+                    .map(str::to_owned)
+                    .collect();
+                return vec![error(
+                    name.start,
+                    *end,
+                    format!("The import {} cannot be resolved", written.join(".")),
+                )];
             }
         }
         if wildcard {
@@ -3477,7 +3548,10 @@ impl Snapshot {
             .skip(1)
             .filter(|argument| {
                 argument.kind == "object_creation_expression"
-                    && !argument.children.iter().any(|child| child.kind == "class_body")
+                    && !argument
+                        .children
+                        .iter()
+                        .any(|child| child.kind == "class_body")
             })
             .collect();
         if candidates.is_empty() {
@@ -3721,14 +3795,14 @@ impl Snapshot {
 }
 
 const RESOURCE_FREE_TYPES: &[&str] = &[
-            "ByteArrayInputStream",
-            "ByteArrayOutputStream",
-            "StringReader",
-            "StringWriter",
-            "CharArrayReader",
-            "CharArrayWriter",
-            "StringBufferInputStream",
-        ];
+    "ByteArrayInputStream",
+    "ByteArrayOutputStream",
+    "StringReader",
+    "StringWriter",
+    "CharArrayReader",
+    "CharArrayWriter",
+    "StringBufferInputStream",
+];
 
 /// Where each segment of a dotted name ends, from the first.
 fn segment_ends(name: &Syn, ends: &mut Vec<Position>) {
@@ -3776,7 +3850,9 @@ fn type_deprecation_message(simple: &str, library: &Found<'_>) -> String {
     }
     match deprecation_of(library.node) {
         (Some(since), true) => {
-            format!("The type {simple} has been deprecated since version {since} and marked for removal")
+            format!(
+                "The type {simple} has been deprecated since version {since} and marked for removal"
+            )
         }
         (None, true) => format!("The type {simple} has been deprecated and marked for removal"),
         (Some(since), false) => format!("The type {simple} is deprecated since version {since}"),
@@ -4014,9 +4090,18 @@ mod parameter_types_in_their_own_file {
     fn a_parameter_is_the_type_its_own_file_names() {
         let indexer = Indexer::new();
         let files = [
-            ("file:///work/a/Node.java", "package a;\npublic class Node {}\n"),
-            ("file:///work/a/Element.java", "package a;\npublic class Element extends Node {}\n"),
-            ("file:///work/b/Node.java", "package b;\npublic class Node {}\n"),
+            (
+                "file:///work/a/Node.java",
+                "package a;\npublic class Node {}\n",
+            ),
+            (
+                "file:///work/a/Element.java",
+                "package a;\npublic class Element extends Node {}\n",
+            ),
+            (
+                "file:///work/b/Node.java",
+                "package b;\npublic class Node {}\n",
+            ),
             (
                 "file:///work/a/Traversor.java",
                 "package a;\npublic class Traversor {\n  public static void traverse(Node root) {}\n}\n",
@@ -4039,7 +4124,9 @@ mod parameter_types_in_their_own_file {
             .map(|report| report.finding.message)
             .collect();
         assert!(
-            messages.iter().all(|message| !message.contains("not applicable")),
+            messages
+                .iter()
+                .all(|message| !message.contains("not applicable")),
             "{messages:?}"
         );
     }
@@ -4049,23 +4136,42 @@ mod parameter_types_in_their_own_file {
     fn messages_of(caller: &str) -> Vec<String> {
         let indexer = Indexer::new();
         let files = [
-            ("file:///work/a/Box.java", "package a;\npublic class Box<T> {\n  public void put(T t) {}\n}\n".to_owned()),
-            ("file:///work/a/Foo.java", "package a;\npublic class Foo {}\n".to_owned()),
-            ("file:///work/b/Foo.java", "package b;\npublic class Foo {}\n".to_owned()),
+            (
+                "file:///work/a/Box.java",
+                "package a;\npublic class Box<T> {\n  public void put(T t) {}\n}\n".to_owned(),
+            ),
+            (
+                "file:///work/a/Foo.java",
+                "package a;\npublic class Foo {}\n".to_owned(),
+            ),
+            (
+                "file:///work/b/Foo.java",
+                "package b;\npublic class Foo {}\n".to_owned(),
+            ),
             ("file:///work/b/Caller.java", caller.to_owned()),
         ];
         for (uri, text) in files {
             indexer.open(Url::parse(uri).unwrap(), text, Language::Java);
         }
         let snapshot = indexer.snapshot();
-        let file = snapshot.file(&Url::parse("file:///work/b/Caller.java").unwrap()).unwrap();
-        snapshot.rule_reports(file).into_iter().map(|report| report.finding.message).collect()
+        let file = snapshot
+            .file(&Url::parse("file:///work/b/Caller.java").unwrap())
+            .unwrap();
+        snapshot
+            .rule_reports(file)
+            .into_iter()
+            .map(|report| report.finding.message)
+            .collect()
     }
 
     #[test]
     fn a_type_variable_bound_by_the_caller_is_the_callers_type() {
         let header = "package b;\nimport a.Box;\nclass Caller {\n  void m(Box<Foo> box) {\n";
         let fits = messages_of(&format!("{header}    box.put(new Foo());\n  }}\n}}\n"));
-        assert!(fits.iter().all(|message| !message.contains("not applicable")), "{fits:?}");
+        assert!(
+            fits.iter()
+                .all(|message| !message.contains("not applicable")),
+            "{fits:?}"
+        );
     }
 }

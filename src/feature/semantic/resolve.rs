@@ -14,7 +14,10 @@ use std::collections::{HashMap, HashSet};
 use super::compiler::Report;
 use super::compiler::parameter_types;
 use super::rules::{each_with_ancestors, error, modifiers_say};
-use super::{Bindings, FileView, Found, Snapshot, is_anonymous_class, is_type_declaration, members_of, parameters_of};
+use super::{
+    Bindings, FileView, Found, Snapshot, is_anonymous_class, is_type_declaration, members_of,
+    parameters_of,
+};
 use crate::language::Language;
 use crate::parser::Syn;
 
@@ -42,7 +45,9 @@ fn reads_a_variable(parent: &Syn, field: Option<&str>) -> bool {
         | "array_access"
         | "throw_statement"
         | "array_initializer" => true,
-        "variable_declarator" | "cast_expression" | "enhanced_for_statement" => field == Some("value"),
+        "variable_declarator" | "cast_expression" | "enhanced_for_statement" => {
+            field == Some("value")
+        }
         "instanceof_expression" => field == Some("left"),
         _ => false,
     }
@@ -75,29 +80,33 @@ impl Snapshot {
         // Whether every member of the types above a class is known, once
         // per class: asked of it for every name written in it.
         let known: RefCell<HashMap<usize, bool>> = RefCell::new(HashMap::new());
-        each_with_ancestors(&file.tree, &mut Vec::new(), &mut |node, ancestors| {
-            match node.kind.as_str() {
+        each_with_ancestors(
+            &file.tree,
+            &mut Vec::new(),
+            &mut |node, ancestors| match node.kind.as_str() {
                 "identifier" => {
                     if ancestors
                         .last()
                         .is_some_and(|parent| reads_a_variable(parent, node.field.as_deref()))
                     {
-                        reports.extend(self.unresolved_variable(file, node, ancestors, &declared, &known));
+                        reports.extend(
+                            self.unresolved_variable(file, node, ancestors, &declared, &known),
+                        );
                     }
                 }
                 "annotation" | "marker_annotation" => {
                     reports.extend(self.unresolved_annotation(file, node, ancestors));
                 }
                 "super" => reports.extend(self.super_of_missing_class(file, node, ancestors)),
-                "class_declaration" => reports.extend(self.unimplemented_method(file, node, ancestors)),
+                "class_declaration" => {
+                    reports.extend(self.unimplemented_method(file, node, ancestors))
+                }
                 "type_identifier" if with_types => {
-                    reports.extend(
-                        self.unresolved_type_report(file, node, ancestors),
-                    );
+                    reports.extend(self.unresolved_type_report(file, node, ancestors));
                 }
                 _ => {}
-            }
-        });
+            },
+        );
         reports
     }
 
@@ -114,10 +123,9 @@ impl Snapshot {
             return None;
         }
         // Static imports bring fields by name, and a library's may not be read.
-        if super::imports(file)
-            .iter()
-            .any(|import| import.is_static && (import.wildcard || import.last_segment() == name.text))
-        {
+        if super::imports(file).iter().any(|import| {
+            import.is_static && (import.wildcard || import.last_segment() == name.text)
+        }) {
             return None;
         }
         // Every class around the name must be one whose members are all known.
@@ -142,7 +150,10 @@ impl Snapshot {
                 return None;
             }
         }
-        if ancestors.iter().all(|node| !is_type_declaration(node) && !is_anonymous_class(node)) {
+        if ancestors
+            .iter()
+            .all(|node| !is_type_declaration(node) && !is_anonymous_class(node))
+        {
             return None;
         }
         if self.name_in_scope(&name.text, file, name.start).is_some() {
@@ -163,7 +174,9 @@ impl Snapshot {
         annotation: &Syn,
         ancestors: &[&Syn],
     ) -> Option<Report> {
-        let name = annotation.child("name").filter(|name| name.kind == "identifier")?;
+        let name = annotation
+            .child("name")
+            .filter(|name| name.kind == "identifier")?;
         if ancestors
             .iter()
             .any(|node| super::type_parameter_names(node).contains(&name.text))
@@ -187,19 +200,30 @@ impl Snapshot {
         ancestors: &[&Syn],
     ) -> Option<Report> {
         let parent = ancestors.last()?;
-        if !matches!(parent.kind.as_str(), "method_invocation" | "field_access" | "method_reference")
-            || keyword.field.as_deref() != Some("object") && parent.kind != "method_reference"
+        if !matches!(
+            parent.kind.as_str(),
+            "method_invocation" | "field_access" | "method_reference"
+        ) || keyword.field.as_deref() != Some("object") && parent.kind != "method_reference"
         {
             return None;
         }
-        let class = ancestors.iter().rev().find(|node| {
-            is_type_declaration(node) || is_anonymous_class(node)
-        })?;
+        let class = ancestors
+            .iter()
+            .rev()
+            .find(|node| is_type_declaration(node) || is_anonymous_class(node))?;
         if class.kind != "class_declaration" {
             return None;
         }
-        let written = class.child("superclass")?.children.iter().find(|child| child.kind != "extends")?;
-        let head = if written.kind == "generic_type" { written.children.first()? } else { written };
+        let written = class
+            .child("superclass")?
+            .children
+            .iter()
+            .find(|child| child.kind != "extends")?;
+        let head = if written.kind == "generic_type" {
+            written.children.first()?
+        } else {
+            written
+        };
         if head.kind != "type_identifier" || !self.type_is_missing(&head.text, file) {
             return None;
         }
@@ -220,7 +244,12 @@ impl Snapshot {
     ) -> Vec<Report> {
         self.type_name_rules(file, name, ancestors)
             .into_iter()
-            .filter(|report| report.finding.message.ends_with(" cannot be resolved to a type"))
+            .filter(|report| {
+                report
+                    .finding
+                    .message
+                    .ends_with(" cannot be resolved to a type")
+            })
             .collect()
     }
 
@@ -228,7 +257,12 @@ impl Snapshot {
     /// types above it unimplemented: the error is on its name. Eclipse
     /// names one method only, which of several it picks being its own
     /// order, so only a class missing exactly one is reported.
-    fn unimplemented_method(&self, file: &FileView, class: &Syn, ancestors: &[&Syn]) -> Option<Report> {
+    fn unimplemented_method(
+        &self,
+        file: &FileView,
+        class: &Syn,
+        ancestors: &[&Syn],
+    ) -> Option<Report> {
         if modifiers_say(class, "abstract") || file.text.contains("lombok") {
             return None;
         }
@@ -237,7 +271,12 @@ impl Snapshot {
             return None;
         }
         let name = class.child("name")?;
-        let this = Found { file, node: class, name, bindings: Bindings::new() };
+        let this = Found {
+            file,
+            node: class,
+            name,
+            bindings: Bindings::new(),
+        };
         if !self.hierarchy_known(&this, &mut Vec::new()) {
             return None;
         }
@@ -253,7 +292,9 @@ impl Snapshot {
                 let arity = parameters_of(member).len();
                 let is_abstract = if interface {
                     member.child("body").is_none()
-                        && !["static", "default", "private"].iter().any(|word| modifiers_say(member, word))
+                        && !["static", "default", "private"]
+                            .iter()
+                            .any(|word| modifiers_say(member, word))
                 } else {
                     modifiers_say(member, "abstract")
                 };
@@ -263,7 +304,12 @@ impl Snapshot {
                 }
                 if is_abstract {
                     abstract_ones.push((
-                        Found { file: above.file, node: member, name: method, bindings: Bindings::new() },
+                        Found {
+                            file: above.file,
+                            node: member,
+                            name: method,
+                            bindings: Bindings::new(),
+                        },
                         arity,
                     ));
                 } else {
@@ -310,7 +356,11 @@ impl Snapshot {
     /// be judged unused: the package is one the workspace or a library has,
     /// and every type the file writes is one that is known, so that none is
     /// left that only the import could bring.
-    pub fn wildcard_package_types(&self, file: &FileView, package: &str) -> Option<HashSet<String>> {
+    pub fn wildcard_package_types(
+        &self,
+        file: &FileView,
+        package: &str,
+    ) -> Option<HashSet<String>> {
         if file.language != Language::Java
             || file.text.contains("lombok")
             || has_skipped_text(&file.tree)
@@ -336,12 +386,10 @@ impl Snapshot {
             types.extend(libraries.types_in_package(package));
         }
         // A file that names one of them uses the import: nothing more to know.
-        if file
-            .tree
-            .walk()
-            .into_iter()
-            .any(|node| matches!(node.kind.as_str(), "type_identifier" | "identifier") && types.contains(&node.text))
-        {
+        if file.tree.walk().into_iter().any(|node| {
+            matches!(node.kind.as_str(), "type_identifier" | "identifier")
+                && types.contains(&node.text)
+        }) {
             return Some(types);
         }
         let variables: HashSet<&str> = file
@@ -361,8 +409,10 @@ impl Snapshot {
             let qualifier = node.kind == "identifier"
                 && node.text.chars().next().is_some_and(char::is_uppercase)
                 && ancestors.last().is_some_and(|parent| {
-                    matches!(parent.kind.as_str(), "method_invocation" | "field_access" | "method_reference")
-                        && node.field.as_deref() == Some("object")
+                    matches!(
+                        parent.kind.as_str(),
+                        "method_invocation" | "field_access" | "method_reference"
+                    ) && node.field.as_deref() == Some("object")
                 });
             if (is_type || qualifier)
                 && !variables.contains(node.text.as_str())
@@ -419,14 +469,20 @@ mod tests {
     fn a_field_of_a_class_above_is_one() {
         let said = said(&[
             ("B.java", "class B {\n protected int count;\n}\n"),
-            ("A.java", "class A extends B {\n int f() {\n return count + other;\n }\n}\n"),
+            (
+                "A.java",
+                "class A extends B {\n int f() {\n return count + other;\n }\n}\n",
+            ),
         ]);
         assert_eq!(said, ["other cannot be resolved to a variable"]);
     }
 
     #[test]
     fn a_class_with_a_superclass_nobody_knows_may_have_any_field() {
-        let said = said(&[("A.java", "import org.library.Base;\nclass A extends Base {\n int f() {\n return count;\n }\n}\n")]);
+        let said = said(&[(
+            "A.java",
+            "import org.library.Base;\nclass A extends Base {\n int f() {\n return count;\n }\n}\n",
+        )]);
         assert_eq!(said, Vec::<String>::new());
     }
 
@@ -439,20 +495,41 @@ mod tests {
     #[test]
     fn a_class_leaving_one_abstract_method_unimplemented_is_told() {
         let said = said(&[
-            ("I.java", "interface I {\n void foo(String s, int n);\n default void bar() {}\n}\n"),
+            (
+                "I.java",
+                "interface I {\n void foo(String s, int n);\n default void bar() {}\n}\n",
+            ),
             ("A.java", "class A implements I {\n}\n"),
         ]);
-        assert_eq!(said, ["The type A must implement the inherited abstract method I.foo(String, int)"]);
+        assert_eq!(
+            said,
+            ["The type A must implement the inherited abstract method I.foo(String, int)"]
+        );
     }
 
     #[test]
     fn a_class_implementing_or_abstract_is_not_told() {
-        let interface = ("I.java", "interface I {\n void foo();\n boolean equals(Object other);\n}\n");
+        let interface = (
+            "I.java",
+            "interface I {\n void foo();\n boolean equals(Object other);\n}\n",
+        );
         assert_eq!(
-            said(&[interface, ("A.java", "class A implements I {\n public void foo() {}\n}\n")]),
+            said(&[
+                interface,
+                (
+                    "A.java",
+                    "class A implements I {\n public void foo() {}\n}\n"
+                )
+            ]),
             Vec::<String>::new()
         );
-        assert_eq!(said(&[interface, ("A.java", "abstract class A implements I {\n}\n")]), Vec::<String>::new());
+        assert_eq!(
+            said(&[
+                interface,
+                ("A.java", "abstract class A implements I {\n}\n")
+            ]),
+            Vec::<String>::new()
+        );
         assert_eq!(
             said(&[
                 interface,

@@ -97,21 +97,21 @@ impl Syntax for Java {
 
     fn folds(&self, text: &str) -> Vec<Fold> {
         let mut folds = folds::folds(text);
-        if text.contains("lombok") {
-            if let Some(tree) = GRAMMAR.snapshot(text) {
-                // Each method Lombok generates is a region on its
-                // annotation's lines, one apiece, as jdtls reports them.
-                folds.extend(
-                    lombok::folds(&tree)
-                        .into_iter()
-                        .map(|(first_line, last_line)| Fold {
-                            first_line,
-                            last_line,
-                            kind: None,
-                        }),
-                );
-                folds.sort_unstable();
-            }
+        if text.contains("lombok")
+            && let Some(tree) = GRAMMAR.snapshot(text)
+        {
+            // Each method Lombok generates is a region on its
+            // annotation's lines, one apiece, as jdtls reports them.
+            folds.extend(
+                lombok::folds(&tree)
+                    .into_iter()
+                    .map(|(first_line, last_line)| Fold {
+                        first_line,
+                        last_line,
+                        kind: None,
+                    }),
+            );
+            folds.sort_unstable();
         }
         folds
     }
@@ -218,10 +218,10 @@ fn names_declared(node: Node, text: &str, names: &mut Vec<String>) {
                 names.extend(identifiers_of(name, text));
             }
         }
-        if child.kind() == "record_declaration" {
-            if let Some(parameters) = child.child_by_field_name("parameters") {
-                names.extend(identifiers_of(parameters, text));
-            }
+        if child.kind() == "record_declaration"
+            && let Some(parameters) = child.child_by_field_name("parameters")
+        {
+            names.extend(identifiers_of(parameters, text));
         }
         names_declared(child, text, names);
     }
