@@ -15,14 +15,6 @@ pub(super) enum Language {
 }
 
 impl Language {
-    /// What `JDTLS_COMPAT_LANGUAGE` calls it.
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Java => "java",
-            Self::Kotlin => "kotlin",
-        }
-    }
-
     pub(super) fn parse(text: &str) -> Result<Self, String> {
         match text.to_ascii_lowercase().as_str() {
             "java" => Ok(Self::Java),

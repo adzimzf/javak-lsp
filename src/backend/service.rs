@@ -129,7 +129,11 @@ mod trace {
         static FILE: OnceLock<Option<std::sync::Mutex<std::fs::File>>> = OnceLock::new();
         FILE.get_or_init(|| {
             let path = std::env::var_os("JAVAK_LSP_TRACE")?;
-            let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()?;
             Some(std::sync::Mutex::new(file))
         })
         .as_ref()
@@ -164,7 +168,11 @@ mod trace {
             .and_then(|text| text.as_str())
             .map(|text| format!(" text {} bytes", text.len()))
             .unwrap_or_default();
-        let note = format!("{} {}{at}{edit}", request.method(), request.id().map_or(String::new(), |id| format!("#{id}")));
+        let note = format!(
+            "{} {}{at}{edit}",
+            request.method(),
+            request.id().map_or(String::new(), |id| format!("#{id}"))
+        );
         write(&format!("{} > {note}", now()));
         Some(note)
     }
@@ -179,13 +187,22 @@ mod trace {
                         serde_json::Value::Array(items) => format!("{} items", items.len()),
                         _ => "object".to_owned(),
                     },
-                    None => format!("error {}", value.get("error").map_or(String::new(), ToString::to_string)),
+                    None => format!(
+                        "error {}",
+                        value
+                            .get("error")
+                            .map_or(String::new(), ToString::to_string)
+                    ),
                 },
                 Err(_) => "unreadable".to_owned(),
             },
             Ok(None) => "no answer".to_owned(),
             Err(_) => "service exited".to_owned(),
         };
-        write(&format!("{} < {note} {}ms: {held}", now(), started.elapsed().as_millis()));
+        write(&format!(
+            "{} < {note} {}ms: {held}",
+            now(),
+            started.elapsed().as_millis()
+        ));
     }
 }

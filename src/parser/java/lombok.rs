@@ -439,10 +439,10 @@ fn capitalized(name: &str) -> String {
 /// `isActive`. Lombok and Eclipse's accessor search name them alike.
 pub fn accessor_names(field: &str, written_type: &str) -> (String, String) {
     if written_type == "boolean" {
-        if let Some(rest) = field.strip_prefix("is") {
-            if rest.starts_with(|character: char| character.is_uppercase()) {
-                return (field.to_owned(), format!("set{rest}"));
-            }
+        if let Some(rest) = field.strip_prefix("is")
+            && rest.starts_with(|character: char| character.is_uppercase())
+        {
+            return (field.to_owned(), format!("set{rest}"));
         }
         return (
             format!("is{}", capitalized(field)),
@@ -535,17 +535,17 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         ("extern.jbosslog.JBossLog", "org.jboss.logging.Logger"),
     ];
     for (annotation_name, logger) in LOGGERS {
-        if let Some(annotation) = on_class(annotation_name) {
-            if !written_fields.contains(&"log") {
-                plan.members.push(Member {
-                    kind: MemberKind::Field,
-                    source: format!("private static final {logger} log = null;"),
-                    whole: annotation.whole,
-                    name_at: annotation.whole,
-                    types_at: annotation.whole,
-                    parameters_at: annotation.whole,
-                });
-            }
+        if let Some(annotation) = on_class(annotation_name)
+            && !written_fields.contains(&"log")
+        {
+            plan.members.push(Member {
+                kind: MemberKind::Field,
+                source: format!("private static final {logger} log = null;"),
+                whole: annotation.whole,
+                name_at: annotation.whole,
+                types_at: annotation.whole,
+                parameters_at: annotation.whole,
+            });
         }
     }
 

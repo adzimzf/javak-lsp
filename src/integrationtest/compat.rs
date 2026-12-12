@@ -136,7 +136,15 @@ async fn record(command: &str, suffix: &str, language: &str) {
             .cloned()
             .collect();
         disagreements.extend(
-            record_group(&program, &arguments, suffix, language, level.as_deref(), &group).await,
+            record_group(
+                &program,
+                &arguments,
+                suffix,
+                language,
+                level.as_deref(),
+                &group,
+            )
+            .await,
         );
     }
     eprintln!(

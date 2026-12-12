@@ -53,7 +53,7 @@ impl Grammar {
         };
         let mut findings = Vec::new();
         collect_errors(tree.root_node(), text, &mut findings);
-        findings.sort_by(|left, right| left.at.cmp(&right.at));
+        findings.sort_by_key(|left| left.at);
         findings.dedup();
         findings
     }
@@ -370,14 +370,14 @@ fn extend(
 }
 
 fn close(run: Option<(u32, u32)>, kind: FoldKind, folds: &mut Vec<Fold>) {
-    if let Some((first_line, last_line)) = run {
-        if last_line > first_line {
-            folds.push(Fold {
-                first_line,
-                last_line,
-                kind: Some(kind),
-            });
-        }
+    if let Some((first_line, last_line)) = run
+        && last_line > first_line
+    {
+        folds.push(Fold {
+            first_line,
+            last_line,
+            kind: Some(kind),
+        });
     }
 }
 

@@ -137,7 +137,9 @@ pub(super) mod relevance {
         let bare = ["get", "is"]
             .iter()
             .find_map(|prefix| lowered(name).strip_prefix(prefix).map(str::to_owned));
-        if lowered(name) == lowered(parameter) || bare.is_some_and(|bare| bare == lowered(parameter)) {
+        if lowered(name) == lowered(parameter)
+            || bare.is_some_and(|bare| bare == lowered(parameter))
+        {
             return 4;
         }
         0
@@ -349,7 +351,10 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
     postfix.sort_by(|left, right| left.proposal.sort.cmp(&right.proposal.sort));
     // The templates come after the members, uncounted, as jdtls lists them:
     // a snippet is none of the 50, wherever it ranks.
-    let counted = ranked.iter().filter(|ranked| members || !ranked.template).count();
+    let counted = ranked
+        .iter()
+        .filter(|ranked| members || !ranked.template)
+        .count();
     let incomplete = counted > MAX_PROPOSALS;
     let mut kept = 0;
     ranked.retain(|ranked| {
@@ -534,7 +539,11 @@ impl Site {
         // `settings().n|(key)`: the call's parentheses are written already.
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
-        let call_ends = if file.language == Language::Java { rewritten_call_statement(file, at) } else { None };
+        let call_ends = if file.language == Language::Java {
+            rewritten_call_statement(file, at)
+        } else {
+            None
+        };
         let written = rest_of_name.starts_with('(')
             && call_ends.is_none()
             && !writes_a_call_anyway(file, at, &units[..split]);
@@ -563,10 +572,14 @@ fn rewritten_call_statement(file: &FileView, at: Position) -> Option<Position> {
     let index = path.iter().rposition(|node| {
         node.kind == "method_invocation"
             && node.child("object").is_some()
-            && node.child("name").is_some_and(|name| name.start < name.end && name.covers(at))
+            && node
+                .child("name")
+                .is_some_and(|name| name.start < name.end && name.covers(at))
     })?;
     let call = path[index];
-    let statement = path[..index].last().filter(|parent| parent.kind == "expression_statement")?;
+    let statement = path[..index]
+        .last()
+        .filter(|parent| parent.kind == "expression_statement")?;
     if statement.end <= call.end || !statement.text.ends_with(';') {
         return None;
     }
@@ -595,9 +608,9 @@ fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
     let before = String::from_utf16_lossy(before);
     let started = before.trim_start();
     if !started.contains('.')
-        || !started
-            .chars()
-            .all(|character| character.is_alphanumeric() || matches!(character, '_' | '$' | '.' | '(' | ')'))
+        || !started.chars().all(|character| {
+            character.is_alphanumeric() || matches!(character, '_' | '$' | '.' | '(' | ')')
+        })
     {
         return false;
     }
@@ -623,15 +636,20 @@ fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
 pub(super) fn in_recovered_body(path: &[&Syn]) -> bool {
     for node in path.iter().rev() {
         match node.kind.as_str() {
-            "if_statement" | "while_statement" | "synchronized_statement" | "switch_expression"
-            | "switch_statement" | "switch_block" | "lambda_expression" => return true,
+            "if_statement"
+            | "while_statement"
+            | "synchronized_statement"
+            | "switch_expression"
+            | "switch_statement"
+            | "switch_block"
+            | "lambda_expression" => return true,
             "for_statement"
                 if node.child("condition").is_some()
                     || node.child("update").is_some()
-                    || node
-                        .children
-                        .iter()
-                        .any(|child| child.field.as_deref() == Some("init") && child.kind != "local_variable_declaration") =>
+                    || node.children.iter().any(|child| {
+                        child.field.as_deref() == Some("init")
+                            && child.kind != "local_variable_declaration"
+                    }) =>
             {
                 return true;
             }
@@ -719,13 +737,22 @@ fn describe(world: &Snapshot, file: &FileView, at: Position, proposal: &mut Prop
     if let Some((start, end, qualified, generic)) = proposal.shown.receiver_type.take()
         && let Some(described) = shown::describe_type(world, file, &qualified, at)
     {
-        let simple = qualified.rsplit('.').next().unwrap_or(&qualified).to_owned();
+        let simple = qualified
+            .rsplit('.')
+            .next()
+            .unwrap_or(&qualified)
+            .to_owned();
         // A name written bare (`List l;`) comes with the type's variables.
-        let parameters = world
-            .type_named(&qualified, file)
-            .and_then(|found| found.node.child("type_parameters").map(|written| written.text.clone()));
+        let parameters = world.type_named(&qualified, file).and_then(|found| {
+            found
+                .node
+                .child("type_parameters")
+                .map(|written| written.text.clone())
+        });
         let text = match parameters {
-            Some(parameters) if !generic => format!("{simple}{}", shown::type_parameter_names(&parameters)),
+            Some(parameters) if !generic => {
+                format!("{simple}{}", shown::type_parameter_names(&parameters))
+            }
             _ => simple,
         };
         proposal.shown.receiver_edit = Some((start, end, text));
@@ -822,7 +849,8 @@ fn in_declarations(
                         .trim_start_matches([' ', '\t'])
                         .starts_with(';')
                     });
-                offer.shown.insert = Some(format!("{}{}", offer.name, if closed { "" } else { ";" }));
+                offer.shown.insert =
+                    Some(format!("{}{}", offer.name, if closed { "" } else { ";" }));
                 offer.shown.no_import = true;
             }
             _ => {}
@@ -999,7 +1027,7 @@ fn contextual(
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
-        return members(snapshot, file, receiver, prefix, false, None, false, None, false);
+        return members(snapshot, file, receiver, prefix, Ask::default(), false);
     }
     if enclosing_kind(path, "switch_label").is_some() {
         return switch_constants(snapshot, file, name.start);
@@ -1075,7 +1103,10 @@ fn starts_a_member(path: &[&Syn], name: &Syn) -> bool {
         // not close after it (an anonymous class's body in a block).
         Some(parent)
             if parent.kind == "ERROR"
-                && parent.children.first().is_some_and(|first| first.start == name.start)
+                && parent
+                    .children
+                    .first()
+                    .is_some_and(|first| first.start == name.start)
                 && parent.children[1..].iter().all(|child| child.kind == "}") =>
         {
             at.checked_sub(2)
@@ -1137,12 +1168,11 @@ fn receiver_of<'a>(path: &[&'a Syn], name: &Syn) -> Option<&'a Syn> {
 /// name in scope is looked up before the expression rules are tried; a
 /// dotted name is a member of the type its qualifier names.
 fn type_of_receiver(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> Option<Type> {
-    if is_identifier(receiver) {
-        if let Some(found) = snapshot.name_in_scope(&receiver.text, file, receiver.start) {
-            if !is_type_declaration(found.node) {
-                return snapshot.type_of_declaration(&found);
-            }
-        }
+    if is_identifier(receiver)
+        && let Some(found) = snapshot.name_in_scope(&receiver.text, file, receiver.start)
+        && !is_type_declaration(found.node)
+    {
+        return snapshot.type_of_declaration(&found);
     }
     if is_dotted_name(receiver) {
         let (qualifier, last) = receiver.text.rsplit_once('.')?;
@@ -1223,12 +1253,14 @@ fn below_type(snapshot: &Snapshot, from: &FileView, lower: &str, upper: &str) ->
     };
     let (lower, upper) = (bare(lower), bare(upper));
     lower != upper
-        && snapshot.type_named(&lower, from).is_some_and(|declaration| {
-            snapshot
-                .with_supertypes(&declaration)
-                .iter()
-                .any(|above| above.name.text == upper)
-        })
+        && snapshot
+            .type_named(&lower, from)
+            .is_some_and(|declaration| {
+                snapshot
+                    .with_supertypes(&declaration)
+                    .iter()
+                    .any(|above| above.name.text == upper)
+            })
 }
 
 /// The members of a receiver's type that are visible here.
@@ -1237,40 +1269,43 @@ fn members(
     file: &FileView,
     receiver: &Syn,
     prefix: &str,
-    calling: bool,
-    expected: Option<&str>,
-    cast: bool,
-    request: Option<&Request<'_>>,
+    ask: Ask<'_>,
     methods_only: bool,
 ) -> Vec<Offer> {
+    let Ask {
+        calling,
+        expected,
+        cast,
+        request,
+    } = ask;
     // `names.length` of an array, and nothing else an array has.
-    if let Some(written) = type_of_receiver(snapshot, file, receiver) {
-        if written.dimensions > 0 {
-            let array = shown::jdt_type(snapshot, file, &written);
-            // jdtls documents it with what the element type says of a member
-            // `length` (`String.length()` for a `String[]`).
-            let element = crate::feature::semantic::Type {
-                dimensions: 0,
-                ..written.clone()
-            };
-            let documentation = snapshot
-                .of_type(&element, file)
-                .and_then(|declaration| snapshot.member(&declaration, "length", None))
-                .and_then(|member| snapshot.javadoc_summary_of(&member));
-            return vec![Offer {
-                name: "length".to_owned(),
-                rank: "0length".to_owned(),
-                kind: OfferKind::Field,
-                shown: Shown {
-                    kind: Some(ItemKind::Field),
-                    description: Some("int".to_owned()),
-                    detail: Some(format!("{array}.length : int")),
-                    documentation,
-                    ..Shown::default()
-                },
-                ..Offer::default()
-            }];
-        }
+    if let Some(written) = type_of_receiver(snapshot, file, receiver)
+        && written.dimensions > 0
+    {
+        let array = shown::jdt_type(snapshot, file, &written);
+        // jdtls documents it with what the element type says of a member
+        // `length` (`String.length()` for a `String[]`).
+        let element = crate::feature::semantic::Type {
+            dimensions: 0,
+            ..written.clone()
+        };
+        let documentation = snapshot
+            .of_type(&element, file)
+            .and_then(|declaration| snapshot.member(&declaration, "length", None))
+            .and_then(|member| snapshot.javadoc_summary_of(&member));
+        return vec![Offer {
+            name: "length".to_owned(),
+            rank: "0length".to_owned(),
+            kind: OfferKind::Field,
+            shown: Shown {
+                kind: Some(ItemKind::Field),
+                description: Some("int".to_owned()),
+                detail: Some(format!("{array}.length : int")),
+                documentation,
+                ..Shown::default()
+            },
+            ..Offer::default()
+        }];
     }
     let is_value = names_a_value(snapshot, file, receiver);
     // A type's own name as a receiver offers what one asks of the type:
@@ -1285,11 +1320,13 @@ fn members(
             &declaration,
             Wanted::Static,
             None,
-            calling,
-            expected,
             false,
-            cast,
-            None,
+            Ask {
+                calling,
+                expected,
+                cast,
+                request: None,
+            },
         );
         // Its member types (`Order.OrderBuilder`), after its members.
         if file.language == Language::Java && !calling {
@@ -1382,9 +1419,8 @@ fn members(
         return Vec::new();
     };
     if file.language == Language::Java
-        && let Some(offers) = members_of_unimported(
-            snapshot, file, receiver, &written, methods_only, expected, cast, request,
-        )
+        && let Some(offers) =
+            members_of_unimported(snapshot, file, receiver, &written, methods_only, ask)
     {
         return offers;
     }
@@ -1408,11 +1444,13 @@ fn members(
                 // (`req.t|(millis)`): jdtls reads the name alone, except in a
                 // body it recovers its parse of, where `(` after the name
                 // makes a call of it and only methods are offered.
-                methods_only,
-                expected,
                 receiver.kind == "super",
-                cast,
-                request,
+                Ask {
+                    calling: methods_only,
+                    expected,
+                    cast,
+                    request,
+                },
             )
         })
         .unwrap_or_default();
@@ -1452,7 +1490,10 @@ fn names_a_raw_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> boo
         None
     };
     written.is_some_and(|written| {
-        matches!(written.kind.as_str(), "type_identifier" | "scoped_type_identifier") && written.text != "var"
+        matches!(
+            written.kind.as_str(),
+            "type_identifier" | "scoped_type_identifier"
+        ) && written.text != "var"
     })
 }
 
@@ -1464,7 +1505,10 @@ fn erased(text: &str) -> String {
     let mut word = String::new();
     let flush = |word: &mut String, out: &mut String| {
         let variable = word.chars().next().is_some_and(char::is_uppercase)
-            && word.chars().skip(1).all(|character| character.is_ascii_digit());
+            && word
+                .chars()
+                .skip(1)
+                .all(|character| character.is_ascii_digit());
         out.push_str(if variable { "Object" } else { word });
         word.clear();
     };
@@ -1497,8 +1541,12 @@ fn erased(text: &str) -> String {
 fn erase_raw_members(snapshot: &Snapshot, file: &FileView, offers: &mut [Offer]) {
     for offer in offers {
         for proposed in &mut offer.declarations {
-            let Some(detail) = proposed.shown.detail.as_mut() else { continue };
-            let Some((owner, rest)) = detail.split_once('.') else { continue };
+            let Some(detail) = proposed.shown.detail.as_mut() else {
+                continue;
+            };
+            let Some((owner, rest)) = detail.split_once('.') else {
+                continue;
+            };
             let generic = snapshot
                 .type_named(owner, file)
                 .is_some_and(|found| found.node.child("type_parameters").is_some());
@@ -1529,10 +1577,14 @@ fn members_of_unimported(
     receiver: &Syn,
     written: &Type,
     methods_only: bool,
-    expected: Option<&str>,
-    cast: bool,
-    request: Option<&Request<'_>>,
+    ask: Ask<'_>,
 ) -> Option<Vec<Offer>> {
+    let Ask {
+        expected,
+        cast,
+        request,
+        ..
+    } = ask;
     if written.dimensions > 0
         || written.qualifier.is_some() && written.name.contains('.')
         || !names_a_value(snapshot, file, receiver)
@@ -1560,12 +1612,24 @@ fn members_of_unimported(
     // Every type of the name: the libraries' (not the JDK's internals) and
     // the workspace's other packages'.
     let mut qualified: Vec<String> = Vec::new();
-    for file in snapshot.files.iter().filter(|candidate| !(candidate.library && snapshot.libraries().is_some())) {
+    for file in snapshot
+        .files
+        .iter()
+        .filter(|candidate| !(candidate.library && snapshot.libraries().is_some()))
+    {
         let package = package_of(snapshot, file).unwrap_or_default();
         for (name, declaration) in types_of(file) {
-            let top_level = file.tree.children.iter().any(|child| std::ptr::eq(child, declaration));
+            let top_level = file
+                .tree
+                .children
+                .iter()
+                .any(|child| std::ptr::eq(child, declaration));
             if name == written.name && top_level {
-                qualified.push(if package.is_empty() { name.to_owned() } else { format!("{package}.{name}") });
+                qualified.push(if package.is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{package}.{name}")
+                });
             }
         }
     }
@@ -1588,7 +1652,9 @@ fn members_of_unimported(
     for (position, qualified) in qualified.into_iter().enumerate() {
         // The type read with the arguments the declaration gives it.
         let bound = Type {
-            qualifier: qualified.rsplit_once('.').map(|(package, _)| package.to_owned()),
+            qualifier: qualified
+                .rsplit_once('.')
+                .map(|(package, _)| package.to_owned()),
             ..written.clone()
         };
         let Some(declaration) = snapshot
@@ -1603,11 +1669,13 @@ fn members_of_unimported(
             &declaration,
             Wanted::Instance,
             Some(receiver.start),
-            methods_only,
-            expected,
             false,
-            cast,
-            request,
+            Ask {
+                calling: methods_only,
+                expected,
+                cast,
+                request,
+            },
         );
         for mut offer in found {
             for proposed in &mut offer.declarations {
@@ -1719,6 +1787,18 @@ fn names_a_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
         && snapshot.type_named(receiver.text.trim(), file).is_some()
 }
 
+/// How a member completion ranks and filters what it offers.
+#[derive(Clone, Copy, Default)]
+struct Ask<'a> {
+    /// Only methods are kept: the name is followed by `(`.
+    calling: bool,
+    /// The type the completed expression is expected to have.
+    expected: Option<&'a str>,
+    /// The completion is the operand of a cast.
+    cast: bool,
+    request: Option<&'a Request<'a>>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Wanted {
     /// What a type's own name offers: its constants and static members.
@@ -1779,12 +1859,15 @@ fn visible(
     of: &Found<'_>,
     wanted: Wanted,
     at: Option<Position>,
-    calling: bool,
-    expected: Option<&str>,
     via_super: bool,
-    cast: bool,
-    request: Option<&Request<'_>>,
+    ask: Ask<'_>,
 ) -> Vec<Offer> {
+    let Ask {
+        calling,
+        expected,
+        cast,
+        request,
+    } = ask;
     let mut offers: Vec<Offer> = Vec::new();
     // The names offered, each with whether it is a method: a Java field and a
     // method of one name are both offered.
@@ -1871,7 +1954,9 @@ fn visible(
             if via_super
                 && member.kind == "method_declaration"
                 && (says("abstract")
-                    || (type_of.node.kind == "interface_declaration" && !says("default") && !is_static))
+                    || (type_of.node.kind == "interface_declaration"
+                        && !says("default")
+                        && !is_static))
             {
                 continue;
             }
@@ -1879,8 +1964,8 @@ fn visible(
                 Wanted::Static => is_static,
                 Wanted::Instance => member.kind != "enum_constant",
                 Wanted::Everything => true,
-            // A call on a value takes methods only; on a type's own name
-            // jdtls offers its constants too (`Pattern.c|(…)`).
+                // A call on a value takes methods only; on a type's own name
+                // jdtls offers its constants too (`Pattern.c|(…)`).
             } && (!calling
                 || via_super
                 || wanted == Wanted::Static
@@ -1903,8 +1988,12 @@ fn visible(
                 && type_of.file.uri != from.uri
                 && has_annotated_parameter(member)
             {
-                let request = *request_offset
-                    .get_or_insert_with(|| utf16_offset(&from.text, request.map_or(member.start, |request| request.cursor)));
+                let request = *request_offset.get_or_insert_with(|| {
+                    utf16_offset(
+                        &from.text,
+                        request.map_or(member.start, |request| request.cursor),
+                    )
+                });
                 if utf16_offset(&type_of.file.text, member.start) <= request
                     && request < utf16_offset(&type_of.file.text, member.end)
                 {
@@ -1929,16 +2018,19 @@ fn visible(
                 && is_method
                 && type_of.file.library
                 && type_of.node.kind == "class_declaration"
-                && !type_of
-                    .node
-                    .first("modifiers")
-                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "public"))
+                && !type_of.node.first("modifiers").is_some_and(|modifiers| {
+                    modifiers
+                        .text
+                        .split_whitespace()
+                        .any(|word| word == "public")
+                })
                 && package_of(snapshot, type_of.file) != package_of(snapshot, from);
             // An override or a repeat is no new offer: its text is not worth
             // building (the Javadoc of each is read from its file).
             let callable = java
                 && (is_method
-                    || (member.kind == "formal_parameter" && type_of.node.kind == "record_declaration"));
+                    || (member.kind == "formal_parameter"
+                        && type_of.node.kind == "record_declaration"));
             let known_at = seen
                 .iter()
                 .position(|(known, method)| *known == named.text && *method == callable);
@@ -2031,7 +2123,10 @@ fn visible(
                 proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
             } else if java
                 && expected == Some("Object")
-                && proposed.returns.as_deref().is_some_and(|returns| returns != "void")
+                && proposed
+                    .returns
+                    .as_deref()
+                    .is_some_and(|returns| returns != "void")
             {
                 // Everything but a void method is an `Object`; JDT weighs a
                 // type that names no type variable a little more.
@@ -2203,7 +2298,9 @@ fn names_a_plain_type(owner: &Found<'_>, member: &Syn) -> bool {
     let mut named = variables(owner.node.child("type_parameters"));
     named.extend(variables(member.child("type_parameters")));
     !written
-        .split(|character: char| !(character.is_alphanumeric() || character == '_' || character == '$'))
+        .split(|character: char| {
+            !(character.is_alphanumeric() || character == '_' || character == '$')
+        })
         .any(|word| named.iter().any(|variable| variable == word))
 }
 
@@ -2476,10 +2573,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             Wanted::Everything,
             None,
             false,
-            None,
-            false,
-            false,
-            None,
+            Ask::default(),
         ));
     }
     // An inner class reads the members of the classes around it too.
@@ -2498,10 +2592,7 @@ fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<Offer> {
             Wanted::Everything,
             None,
             false,
-            None,
-            false,
-            false,
-            None,
+            Ask::default(),
         ));
     }
     offers

@@ -30,7 +30,9 @@ pub(super) fn components(record: &Syn) -> Vec<&Syn> {
             parameters
                 .children
                 .iter()
-                .filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter"))
+                .filter(|child| {
+                    matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter")
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -46,7 +48,9 @@ fn erased(parameter: &Syn) -> Option<String> {
             "generic_type" => written = written.children.first()?,
             "scoped_type_identifier" => written = written.children.last()?,
             "array_type" => {
-                dimensions += written.child("dimensions").map_or(1, |dims| dims.text.matches('[').count());
+                dimensions += written
+                    .child("dimensions")
+                    .map_or(1, |dims| dims.text.matches('[').count());
                 written = written.child("element")?;
             }
             _ => break,
@@ -70,7 +74,9 @@ fn is_canonical(constructor: &Syn, header: &[&Syn]) -> Option<bool> {
             parameters
                 .children
                 .iter()
-                .filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter"))
+                .filter(|child| {
+                    matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter")
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -112,10 +118,14 @@ impl Snapshot {
             "identifier" if node.text == "_" => self.underscore_name(node, reports),
             "type_identifier" => static_type_variable(node, ancestors, reports),
             "record_pattern" => self.record_pattern_rules(file, node, ancestors, reports),
-            "explicit_constructor_invocation" => self.misplaced_constructor_call(node, ancestors, reports),
+            "explicit_constructor_invocation" => {
+                self.misplaced_constructor_call(node, ancestors, reports)
+            }
             "instanceof_expression" => self.pattern_variable_rules(file, node, ancestors, reports),
             "type_parameter" => self.hidden_type(file, node, ancestors, reports),
-            "synchronized_statement" => self.synchronized_value_based(file, node, ancestors, reports),
+            "synchronized_statement" => {
+                self.synchronized_value_based(file, node, ancestors, reports)
+            }
             "method_invocation" => self.raw_invocation(file, node, ancestors, reports),
             "constructor_declaration" => self.record_constructor(file, node, ancestors, reports),
             "compact_constructor_declaration" => compact_constructor(node, ancestors, reports),
@@ -153,7 +163,15 @@ fn local_type(declaration: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) 
     let Some(parent) = ancestors.last() else {
         return;
     };
-    if matches!(parent.kind.as_str(), "program" | "class_body" | "interface_body" | "enum_body" | "enum_body_declarations" | "annotation_type_body") {
+    if matches!(
+        parent.kind.as_str(),
+        "program"
+            | "class_body"
+            | "interface_body"
+            | "enum_body"
+            | "enum_body_declarations"
+            | "annotation_type_body"
+    ) {
         return;
     }
     let Some(name) = declaration.child("name") else {
@@ -169,12 +187,30 @@ fn local_type(declaration: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) 
         return;
     }
     let message = if modifiers.any(|modifier| modifier == "static") {
-        format!("A local class or interface {} is implicitly static; cannot have explicit static declaration", name.text)
-    } else if keywords(declaration).any(|modifier| !allowed.contains(&modifier) && matches!(modifier, "public" | "protected" | "private" | "final" | "abstract" | "strictfp")) {
+        format!(
+            "A local class or interface {} is implicitly static; cannot have explicit static declaration",
+            name.text
+        )
+    } else if keywords(declaration).any(|modifier| {
+        !allowed.contains(&modifier)
+            && matches!(
+                modifier,
+                "public" | "protected" | "private" | "final" | "abstract" | "strictfp"
+            )
+    }) {
         match declaration.kind.as_str() {
-            "record_declaration" => format!("Illegal modifier for {illegal} {}; only final and strictfp are permitted", name.text),
-            "enum_declaration" => format!("Illegal modifier for {illegal} {}; no explicit modifier is permitted", name.text),
-            _ => format!("Illegal modifier for {illegal} {}; abstract and strictfp are the only modifiers allowed explicitly ", name.text),
+            "record_declaration" => format!(
+                "Illegal modifier for {illegal} {}; only final and strictfp are permitted",
+                name.text
+            ),
+            "enum_declaration" => format!(
+                "Illegal modifier for {illegal} {}; no explicit modifier is permitted",
+                name.text
+            ),
+            _ => format!(
+                "Illegal modifier for {illegal} {}; abstract and strictfp are the only modifiers allowed explicitly ",
+                name.text
+            ),
         }
     } else {
         return;
@@ -185,7 +221,9 @@ fn local_type(declaration: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) 
 /// The record a constructor is declared in.
 fn record_of<'a>(ancestors: &[&'a Syn]) -> Option<&'a Syn> {
     match ancestors {
-        [.., owner, body] if body.kind == "class_body" && owner.kind == "record_declaration" => Some(owner),
+        [.., owner, body] if body.kind == "class_body" && owner.kind == "record_declaration" => {
+            Some(owner)
+        }
         _ => None,
     }
 }
@@ -194,7 +232,13 @@ impl Snapshot {
     /// A constructor of a record: a canonical one names its parameters as
     /// the components and types them as they are, any other starts with
     /// `this(…)`.
-    fn record_constructor(&self, file: &FileView, constructor: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    fn record_constructor(
+        &self,
+        file: &FileView,
+        constructor: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         let Some(record) = record_of(ancestors) else {
             return;
         };
@@ -202,7 +246,8 @@ impl Snapshot {
         match is_canonical(constructor, &header) {
             Some(true) => {
                 for (given, wanted) in components(constructor).into_iter().zip(&header) {
-                    if let (Some(name), Some(expected)) = (given.child("name"), wanted.child("name"))
+                    if let (Some(name), Some(expected)) =
+                        (given.child("name"), wanted.child("name"))
                         && name.text != expected.text
                     {
                         reports.push(error(
@@ -212,9 +257,13 @@ impl Snapshot {
                         ));
                     }
                     // `List` for `List<String>`: the same erasure, not the same type.
-                    if let (Some(written), Some(declared)) = (given.child("type"), wanted.child("type"))
+                    if let (Some(written), Some(declared)) =
+                        (given.child("type"), wanted.child("type"))
                         && declared.kind == "generic_type"
-                        && matches!(written.kind.as_str(), "type_identifier" | "scoped_type_identifier")
+                        && matches!(
+                            written.kind.as_str(),
+                            "type_identifier" | "scoped_type_identifier"
+                        )
                         && let Some(found) = self.of_type(&type_of_node(written), file)
                     {
                         reports.push(error(
@@ -248,19 +297,37 @@ fn compact_constructor(constructor: &Syn, ancestors: &[&Syn], reports: &mut Vec<
     let Some(body) = constructor.child("body") else {
         return;
     };
-    for assignment in body.walk().into_iter().filter(|node| node.kind == "assignment_expression") {
-        let Some(target) = assignment.child("left").filter(|left| left.kind == "field_access") else {
+    for assignment in body
+        .walk()
+        .into_iter()
+        .filter(|node| node.kind == "assignment_expression")
+    {
+        let Some(target) = assignment
+            .child("left")
+            .filter(|left| left.kind == "field_access")
+        else {
             continue;
         };
-        let is_this = target.child("object").is_some_and(|object| object.kind == "this");
+        let is_this = target
+            .child("object")
+            .is_some_and(|object| object.kind == "this");
         let Some(field) = target.child("field") else {
             continue;
         };
-        if is_this && header.iter().any(|component| component.child("name").is_some_and(|name| name.text == field.text)) {
+        if is_this
+            && header.iter().any(|component| {
+                component
+                    .child("name")
+                    .is_some_and(|name| name.text == field.text)
+            })
+        {
             reports.push(error(
                 target.start,
                 target.end,
-                format!("Illegal explicit assignment of a final field {} in compact constructor", field.text),
+                format!(
+                    "Illegal explicit assignment of a final field {} in compact constructor",
+                    field.text
+                ),
             ));
         }
     }
@@ -273,9 +340,17 @@ pub(super) fn suppressed(ancestors: &[&Syn], category: &str) -> bool {
     ancestors.iter().any(|declaration| {
         matches!(
             declaration.kind.as_str(),
-            "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration" | "method_declaration" | "constructor_declaration" | "field_declaration" | "local_variable_declaration"
+            "class_declaration"
+                | "interface_declaration"
+                | "enum_declaration"
+                | "record_declaration"
+                | "method_declaration"
+                | "constructor_declaration"
+                | "field_declaration"
+                | "local_variable_declaration"
         ) && declaration.first("modifiers").is_some_and(|modifiers| {
-            modifiers.text.contains("SuppressWarnings") && (modifiers.text.contains(&quoted) || modifiers.text.contains("\"all\""))
+            modifiers.text.contains("SuppressWarnings")
+                && (modifiers.text.contains(&quoted) || modifiers.text.contains("\"all\""))
         })
     })
 }
@@ -285,7 +360,12 @@ fn direct_supertypes(declaration: &Syn) -> Vec<&Syn> {
     declaration
         .children
         .iter()
-        .filter(|child| matches!(child.kind.as_str(), "superclass" | "super_interfaces" | "extends_interfaces"))
+        .filter(|child| {
+            matches!(
+                child.kind.as_str(),
+                "superclass" | "super_interfaces" | "extends_interfaces"
+            )
+        })
         .flat_map(|list| outermost_types(list))
         .collect()
 }
@@ -294,7 +374,15 @@ fn direct_supertypes(declaration: &Syn) -> Vec<&Syn> {
 /// a file or a type's body).
 fn is_local(ancestors: &[&Syn]) -> bool {
     ancestors.last().is_some_and(|parent| {
-        !matches!(parent.kind.as_str(), "program" | "class_body" | "interface_body" | "enum_body" | "enum_body_declarations" | "annotation_type_body")
+        !matches!(
+            parent.kind.as_str(),
+            "program"
+                | "class_body"
+                | "interface_body"
+                | "enum_body"
+                | "enum_body_declarations"
+                | "annotation_type_body"
+        )
     })
 }
 
@@ -319,7 +407,13 @@ fn simple_name(written: &Syn) -> &str {
 impl Snapshot {
     /// A class or interface in a sealed hierarchy: what it permits, what
     /// permits it, and what it must be declared as.
-    fn sealed_rules(&self, file: &FileView, declaration: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    fn sealed_rules(
+        &self,
+        file: &FileView,
+        declaration: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         let Some(name) = declaration.child("name") else {
             return;
         };
@@ -347,8 +441,14 @@ impl Snapshot {
             };
             // `class A extends R` where R is a record: final.
             if above.node.kind == "record_declaration" {
-                if declaration.child("superclass").is_some_and(|superclass| superclass.start <= written.start && written.end <= superclass.end) {
-                    let shown = if written.kind == "generic_type" { written.children.first().unwrap_or(written) } else { written };
+                if declaration.child("superclass").is_some_and(|superclass| {
+                    superclass.start <= written.start && written.end <= superclass.end
+                }) {
+                    let shown = if written.kind == "generic_type" {
+                        written.children.first().unwrap_or(written)
+                    } else {
+                        written
+                    };
                     reports.push(error(
                         shown.start,
                         shown.end,
@@ -364,13 +464,18 @@ impl Snapshot {
                 reports.push(error(
                     written.start,
                     written.end,
-                    format!("The local type {} may not have a sealed supertype {}", name.text, above.name.text),
+                    format!(
+                        "The local type {} may not have a sealed supertype {}",
+                        name.text, above.name.text
+                    ),
                 ));
                 continue;
             }
             let permitting = above.node.child("permits");
             let permitted = match permitting {
-                Some(permits) => outermost_types(permits).into_iter().any(|listed| simple_name(listed) == name.text),
+                Some(permits) => outermost_types(permits)
+                    .into_iter()
+                    .any(|listed| simple_name(listed) == name.text),
                 None if std::ptr::eq(above.file, file) => true,
                 None => continue,
             };
@@ -403,7 +508,14 @@ impl Snapshot {
     }
 
     /// `non-sealed` where no direct supertype is sealed.
-    fn non_sealed_rules(&self, file: &FileView, declaration: &Syn, name: &Syn, supertypes: &[&Syn], reports: &mut Vec<Report>) {
+    fn non_sealed_rules(
+        &self,
+        file: &FileView,
+        declaration: &Syn,
+        name: &Syn,
+        supertypes: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         let mut known = true;
         for written in supertypes {
             match self.of_type(&type_of_node(written), file) {
@@ -416,44 +528,85 @@ impl Snapshot {
             return;
         }
         let message = if declaration.kind == "interface_declaration" {
-            format!("The non-sealed interface {} must have a sealed direct superinterface", name.text)
+            format!(
+                "The non-sealed interface {} must have a sealed direct superinterface",
+                name.text
+            )
         } else {
-            format!("The non-sealed class {} must have a sealed direct supertype", name.text)
+            format!(
+                "The non-sealed class {} must have a sealed direct supertype",
+                name.text
+            )
         };
         reports.push(error(name.start, name.end, message));
     }
 
     /// A `permits` clause: on a sealed type, listing each type once and
     /// only types that name this one as a direct supertype.
-    fn permits_rules(&self, file: &FileView, declaration: &Syn, name: &Syn, permits: &Syn, sealed: bool, reports: &mut Vec<Report>) {
+    fn permits_rules(
+        &self,
+        file: &FileView,
+        declaration: &Syn,
+        name: &Syn,
+        permits: &Syn,
+        sealed: bool,
+        reports: &mut Vec<Report>,
+    ) {
         if !sealed {
             reports.push(error(
                 name.start,
                 name.end,
-                format!("A type declaration {} that has a permits clause should have a sealed modifier", name.text),
+                format!(
+                    "A type declaration {} that has a permits clause should have a sealed modifier",
+                    name.text
+                ),
             ));
             return;
         }
         let listed = outermost_types(permits);
         let qualified = || self.qualified_type_name(file, declaration);
         for (index, written) in listed.iter().enumerate() {
-            if listed[..index].iter().any(|earlier| earlier.text == written.text) {
-                reports.push(error(written.start, written.end, format!("Duplicate permitted type {}", written.text)));
+            if listed[..index]
+                .iter()
+                .any(|earlier| earlier.text == written.text)
+            {
+                reports.push(error(
+                    written.start,
+                    written.end,
+                    format!("Duplicate permitted type {}", written.text),
+                ));
                 continue;
             }
             let Some(permitted) = self.of_type(&type_of_node(written), file) else {
                 continue;
             };
-            if !matches!(permitted.node.kind.as_str(), "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration") {
+            if !matches!(
+                permitted.node.kind.as_str(),
+                "class_declaration"
+                    | "interface_declaration"
+                    | "enum_declaration"
+                    | "record_declaration"
+            ) {
                 continue;
             }
-            if direct_supertypes(permitted.node).iter().any(|above| simple_name(above) == name.text) {
+            if direct_supertypes(permitted.node)
+                .iter()
+                .any(|above| simple_name(above) == name.text)
+            {
                 continue;
             }
             let message = if declaration.kind == "interface_declaration" {
-                format!("Permitted type {} does not declare {} as direct super interface ", written.text, qualified())
+                format!(
+                    "Permitted type {} does not declare {} as direct super interface ",
+                    written.text,
+                    qualified()
+                )
             } else {
-                format!("Permitted type {} does not declare {} as a direct supertype", written.text, qualified())
+                format!(
+                    "Permitted type {} does not declare {} as a direct supertype",
+                    written.text,
+                    qualified()
+                )
             };
             reports.push(error(written.start, written.end, message));
         }
@@ -473,7 +626,10 @@ impl Snapshot {
             reports.push(error(
                 written.start,
                 written.end,
-                format!("An anonymous class cannot subclass a sealed type {}", above.name.text),
+                format!(
+                    "An anonymous class cannot subclass a sealed type {}",
+                    above.name.text
+                ),
             ));
         }
     }
@@ -485,7 +641,9 @@ fn lacks_permits(file: &FileView, declaration: &Syn, name: &Syn, reports: &mut V
     let named = file.tree.walk().into_iter().any(|node| {
         is_type_declaration(node)
             && !std::ptr::eq(node, declaration)
-            && direct_supertypes(node).iter().any(|above| simple_name(above) == name.text)
+            && direct_supertypes(node)
+                .iter()
+                .any(|above| simple_name(above) == name.text)
     });
     if !named {
         reports.push(error(
@@ -501,7 +659,16 @@ fn static_type_variable(name: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report
     let Some(at) = ancestors.iter().rposition(|node| {
         matches!(
             node.kind.as_str(),
-            "field_declaration" | "method_declaration" | "static_initializer" | "constructor_declaration" | "class_body" | "interface_body" | "enum_body" | "enum_body_declarations" | "annotation_type_body" | "program"
+            "field_declaration"
+                | "method_declaration"
+                | "static_initializer"
+                | "constructor_declaration"
+                | "class_body"
+                | "interface_body"
+                | "enum_body"
+                | "enum_body_declarations"
+                | "annotation_type_body"
+                | "program"
         )
     }) else {
         return;
@@ -516,30 +683,71 @@ fn static_type_variable(name: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report
         return;
     }
     let owner = ancestors[at - 2];
-    if !matches!(owner.kind.as_str(), "class_declaration" | "record_declaration" | "interface_declaration") {
+    if !matches!(
+        owner.kind.as_str(),
+        "class_declaration" | "record_declaration" | "interface_declaration"
+    ) {
         return;
     }
     let declares = |declaration: &Syn| {
-        declaration.child("type_parameters").is_some_and(|parameters| {
-            parameters.all("type_parameter").any(|parameter| parameter.first("type_identifier").is_some_and(|declared| declared.text == name.text))
-        })
+        declaration
+            .child("type_parameters")
+            .is_some_and(|parameters| {
+                parameters.all("type_parameter").any(|parameter| {
+                    parameter
+                        .first("type_identifier")
+                        .is_some_and(|declared| declared.text == name.text)
+                })
+            })
     };
     if declares(owner) && !declares(member) {
         reports.push(error(
             name.start,
             name.end,
-            format!("Cannot make a static reference to the non-static type {}", name.text),
+            format!(
+                "Cannot make a static reference to the non-static type {}",
+                name.text
+            ),
         ));
     }
 }
 
 /// The classes the JDK marks `@ValueBased`, by the package they are in.
 const VALUE_BASED: &[(&str, &[&str])] = &[
-    ("java.lang", &["Boolean", "Byte", "Character", "Double", "Float", "Integer", "Long", "Short"]),
-    ("java.util", &["Optional", "OptionalDouble", "OptionalInt", "OptionalLong"]),
+    (
+        "java.lang",
+        &[
+            "Boolean",
+            "Byte",
+            "Character",
+            "Double",
+            "Float",
+            "Integer",
+            "Long",
+            "Short",
+        ],
+    ),
+    (
+        "java.util",
+        &["Optional", "OptionalDouble", "OptionalInt", "OptionalLong"],
+    ),
     (
         "java.time",
-        &["Duration", "Instant", "LocalDate", "LocalDateTime", "LocalTime", "MonthDay", "OffsetDateTime", "OffsetTime", "Period", "Year", "YearMonth", "ZonedDateTime", "ZoneOffset"],
+        &[
+            "Duration",
+            "Instant",
+            "LocalDate",
+            "LocalDateTime",
+            "LocalTime",
+            "MonthDay",
+            "OffsetDateTime",
+            "OffsetTime",
+            "Period",
+            "Year",
+            "YearMonth",
+            "ZonedDateTime",
+            "ZoneOffset",
+        ],
     ),
 ];
 
@@ -557,11 +765,24 @@ impl Snapshot {
 
     /// `this(…)` in a method: Eclipse reads it as a constructor body's
     /// statement, which only Java 25 allows to stand elsewhere than first.
-    fn misplaced_constructor_call(&self, call: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    fn misplaced_constructor_call(
+        &self,
+        call: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         let in_method = ancestors.iter().rev().find(|node| {
-            matches!(node.kind.as_str(), "method_declaration" | "constructor_declaration" | "compact_constructor_declaration" | "lambda_expression")
+            matches!(
+                node.kind.as_str(),
+                "method_declaration"
+                    | "constructor_declaration"
+                    | "compact_constructor_declaration"
+                    | "lambda_expression"
+            )
         });
-        if in_method.is_some_and(|node| node.kind == "method_declaration") && self.source_level() < 25 {
+        if in_method.is_some_and(|node| node.kind == "method_declaration")
+            && self.source_level() < 25
+        {
             reports.push(error(
                 call.start,
                 call.end,
@@ -577,27 +798,49 @@ impl Snapshot {
             reports.push(error(
                 name.start,
                 name.end,
-                "'_' is a keyword from source level 9 onwards, cannot be used as identifier".to_owned(),
+                "'_' is a keyword from source level 9 onwards, cannot be used as identifier"
+                    .to_owned(),
             ));
         }
     }
 
     /// `<String>` where `String` is a type the file sees.
-    fn hidden_type(&self, file: &FileView, parameter: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    fn hidden_type(
+        &self,
+        file: &FileView,
+        parameter: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         let Some(name) = parameter.first("type_identifier") else {
             return;
         };
         // A type of the file's own: a top-level one, or a member of a type
         // around the parameter.
-        let own = |declaration: &Syn| is_type_declaration(declaration) && declaration.child("name").is_some_and(|declared| declared.text == name.text);
+        let own = |declaration: &Syn| {
+            is_type_declaration(declaration)
+                && declaration
+                    .child("name")
+                    .is_some_and(|declared| declared.text == name.text)
+        };
         let declared_here = file.tree.children.iter().any(own)
-            || ancestors.iter().filter(|node| is_type_declaration(node)).any(|owner| owner.child("body").is_some_and(|body| body.children.iter().any(own)));
+            || ancestors
+                .iter()
+                .filter(|node| is_type_declaration(node))
+                .any(|owner| {
+                    owner
+                        .child("body")
+                        .is_some_and(|body| body.children.iter().any(own))
+                });
         let hidden = declared_here || self.hides_visible_type(file, &name.text);
         if hidden && !suppressed(ancestors, "hiding") {
             reports.push(warning(
                 name.start,
                 name.end,
-                format!("The type parameter {} is hiding the type {}", name.text, name.text),
+                format!(
+                    "The type parameter {} is hiding the type {}",
+                    name.text, name.text
+                ),
             ));
         }
     }
@@ -615,32 +858,55 @@ impl Snapshot {
                 || package == "java.lang"
                 || named.iter().any(|import| {
                     !import.is_static
-                        && if import.wildcard { import.name == package } else { import.name == format!("{package}.{name}") }
+                        && if import.wildcard {
+                            import.name == package
+                        } else {
+                            import.name == format!("{package}.{name}")
+                        }
                 })
         };
-        let in_files = self.every_file().filter(|other| !std::ptr::eq(*other, file)).any(|other| {
-            other
-                .tree
-                .children
-                .iter()
-                .any(|node| is_type_declaration(node) && node.child("name").is_some_and(|declared| declared.text == name))
-                && seen_from_here(other)
-        });
+        let in_files = self
+            .every_file()
+            .filter(|other| !std::ptr::eq(*other, file))
+            .any(|other| {
+                other.tree.children.iter().any(|node| {
+                    is_type_declaration(node)
+                        && node
+                            .child("name")
+                            .is_some_and(|declared| declared.text == name)
+                }) && seen_from_here(other)
+            });
         if in_files {
             return true;
         }
         // A library's type: its index tells whether any is called so.
-        self.libraries.as_ref().is_some_and(|libraries| !libraries.declaring(name).is_empty())
+        self.libraries
+            .as_ref()
+            .is_some_and(|libraries| !libraries.declaring(name).is_empty())
             && self.type_named(name, file).is_some_and(|found| {
-                is_type_declaration(found.node) && !std::ptr::eq(found.file, file) && self.type_is_in_scope(name, file)
+                is_type_declaration(found.node)
+                    && !std::ptr::eq(found.file, file)
+                    && self.type_is_in_scope(name, file)
             })
     }
 
     /// `synchronized (value)` of a class the JDK marks as value-based.
-    fn synchronized_value_based(&self, file: &FileView, statement: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
-        let Some(expression) = statement
-            .first("parenthesized_expression")
-            .and_then(|parenthesized| parenthesized.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")")))
+    fn synchronized_value_based(
+        &self,
+        file: &FileView,
+        statement: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
+        let Some(expression) =
+            statement
+                .first("parenthesized_expression")
+                .and_then(|parenthesized| {
+                    parenthesized
+                        .children
+                        .iter()
+                        .find(|child| !matches!(child.kind.as_str(), "(" | ")"))
+                })
         else {
             return;
         };
@@ -650,7 +916,11 @@ impl Snapshot {
         let Some(written) = self.certain(expression, file) else {
             return;
         };
-        if written.dimensions > 0 || !VALUE_BASED.iter().any(|(_, names)| names.contains(&written.name.as_str())) {
+        if written.dimensions > 0
+            || !VALUE_BASED
+                .iter()
+                .any(|(_, names)| names.contains(&written.name.as_str()))
+        {
             return;
         }
         let Some(found) = self.of_type(&written, file) else {
@@ -659,7 +929,11 @@ impl Snapshot {
         let qualified = self.qualified_type_name(found.file, found.node);
         if found.file.library
             && !suppressed(ancestors, "synchronization")
-            && VALUE_BASED.iter().any(|(package, names)| names.iter().any(|name| qualified == format!("{package}.{name}")))
+            && VALUE_BASED.iter().any(|(package, names)| {
+                names
+                    .iter()
+                    .any(|name| qualified == format!("{package}.{name}"))
+            })
         {
             reports.push(warning(
                 expression.start,
@@ -671,7 +945,13 @@ impl Snapshot {
 
     /// `list.add(x)` of a raw `List`: the method takes types that erasure
     /// changes.
-    fn raw_invocation(&self, file: &FileView, call: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    fn raw_invocation(
+        &self,
+        file: &FileView,
+        call: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         let (Some(object), Some(name)) = (call.child("object"), call.child("name")) else {
             return;
         };
@@ -702,13 +982,21 @@ impl Snapshot {
         };
         let mut erased = Vec::new();
         let mut changes = false;
-        for parameter in parameters.children.iter().filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter")) {
+        for parameter in parameters
+            .children
+            .iter()
+            .filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter"))
+        {
             let Some(written) = parameter.child("type") else {
                 return;
             };
             let (text, changed) = erasure(written, method.node, declaration.node);
             changes |= changed;
-            erased.push(if parameter.kind == "spread_parameter" { format!("{text}...") } else { text });
+            erased.push(if parameter.kind == "spread_parameter" {
+                format!("{text}...")
+            } else {
+                text
+            });
         }
         if !changes || suppressed(ancestors, "unchecked") {
             return;
@@ -742,14 +1030,16 @@ fn erasure(written: &Syn, method: &Syn, owner: &Syn) -> (String, bool) {
         "type_identifier" => {
             let declared = |declaration: &Syn| -> Option<Option<String>> {
                 let parameters = declaration.child("type_parameters")?;
-                let found = parameters
-                    .all("type_parameter")
-                    .find(|parameter| parameter.first("type_identifier").is_some_and(|name| name.text == written.text))?;
-                Some(
-                    found
-                        .first("type_bound")
-                        .and_then(|bound| outermost_types(bound).first().map(|first| simple_name(first).to_owned())),
-                )
+                let found = parameters.all("type_parameter").find(|parameter| {
+                    parameter
+                        .first("type_identifier")
+                        .is_some_and(|name| name.text == written.text)
+                })?;
+                Some(found.first("type_bound").and_then(|bound| {
+                    outermost_types(bound)
+                        .first()
+                        .map(|first| simple_name(first).to_owned())
+                }))
             };
             match declared(method).or_else(|| declared(owner)) {
                 Some(bound) => (bound.unwrap_or_else(|| "Object".to_owned()), true),

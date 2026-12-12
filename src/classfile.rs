@@ -516,9 +516,9 @@ fn read_method(reader: &mut Reader, pool: &Pool) -> Result<Method> {
                 if method.parameter_annotations.len() < count {
                     method.parameter_annotations.resize(count, Vec::new());
                 }
-                for parameter in 0..count {
+                for parameter in method.parameter_annotations.iter_mut().take(count) {
                     let annotations = read_annotations(&mut body, pool)?;
-                    method.parameter_annotations[parameter].extend(annotations);
+                    parameter.extend(annotations);
                 }
             }
             "AnnotationDefault" => method.default = Some(read_element_value(&mut body, pool)?),

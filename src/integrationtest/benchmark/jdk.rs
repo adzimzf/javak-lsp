@@ -345,10 +345,10 @@ pub(super) fn read_jdk(home: &Path, origin: &'static str) -> Option<Jdk> {
 pub(super) fn discover(places: &Places) -> Vec<Jdk> {
     let mut found: Vec<Jdk> = Vec::new();
     let mut add = |jdk: Option<Jdk>| {
-        if let Some(jdk) = jdk {
-            if !found.iter().any(|known| known.home == jdk.home) {
-                found.push(jdk);
-            }
+        if let Some(jdk) = jdk
+            && !found.iter().any(|known| known.home == jdk.home)
+        {
+            found.push(jdk);
         }
     };
     let children = |dir: &Path| {
@@ -446,17 +446,24 @@ pub(super) fn choose(
                 .find(|jdk| jdk.major == *major)
                 .cloned()
                 .ok_or_else(|| {
-                    format!("{project}: {source}: no installed JDK is Java {major}{}", listing(installed))
+                    format!(
+                        "{project}: {source}: no installed JDK is Java {major}{}",
+                        listing(installed)
+                    )
                 })?,
             Override::Home(home) => read_jdk(home, "override")
                 .ok_or_else(|| format!("{project}: {source}: {} is no JDK", home.display()))?,
         };
         usable(&jdk).map_err(|problem| format!("{project}: {source}: {problem}"))?;
-        let outside = if jdk.major < requirement.min || requirement.max.is_some_and(|max| jdk.major > max) {
-            format!(" (outside what the build allows, {}: not checked)", requirement.range())
-        } else {
-            String::new()
-        };
+        let outside =
+            if jdk.major < requirement.min || requirement.max.is_some_and(|max| jdk.major > max) {
+                format!(
+                    " (outside what the build allows, {}: not checked)",
+                    requirement.range()
+                )
+            } else {
+                String::new()
+            };
         return Ok(Selection {
             jdk,
             why: format!("{source}{outside}"),
@@ -471,7 +478,11 @@ pub(super) fn choose(
             Ok(()) => {
                 return Ok(Selection {
                     jdk: jdk.clone(),
-                    why: format!("newest installed within {}: {}", requirement.range(), requirement.reasons.join("; ")),
+                    why: format!(
+                        "newest installed within {}: {}",
+                        requirement.range(),
+                        requirement.reasons.join("; ")
+                    ),
                 });
             }
             Err(problem) => refused.push(format!("{} refused: {problem}", jdk.describe())),
@@ -544,8 +555,7 @@ mod tests {
     }
 
     fn pick(installed: &[Jdk], requirement: &Requirement) -> Result<u32, String> {
-        choose(installed, requirement, None, |_| Ok(()))
-            .map(|selection| selection.jdk.major)
+        choose(installed, requirement, None, |_| Ok(())).map(|selection| selection.jdk.major)
     }
 
     #[test]
@@ -624,7 +634,10 @@ mod tests {
     #[test]
     fn a_missing_jdk_is_named_with_its_project_and_what_is_installed() {
         let error = pick(&[jdk(25)], &needs(21, Some(22))).unwrap_err();
-        assert!(error.starts_with("demo: needs a JDK of Java 21..22"), "{error}");
+        assert!(
+            error.starts_with("demo: needs a JDK of Java 21..22"),
+            "{error}"
+        );
         assert!(error.contains("because"), "{error}");
         assert!(error.contains("25.0.1 (/jdks/25)"), "{error}");
         assert!(error.contains("JDTLS_COMPAT_JDK_DEMO"), "{error}");
@@ -636,7 +649,11 @@ mod tests {
     fn a_jdk_without_its_sources_is_skipped_and_said_so() {
         let installed = [jdk(22), jdk(21)];
         let picked = choose(&installed, &needs(21, Some(22)), None, |jdk| {
-            if jdk.major == 22 { Err("no src.zip".to_owned()) } else { Ok(()) }
+            if jdk.major == 22 {
+                Err("no src.zip".to_owned())
+            } else {
+                Ok(())
+            }
         })
         .unwrap();
         assert_eq!(picked.jdk.major, 21);
@@ -644,7 +661,10 @@ mod tests {
             Err("no src.zip".to_owned())
         })
         .unwrap_err();
-        assert!(error.contains("22.0.1 (/jdks/22) refused: no src.zip"), "{error}");
+        assert!(
+            error.contains("22.0.1 (/jdks/22) refused: no src.zip"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -659,7 +679,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(picked.jdk.major, 25);
-        assert!(picked.why.contains("outside what the build allows"), "{}", picked.why);
+        assert!(
+            picked.why.contains("outside what the build allows"),
+            "{}",
+            picked.why
+        );
         let error = choose(
             &installed,
             &needs(21, None),
@@ -667,9 +691,15 @@ mod tests {
             |_| Ok(()),
         )
         .unwrap_err();
-        assert!(error.starts_with("demo: the catalog says so: no installed JDK is Java 17"), "{error}");
+        assert!(
+            error.starts_with("demo: the catalog says so: no installed JDK is Java 17"),
+            "{error}"
+        );
         assert_eq!(Override::parse("21"), Some(Override::Major(21)));
-        assert_eq!(Override::parse("/x/jdk"), Some(Override::Home("/x/jdk".into())));
+        assert_eq!(
+            Override::parse("/x/jdk"),
+            Some(Override::Home("/x/jdk".into()))
+        );
         assert_eq!(Override::parse("  "), None);
     }
 
@@ -680,7 +710,10 @@ mod tests {
             why: String::new(),
         };
         let environment = selection.environment(Some("/usr/bin:/bin".into()));
-        assert_eq!(environment[0], ("JAVA_HOME".to_owned(), "/jdks/21".to_owned()));
+        assert_eq!(
+            environment[0],
+            ("JAVA_HOME".to_owned(), "/jdks/21".to_owned())
+        );
         assert_eq!(
             environment[1],
             ("PATH".to_owned(), "/jdks/21/bin:/usr/bin:/bin".to_owned())
@@ -748,7 +781,11 @@ mod tests {
             "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.8-bin.zip\n",
         )
         .unwrap();
-        std::fs::write(root.path().join("build.gradle.kts"), "kotlin { jvmToolchain(17) }").unwrap();
+        std::fs::write(
+            root.path().join("build.gradle.kts"),
+            "kotlin { jvmToolchain(17) }",
+        )
+        .unwrap();
         let repo = Repo {
             name: "demo",
             language: super::super::catalog::Language::Kotlin,
@@ -760,8 +797,16 @@ mod tests {
         };
         let found = requirement(&repo, root.path(), root.path(), SERVER_FLOOR);
         assert_eq!((found.min, found.max), (21, Some(22)));
-        assert!(found.reasons.iter().any(|reason| reason.contains("Gradle 8.8")));
-        let maven = Repo { build: Build::Maven, ..repo };
+        assert!(
+            found
+                .reasons
+                .iter()
+                .any(|reason| reason.contains("Gradle 8.8"))
+        );
+        let maven = Repo {
+            build: Build::Maven,
+            ..repo
+        };
         std::fs::write(
             root.path().join("pom.xml"),
             "<java.version>25</java.version>",
