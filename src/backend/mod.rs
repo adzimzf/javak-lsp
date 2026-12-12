@@ -35,7 +35,29 @@ pub trait LanguageProtocol: Send + Sync {
     /// The `languageId` a client opens its documents with, and the
     /// language of the code blocks the server answers with.
     fn language_id(&self) -> &'static str;
+    /// Whether requests are answered as jdtls answers them: the rename,
+    /// type hierarchy, formatting, signature help, outline and the other
+    /// requests only the Java server answers.
+    fn follows_jdtls(&self) -> bool {
+        false
+    }
+    /// Whether the references list the declaration before its uses.
+    fn lists_declaration_first(&self) -> bool {
+        false
+    }
+    /// What is said where the package declared is not the one the file's
+    /// place in the source tree gives.
+    fn package_mismatch(
+        &self,
+        text: &str,
+        declared: Option<String>,
+        expected: &str,
+        declares_nothing: bool,
+    ) -> Option<Diagnostic>;
 }
+
+/// The language a file is read as when nothing says which it is.
+const FALLBACK_LANGUAGE: Language = Language::Java;
 
 /// The protocol names of a language.
 pub fn protocol(language: Language) -> &'static dyn LanguageProtocol {
@@ -114,6 +136,13 @@ pub struct Backend {
 }
 
 impl Backend {
+    /// Whether the file at `uri` is answered as jdtls answers.
+    fn follows_jdtls(&self, uri: &Url) -> bool {
+        self.indexer
+            .language(uri)
+            .is_some_and(|language| protocol(language).follows_jdtls())
+    }
+
     /// The Java completion lists sent, which [`service`] shapes on their way out.
     pub(super) fn completion_lists(&self) -> Arc<completion_list::Lists> {
         Arc::clone(&self.completion_lists)
@@ -176,7 +205,7 @@ impl Backend {
         params: TypeHierarchyPrepareParams,
     ) -> Result<Option<Vec<TypeHierarchyItem>>> {
         let at = params.text_document_position_params;
-        if self.indexer.language(&at.text_document.uri) != Some(Language::Java) {
+        if !self.follows_jdtls(&at.text_document.uri) {
             return Ok(None);
         }
         let snapshot = self.indexer.snapshot();
@@ -258,7 +287,7 @@ impl Backend {
         range: Option<(Position, Position)>,
     ) -> Option<Vec<TextEdit>> {
         let text = self.indexer.text(uri)?;
-        if self.indexer.language(uri)? != Language::Java {
+        if !protocol(self.indexer.language(uri)?).follows_jdtls() {
             return None;
         }
         let options = format::Options {
@@ -311,7 +340,7 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
     let Some(text) = indexer.text(uri) else {
         return Vec::new();
     };
-    let language = indexer.language(uri).unwrap_or(Language::Java);
+    let language = indexer.language(uri).unwrap_or(FALLBACK_LANGUAGE);
     let syntax = indexer.syntax(language);
     let mut diagnostics = Vec::new();
     if let Some(expected) = indexer.package_of_path(uri) {
@@ -394,7 +423,7 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
         }
     }
     findings.sort_by_key(|finding| finding.at);
-    if language == Language::Java && !snapshot.file(uri).is_some_and(|file| file.library) {
+    if protocol(language).follows_jdtls() && !snapshot.file(uri).is_some_and(|file| file.library) {
         diagnostics.splice(0..0, not_on_classpath(indexer, uri, &text));
     }
     diagnostics.extend(findings.into_iter().map(|finding| {
@@ -411,7 +440,7 @@ fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagnostic> {
             .map(|report| reported_by_compiler(report, tags)),
     );
     // Each with the number Eclipse files it under, as jdtls sends it.
-    if language == Language::Java {
+    if protocol(language).follows_jdtls() {
         // Eclipse names the version a deprecation is since only from Java 9
         // on, where `@Deprecated` has one.
         // Deprecations carry the version they are since only from Java 9
@@ -710,13 +739,8 @@ fn as_jdtls_reports<'a>(
         .collect()
 }
 
-/// What is said of a file whose package is not the one its folder names.
-///
-/// Java says it as the Eclipse compiler (jdtls) does: a file without a
-/// package declares `""`, reported at the start of the file, and a
-/// different package at its name. A file that declares nothing is not
-/// compiled, so nothing is said of it. Kotlin keeps its own wording, and
-/// only a missing declaration is reported there.
+/// What a file's package says of where the file is, as the language's
+/// server words it.
 fn package_mismatch(
     language: Language,
     text: &str,
@@ -724,52 +748,7 @@ fn package_mismatch(
     expected: &str,
     declares_nothing: bool,
 ) -> Option<Diagnostic> {
-    match language {
-        Language::Kotlin => declared.is_none().then(|| {
-            reported(
-                Position { line: 0, column: 0 },
-                format!("Missing package declaration (`{expected}`)"),
-            )
-        }),
-        Language::Java => {
-            let declared_name = declared.unwrap_or_default();
-            if declared_name == expected || (declared_name.is_empty() && declares_nothing) {
-                return None;
-            }
-            let at = package_name_offset(text, &declared_name)
-                .map_or(Position { line: 0, column: 0 }, |offset| {
-                    crate::parser::position_of(text, offset)
-                });
-            let mut diagnostic = reported(
-                at,
-                format!(
-                    "The declared package \"{declared_name}\" does not match the expected package \"{expected}\""
-                ),
-            );
-            // On the name declared, or on the file's first character.
-            diagnostic.range.end.character += declared_name.encode_utf16().count().max(1) as u32;
-            Some(diagnostic)
-        }
-    }
-}
-
-/// Where the name of the package declaration starts.
-fn package_name_offset(text: &str, name: &str) -> Option<usize> {
-    if name.is_empty() {
-        return None;
-    }
-    let mut from = 0;
-    while let Some(found) = text[from..].find("package") {
-        let keyword = from + found;
-        let after = keyword + "package".len();
-        let rest = &text[after..];
-        let gap = rest.len() - rest.trim_start().len();
-        if gap > 0 && rest.trim_start().starts_with(name) {
-            return Some(after + gap);
-        }
-        from = after;
-    }
-    None
+    protocol(language).package_mismatch(text, declared, expected, declares_nothing)
 }
 
 fn reported(at: Position, message: String) -> Diagnostic {
@@ -1164,7 +1143,7 @@ fn language_of(id: &str, uri: &Url) -> Language {
         .into_iter()
         .find(|language| protocol(*language).language_id() == id)
         .or_else(|| Language::of_path(uri.path()))
-        .unwrap_or(Language::Java)
+        .unwrap_or(FALLBACK_LANGUAGE)
 }
 
 /// The files the server is told about when they change: the build files,
@@ -1449,8 +1428,8 @@ impl LanguageServer for Backend {
         let Some(text) = self.indexer.text(&uri) else {
             return Ok(None);
         };
-        let language = self.indexer.language(&uri).unwrap_or(Language::Java);
-        if language == Language::Java {
+        let language = self.indexer.language(&uri).unwrap_or(FALLBACK_LANGUAGE);
+        if protocol(language).follows_jdtls() {
             let tree = self.indexer.syntax(language).tree(&text);
             let tags = self.symbol_tags.load(Ordering::Relaxed);
             let symbols = crate::feature::outline::java(&tree)
@@ -1546,7 +1525,7 @@ impl LanguageServer for Backend {
         let language = self
             .indexer
             .language(&at.text_document.uri)
-            .unwrap_or(Language::Java);
+            .unwrap_or(FALLBACK_LANGUAGE);
         if !features(language).answers_type_definition() {
             return Ok(None);
         }
@@ -1555,7 +1534,7 @@ impl LanguageServer for Backend {
         else {
             return Ok(None);
         };
-        if language == Language::Java {
+        if protocol(language).follows_jdtls() {
             match found.node.kind.as_str() {
                 // jdtls goes to the type of a variable, not of what a
                 // method returns; a constructor's is its class.
@@ -1654,7 +1633,7 @@ impl LanguageServer for Backend {
             language: protocol(hover.found.file.language).language_id().to_owned(),
             value: hover.signature,
         });
-        if hover.found.file.language != Language::Java {
+        if !protocol(hover.found.file.language).follows_jdtls() {
             return Ok(Some(Hover {
                 contents: HoverContents::Scalar(signature),
                 range: None,
@@ -1819,7 +1798,7 @@ impl LanguageServer for Backend {
         let tied = snapshot.tied_to(&found);
         // A method overriding a library's cannot be renamed alone, and the
         // library's is not the workspace's to rename: jdtls refuses.
-        if found.file.language == Language::Java
+        if protocol(found.file.language).follows_jdtls()
             && (tied.iter().any(|tied| tied.file.library)
                 || tied.iter().any(|tied| snapshot.overrides_object(tied)))
         {
@@ -1829,7 +1808,7 @@ impl LanguageServer for Backend {
         let moved = tied
             .iter()
             .find(|tied| {
-                tied.file.language == Language::Java
+                protocol(tied.file.language).follows_jdtls()
                     && crate::feature::semantic::is_type_declaration(tied.node)
                     && tied
                         .file
@@ -1923,7 +1902,7 @@ impl LanguageServer for Backend {
                 })
                 .collect()
         };
-        if file.language != Language::Java {
+        if !protocol(file.language).follows_jdtls() {
             let label = format!("{}({})", help.name, help.parameters.join(", "));
             return Ok(Some(SignatureHelp {
                 signatures: vec![SignatureInformation {
@@ -1979,7 +1958,7 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
         let implied = self.indexer.implied_package(&at.text_document.uri);
-        if file.language == Language::Java {
+        if protocol(file.language).follows_jdtls() {
             // As jdtls offers them: an item per overload, ranked, at most
             // fifty, the list then incomplete; each as jdtls shows it.
             let (proposals, incomplete) = crate::feature::completion::items(
@@ -2053,7 +2032,7 @@ impl LanguageServer for Backend {
         let Some(text) = self.indexer.text(&uri) else {
             return Ok(None);
         };
-        let language = self.indexer.language(&uri).unwrap_or(Language::Java);
+        let language = self.indexer.language(&uri).unwrap_or(FALLBACK_LANGUAGE);
         let at = Position {
             line: params.position.line,
             column: params.position.character,
@@ -2068,7 +2047,7 @@ impl LanguageServer for Backend {
         // A name the workspace declares can still mean a library's
         // declaration here (`super.read(…)`), which jdtls does not rename.
         // (One overriding a library's method is refused by the rename.)
-        if language == Language::Java
+        if protocol(language).follows_jdtls()
             && self
                 .indexer
                 .snapshot()
@@ -2132,7 +2111,7 @@ impl LanguageServer for Backend {
         let Some(text) = self.indexer.text(&uri) else {
             return Ok(None);
         };
-        let language = self.indexer.language(&uri).unwrap_or(Language::Java);
+        let language = self.indexer.language(&uri).unwrap_or(FALLBACK_LANGUAGE);
         let folds = self.indexer.syntax(language).folds(&text);
         Ok(Some(folds.into_iter().map(folding_range).collect()))
     }
@@ -2141,7 +2120,7 @@ impl LanguageServer for Backend {
     /// of each method or constructor a type declares, counted on resolve.
     async fn code_lens(&self, params: CodeLensParams) -> Result<Option<Vec<CodeLens>>> {
         let uri = params.text_document.uri;
-        if self.indexer.language(&uri) != Some(Language::Java) {
+        if !self.follows_jdtls(&uri) {
             return Ok(None);
         }
         let snapshot = self.indexer.snapshot();
@@ -2211,7 +2190,7 @@ impl LanguageServer for Backend {
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
         let uri = params.text_document.uri;
-        if self.indexer.language(&uri) != Some(Language::Java) {
+        if !self.follows_jdtls(&uri) {
             return Ok(None);
         }
         let snapshot = self.indexer.snapshot();
@@ -2273,7 +2252,7 @@ impl LanguageServer for Backend {
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
         let uri = params.text_document.uri;
-        if self.indexer.language(&uri) != Some(Language::Java) {
+        if !self.follows_jdtls(&uri) {
             return Ok(None);
         }
         let snapshot = self.indexer.snapshot();
@@ -2306,7 +2285,7 @@ impl LanguageServer for Backend {
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
         let uri = params.text_document.uri;
-        if self.indexer.language(&uri) != Some(Language::Java) {
+        if !self.follows_jdtls(&uri) {
             return Ok(None);
         }
         let snapshot = self.indexer.snapshot();
@@ -2362,7 +2341,7 @@ impl LanguageServer for Backend {
         params: SelectionRangeParams,
     ) -> Result<Option<Vec<SelectionRange>>> {
         let uri = params.text_document.uri;
-        if self.indexer.language(&uri) != Some(Language::Java) {
+        if !self.follows_jdtls(&uri) {
             return Ok(None);
         }
         let snapshot = self.indexer.snapshot();
@@ -2563,7 +2542,7 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
     let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position)) else {
         return Ok(None);
     };
-    let java = found.file.language == Language::Java;
+    let java = protocol(found.file.language).follows_jdtls();
     // jdtls searches the libraries' sources too: the JDK calls a method
     // of the JDK.
     let everywhere = |of: &Found<'_>| {
@@ -2611,7 +2590,7 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
                 .filter(|(uri, at)| !java || (*uri, *at) != declared),
         );
     }
-    if found.file.language == Language::Java {
+    if protocol(found.file.language).follows_jdtls() {
         // `this(in)` and `super(in)` call a constructor without naming it.
         if is_constructor(&found) {
             let calls = call_hierarchy::call_sites(&snapshot, &found);
@@ -2627,7 +2606,7 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
     uses.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
     uses.dedup();
     // The Kotlin LSP lists the declaration first, then the uses.
-    if found.file.language == Language::Kotlin
+    if protocol(found.file.language).lists_declaration_first()
         && let Some(declared) = uses
             .iter()
             .position(|(uri, at)| **uri == found.file.uri && *at == found.selection())
@@ -2641,7 +2620,7 @@ fn references_now(indexer: &Indexer, params: ReferenceParams) -> Result<Option<V
             snapshot.extract_if_searched(uri);
             let end = match snapshot.file(uri) {
                 Some(file) => {
-                    let whole = java && file.language == Language::Java;
+                    let whole = java && protocol(file.language).follows_jdtls();
                     highlight::reference_end(file, at, name, whole)
                 }
                 None => Position {
