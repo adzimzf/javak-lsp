@@ -37,7 +37,11 @@
 //! The JDK is the harness's own (`jdk/<major>`): the real sources of the
 //! files `jdk/files.txt` lists, cut from the JDK build jdtls was recorded
 //! with, one per version; a fixture picks one with `//- jdk: 17` and is
-//! otherwise read against JDK 25. Everything else a case uses it declares.
+//! otherwise read against JDK 25. A case with Kotlin files also reads the
+//! Kotlin stdlib 2.2.20: the real sources of the files
+//! `kotlin-stdlib/files.txt` lists, cut from its `-sources.jar` into
+//! `kotlin-stdlib/kotlin-stdlib-2.2.20-sources.jar` (`rebuild_kotlin_stdlib`).
+//! Everything else a case uses it declares.
 
 mod benchmark;
 mod cases;

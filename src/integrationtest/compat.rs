@@ -12,7 +12,7 @@
 //! JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 \
 //!     JDTLS_CMD="jdtls --jvm-arg=-javaagent:lombok.jar" \
 //!     cargo test compat -- --ignored --nocapture
-//! KOTLIN_LSP_CMD=kotlin-lsp cargo test compat -- --ignored --nocapture
+//! KOTLIN_LSP_CMD="kotlin-lsp --stdio" cargo test compat -- --ignored --nocapture
 //! git diff src/integrationtest/cases
 //! ```
 //!
@@ -41,6 +41,11 @@
 //! and nothing below it ([`super::cases`]). A run without `JDTLS_CMD`
 //! touches none of it.
 //!
+//! `COMPAT_SKIP_RECORDED=1` records only the cases that hold no block of
+//! that server yet, so a new case is filled without asking again the ones
+//! already answered (and without a diff on them). Without it every case is
+//! asked again and its block replaced.
+//!
 //! One process serves every case of a language. It is loaded and unloaded
 //! per case ([`Session::load`], [`Session::unload`]) instead of restarted,
 //! and each case's files sit in a directory of their own, so one case's
@@ -48,7 +53,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::cases::{Case, RUN_DIRECTORIES, asked_for, case_files, cases_root, write_answer_block};
+use super::cases::{
+    Case, RUN_DIRECTORIES, asked_for, case_files, cases_root, has_answer_block, write_answer_block,
+};
 use super::fixture::{DEFAULT_SOURCE_LEVEL, Fixture, java_pom};
 use super::request::Kind;
 use super::server::Session;
@@ -72,17 +79,18 @@ fn compat() {
         .enable_all()
         .build()
         .expect("a tokio runtime");
-    let mut recorded = 0;
+    let mut asked = 0;
     for (variable, suffix, language) in SERVERS {
         if !asked_for(variable) {
             eprintln!("{suffix}: skipped, set {variable} to the command that runs it");
             continue;
         }
         let command = std::env::var(variable).expect("asked_for read it");
-        recorded += runtime.block_on(record(&command, suffix, language));
+        runtime.block_on(record(&command, suffix, language));
+        asked += 1;
     }
     assert!(
-        recorded > 0,
+        asked > 0,
         "no server was asked: set one of {}",
         SERVERS
             .iter()
@@ -92,16 +100,31 @@ fn compat() {
     );
 }
 
+/// What each server says when it has read the project: jdtls's
+/// `ServiceReady`, the Kotlin LSP's own notifications. Waiting for jdtls's
+/// word on the Kotlin LSP never ends before [`READY_DEADLINE`].
+fn ready_markers(language: &str) -> &'static [(&'static str, std::time::Duration)] {
+    match language {
+        "kotlin" => super::benchmark::record::KOTLIN_LSP_READY,
+        _ => super::benchmark::record::JDTLS_READY,
+    }
+}
+
 /// Asks `command` every case of `language` and writes each answer to its
-/// sidecar. Returns how many cases were recorded.
-async fn record(command: &str, suffix: &str, language: &str) -> usize {
+/// sidecar.
+async fn record(command: &str, suffix: &str, language: &str) {
     let (program, arguments) = split_command(command);
     let jdk = recording_jdk();
     let cases: Vec<(PathBuf, Kind)> = cases_of(language)
         .into_iter()
         .filter(|(file, _)| Fixture::parse(&Case::read(file).fixture).jdk == jdk)
+        .filter(|(file, _)| !skip_recorded() || !has_answer_block(file, suffix))
         .collect();
     eprintln!("{suffix}: {} cases read against JDK {jdk}", cases.len());
+    if cases.is_empty() {
+        eprintln!("{suffix}: nothing to record, every case holds an answer already");
+        return;
+    }
     // A case that declares a source level (`//- source-level: 8`) needs a
     // project of that level imported before its first request, so it is
     // asked of a server of its own; every other case shares one.
@@ -124,7 +147,14 @@ async fn record(command: &str, suffix: &str, language: &str) -> usize {
         disagreements.len(),
         disagreements.join("\n")
     );
-    cases.len()
+}
+
+/// `COMPAT_SKIP_RECORDED=1`: leave the cases that already hold a block of
+/// the server asked.
+const SKIP_VARIABLE: &str = "COMPAT_SKIP_RECORDED";
+
+fn skip_recorded() -> bool {
+    asked_for(SKIP_VARIABLE)
 }
 
 /// The source level a case file declares, if any.
@@ -172,7 +202,7 @@ async fn record_group(
     // the benchmark's does ([`super::benchmark::record`]).
     let deadline = tokio::time::Instant::now() + READY_DEADLINE;
     session
-        .wait_until_ready(suffix, super::benchmark::record::JDTLS_READY, deadline)
+        .wait_until_ready(suffix, ready_markers(language), deadline)
         .await;
     session
         .request_by(

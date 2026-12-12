@@ -50,18 +50,20 @@ benchmark-kotlin repos="" seed="" priority="":
 
 #   just jdtls                      every Java case
 #   just jdtls definition           only the cases whose path contains it
+#   just jdtls "" jdtls 1           only the cases with no `//= jdtls` block yet
 #
 # `git diff src/integrationtest/cases` is the report.
 # Records what jdtls answers each Java case, under `//= jdtls`.
-jdtls only="" cmd="jdtls":
-    JDTLS_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" \
+jdtls only="" cmd="jdtls" skip="0":
+    JDTLS_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" COMPAT_SKIP_RECORDED="{{skip}}" \
         cargo test --lib compat -- --ignored --nocapture
 
-#   just kotlin                     every Kotlin case
-#   just kotlin definition          only the cases whose path contains it
-#   just kotlin "" /path/to/kotlin-lsp
+#   just kotlin                                    every Kotlin case
+#   just kotlin definition                         only the cases whose path contains it
+#   just kotlin "" "/path/to/kotlin-lsp --stdio"
+#   just kotlin "" "kotlin-lsp --stdio" 1          only the cases with no `//= kotlinlsp` block yet
 #
 # Records what the Kotlin LSP answers each Kotlin case, under `//= kotlinlsp`.
-kotlin only="" cmd="kotlin-lsp":
-    KOTLIN_LSP_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" \
+kotlin only="" cmd="kotlin-lsp --stdio" skip="0":
+    KOTLIN_LSP_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" COMPAT_SKIP_RECORDED="{{skip}}" \
         cargo test --lib compat -- --ignored --nocapture

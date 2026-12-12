@@ -1,0 +1,17 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+interface Probe
+
+interface Builder<T> {
+    fun assert(description: String, check: Probe.(T) -> Unit): Builder<T>
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun <L, R> Builder<Pair<L, R>>.isFirst() =
+    ass$0ert("first") { subject -> }
+//= expected
+[{"range":{"end":{"character":14,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Builder.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":14,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Builder.kt"}]

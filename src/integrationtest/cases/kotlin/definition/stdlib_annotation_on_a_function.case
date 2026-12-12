@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+@Supp$0ress("UNCHECKED_CAST")
+fun run() {}
+//= expected
+[{"range":{"end":{"character":32,"line":132},"start":{"character":24,"line":132}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Annotations.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":32,"line":132},"start":{"character":24,"line":132}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Annotations.kt"}]

@@ -1,0 +1,16 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+class Builder<T>
+
+fun <T> Builder<Result<T>>.isSuccess() {}
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> expectCatching(action: () -> T): Builder<Result<T>> = Builder()
+
+fun <T> expectSuccess(action: () -> T) = expectCatching(action).isSucc$0ess()
+//= expected
+[{"range":{"end":{"character":36,"line":4},"start":{"character":27,"line":4}},"uri":"file:///com/demo/Builder.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":36,"line":4},"start":{"character":27,"line":4}},"uri":"file:///com/demo/Builder.kt"}]

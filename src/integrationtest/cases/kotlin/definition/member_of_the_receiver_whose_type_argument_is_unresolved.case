@@ -1,0 +1,16 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+class Builder<T> {
+    fun get(description: String, block: T.() -> Unit): Builder<T> = this
+}
+//- /com/demo/Main.kt
+package com.demo
+
+import com.missing.Thing
+
+fun Builder<Thing>.unpack() = g$0et("unpacked") { }
+//= expected
+[{"range":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Builder.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Builder.kt"}]

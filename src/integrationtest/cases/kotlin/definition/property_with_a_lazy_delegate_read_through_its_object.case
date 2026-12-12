@@ -1,0 +1,14 @@
+//- /com/demo/Peek.kt
+package com.demo
+
+object Peek {
+    val peek by lazy { "x" }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run() = Peek.pe$0ek.length
+//= expected
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Peek.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Peek.kt"}]

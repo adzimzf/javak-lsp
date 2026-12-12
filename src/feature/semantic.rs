@@ -3605,7 +3605,14 @@ impl Snapshot {
                 .is_some_and(|child| child.start == name.start)
         };
         match parent.kind.as_str() {
-            "method_invocation" if names_it("name") => self.invoked(parent, file),
+            "method_invocation" if names_it("name") => self.invoked(parent, file).or_else(|| {
+                // `action()` of a parameter or a local of a function type
+                // (`invoke`) names that variable.
+                if file.language != Language::Kotlin || parent.child("object").is_some() {
+                    return None;
+                }
+                self.name_in_scope(&name.text, file, name.start)
+            }),
             "field_access" if names_it("field") => {
                 let object = parent.child("object")?;
                 let receiver = self.type_of_expression(object, file);
@@ -3620,7 +3627,12 @@ impl Snapshot {
                 // `org.demo.Shape.ORIGIN`: a type named in full.
                 member
                     .or_else(|| self.dotted_type(parent, file))
-                    .or_else(|| self.name_in_scope(&name.text, file, name.start))
+                    .or_else(|| {
+                        let means = self.name_in_scope(&name.text, file, name.start)?;
+                        // After a dot Kotlin never means a local or a
+                        // parameter of that name, only a type.
+                        (file.language != Language::Kotlin || is_type_declaration(means.node)).then_some(means)
+                    })
             }
             // `import static org.demo.Shape.Kind.ROUND;`: the types on the
             // way are named in full.
