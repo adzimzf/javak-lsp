@@ -160,7 +160,16 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
             Language::Kotlin => reference_server(&kotlin_lsp, repo),
         };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compare_repo(&runtime, repo, reference, &javak, budget, &priorities, &out, &installed)
+            compare_repo(
+                &runtime,
+                repo,
+                reference,
+                &javak,
+                budget,
+                &priorities,
+                &out,
+                &installed,
+            )
         }));
         match outcome {
             Ok(report) => reports.push(report),
@@ -218,6 +227,8 @@ fn reference_server<'a>(
         .unwrap_or_else(|| panic!("{}: no reference server was prepared", repo.name))
 }
 
+// One call site; each argument is a distinct input of the run.
+#[allow(clippy::too_many_arguments)]
 fn compare_repo(
     runtime: &tokio::runtime::Runtime,
     repo: &Repo,
@@ -247,7 +258,10 @@ fn compare_repo(
         // without them Gradle fails before any module exists and the Kotlin
         // LSP imports nothing. Gradle reads these as project properties.
         for property in ["ossrhToken", "ossrhTokenPassword"] {
-            environment.push((format!("ORG_GRADLE_PROJECT_{property}"), "unused".to_owned()));
+            environment.push((
+                format!("ORG_GRADLE_PROJECT_{property}"),
+                "unused".to_owned(),
+            ));
         }
     }
     let jdk_name = selection.jdk.describe();
@@ -447,9 +461,13 @@ fn assert_kotlin_lsp_imported(stderr_log: &Path) {
         .lines()
         .find(|line| line.contains("[IMPORT ERR]") && !line.trim_end().ends_with("[IMPORT ERR]:"))
         .map(|line| line.split("[IMPORT ERR]:").last().unwrap_or(line).trim());
-    let build_failed = ["Load build failed", "Configure build failed", "Run build failed"]
-        .iter()
-        .any(|stage| log.contains(&format!("[IMPORT PROGRESS]: {stage}")));
+    let build_failed = [
+        "Load build failed",
+        "Configure build failed",
+        "Run build failed",
+    ]
+    .iter()
+    .any(|stage| log.contains(&format!("[IMPORT PROGRESS]: {stage}")));
     match (build_failed, error) {
         (true, error) => panic!(
             "the Kotlin LSP could not import the project, so its answers are not a reference: {}",

@@ -93,10 +93,12 @@ impl SourceLayout for Kotlin {
             }
             // `fun` is a modifier of `fun interface` too.
             let mut words = line.split_whitespace().skip_while(|word| {
-                !matches!(*word, "fun" | "val" | "var") && (MODIFIERS.contains(word) || word.starts_with('@'))
+                !matches!(*word, "fun" | "val" | "var")
+                    && (MODIFIERS.contains(word) || word.starts_with('@'))
             });
             let keyword = words.next();
-            if !matches!(keyword, Some("fun" | "val" | "var")) || words.next() == Some("interface") {
+            if !matches!(keyword, Some("fun" | "val" | "var")) || words.next() == Some("interface")
+            {
                 continue;
             }
             let property = keyword != Some("fun");
@@ -130,7 +132,10 @@ pub fn extension_key(receiver: &str, name: &str) -> String {
 /// it is an extension ([`extension_key`]).
 fn function_key(line: &str, property: bool) -> Option<String> {
     let keyword = if property {
-        ["val ", "var "].iter().filter_map(|keyword| line.split_once(keyword)).min_by_key(|(before, _)| before.len())?
+        ["val ", "var "]
+            .iter()
+            .filter_map(|keyword| line.split_once(keyword))
+            .min_by_key(|(before, _)| before.len())?
     } else {
         line.split_once("fun ")?
     };

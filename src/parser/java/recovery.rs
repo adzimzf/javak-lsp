@@ -127,9 +127,15 @@ fn graft_into(node: &mut Syn, graft: Syn) {
 fn scan(tree: &Syn) -> (bool, bool) {
     if tree.kind == "ERROR" {
         let lost = tree.children.iter().any(|child| {
-            matches!(child.kind.as_str(), "class" | "interface" | "enum" | "record")
+            matches!(
+                child.kind.as_str(),
+                "class" | "interface" | "enum" | "record"
+            )
         });
-        return (true, lost || tree.children.iter().any(|child| scan(child).1));
+        return (
+            true,
+            lost || tree.children.iter().any(|child| scan(child).1),
+        );
     }
     let mut found = (false, false);
     for child in &tree.children {

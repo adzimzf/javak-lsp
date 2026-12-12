@@ -26,7 +26,10 @@ pub fn repair(tree: &mut Syn) {
     }
     let mut at = 0;
     while at < tree.children.len() {
-        if modified_pattern(tree, at) || dimensioned_record_pattern(tree, at) || misplaced_constructor_call(tree, at) {
+        if modified_pattern(tree, at)
+            || dimensioned_record_pattern(tree, at)
+            || misplaced_constructor_call(tree, at)
+        {
             continue;
         }
         at += 1;
@@ -39,7 +42,10 @@ fn flatten_patterns(label: &mut Syn) {
     let wraps = |child: &Syn| {
         child.kind == "ERROR"
             && child.children.iter().any(|inner| inner.kind == "pattern")
-            && child.children.iter().all(|inner| matches!(inner.kind.as_str(), "pattern" | ","))
+            && child
+                .children
+                .iter()
+                .all(|inner| matches!(inner.kind.as_str(), "pattern" | ","))
     };
     if !label.children.iter().any(wraps) {
         return;
@@ -55,7 +61,11 @@ fn flatten_patterns(label: &mut Syn) {
 }
 
 fn joined(children: &[Syn]) -> String {
-    children.iter().map(|child| child.text.as_str()).collect::<Vec<_>>().join(" ")
+    children
+        .iter()
+        .map(|child| child.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `o instanceof static String s`: the grammar reads `static` as the type,
@@ -67,7 +77,9 @@ fn modified_pattern(parent: &mut Syn, at: usize) -> bool {
     let broken = test.kind == "instanceof_expression"
         && error.kind == "ERROR"
         && matches!(error.children.as_slice(), [only] if only.kind == "identifier")
-        && test.child("right").is_some_and(|right| right.kind == "type_identifier" && MODIFIER_TYPES.contains(&right.text.as_str()))
+        && test.child("right").is_some_and(|right| {
+            right.kind == "type_identifier" && MODIFIER_TYPES.contains(&right.text.as_str())
+        })
         && test.child("name").is_some();
     if !broken {
         return false;
@@ -113,15 +125,18 @@ fn dimensioned_record_pattern(parent: &mut Syn, at: usize) -> bool {
         return false;
     };
     let broken = paren.kind == "parenthesized_expression"
-        && paren.children.last().is_some_and(|close| close.kind == ")" && close.start == close.end)
-        && error.kind == "ERROR"
-        && matches!(error.children.as_slice(), [parameters, close] if parameters.kind == "formal_parameters" && close.kind == ")")
         && paren
             .children
-            .iter()
-            .rev()
-            .nth(1)
-            .is_some_and(|test| test.kind == "instanceof_expression" && test.child("right").is_some_and(|right| right.kind == "array_type"));
+            .last()
+            .is_some_and(|close| close.kind == ")" && close.start == close.end)
+        && error.kind == "ERROR"
+        && matches!(error.children.as_slice(), [parameters, close] if parameters.kind == "formal_parameters" && close.kind == ")")
+        && paren.children.iter().rev().nth(1).is_some_and(|test| {
+            test.kind == "instanceof_expression"
+                && test
+                    .child("right")
+                    .is_some_and(|right| right.kind == "array_type")
+        });
     if !broken {
         return false;
     }
@@ -173,8 +188,14 @@ fn misplaced_constructor_call(parent: &mut Syn, at: usize) -> bool {
         && matches!(error.children.as_slice(), [only] if matches!(only.kind.as_str(), "this" | "super"))
         && statement.kind == "expression_statement"
         && statement.start == error.end
-        && statement.children.first().is_some_and(|first| first.kind == "parenthesized_expression")
-        && statement.children.last().is_some_and(|last| last.kind == ";");
+        && statement
+            .children
+            .first()
+            .is_some_and(|first| first.kind == "parenthesized_expression")
+        && statement
+            .children
+            .last()
+            .is_some_and(|last| last.kind == ";");
     if !broken {
         return false;
     }
@@ -219,28 +240,58 @@ mod tests {
 
     #[test]
     fn several_patterns_of_a_case_are_the_label_own() {
-        let tree = kinds_of("class A { void f(Object o) { switch (o) { case String s, Integer i -> {} default -> {} } } }");
+        let tree = kinds_of(
+            "class A { void f(Object o) { switch (o) { case String s, Integer i -> {} default -> {} } } }",
+        );
         assert!(!has(&tree, "ERROR"));
-        let label = tree.walk().into_iter().find(|node| node.kind == "switch_label").expect("a label");
-        assert_eq!(label.children.iter().filter(|child| child.kind == "pattern").count(), 2);
+        let label = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "switch_label")
+            .expect("a label");
+        assert_eq!(
+            label
+                .children
+                .iter()
+                .filter(|child| child.kind == "pattern")
+                .count(),
+            2
+        );
     }
 
     #[test]
     fn a_modifier_of_a_pattern_variable_is_one_of_the_test() {
-        let tree = kinds_of("class A { void f(Object o) { if (o instanceof static String s) { } } }");
+        let tree =
+            kinds_of("class A { void f(Object o) { if (o instanceof static String s) { } } }");
         assert!(!has(&tree, "ERROR"));
-        let test = tree.walk().into_iter().find(|node| node.kind == "instanceof_expression").expect("a test");
+        let test = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "instanceof_expression")
+            .expect("a test");
         assert!(test.children.iter().any(|child| child.kind == "static"));
-        assert_eq!(test.child("right").map(|right| right.text.as_str()), Some("String"));
+        assert_eq!(
+            test.child("right").map(|right| right.text.as_str()),
+            Some("String")
+        );
         assert_eq!(test.child("name").map(|name| name.text.as_str()), Some("s"));
     }
 
     #[test]
     fn a_record_pattern_with_dimensions_keeps_its_array_type() {
-        let tree = kinds_of("class A { record R(int a) {} void f(Object o) { if (o instanceof R[] (int a)) { } } }");
+        let tree = kinds_of(
+            "class A { record R(int a) {} void f(Object o) { if (o instanceof R[] (int a)) { } } }",
+        );
         assert!(!has(&tree, "ERROR"));
-        let pattern = tree.walk().into_iter().find(|node| node.kind == "record_pattern").expect("a pattern");
-        assert_eq!(pattern.children.first().map(|first| first.kind.as_str()), Some("array_type"));
+        let pattern = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "record_pattern")
+            .expect("a pattern");
+        assert_eq!(
+            pattern.children.first().map(|first| first.kind.as_str()),
+            Some("array_type")
+        );
         assert!(has(pattern, "record_pattern_component"));
     }
 
@@ -248,13 +299,18 @@ mod tests {
     fn a_constructor_call_in_a_method_is_an_invocation() {
         let tree = kinds_of("class A { A(int a) {} void f() { this(1); } }");
         assert!(!has(&tree, "ERROR"));
-        let call = tree.walk().into_iter().find(|node| node.kind == "explicit_constructor_invocation").expect("a call");
+        let call = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "explicit_constructor_invocation")
+            .expect("a call");
         assert_eq!((call.start.column, call.end.column), (33, 41));
     }
 
     #[test]
     fn a_tree_without_errors_is_left_as_parsed() {
-        let tree = kinds_of("class A { void f(Object o) { if (o instanceof final String s) { } } }");
+        let tree =
+            kinds_of("class A { void f(Object o) { if (o instanceof final String s) { } } }");
         assert!(!has(&tree, "ERROR"));
         assert!(!has(&tree, "static"));
     }

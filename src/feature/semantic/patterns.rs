@@ -29,7 +29,12 @@ fn labels(switch: &Syn) -> Vec<Label<'_>> {
     };
     body.children
         .iter()
-        .filter(|child| matches!(child.kind.as_str(), "switch_rule" | "switch_block_statement_group"))
+        .filter(|child| {
+            matches!(
+                child.kind.as_str(),
+                "switch_rule" | "switch_block_statement_group"
+            )
+        })
         .filter_map(|group| {
             let label = group.first("switch_label")?;
             let items = label
@@ -41,7 +46,10 @@ fn labels(switch: &Syn) -> Vec<Label<'_>> {
                 group
                     .children
                     .iter()
-                    .filter(|child| !matches!(child.kind.as_str(), "switch_label" | ":") && !child.kind.ends_with("comment"))
+                    .filter(|child| {
+                        !matches!(child.kind.as_str(), "switch_label" | ":")
+                            && !child.kind.ends_with("comment")
+                    })
                     .collect()
             });
             Some(Label {
@@ -63,7 +71,10 @@ fn pattern_type(pattern: &Syn) -> Option<&Syn> {
         _ => pattern,
     };
     match inner.kind.as_str() {
-        "type_pattern" => inner.children.iter().find(|child| child.kind != "modifiers"),
+        "type_pattern" => inner
+            .children
+            .iter()
+            .find(|child| child.kind != "modifiers"),
         "record_pattern" => inner.children.first(),
         _ => None,
     }
@@ -78,7 +89,11 @@ fn guard_is(guard: &Syn, want: &str) -> bool {
     guard.children.last().is_some_and(|condition| {
         let mut at = condition;
         while at.kind == "parenthesized_expression" {
-            match at.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")")) {
+            match at
+                .children
+                .iter()
+                .find(|child| !matches!(child.kind.as_str(), "(" | ")"))
+            {
                 Some(inner) => at = inner,
                 None => return false,
             }
@@ -93,7 +108,16 @@ fn is_statement(ancestors: &[&Syn]) -> bool {
     ancestors.last().is_some_and(|parent| {
         matches!(
             parent.kind.as_str(),
-            "block" | "expression_statement" | "switch_block_statement_group" | "constructor_body" | "if_statement" | "labeled_statement" | "while_statement" | "for_statement" | "enhanced_for_statement" | "do_statement"
+            "block"
+                | "expression_statement"
+                | "switch_block_statement_group"
+                | "constructor_body"
+                | "if_statement"
+                | "labeled_statement"
+                | "while_statement"
+                | "for_statement"
+                | "enhanced_for_statement"
+                | "do_statement"
         )
     })
 }
@@ -102,11 +126,19 @@ const NOT_SWITCHABLE: &[&str] = &["boolean", "long", "float", "double"];
 
 impl Snapshot {
     /// The rules of one `switch`.
-    pub(super) fn switch_pattern_rules(&self, file: &FileView, switch: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
-        let Some(selector) = switch
-            .child("condition")
-            .and_then(|condition| condition.children.iter().find(|child| !matches!(child.kind.as_str(), "(" | ")")))
-        else {
+    pub(super) fn switch_pattern_rules(
+        &self,
+        file: &FileView,
+        switch: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
+        let Some(selector) = switch.child("condition").and_then(|condition| {
+            condition
+                .children
+                .iter()
+                .find(|child| !matches!(child.kind.as_str(), "(" | ")"))
+        }) else {
             return;
         };
         let labels = labels(switch);
@@ -132,7 +164,8 @@ impl Snapshot {
                 reports.push(error(
                     condition.start,
                     condition.end,
-                    "A case label guard cannot have a constant expression with value as 'false'".to_owned(),
+                    "A case label guard cannot have a constant expression with value as 'false'"
+                        .to_owned(),
                 ));
             }
             if label.items.iter().any(|item| is_pattern(item)) {
@@ -140,8 +173,23 @@ impl Snapshot {
             }
             if label.items.iter().filter(|item| is_pattern(item)).count() > 1 {
                 for item in label.items.iter().filter(|item| is_pattern(item)) {
-                    if let Some(name) = item.children.first().and_then(|inner| inner.children.last()).filter(|name| name.kind == "identifier" && item.children.first().is_some_and(|inner| inner.kind == "type_pattern")) {
-                        reports.push(error(name.start, name.end, "Named pattern variables are not allowed here".to_owned()));
+                    if let Some(name) = item
+                        .children
+                        .first()
+                        .and_then(|inner| inner.children.last())
+                        .filter(|name| {
+                            name.kind == "identifier"
+                                && item
+                                    .children
+                                    .first()
+                                    .is_some_and(|inner| inner.kind == "type_pattern")
+                        })
+                    {
+                        reports.push(error(
+                            name.start,
+                            name.end,
+                            "Named pattern variables are not allowed here".to_owned(),
+                        ));
                     }
                 }
             }
@@ -169,13 +217,22 @@ impl Snapshot {
                     }
                     "pattern" => {
                         if let Some(primitive) = pattern_type(item)
-                            && matches!(primitive.kind.as_str(), "integral_type" | "floating_point_type" | "boolean_type")
-                            && item.children.first().is_some_and(|inner| inner.kind == "type_pattern")
+                            && matches!(
+                                primitive.kind.as_str(),
+                                "integral_type" | "floating_point_type" | "boolean_type"
+                            )
+                            && item
+                                .children
+                                .first()
+                                .is_some_and(|inner| inner.kind == "type_pattern")
                         {
                             reports.push(error(
                                 item.start,
                                 item.end,
-                                format!("Unexpected type {}, expected class or array type", primitive.text),
+                                format!(
+                                    "Unexpected type {}, expected class or array type",
+                                    primitive.text
+                                ),
                             ));
                         }
                     }
@@ -191,7 +248,13 @@ impl Snapshot {
         let Some(selector_type) = selector_type else {
             return;
         };
-        let defaulted = labels.iter().any(|label| label.is_default || label.items.iter().any(|item| item.kind == "identifier" && item.text == "default"));
+        let defaulted = labels.iter().any(|label| {
+            label.is_default
+                || label
+                    .items
+                    .iter()
+                    .any(|item| item.kind == "identifier" && item.text == "default")
+        });
         let Some(selected) = self.of_type(&selector_type, file) else {
             return;
         };
@@ -199,8 +262,13 @@ impl Snapshot {
             label.guard.is_none_or(|guard| guard_is(guard, "true"))
                 && label.items.iter().any(|item| {
                     is_pattern(item)
-                        && item.children.first().is_some_and(|inner| inner.kind == "type_pattern")
-                        && pattern_type(item).and_then(|written| self.of_type(&type_of_node(written), file)).is_some_and(|wanted| self.is_subtype(&selected, &wanted) == Some(true))
+                        && item
+                            .children
+                            .first()
+                            .is_some_and(|inner| inner.kind == "type_pattern")
+                        && pattern_type(item)
+                            .and_then(|written| self.of_type(&type_of_node(written), file))
+                            .is_some_and(|wanted| self.is_subtype(&selected, &wanted) == Some(true))
                 })
         });
         if unconditional.is_some() {
@@ -208,7 +276,8 @@ impl Snapshot {
                 reports.push(error(
                     default.label.start,
                     default.label.end,
-                    "Switch case cannot have both unconditional pattern and default label".to_owned(),
+                    "Switch case cannot have both unconditional pattern and default label"
+                        .to_owned(),
                 ));
             }
             return;
@@ -217,9 +286,19 @@ impl Snapshot {
             return;
         }
         // Only a type no `case` of patterns can cover whole.
-        let plain = matches!(selected.node.kind.as_str(), "class_declaration" | "interface_declaration")
-            && !super::rules::modifiers_say(selected.node, "sealed")
-            && (!selected.file.library || self.qualified_type_name(selected.file, selected.node).matches('.').count() == 2 && self.qualified_type_name(selected.file, selected.node).starts_with("java.lang."));
+        let plain = matches!(
+            selected.node.kind.as_str(),
+            "class_declaration" | "interface_declaration"
+        ) && !super::rules::modifiers_say(selected.node, "sealed")
+            && (!selected.file.library
+                || self
+                    .qualified_type_name(selected.file, selected.node)
+                    .matches('.')
+                    .count()
+                    == 2
+                    && self
+                        .qualified_type_name(selected.file, selected.node)
+                        .starts_with("java.lang."));
         if !plain {
             return;
         }
@@ -232,7 +311,13 @@ impl Snapshot {
     }
 
     /// A pattern an unguarded type pattern before it has already matched.
-    fn dominated(&self, file: &FileView, labels: &[Label<'_>], index: usize, reports: &mut Vec<Report>) {
+    fn dominated(
+        &self,
+        file: &FileView,
+        labels: &[Label<'_>],
+        index: usize,
+        reports: &mut Vec<Report>,
+    ) {
         for pattern in labels[index].items.iter().filter(|item| is_pattern(item)) {
             let Some(written) = pattern_type(pattern) else {
                 continue;
@@ -244,7 +329,10 @@ impl Snapshot {
                 earlier.guard.is_none_or(|guard| guard_is(guard, "true"))
                     && earlier.items.iter().any(|item| {
                         is_pattern(item)
-                            && item.children.first().is_some_and(|inner| inner.kind == "type_pattern")
+                            && item
+                                .children
+                                .first()
+                                .is_some_and(|inner| inner.kind == "type_pattern")
                             && pattern_type(item)
                                 .and_then(|above| self.of_type(&type_of_node(above), file))
                                 .is_some_and(|wide| self.is_subtype(&narrow, &wide) == Some(true))
@@ -305,9 +393,21 @@ fn bindings_when_true(expression: &Syn) -> Vec<&Syn> {
             .find(|child| !matches!(child.kind.as_str(), "(" | ")"))
             .map(bindings_when_true)
             .unwrap_or_default(),
-        "binary_expression" if expression.child("operator").is_some_and(|operator| operator.text == "&&") => {
-            let mut names = expression.child("left").map(bindings_when_true).unwrap_or_default();
-            names.extend(expression.child("right").map(bindings_when_true).unwrap_or_default());
+        "binary_expression"
+            if expression
+                .child("operator")
+                .is_some_and(|operator| operator.text == "&&") =>
+        {
+            let mut names = expression
+                .child("left")
+                .map(bindings_when_true)
+                .unwrap_or_default();
+            names.extend(
+                expression
+                    .child("right")
+                    .map(bindings_when_true)
+                    .unwrap_or_default(),
+            );
             names
         }
         _ => Vec::new(),
@@ -317,7 +417,10 @@ fn bindings_when_true(expression: &Syn) -> Vec<&Syn> {
 /// The type a pattern component writes, as the number of primitive
 /// kinds tell: whether it is a primitive type.
 fn is_primitive_type(written: &Syn) -> bool {
-    matches!(written.kind.as_str(), "integral_type" | "floating_point_type" | "boolean_type")
+    matches!(
+        written.kind.as_str(),
+        "integral_type" | "floating_point_type" | "boolean_type"
+    )
 }
 
 /// What the compiler names a type in these messages: the types it is
@@ -335,7 +438,13 @@ fn displayed(snapshot: &Snapshot, found: &super::Found<'_>) -> String {
 impl Snapshot {
     /// The pattern variable an `instanceof` declares: final, and named once
     /// in its condition.
-    pub(super) fn pattern_variable_rules(&self, file: &FileView, test: &Syn, ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    pub(super) fn pattern_variable_rules(
+        &self,
+        file: &FileView,
+        test: &Syn,
+        ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         if let Some(pattern) = test.child("pattern") {
             // A record pattern is tested against what the value can be.
             self.record_instanceof(file, test, pattern, reports);
@@ -347,7 +456,10 @@ impl Snapshot {
             reports.push(error(
                 name.start,
                 name.end,
-                format!("Illegal modifier for the pattern variable {}; only final is permitted", name.text),
+                format!(
+                    "Illegal modifier for the pattern variable {}; only final is permitted",
+                    name.text
+                ),
             ));
         }
         // `a instanceof A s && b instanceof B s`: the later `s` is one too many.
@@ -355,11 +467,19 @@ impl Snapshot {
         for around in ancestors.iter().rev() {
             match around.kind.as_str() {
                 "parenthesized_expression" => {}
-                "binary_expression" if around.child("operator").is_some_and(|operator| operator.text == "&&") => {
-                    if around.child("right").is_some_and(|right| std::ptr::eq(right, current))
-                        && around
-                            .child("left")
-                            .is_some_and(|left| bindings_when_true(left).iter().any(|earlier| earlier.text == name.text))
+                "binary_expression"
+                    if around
+                        .child("operator")
+                        .is_some_and(|operator| operator.text == "&&") =>
+                {
+                    if around
+                        .child("right")
+                        .is_some_and(|right| std::ptr::eq(right, current))
+                        && around.child("left").is_some_and(|left| {
+                            bindings_when_true(left)
+                                .iter()
+                                .any(|earlier| earlier.text == name.text)
+                        })
                     {
                         reports.push(error(
                             name.start,
@@ -379,7 +499,13 @@ impl Snapshot {
         let Some(statement) = ancestors.iter().rev().find(|node| {
             matches!(
                 node.kind.as_str(),
-                "if_statement" | "while_statement" | "for_statement" | "do_statement" | "expression_statement" | "local_variable_declaration" | "return_statement"
+                "if_statement"
+                    | "while_statement"
+                    | "for_statement"
+                    | "do_statement"
+                    | "expression_statement"
+                    | "local_variable_declaration"
+                    | "return_statement"
             )
         }) else {
             return;
@@ -387,7 +513,10 @@ impl Snapshot {
         for node in statement.walk() {
             let target = match node.kind.as_str() {
                 "assignment_expression" => node.child("left"),
-                "update_expression" => node.children.iter().find(|child| child.kind == "identifier"),
+                "update_expression" => node
+                    .children
+                    .iter()
+                    .find(|child| child.kind == "identifier"),
                 _ => None,
             };
             if let Some(target) = target
@@ -398,7 +527,10 @@ impl Snapshot {
                 reports.push(error(
                     target.start,
                     target.end,
-                    format!("The pattern variable {} is final and cannot be assigned again", name.text),
+                    format!(
+                        "The pattern variable {} is final and cannot be assigned again",
+                        name.text
+                    ),
                 ));
             }
         }
@@ -406,7 +538,13 @@ impl Snapshot {
 
     /// `value instanceof Generic(…)` or `Final(…)` where the value's class
     /// is none the record can be.
-    fn record_instanceof(&self, file: &FileView, test: &Syn, pattern: &Syn, reports: &mut Vec<Report>) {
+    fn record_instanceof(
+        &self,
+        file: &FileView,
+        test: &Syn,
+        pattern: &Syn,
+        reports: &mut Vec<Report>,
+    ) {
         let (Some(left), Some(written)) = (test.child("left"), pattern.children.first()) else {
             return;
         };
@@ -419,13 +557,20 @@ impl Snapshot {
         let Some(from) = self.certain(left, file) else {
             return;
         };
-        if from.dimensions > 0 || from.name == "null" || from.name == "Record" || from.name == "Object" {
+        if from.dimensions > 0
+            || from.name == "null"
+            || from.name == "Record"
+            || from.name == "Object"
+        {
             return;
         }
         let Some(value) = self.of_type(&from, file) else {
             return;
         };
-        if !matches!(value.node.kind.as_str(), "class_declaration" | "interface_declaration") {
+        if !matches!(
+            value.node.kind.as_str(),
+            "class_declaration" | "interface_declaration"
+        ) {
             return;
         }
         if self.is_subtype(&record, &value) != Some(false) {
@@ -434,7 +579,11 @@ impl Snapshot {
         reports.push(error(
             test.start,
             test.end,
-            format!("Incompatible conditional operand types {} and {}", displayed(self, &value), displayed(self, &record)),
+            format!(
+                "Incompatible conditional operand types {} and {}",
+                displayed(self, &value),
+                displayed(self, &record)
+            ),
         ));
         if record.node.child("type_parameters").is_some() && written.kind != "generic_type" {
             reports.push(error(
@@ -447,7 +596,13 @@ impl Snapshot {
 
     /// A record pattern: of a record, with as many components as it has,
     /// each of a type its component can have.
-    pub(super) fn record_pattern_rules(&self, file: &FileView, pattern: &Syn, _ancestors: &[&Syn], reports: &mut Vec<Report>) {
+    pub(super) fn record_pattern_rules(
+        &self,
+        file: &FileView,
+        pattern: &Syn,
+        _ancestors: &[&Syn],
+        reports: &mut Vec<Report>,
+    ) {
         let Some(written) = pattern.children.first() else {
             return;
         };
@@ -462,7 +617,13 @@ impl Snapshot {
         let Some(declaration) = self.of_type(&type_of_node(written), file) else {
             return;
         };
-        if !matches!(declaration.node.kind.as_str(), "record_declaration" | "class_declaration" | "interface_declaration" | "enum_declaration") {
+        if !matches!(
+            declaration.node.kind.as_str(),
+            "record_declaration"
+                | "class_declaration"
+                | "interface_declaration"
+                | "enum_declaration"
+        ) {
             return;
         }
         if declaration.node.kind != "record_declaration" {
@@ -479,7 +640,12 @@ impl Snapshot {
         let given: Vec<&Syn> = body
             .children
             .iter()
-            .filter(|child| matches!(child.kind.as_str(), "record_pattern_component" | "record_pattern"))
+            .filter(|child| {
+                matches!(
+                    child.kind.as_str(),
+                    "record_pattern_component" | "record_pattern"
+                )
+            })
             .collect();
         let header = components(declaration.node);
         if given.len() != header.len() {
@@ -493,22 +659,32 @@ impl Snapshot {
         let variables = super::type_parameter_names(declaration.node);
         for (component, wanted) in given.into_iter().zip(header) {
             let (Some(pattern_type), Some(declared)) = (
-                component.children.first().filter(|_| component.kind == "record_pattern_component"),
+                component
+                    .children
+                    .first()
+                    .filter(|_| component.kind == "record_pattern_component"),
                 wanted.child("type"),
             ) else {
                 continue;
             };
-            if pattern_type.text == "var" || variables.contains(&declared.text) || variables.contains(&pattern_type.text) {
+            if pattern_type.text == "var"
+                || variables.contains(&declared.text)
+                || variables.contains(&pattern_type.text)
+            {
                 continue;
             }
-            let primitives = is_primitive_type(pattern_type) as u8 + is_primitive_type(declared) as u8;
+            let primitives =
+                is_primitive_type(pattern_type) as u8 + is_primitive_type(declared) as u8;
             if primitives == 0 || primitives == 2 && pattern_type.text == declared.text {
                 continue;
             }
             reports.push(error(
                 component.start,
                 component.end,
-                format!("Record component with type {} is not compatible with type {}", declared.text, pattern_type.text),
+                format!(
+                    "Record component with type {} is not compatible with type {}",
+                    declared.text, pattern_type.text
+                ),
             ));
         }
     }

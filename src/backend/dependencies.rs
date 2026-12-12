@@ -209,7 +209,12 @@ impl DependencySync {
     ) {
         let (mode, options) = self.settings();
         let indexed = self
-            .index(Some(root.to_path_buf()), Arc::clone(indexer), client, progress)
+            .index(
+                Some(root.to_path_buf()),
+                Arc::clone(indexer),
+                client,
+                progress,
+            )
             .await;
         indexed.report(client).await;
         if mode == SyncMode::Off {
@@ -231,7 +236,12 @@ impl DependencySync {
                 decompiled,
             } => {
                 let indexed = self
-                    .index(Some(root.to_path_buf()), Arc::clone(indexer), client, progress)
+                    .index(
+                        Some(root.to_path_buf()),
+                        Arc::clone(indexer),
+                        client,
+                        progress,
+                    )
                     .await;
                 client
                     .log_message(
@@ -255,7 +265,8 @@ impl DependencySync {
             }
         }
         if resolved {
-            self.decompile(root, options, indexer, client, progress).await;
+            self.decompile(root, options, indexer, client, progress)
+                .await;
         }
         self.retry_missing_sources(root, options, indexer, client);
     }
@@ -303,7 +314,12 @@ impl DependencySync {
             return;
         };
         let indexed = self
-            .index(Some(root.to_path_buf()), Arc::clone(indexer), client, progress)
+            .index(
+                Some(root.to_path_buf()),
+                Arc::clone(indexer),
+                client,
+                progress,
+            )
             .await;
         client
             .log_message(

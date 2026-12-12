@@ -113,7 +113,7 @@ fn an_offer_without_relevance_keeps_the_server_s_own_order() {
 fn an_overload_is_not_an_override_of_a_method_with_a_type_variable_of_its_own() {
     use crate::indexer::Indexer;
     use tower_lsp::lsp_types::Url;
-    let mut indexer = Indexer::new();
+    let indexer = Indexer::new();
     let files = [
         (
             "file:///work/p/Node.java",
@@ -136,7 +136,10 @@ fn an_overload_is_not_an_override_of_a_method_with_a_type_variable_of_its_own() 
         .file(&Url::parse("file:///work/p/Use.java").unwrap())
         .unwrap();
     let offers = offers(&snapshot, file, Position { line: 3, column: 7 }, None);
-    let html = offers.iter().find(|offer| offer.name == "html").expect("html is offered");
+    let html = offers
+        .iter()
+        .find(|offer| offer.name == "html")
+        .expect("html is offered");
     assert_eq!(html.declarations.len(), 3);
 }
 
@@ -146,7 +149,7 @@ fn a_static_method_of_an_interface_is_not_inherited() {
     use crate::indexer::Indexer;
     use tower_lsp::lsp_types::Url;
     let names = |statement: &str| -> Vec<String> {
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let files = [
             (
                 "file:///work/p/Seq.java",
@@ -176,12 +179,21 @@ fn a_static_method_of_an_interface_is_not_inherited() {
     };
     let on_the_class = names("Text.");
     assert!(on_the_class.contains(&"of".to_owned()), "{on_the_class:?}");
-    assert!(!on_the_class.contains(&"compare".to_owned()), "{on_the_class:?}");
+    assert!(
+        !on_the_class.contains(&"compare".to_owned()),
+        "{on_the_class:?}"
+    );
     let on_a_value = names("t.");
     assert!(on_a_value.contains(&"length".to_owned()), "{on_a_value:?}");
-    assert!(!on_a_value.contains(&"compare".to_owned()), "{on_a_value:?}");
+    assert!(
+        !on_a_value.contains(&"compare".to_owned()),
+        "{on_a_value:?}"
+    );
     let on_the_interface = names("Seq.");
-    assert!(on_the_interface.contains(&"compare".to_owned()), "{on_the_interface:?}");
+    assert!(
+        on_the_interface.contains(&"compare".to_owned()),
+        "{on_the_interface:?}"
+    );
 }
 
 #[test]
@@ -217,13 +229,19 @@ fn written_at(body: &str, name: &str) -> (String, Option<Position>) {
     indexer.open(uri.clone(), text, Language::Java);
     let snapshot = indexer.snapshot();
     let file = snapshot.file(&uri).unwrap();
-    let at = Position { line: 6, column: 4 + before.encode_utf16().count() as u32 };
+    let at = Position {
+        line: 6,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
     let (proposals, _) = items(&snapshot, file, at, None);
     let proposal = proposals
         .into_iter()
         .find(|proposal| proposal.name == name)
         .unwrap_or_else(|| panic!("{name} is offered in {body}"));
-    (proposal.shown.insert.unwrap_or(proposal.name), proposal.shown.call_ends)
+    (
+        proposal.shown.insert.unwrap_or(proposal.name),
+        proposal.shown.call_ends,
+    )
 }
 
 /// A call that begins a statement, on a receiver that is an expression, is
@@ -243,19 +261,43 @@ fn a_call_statement_on_an_expression_is_rewritten_whole() {
         ("add(${1:key})".to_owned(), ends(6, 20))
     );
     // A `void` method's call ends the statement.
-    assert_eq!(written_at("make().cl|ear();", "clear"), ("clear();".to_owned(), ends(6, 19)));
+    assert_eq!(
+        written_at("make().cl|ear();", "clear"),
+        ("clear();".to_owned(), ends(6, 19))
+    );
     // A blank between `)` and `;` changes nothing.
     assert_eq!(written_at("make().a|dd(\"x\") ;", "add").1, ends(6, 21));
     // Not the whole statement, or not ended by a `;`: the name alone.
-    assert_eq!(written_at("make().a|dd(\"x\").make();", "add"), ("add".to_owned(), None));
-    assert_eq!(written_at("Holder h = make().a|dd(\"x\");", "add"), ("add".to_owned(), None));
-    assert_eq!(written_at("make().a|dd(\"x\")", "add"), ("add".to_owned(), None));
+    assert_eq!(
+        written_at("make().a|dd(\"x\").make();", "add"),
+        ("add".to_owned(), None)
+    );
+    assert_eq!(
+        written_at("Holder h = make().a|dd(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
+    assert_eq!(
+        written_at("make().a|dd(\"x\")", "add"),
+        ("add".to_owned(), None)
+    );
     // A plain name receiver, in a method's own body, a `try`, a block, or an
     // enhanced `for`: the name alone.
-    assert_eq!(written_at("node.a|dd(\"x\");", "add"), ("add".to_owned(), None));
-    assert_eq!(written_at("try { node.a|dd(\"x\"); } finally { }", "add"), ("add".to_owned(), None));
-    assert_eq!(written_at("for (Holder n : x) node.a|dd(\"x\");", "add"), ("add".to_owned(), None));
-    assert_eq!(written_at("for (;;) node.a|dd(\"x\");", "add"), ("add".to_owned(), None));
+    assert_eq!(
+        written_at("node.a|dd(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
+    assert_eq!(
+        written_at("try { node.a|dd(\"x\"); } finally { }", "add"),
+        ("add".to_owned(), None)
+    );
+    assert_eq!(
+        written_at("for (Holder n : x) node.a|dd(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
+    assert_eq!(
+        written_at("for (;;) node.a|dd(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
     // In a recovered body, the plain name's call is rewritten as well.
     assert_eq!(
         written_at("if (node != null) node.a|dd(\"x\");", "add"),
@@ -270,7 +312,10 @@ fn a_call_statement_on_an_expression_is_rewritten_whole() {
 /// Nothing typed after the `.` is no name to rewrite a call around.
 #[test]
 fn no_call_statement_is_rewritten_before_a_name_is_typed() {
-    assert_eq!(written_at("make().|(\"x\");", "add"), ("add".to_owned(), None));
+    assert_eq!(
+        written_at("make().|(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
 }
 
 /// A raw type's members are written as JDT erases them: type arguments
@@ -278,8 +323,14 @@ fn no_call_statement_is_rewritten_before_a_name_is_typed() {
 #[test]
 fn a_raw_types_members_are_erased() {
     assert_eq!(erased("add(E e) : boolean"), "add(Object e) : boolean");
-    assert_eq!(erased("addAll(Collection<? extends E> c) : boolean"), "addAll(Collection c) : boolean");
-    assert_eq!(erased("toArray(T[] a) : T[]"), "toArray(Object[] a) : Object[]");
+    assert_eq!(
+        erased("addAll(Collection<? extends E> c) : boolean"),
+        "addAll(Collection c) : boolean"
+    );
+    assert_eq!(
+        erased("toArray(T[] a) : T[]"),
+        "toArray(Object[] a) : Object[]"
+    );
     assert_eq!(erased("get(int index) : E"), "get(int index) : Object");
 }
 

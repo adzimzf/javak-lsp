@@ -218,12 +218,6 @@ fn paragraph_words(documentation: &str) -> Vec<String> {
         .collect()
 }
 
-/// The answer as one editor would show it, one item after another, best
-/// first: what [`difference`] compares, and what a failing case prints.
-pub(super) fn shown(answer: &str, fixture: &Fixture) -> String {
-    Shown::of(&parse(answer), fixture, &World::of(fixture, false)).text()
-}
-
 fn parse(answer: &str) -> Value {
     serde_json::from_str(answer.trim()).unwrap_or_else(|_| Value::String(answer.trim().to_owned()))
 }
@@ -404,10 +398,10 @@ fn shown_item(item: &Value, defaults: &Value, fixture: &Fixture) -> String {
         .collect();
     added.sort();
     lines.extend(added);
-    if let Some(command) = item["command"]["command"].as_str() {
-        if !BOOKKEEPING_COMMANDS.contains(&command) {
-            lines.push(format!("  runs {command}"));
-        }
+    if let Some(command) = item["command"]["command"].as_str()
+        && !BOOKKEEPING_COMMANDS.contains(&command)
+    {
+        lines.push(format!("  runs {command}"));
     }
     lines.join("\n")
 }

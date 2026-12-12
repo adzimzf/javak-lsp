@@ -68,7 +68,6 @@ impl Syntax for Kotlin {
     }
 }
 
-
 /// The text with an annotation of a primary constructor written on a line of
 /// its own (`class Regex` / `@PublishedApi` / `internal constructor(…)`)
 /// blanked out: the grammar reads nothing of the class after it, no body
@@ -85,7 +84,8 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
         let constructor = match words.as_slice() {
             [first, ..] if first.starts_with("constructor") => true,
             [modifier, second, ..] => {
-                matches!(*modifier, "internal" | "private" | "protected" | "public") && second.starts_with("constructor")
+                matches!(*modifier, "internal" | "private" | "protected" | "public")
+                    && second.starts_with("constructor")
             }
             _ => false,
         };
@@ -112,11 +112,16 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
     let hidden: Vec<String> = lines
         .iter()
         .enumerate()
-        .map(|(index, line)| if blank.contains(&index) { " ".repeat(line.len()) } else { (*line).to_owned() })
+        .map(|(index, line)| {
+            if blank.contains(&index) {
+                " ".repeat(line.len())
+            } else {
+                (*line).to_owned()
+            }
+        })
         .collect();
     std::borrow::Cow::Owned(hidden.join("\n"))
 }
-
 
 #[cfg(test)]
 mod tests {

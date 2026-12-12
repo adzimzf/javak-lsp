@@ -100,13 +100,13 @@ pub(super) fn syntax_errors(text: &str) -> Vec<Finding> {
         for &(line, column) in &past_line {
             if finding.at.line == line + 1 && finding.at.column == 0 {
                 finding.at = Position { line, column };
-                if let Some(end) = finding.end.as_mut() {
-                    if end.line == line + 1 {
-                        *end = Position {
-                            line,
-                            column: column + end.column,
-                        };
-                    }
+                if let Some(end) = finding.end.as_mut()
+                    && end.line == line + 1
+                {
+                    *end = Position {
+                        line,
+                        column: column + end.column,
+                    };
                 }
             }
         }
@@ -218,12 +218,17 @@ fn is_gap(node: Node, text: &str) -> bool {
             && named(error.child(1), ")")
             && error.prev_sibling().is_some_and(|paren| {
                 paren.kind() == "parenthesized_expression"
-                    && paren.child((paren.child_count().saturating_sub(1)) as u32).is_some_and(|close| close.is_missing() && close.kind() == ")")
+                    && paren
+                        .child((paren.child_count().saturating_sub(1)) as u32)
+                        .is_some_and(|close| close.is_missing() && close.kind() == ")")
             })
     };
     if node.is_missing() {
         return node.kind() == ")"
-            && node.parent().is_some_and(|paren| paren.kind() == "parenthesized_expression" && paren.next_sibling().is_some_and(dimensioned_tail));
+            && node.parent().is_some_and(|paren| {
+                paren.kind() == "parenthesized_expression"
+                    && paren.next_sibling().is_some_and(dimensioned_tail)
+            });
     }
     if !node.is_error() {
         return false;
@@ -233,7 +238,9 @@ fn is_gap(node: Node, text: &str) -> bool {
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         return children.iter().any(|child| child.kind() == "pattern")
-            && children.iter().all(|child| matches!(child.kind(), "pattern" | ","));
+            && children
+                .iter()
+                .all(|child| matches!(child.kind(), "pattern" | ","));
     }
     // `o instanceof static String s`.
     if named(node.prev_sibling(), "instanceof_expression")
@@ -242,7 +249,12 @@ fn is_gap(node: Node, text: &str) -> bool {
         && node
             .prev_sibling()
             .and_then(|test| test.child_by_field_name("right"))
-            .is_some_and(|right| right.kind() == "type_identifier" && right.utf8_text(text.as_bytes()).is_ok_and(|written| written == "static"))
+            .is_some_and(|right| {
+                right.kind() == "type_identifier"
+                    && right
+                        .utf8_text(text.as_bytes())
+                        .is_ok_and(|written| written == "static")
+            })
     {
         return true;
     }
@@ -251,12 +263,16 @@ fn is_gap(node: Node, text: &str) -> bool {
     }
     // `this(1);` in a method.
     node.child_count() == 1
-        && node.child(0).is_some_and(|only| matches!(only.kind(), "this" | "super"))
+        && node
+            .child(0)
+            .is_some_and(|only| matches!(only.kind(), "this" | "super"))
         && node.next_sibling().is_some_and(|statement| {
             statement.kind() == "expression_statement"
                 && statement.start_byte() == node.end_byte()
                 && named(statement.child(0), "parenthesized_expression")
-                && statement.child((statement.child_count().saturating_sub(1)) as u32).is_some_and(|last| last.kind() == ";")
+                && statement
+                    .child((statement.child_count().saturating_sub(1)) as u32)
+                    .is_some_and(|last| last.kind() == ";")
         })
 }
 

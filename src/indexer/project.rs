@@ -21,7 +21,7 @@
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
-use crate::dependency_sync::{declared_java_version, declared_lowest_java_version, ReportedModule};
+use crate::dependency_sync::{ReportedModule, declared_java_version, declared_lowest_java_version};
 use crate::language::Language;
 
 use super::layout;
@@ -138,7 +138,9 @@ impl Projects {
     /// build names, else the level it has.
     pub fn compiler_level_of(&self, path: &Path) -> Option<u32> {
         let module = self.module_of(path)?;
-        declared_lowest_java_version(&module.dir).and_then(|level| level.parse().ok()).or(module.java_level)
+        declared_lowest_java_version(&module.dir)
+            .and_then(|level| level.parse().ok())
+            .or(module.java_level)
     }
 
     /// What Gradle said of its projects: each one's source directories

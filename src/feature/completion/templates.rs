@@ -779,7 +779,9 @@ pub(super) fn enclosing_call(
                     .rfind(|character: char| !is_name(character))
                     .map_or(0, |at| at + 1);
                 let type_end = declared[..name_start].trim_end();
-                type_end.ends_with(|character: char| is_name(character) || matches!(character, '>' | ']'))
+                type_end.ends_with(|character: char| {
+                    is_name(character) || matches!(character, '>' | ']')
+                })
             }
             None => ahead.is_empty() || ahead.ends_with([';', '{', '}']),
         }
@@ -808,19 +810,30 @@ pub(super) fn enclosing_call(
     })
 }
 
+/// What `postfix` writes its templates around: the expression's type, where
+/// it begins, and how the surrounding code reads it.
+pub(super) struct Around<'a> {
+    pub written_type: Option<&'a Type>,
+    pub from: Position,
+    pub as_a_type: bool,
+    pub initializes: Option<&'a str>,
+    pub call: Option<&'a EnclosingCall>,
+    pub untyped: bool,
+    pub around: Option<(&'a str, &'a str)>,
+}
+
 /// The postfix templates of `receiver.key|`, the key begun or not: what
 /// fits the expression's type, written over the expression and the key.
-pub(super) fn postfix(
-    context: &Context<'_>,
-    receiver: &Syn,
-    written_type: Option<&Type>,
-    from: Position,
-    as_a_type: bool,
-    initializes: Option<&str>,
-    call: Option<&EnclosingCall>,
-    untyped: bool,
-    around: Option<(&str, &str)>,
-) -> Vec<Offer> {
+pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'_>) -> Vec<Offer> {
+    let Around {
+        written_type,
+        from,
+        as_a_type,
+        initializes,
+        call,
+        untyped,
+        around,
+    } = around_it;
     // `this.` and `super.` are no values a template is written around.
     if context
         .path
@@ -852,7 +865,11 @@ pub(super) fn postfix(
         // jdtls names the variable by the field's name, all lower case
         // (`xmlKeyValid` is `xmlkeyvalid`).
         // An annotation's pair has no variable to name: JDT's placeholder.
-        if context.path.iter().any(|node| node.kind == "element_value_pair") {
+        if context
+            .path
+            .iter()
+            .any(|node| node.kind == "element_value_pair")
+        {
             "$missing$".to_owned()
         } else {
             field.to_lowercase()
@@ -974,7 +991,11 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
                     && context
                         .snapshot
                         .package(found.file)
-                        .and_then(|package| qualified.strip_prefix(&format!("{package}.")).map(str::to_owned))
+                        .and_then(|package| {
+                            qualified
+                                .strip_prefix(&format!("{package}."))
+                                .map(str::to_owned)
+                        })
                         .is_some_and(|within| within.contains('.'));
                 let imported = crate::feature::semantic::imports(context.file)
                     .into_iter()
@@ -1031,8 +1052,7 @@ fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) ->
                 && context
                     .snapshot
                     .names_in_scope(context.file, expression.start)
-                    .iter()
-                    .any(|name| *name == expression.text);
+                    .contains(&expression.text);
             if local {
                 format!("{}2", expression.text)
             } else {
@@ -1168,7 +1188,10 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
             "Iterable" | "Collection" | "List" | "Set" | "ArrayList"
         );
         // A `List` the file does not import is no type jdtls can iterate.
-        let iterable = iterable && context.snapshot.type_is_in_scope(&written.name, context.file);
+        let iterable = iterable
+            && context
+                .snapshot
+                .type_is_in_scope(&written.name, context.file);
         if iterable && let Some(element) = written.arguments.first() {
             return Some((element.written(), name));
         }
@@ -1195,7 +1218,9 @@ fn in_an_initializer(path: &[&Syn]) -> bool {
         match node.kind.as_str() {
             "static_initializer" => return true,
             "block" if index > 0 && path[index - 1].kind == "class_body" => return true,
-            "method_declaration" | "constructor_declaration" | "lambda_expression"
+            "method_declaration"
+            | "constructor_declaration"
+            | "lambda_expression"
             | "class_body" => return false,
             _ => {}
         }

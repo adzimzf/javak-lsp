@@ -1494,15 +1494,11 @@ fn space_between(previous: Node, next: Node) -> bool {
             });
         return !in_call || right == "{";
     }
-    if right == ":"
+    !(right == ":"
         && matches!(
             right_parent,
             "labeled_statement" | "switch_block_statement_group" | "switch_label"
-        )
-    {
-        return false;
-    }
-    true
+        ))
 }
 
 /// A line comment with one space after `//` and between its words, cut

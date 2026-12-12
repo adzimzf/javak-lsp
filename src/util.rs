@@ -35,7 +35,8 @@ pub struct Tally {
 
 impl Tally {
     pub fn set_total(&self, total: usize) {
-        self.total.store(total, std::sync::atomic::Ordering::Relaxed);
+        self.total
+            .store(total, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn add_done(&self) {

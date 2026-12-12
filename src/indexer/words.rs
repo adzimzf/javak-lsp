@@ -202,8 +202,10 @@ impl Reader<'_> {
         let count = self.length()?;
         let raw = self.take(count.checked_mul(4).ok_or_else(Self::invalid)?)?;
         Ok(raw
-            .chunks_exact(4)
-            .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| u32::from_le_bytes(*chunk))
             .collect())
     }
 }

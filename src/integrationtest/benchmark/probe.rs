@@ -282,16 +282,15 @@ fn pick_files(root: &Path, language: Language, count: usize, picker: &mut Picker
         if path
             .extension()
             .is_some_and(|extension| extension == language.extension())
+            && let Ok(relative) = path.strip_prefix(root)
         {
-            if let Ok(relative) = path.strip_prefix(root) {
-                let relative = relative.to_string_lossy().replace('\\', "/");
-                let other_project = language == Language::Kotlin
-                    && OTHER_PROJECTS
-                        .iter()
-                        .any(|folder| relative.contains(folder));
-                if !other_project {
-                    all.push(relative);
-                }
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            let other_project = language == Language::Kotlin
+                && OTHER_PROJECTS
+                    .iter()
+                    .any(|folder| relative.contains(folder));
+            if !other_project {
+                all.push(relative);
             }
         }
         std::ops::ControlFlow::Continue(())

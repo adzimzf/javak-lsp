@@ -22,7 +22,11 @@ pub fn lower(root: &Syn) -> Syn {
 /// Its positions still span the backticks.
 fn unquote_names(node: &mut Syn) {
     if node.kind == "identifier" && node.children.is_empty() {
-        if let Some(inner) = node.text.strip_prefix('`').and_then(|text| text.strip_suffix('`')) {
+        if let Some(inner) = node
+            .text
+            .strip_prefix('`')
+            .and_then(|text| text.strip_suffix('`'))
+        {
             node.text = inner.to_owned();
         }
         return;
@@ -608,15 +612,19 @@ fn call(node: &Syn) -> Syn {
     // call, the lambda one of its arguments, as in `f { … }`.
     if callee.kind == "call_expression"
         && node.children.len() > 1
-        && node.children[1..].iter().all(|child| child.kind == "annotated_lambda")
+        && node.children[1..]
+            .iter()
+            .all(|child| child.kind == "annotated_lambda")
     {
         let mut lowered = call(callee);
         if lowered.kind == "method_invocation" {
             lowered.end = node.end;
             lowered.text = node.text.clone();
-            lowered
-                .children
-                .extend(node.children[1..].iter().map(|child| lower_node(child, Context::Block)));
+            lowered.children.extend(
+                node.children[1..]
+                    .iter()
+                    .map(|child| lower_node(child, Context::Block)),
+            );
             return lowered;
         }
     }
@@ -753,7 +761,10 @@ fn string_literal(node: &Syn, context: Context) -> Syn {
             continue;
         }
         let name: String = child.text.chars().take(length).collect();
-        let columns: u32 = name.chars().map(|character| character.len_utf16() as u32).sum();
+        let columns: u32 = name
+            .chars()
+            .map(|character| character.len_utf16() as u32)
+            .sum();
         let mut identifier = leaf(child, "identifier");
         identifier.end = Position {
             line: child.start.line,
@@ -805,7 +816,13 @@ mod tests {
             .into_iter()
             .find(|node| node.kind == "named_argument")
             .expect("a named argument");
-        assert_eq!(named.child("key").map(|key| key.text.as_str()), Some("copies"));
-        assert_eq!(named.child("value").map(|value| value.text.as_str()), Some("2"));
+        assert_eq!(
+            named.child("key").map(|key| key.text.as_str()),
+            Some("copies")
+        );
+        assert_eq!(
+            named.child("value").map(|value| value.text.as_str()),
+            Some("2")
+        );
     }
 }

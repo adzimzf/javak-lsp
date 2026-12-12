@@ -49,22 +49,30 @@ impl Progress {
             return progress;
         }
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let token = NumberOrString::String(format!("javak-lsp/{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        let token = NumberOrString::String(format!(
+            "javak-lsp/{}",
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         let created = tokio::time::timeout(
             CREATE_WAIT,
-            client.send_request::<WorkDoneProgressCreate>(WorkDoneProgressCreateParams { token: token.clone() }),
+            client.send_request::<WorkDoneProgressCreate>(WorkDoneProgressCreateParams {
+                token: token.clone(),
+            }),
         )
         .await;
         if !matches!(created, Ok(Ok(()))) {
             return progress;
         }
         progress
-            .send(WorkDoneProgress::Begin(WorkDoneProgressBegin {
-                title: title.to_owned(),
-                cancellable: Some(false),
-                message: Some(message.to_owned()),
-                percentage,
-            }), &token)
+            .send(
+                WorkDoneProgress::Begin(WorkDoneProgressBegin {
+                    title: title.to_owned(),
+                    cancellable: Some(false),
+                    message: Some(message.to_owned()),
+                    percentage,
+                }),
+                &token,
+            )
             .await;
         progress.token = Some(token);
         progress
