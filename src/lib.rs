@@ -21,6 +21,7 @@ pub(crate) mod debugger;
 pub(crate) mod dependency_sync;
 pub mod feature;
 pub mod indexer;
+pub(crate) mod interop;
 pub mod language;
 pub mod parser;
 pub mod util;

@@ -22,6 +22,7 @@ use tower_lsp::lsp_types::Url;
 use crate::feature::{MethodShape, Parameter, features};
 use crate::indexer::kotlin::extension_key;
 use crate::indexer::library::{Libraries, LibraryFile};
+use crate::interop;
 use crate::language::Language;
 use crate::parser::{Position, Syn};
 
@@ -610,7 +611,7 @@ impl Snapshot {
     /// search finds.
     pub fn jdk_counterpart<'a>(&'a self, found: &Found<'a>) -> Option<Found<'a>> {
         if found.file.library
-            || found.file.language != Language::Java
+            || !features(found.file.language).reserves_java_packages_for_jdk()
             || !is_type_declaration(found.node)
         {
             return None;
@@ -621,7 +622,7 @@ impl Snapshot {
         }
         let name = found.name.text.as_str();
         let candidates = self.libraries.as_ref()?.declaring(name);
-        self.library_files(candidates, Some(&package), Language::Java)
+        self.library_files(candidates, Some(&package), found.file.language)
             .find_map(|file| {
                 let declaration = file.tree.children.iter().find(|node| {
                     is_type_declaration(node)
@@ -710,7 +711,7 @@ impl Snapshot {
             // file or its package of the same name: `import filepeek.FilePeek`
             // names the library class in the file that declares an
             // `object FilePeek`.
-            let hidden = from.language == Language::Kotlin
+            let hidden = features(from.language).import_hides_declared_type()
                 && from
                     .tree
                     .children
@@ -734,7 +735,7 @@ impl Snapshot {
         }
         // A member type the file's classes inherit (`Method` in a class
         // that implements `Connection`) hides an import of the name.
-        if from.language == Language::Java
+        if features(from.language).inherits_member_types()
             && let Some(found) = self.inherited_member_type(name, from)
         {
             return Some(found);
@@ -990,8 +991,9 @@ impl Snapshot {
         // Java calls a Kotlin property's accessors: `getRadius()` of
         // `val radius`, `isEmpty()` of `val isEmpty`, `setLabel(…)`.
         if candidates.is_empty()
-            && of.file.language == Language::Kotlin
-            && call.is_some_and(|(_, from)| from.language == Language::Java)
+            && call.is_some_and(|(_, from)| {
+                interop::calls_property_accessors(from.language, of.file.language)
+            })
         {
             for property in kotlin_properties_of_accessor(name) {
                 let mut found = Vec::new();
@@ -1004,7 +1006,7 @@ impl Snapshot {
         }
         // Kotlin reads what a class's companion object holds as the class's
         // own: `Circle.PI`, or `PI` inside `Circle`.
-        if candidates.is_empty() && of.file.language == Language::Kotlin {
+        if candidates.is_empty() && features(of.file.language).has_companion_objects() {
             for companion in of
                 .node
                 .child("body")
@@ -1101,7 +1103,7 @@ impl Snapshot {
         // Where Kotlin has no overload of that many parameters, one whose
         // other parameters have default values takes the call: `fail()` is
         // `fail(description: String? = null, cause: Throwable? = null)`.
-        if same_count.is_empty() && from.language == Language::Kotlin {
+        if same_count.is_empty() && features(from.language).has_default_arguments() {
             same_count = candidates
                 .iter()
                 .filter(|candidate| {
@@ -1253,7 +1255,7 @@ impl Snapshot {
         // goes before one that spreads its last parameter, as the Kotlin
         // compiler prefers a call that needs no vararg expansion.
         let unrefuted = || {
-            if from.language != Language::Kotlin {
+            if !features(from.language).prefers_overload_without_vararg_expansion() {
                 return None;
             }
             same_count.iter().find(|candidate| {
@@ -1285,13 +1287,15 @@ impl Snapshot {
         let at = expression.start;
         match expression.kind.as_str() {
             "identifier" => {
-                if from.language == Language::Kotlin
+                if features(from.language).has_smart_casts()
                     && let Some(narrowed) = smart_cast(expression, from)
                 {
                     return Some(narrowed);
                 }
                 let Some(declaration) = self.name_in_scope(&expression.text, from, at) else {
-                    if from.language == Language::Kotlin && expression.text == "it" {
+                    if features(from.language).has_implicit_lambda_parameter()
+                        && expression.text == "it"
+                    {
                         return self.implicit_lambda_parameter(expression, from);
                     }
                     return None;
@@ -1315,7 +1319,7 @@ impl Snapshot {
                     return Some(type_of_node(object));
                 }
                 // `Circle::class` is a `KClass<Circle>`.
-                if from.language == Language::Kotlin
+                if features(from.language).has_class_reference_operator()
                     && field.text == "class"
                     && expression
                         .children
@@ -1674,7 +1678,10 @@ impl Snapshot {
             // `FilePeek` of `val peek = FilePeek()` is the class its file
             // imports, whatever file reads the property.
             match inferred {
-                Some(inferred) if declaration.file.language == Language::Kotlin => {
+                Some(inferred)
+                    if features(declaration.file.language)
+                        .anchors_inferred_types_at_declaration() =>
+                {
                     let mut variables = type_parameter_names(node);
                     for enclosing in path_to(&declaration.file.tree, node.start) {
                         variables.extend(type_parameter_names(enclosing));
@@ -1684,7 +1691,7 @@ impl Snapshot {
                 Some(inferred) => inferred,
                 None => written,
             }
-        } else if declaration.file.language == Language::Java {
+        } else if features(declaration.file.language).anchors_written_types_at_declaration() {
             // Read where it is written: `Node` in a file importing
             // `org.demo.Node` is that one, wherever the declaration is used.
             let mut variables = type_parameter_names(node);
@@ -2445,14 +2452,14 @@ impl Snapshot {
                 // `Circle.Companion.unit()`, `Registry.INSTANCE.register()`:
                 // Java calls a Kotlin companion's or object's function through
                 // the field it is compiled to.
-                if file.language == Language::Java
+                if interop::reads_singleton_fields(file.language)
                     && let Some(singleton) = self.kotlin_singleton(object, file)
                 {
                     return self.member(&singleton, &name.text, passed);
                 }
                 // `ShapesKt.unitCircle()`: a Kotlin top-level function,
                 // through the class its file is compiled to.
-                if file.language == Language::Java
+                if interop::calls_through_facade_classes(file.language)
                     && let Some(function) =
                         self.facade_function(object, &name.text, arguments, file)
                 {
@@ -2472,7 +2479,9 @@ impl Snapshot {
                 .and_then(|owner| self.member(owner, &name.text, passed));
             // What every enum has from `Enum`, every class from `Object`.
             let inherited = || {
-                if file.language != Language::Java || receiver.dimensions > 0 {
+                if !features(file.language).finds_object_members_implicitly()
+                    || receiver.dimensions > 0
+                {
                     return None;
                 }
                 let owner = owner.as_ref()?;
@@ -2492,7 +2501,7 @@ impl Snapshot {
         // The types around the call, innermost first, then what `import
         // static` brings, then `Object`'s.
         let mut member = None;
-        if file.language == Language::Java {
+        if !features(file.language).has_implicit_receivers() {
             for ancestor in path_to(&file.tree, name.start).iter().rev() {
                 if let Some(scope) = self.member_scope(file, ancestor)
                     && let Some(found) = self
@@ -2565,7 +2574,8 @@ impl Snapshot {
         let field = access.child("field")?;
         let written: String = access.child("object")?.text.split_whitespace().collect();
         let owner = self.type_named(&written, from).filter(|owner| {
-            owner.file.language == Language::Kotlin && is_type_declaration(owner.node)
+            interop::is_singleton_field_owner(from.language, owner.file.language)
+                && is_type_declaration(owner.node)
         })?;
         if field.text == "INSTANCE" && owner.node.first("object").is_some() {
             return Some(owner);
@@ -2600,7 +2610,7 @@ impl Snapshot {
     ) -> Option<Found<'a>> {
         // The getter is a Java method: of the owner, or of a supertype of a
         // Kotlin class or of a type variable's bound.
-        if from.language != Language::Kotlin {
+        if !interop::reads_getters_as_properties(from.language) {
             return None;
         }
         let mut characters = property.chars();
@@ -2609,7 +2619,7 @@ impl Snapshot {
         let mut found = Vec::new();
         self.members_named(owner, &getter, &mut found, &mut 0);
         found.into_iter().find(|candidate| {
-            candidate.file.language == Language::Java
+            interop::reads_getter_as_property(from.language, candidate.file.language)
                 && candidate.node.kind == "method_declaration"
                 && parameters_of(candidate.node).is_empty()
         })
@@ -2638,7 +2648,7 @@ impl Snapshot {
         let mut candidates = Vec::new();
         for file in self
             .every_file()
-            .filter(|file| file.language == Language::Kotlin)
+            .filter(|file| interop::has_facade_class(file.language))
         {
             if !package.contains(&self.package(file).unwrap_or_default())
                 || facade_class_name(file).as_deref() != Some(class.as_str())
@@ -2697,7 +2707,7 @@ impl Snapshot {
         for file in self
             .files
             .iter()
-            .filter(|file| !file.library && file.language == Language::Java)
+            .filter(|file| !file.library && features(file.language).has_array_length_field())
         {
             if !file.text.contains(".length") {
                 continue;
@@ -2891,7 +2901,7 @@ impl Snapshot {
         name: &str,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
-        if from.language != Language::Kotlin {
+        if !features(from.language).has_extension_properties() {
             return None;
         }
         let mut receivers: Vec<String> = self
@@ -2928,7 +2938,7 @@ impl Snapshot {
             .chain(library_files)
         {
             let seen = std::ptr::eq(file, from)
-                || (file.language == Language::Kotlin
+                || (features(file.language).has_extension_properties()
                     && packages.contains(&self.package(file).unwrap_or_default()));
             if !seen || (!std::ptr::eq(file, from) && file.uri == from.uri) {
                 continue;
@@ -3168,8 +3178,7 @@ impl Snapshot {
 /// Whether `member` is a private field of a Java class that the Kotlin file
 /// `from` reads by name: it is not the field, but the getter, that it means.
 fn is_private_java_field(member: &Found<'_>, from: &FileView) -> bool {
-    from.language == Language::Kotlin
-        && member.file.language == Language::Java
+    interop::reads_getter_as_property(from.language, member.file.language)
         && member.node.kind == "field_declaration"
         && member.node.first("modifiers").is_some_and(|modifiers| {
             modifiers
@@ -3244,7 +3253,7 @@ fn is_kotlin_property(node: &Syn) -> bool {
 /// name `@file:JvmName` gives it, else the file's name and `Kt`
 /// (`Shapes.kt` is `ShapesKt`).
 pub fn facade_class_name(file: &FileView) -> Option<String> {
-    if file.language != Language::Kotlin {
+    if !interop::has_facade_class(file.language) {
         return None;
     }
     // File annotations come before the package header.
@@ -4023,7 +4032,7 @@ impl Snapshot {
 
     fn alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         let file = self.file(uri)?;
-        if file.language != Language::Kotlin {
+        if !features(file.language).has_import_aliases() {
             return None;
         }
         let name = identifier_at(&file.tree, at)?;
@@ -4244,7 +4253,9 @@ impl Snapshot {
             "method_invocation" if names_it("name") => self.invoked(parent, file).or_else(|| {
                 // `action()` of a parameter or a local of a function type
                 // (`invoke`) names that variable.
-                if file.language != Language::Kotlin || parent.child("object").is_some() {
+                if !features(file.language).invokes_function_typed_values()
+                    || parent.child("object").is_some()
+                {
                     return None;
                 }
                 self.name_in_scope(&name.text, file, name.start)
@@ -4268,8 +4279,9 @@ impl Snapshot {
                         let means = self.name_in_scope(&name.text, file, name.start)?;
                         // After a dot Kotlin never means a local or a
                         // parameter of that name, only a type.
-                        (file.language != Language::Kotlin || is_type_declaration(means.node))
-                            .then_some(means)
+                        (features(file.language).name_after_dot_may_be_local()
+                            || is_type_declaration(means.node))
+                        .then_some(means)
                     })
             }
             // `import static org.demo.Shape.Kind.ROUND;`: the types on the
@@ -4596,7 +4608,7 @@ impl Snapshot {
         let found = self.declaration_at(uri, at)?;
         // A type of the workspace in a `java` package (one only the JDK may
         // declare) is none JDT's search finds, and jdtls shows nothing.
-        if found.file.language == Language::Java
+        if features(found.file.language).reserves_java_packages_for_jdk()
             && !found.file.library
             && is_type_declaration(found.node)
             && self
@@ -4616,7 +4628,8 @@ impl Snapshot {
         };
         // jdtls names a Java type with its package and the types it is in,
         // and where it is used, with the type arguments written there.
-        if found.file.language == Language::Java && is_type_declaration(found.node) {
+        if features(found.file.language).qualifies_hover_names() && is_type_declaration(found.node)
+        {
             let name = self.qualified_type_name(found.file, found.node);
             let arguments = self
                 .file(uri)
@@ -4643,7 +4656,7 @@ impl Snapshot {
                 &found.file.uri
             })
         };
-        let documentation = if found.file.language == Language::Java
+        let documentation = if features(found.file.language).parses_sealed_types_by_level()
             && is_type_declaration(found.node)
             && is_sealed(found.node)
             && level_of().is_some_and(|level| level < SEALED_LEVEL)
@@ -4674,8 +4687,8 @@ impl Snapshot {
         file: &FileView,
         at: Position,
     ) -> Option<Bindings> {
-        if method.file.language != Language::Java
-            || file.language != Language::Java
+        if !features(method.file.language).binds_type_parameters_in_hover()
+            || !features(file.language).binds_type_parameters_in_hover()
             || method.node.kind != "method_declaration"
         {
             return None;
@@ -4739,7 +4752,9 @@ impl Snapshot {
     /// comment is read at knows `{@snippet}` ([`SNIPPET_LEVEL`]).
     fn javadoc_with(&self, found: &Found<'_>, snippet_tags: &dyn Fn() -> bool) -> Option<String> {
         // jdtls shows a type parameter the Javadoc of what declares it.
-        if found.file.language == Language::Java && found.node.kind == "type_parameter" {
+        if features(found.file.language).documents_type_parameters_by_owner()
+            && found.node.kind == "type_parameter"
+        {
             let owner = path_to(&found.file.tree, found.node.start)
                 .into_iter()
                 .rev()
@@ -4755,8 +4770,8 @@ impl Snapshot {
                 snippet_tags,
             );
         }
-        let is_method =
-            found.file.language == Language::Java && found.node.kind == "method_declaration";
+        let is_method = features(found.file.language).inherits_method_documentation()
+            && found.node.kind == "method_declaration";
         // What the method overrides: jdtls says so under the description.
         let nearest = if is_method {
             self.overridden_nearest(found)
@@ -4955,7 +4970,9 @@ impl Snapshot {
             );
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
-        if found.file.language != Language::Java || found.node.kind != "method_declaration" {
+        if !features(found.file.language).inherits_method_documentation()
+            || found.node.kind != "method_declaration"
+        {
             return None;
         }
         let overridden = self
@@ -4983,7 +5000,7 @@ impl Snapshot {
     /// `String.resolveConstantDesc(MethodHandles.Lookup)` keeps its own).
     pub fn has_member_type_qualified_parameter(&self, method: &Found<'_>) -> bool {
         if method.file.library
-            || method.file.language != Language::Java
+            || !features(method.file.language).hides_docs_of_member_qualified_parameters()
             || method.node.kind != "method_declaration"
         {
             return false;
@@ -5080,7 +5097,7 @@ impl Snapshot {
     }
 
     fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
-        if found.file.language != Language::Java {
+        if !features(found.file.language).has_javadoc() {
             return None;
         }
         // A field's comment is above its declaration, not its declarator.
@@ -5719,7 +5736,7 @@ impl Snapshot {
                 // jdtls lists what a constructor throws, as for a method.
                 let thrown = node
                     .first("throws")
-                    .filter(|_| found.file.language == Language::Java)
+                    .filter(|_| features(found.file.language).lists_constructor_exceptions())
                     .map(|throws| {
                         format!(
                             " {}",
@@ -5748,10 +5765,13 @@ impl Snapshot {
             }
             "enum_constant" => Some(found.name.text.clone()),
             // jdtls shows a type parameter with its bounds: `T extends Node`.
-            "type_parameter" => match found.file.language {
-                Language::Java => Some(collapse_whitespace(&node.text)),
-                _ => Some(found.name.text.clone()),
-            },
+            "type_parameter" => Some(
+                if features(found.file.language).shows_type_parameter_bounds() {
+                    collapse_whitespace(&node.text)
+                } else {
+                    found.name.text.clone()
+                },
+            ),
             "field_declaration" | "constant_declaration" => self.field_signature(found, node),
             // A field's own name: the declaration it is a declarator of.
             "variable_declarator"
@@ -5870,7 +5890,7 @@ impl Snapshot {
     /// The type declaring a Java member, qualified (`com.demo.Outer.Inner`);
     /// `None` for Kotlin, whose hover does not qualify.
     fn java_owner(&self, found: &Found<'_>) -> Option<String> {
-        if found.file.language != Language::Java {
+        if !features(found.file.language).qualifies_hover_names() {
             return None;
         }
         let owner = path_to(&found.file.tree, found.node.start)
@@ -5928,17 +5948,18 @@ impl Snapshot {
         })?;
         let (owner, declaration) = enclosing_type(&found.file.tree, method.start)?;
         // Java names every type it is nested in; Kotlin only the innermost.
-        let (package, owner) = match found.file.language {
-            Language::Java => (
+        let (package, owner) = if features(found.file.language).qualifies_hover_names() {
+            (
                 String::new(),
                 self.qualified_type_name(found.file, declaration),
-            ),
-            _ => (
+            )
+        } else {
+            (
                 self.package(found.file)
                     .map(|package| format!("{package}."))
                     .unwrap_or_default(),
                 owner,
-            ),
+            )
         };
         let types: Vec<String> = parameters_of(method)
             .iter()
@@ -6519,7 +6540,9 @@ impl Snapshot {
         };
         let java: Vec<&(LibraryFile, String)> = candidates
             .iter()
-            .filter(|(file, _)| file.language == Language::Java && searches_uses_in(file))
+            .filter(|(file, _)| {
+                features(file.language).searches_library_sources() && searches_uses_in(file)
+            })
             .collect();
         let threads = std::thread::available_parallelism()
             .map_or(4, std::num::NonZero::get)
@@ -6690,39 +6713,14 @@ impl Snapshot {
     /// search lists these: a rename has to write each one differently.
     pub fn accessor_uses_of<'a>(&'a self, declaration: &Found<'_>) -> Vec<(&'a Url, Position)> {
         let name = declaration.name.text.as_str();
-        let capitalized = |rest: &str| {
-            let mut characters = rest.chars();
-            characters
-                .next()
-                .map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
-        };
-        let (other, names): (Language, Vec<String>) = match declaration.file.language {
-            Language::Kotlin if is_kotlin_property(declaration.node) => {
-                let names = match name
-                    .strip_prefix("is")
-                    .filter(|rest| rest.starts_with(char::is_uppercase))
-                {
-                    Some(rest) => vec![name.to_owned(), format!("set{rest}")],
-                    None => capitalized(name)
-                        .map(|rest| vec![format!("get{rest}"), format!("set{rest}")])
-                        .unwrap_or_default(),
-                };
-                (Language::Java, names)
-            }
-            Language::Java
-                if declaration.node.kind == "method_declaration"
-                    && parameters_of(declaration.node).is_empty() =>
-            {
-                let property = name.strip_prefix("get").and_then(|rest| {
-                    let mut characters = rest.chars();
-                    characters
-                        .next()
-                        .filter(|first| first.is_uppercase())
-                        .map(|first| format!("{}{}", first.to_lowercase(), characters.as_str()))
-                });
-                (Language::Kotlin, property.into_iter().collect())
-            }
-            _ => return Vec::new(),
+        let Some((other, names)) = interop::accessor_names(
+            declaration.file.language,
+            name,
+            is_kotlin_property(declaration.node),
+            declaration.node.kind == "method_declaration"
+                && parameters_of(declaration.node).is_empty(),
+        ) else {
+            return Vec::new();
         };
         let wanted = (&declaration.file.uri, declaration.selection());
         let mut places = Vec::new();
@@ -6742,7 +6740,7 @@ impl Snapshot {
 /// among its references and renames with it.
 impl Snapshot {
     pub fn javadoc_uses_of<'a>(&'a self, declaration: &Found<'_>) -> Vec<(&'a Url, Position)> {
-        if declaration.file.language != Language::Java {
+        if !features(declaration.file.language).has_javadoc() {
             return Vec::new();
         }
         let wanted = (&declaration.file.uri, declaration.selection());
@@ -6753,7 +6751,7 @@ impl Snapshot {
             .iter()
             .filter(|file| !file.library && file.text.contains(name))
         {
-            if file.language != Language::Java {
+            if !features(file.language).has_javadoc() {
                 continue;
             }
             for comment in file.tree.walk() {
@@ -7039,7 +7037,7 @@ impl Snapshot {
                 let class = self.owning_type(found);
                 tied.extend(class);
             }
-            "method_declaration" if found.file.language == Language::Java => {
+            "method_declaration" if features(found.file.language).renames_overriders_together() => {
                 // Every method an override ties it to, however far: renaming
                 // one renames them all, as jdtls renames the ripple.
                 let mut queue = vec![found.clone()];
@@ -7774,7 +7772,7 @@ impl Snapshot {
     /// libraries too.
     pub fn subtypes_everywhere<'a>(&'a self, of: &Found<'a>) -> Vec<Found<'a>> {
         let mut below = self.subtypes_of(of);
-        if of.file.language == Language::Java {
+        if features(of.file.language).searches_library_sources() {
             below.extend(self.library_subtypes_of(of, false));
         }
         below

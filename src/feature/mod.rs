@@ -80,6 +80,151 @@ pub trait LanguageFeatures: Send + Sync {
     /// Whether a member that says nothing of its visibility is public in
     /// a type declared as `owner`.
     fn public_by_default(&self, owner: &Syn) -> bool;
+
+    /// A workspace type in a `java` package is one only the JDK may declare: jdtls's search finds none, and hover shows nothing.
+    fn reserves_java_packages_for_jdk(&self) -> bool {
+        false
+    }
+
+    /// Whether a class sees the member types of its supertypes by simple name, and they hide an import of the name.
+    fn inherits_member_types(&self) -> bool {
+        false
+    }
+
+    /// Whether every type has the members of `Object` (and an enum those of `Enum`) without declaring a supertype in the file.
+    fn finds_object_members_implicitly(&self) -> bool {
+        false
+    }
+
+    /// Whether the type a declaration writes is read where it is written (`Node` in a file importing `org.demo.Node`), whatever file uses the declaration.
+    fn anchors_written_types_at_declaration(&self) -> bool {
+        false
+    }
+
+    /// Whether an array's size is read as the field `length`.
+    fn has_array_length_field(&self) -> bool {
+        false
+    }
+
+    /// Whether the Javadoc of a sealed type is lost below the language level that introduced `sealed`, as JDT cannot parse the type.
+    fn parses_sealed_types_by_level(&self) -> bool {
+        false
+    }
+
+    /// Whether documentation comments are Javadoc: hover, completion and references read them.
+    fn has_javadoc(&self) -> bool {
+        false
+    }
+
+    /// Whether a method without a comment is documented by the method it overrides, which hover names under the description.
+    fn inherits_method_documentation(&self) -> bool {
+        false
+    }
+
+    /// Whether a type parameter is documented by the Javadoc of what declares it.
+    fn documents_type_parameters_by_owner(&self) -> bool {
+        false
+    }
+
+    /// Whether hover names a declaration with its package and every type it is nested in.
+    fn qualifies_hover_names(&self) -> bool {
+        false
+    }
+
+    /// Whether hover shows a generic method at a call with its type parameters as the call binds them.
+    fn binds_type_parameters_in_hover(&self) -> bool {
+        false
+    }
+
+    /// Whether hover lists what a constructor throws.
+    fn lists_constructor_exceptions(&self) -> bool {
+        false
+    }
+
+    /// Whether hover shows a type parameter with its bounds (`T extends Node`).
+    fn shows_type_parameter_bounds(&self) -> bool {
+        false
+    }
+
+    /// Whether completion gives a method no documentation where a parameter's type is written with an enclosing type as qualifier, as jdtls does.
+    fn hides_docs_of_member_qualified_parameters(&self) -> bool {
+        false
+    }
+
+    /// Whether the library sources are searched for the uses of a declaration and for the types below a type.
+    fn searches_library_sources(&self) -> bool {
+        false
+    }
+
+    /// Whether renaming a method renames every method an override ties it to, however far.
+    fn renames_overriders_together(&self) -> bool {
+        false
+    }
+
+    /// Whether a name after a dot may mean a local or a parameter of that name, not only a type.
+    fn name_after_dot_may_be_local(&self) -> bool {
+        false
+    }
+
+    /// Whether a single-type import hides a top-level type of the file or its package of the same name.
+    fn import_hides_declared_type(&self) -> bool {
+        false
+    }
+
+    /// Whether a class's companion object holds members that are read as the class's own.
+    fn has_companion_objects(&self) -> bool {
+        false
+    }
+
+    /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
+    fn has_default_arguments(&self) -> bool {
+        false
+    }
+
+    /// Whether a call whose arguments' types the sources do not give prefers the overload with as many parameters as arguments over one that spreads its last parameter.
+    fn prefers_overload_without_vararg_expansion(&self) -> bool {
+        false
+    }
+
+    /// Whether a check or cast narrows the type of a name in the code it guards.
+    fn has_smart_casts(&self) -> bool {
+        false
+    }
+
+    /// Whether a lambda with one parameter and none declared names it `it`.
+    fn has_implicit_lambda_parameter(&self) -> bool {
+        false
+    }
+
+    /// Whether `Type::class` is a reference to the class (`KClass<Type>`).
+    fn has_class_reference_operator(&self) -> bool {
+        false
+    }
+
+    /// Whether the type inferred from an initializer is named where it is written, whatever file reads the declaration.
+    fn anchors_inferred_types_at_declaration(&self) -> bool {
+        false
+    }
+
+    /// Whether a call without a receiver is made on an implicit one: a lambda's receiver, the type an extension extends, the class.
+    fn has_implicit_receivers(&self) -> bool {
+        false
+    }
+
+    /// Whether a property can extend a type from outside it (`val Circle.diameter`).
+    fn has_extension_properties(&self) -> bool {
+        false
+    }
+
+    /// Whether an import renames what it brings (`import a.Circle as Round`).
+    fn has_import_aliases(&self) -> bool {
+        false
+    }
+
+    /// Whether calling a parameter or a local of a function type names that variable.
+    fn invokes_function_typed_values(&self) -> bool {
+        false
+    }
 }
 
 /// What a literal is, whatever the language calls it.
