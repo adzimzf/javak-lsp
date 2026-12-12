@@ -23,9 +23,12 @@ Each role has a fixed area — never cross areas. If the user asks to modify fil
 ## One key rule
 No ambiguity. Never answer with "likely", "maybe", "possibly". Always validate and check until the root cause is found.
 
+## Architecture
+The rules for where language-specific and cross-language code lives are in `ARCHITECTURE.md`. Every role follows them. `just lint` checks them and must pass before any role finishes.
+
 ## Role definitions
 Role details live in separate, tool-agnostic agent files (any AI tool or human can use them) — read only the one that applies:
-- Developer → `agents/developer.md`
-- QA → `agents/qa.md`
+- Developer → `.agents/developer.md`
+- QA → `.agents/qa.md`
 
 Boundaries between them are strict: Developer never touches `src/integrationtest`; QA never touches anything else or reads javak's implementation. Cross-team needs go through GitHub issues (`For QA`, `needs-human`).

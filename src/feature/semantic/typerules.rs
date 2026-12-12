@@ -4012,7 +4012,7 @@ mod parameter_types_in_their_own_file {
     /// first one.
     #[test]
     fn a_parameter_is_the_type_its_own_file_names() {
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let files = [
             ("file:///work/a/Node.java", "package a;\npublic class Node {}\n"),
             ("file:///work/a/Element.java", "package a;\npublic class Element extends Node {}\n"),
@@ -4047,7 +4047,7 @@ mod parameter_types_in_their_own_file {
     /// `Box<Foo>.put(T)`: `T` is `Foo` as the *caller's* file writes it,
     /// while another `Foo` lives in the package of `Box`.
     fn messages_of(caller: &str) -> Vec<String> {
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let files = [
             ("file:///work/a/Box.java", "package a;\npublic class Box<T> {\n  public void put(T t) {}\n}\n".to_owned()),
             ("file:///work/a/Foo.java", "package a;\npublic class Foo {}\n".to_owned()),

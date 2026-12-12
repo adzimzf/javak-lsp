@@ -33,6 +33,11 @@ pub(super) struct Recording {
     pub(super) server: String,
     pub(super) repo: String,
     pub(super) commit: String,
+    /// The JDK the project was built and the server run on
+    /// ([`super::jdk::Jdk::describe`]); empty in a recording made before
+    /// it was chosen per project.
+    #[serde(default)]
+    pub(super) jdk: String,
     /// Whether the server said it had imported the project before the
     /// deadline.
     pub(super) ready: bool,
@@ -79,6 +84,11 @@ pub(super) struct Server {
     /// The texts of the messages that mean "the project is read", and how
     /// long the server must stay quiet after one.
     pub(super) ready_markers: &'static [(&'static str, Duration)],
+    /// The process's `JAVA_HOME` and `PATH` ([`super::jdk::Selection`]):
+    /// every server of a project runs on the same JDK.
+    pub(super) environment: Vec<(String, String)>,
+    /// What the JDK is called in the recording.
+    pub(super) jdk: String,
 }
 
 /// jdtls says `ServiceReady` once the import and the first build are done.
@@ -135,6 +145,7 @@ pub(super) async fn record(
         project,
         stderr.into(),
         patience(),
+        &server.environment,
     )
     .await;
     let ready = session
@@ -222,7 +233,10 @@ pub(super) async fn record(
             let failed = failure(&answer).map(str::to_owned);
             let written = match &failed {
                 Some(_) => answer.to_string(),
-                None => probe.method.kind().written(&mut session, answer).await,
+                None => {
+                    let kind = probe.method.kind();
+                    kind.nothing_alike(kind.written(&mut session, answer).await)
+                }
             };
             let cursor_line = (probe.method == Method::Completion).then(|| {
                 current
@@ -265,6 +279,7 @@ pub(super) async fn record(
         server: server.name.to_owned(),
         repo: repo.to_owned(),
         commit: commit.to_owned(),
+        jdk: server.jdk.clone(),
         ready,
         import_seconds,
         answer_seconds: answered.elapsed().as_secs_f64(),

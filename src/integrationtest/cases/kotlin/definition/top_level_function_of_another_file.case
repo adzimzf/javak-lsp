@@ -20,3 +20,5 @@ class Main {
 }
 //= expected
 [{"range":{"end":{"character":14,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Shapes.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":14,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Shapes.kt"}]

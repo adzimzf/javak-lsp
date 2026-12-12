@@ -1090,7 +1090,7 @@ mod tests {
     use crate::language::Language;
 
     fn messages(source: &str) -> Vec<String> {
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let uri = Url::parse("file:///work/Holder.java").unwrap();
         indexer.open(uri.clone(), source.to_owned(), Language::Java);
         let snapshot = indexer.snapshot();

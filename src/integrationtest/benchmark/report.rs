@@ -77,6 +77,8 @@ pub(super) struct RepoReport {
     /// they hold the reference server's side.
     pub(super) reference: String,
     pub(super) commit: String,
+    /// The JDK both servers and the build tool ran on.
+    pub(super) jdk: String,
     pub(super) total: usize,
     /// Per request: how many answers agree, of how many asked.
     pub(super) by_method: BTreeMap<String, (usize, usize)>,
@@ -156,6 +158,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         repo: jdtls.repo.clone(),
         reference: jdtls.server.clone(),
         commit: jdtls.commit.clone(),
+        jdk: jdtls.jdk.clone(),
         total: jdtls.answers.len() - jdtls_failed.len(),
         by_method,
         differences,
@@ -350,6 +353,9 @@ pub(super) fn print(reports: &[RepoReport]) {
                 )
             )
         );
+        if !report.jdk.is_empty() {
+            eprintln!("  JDK: {}", report.jdk);
+        }
         for (id, said) in &report.jdtls_failed {
             eprintln!(
                 "\n{} {} — {} failed, not compared: {said}",
@@ -495,6 +501,13 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
         comment_mark(reports),
         summary_table(reports)
     );
+    let jdks: Vec<_> = reports.iter().filter(|report| !report.jdk.is_empty()).collect();
+    if !jdks.is_empty() {
+        body.push_str("\nJDK each project and both servers ran on:\n");
+        for report in jdks {
+            let _ = writeln!(body, "- {}: `{}`", report.repo, report.jdk);
+        }
+    }
     if failed > 0 {
         body.push_str(&format!(
             "\n<details><summary>Not compared: {reference} failed</summary>\n\n"
@@ -675,6 +688,7 @@ mod tests {
             server: server.to_owned(),
             repo: "demo".to_owned(),
             commit: "0".to_owned(),
+            jdk: String::new(),
             ready: true,
             import_seconds: 0.0,
             answer_seconds: 0.0,

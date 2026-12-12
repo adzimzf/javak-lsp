@@ -12,7 +12,24 @@ use crate::parser::{Position, Syn};
 
 /// A Kotlin tree as the Java-shaped tree the semantic layer reads.
 pub fn lower(root: &Syn) -> Syn {
-    lower_node(root, Context::File)
+    let mut lowered = lower_node(root, Context::File);
+    unquote_names(&mut lowered);
+    lowered
+}
+
+/// A name written in backticks (`` `is` ``) is the name inside them: that is
+/// what a declaration, a call and a library's Java method are looked up by.
+/// Its positions still span the backticks.
+fn unquote_names(node: &mut Syn) {
+    if node.kind == "identifier" && node.children.is_empty() {
+        if let Some(inner) = node.text.strip_prefix('`').and_then(|text| text.strip_suffix('`')) {
+            node.text = inner.to_owned();
+        }
+        return;
+    }
+    for child in &mut node.children {
+        unquote_names(child);
+    }
 }
 
 /// Where a node sits: a property is a field in a class body, a local in a
@@ -587,6 +604,22 @@ fn call(node: &Syn) -> Syn {
     let Some(callee) = node.children.first() else {
         return renamed(node, "call_expression", Context::Block);
     };
+    // `f(a) { … }` is a call of the call `f(a)` with a trailing lambda: one
+    // call, the lambda one of its arguments, as in `f { … }`.
+    if callee.kind == "call_expression"
+        && node.children.len() > 1
+        && node.children[1..].iter().all(|child| child.kind == "annotated_lambda")
+    {
+        let mut lowered = call(callee);
+        if lowered.kind == "method_invocation" {
+            lowered.end = node.end;
+            lowered.text = node.text.clone();
+            lowered
+                .children
+                .extend(node.children[1..].iter().map(|child| lower_node(child, Context::Block)));
+            return lowered;
+        }
+    }
     let arguments = node
         .first("value_arguments")
         .map(|arguments| with_field(argument_list(arguments), "arguments"));

@@ -42,7 +42,8 @@
 //! | Variable | Meaning |
 //! | --- | --- |
 //! | `JDTLS_COMPAT=1` | run at all |
-//! | `JAVA_HOME` | **required**: the JDK both servers read, with its full `lib/src.zip` (the run stops at once when it is missing, dangling or a cut one). Ubuntu ships the sources apart: `apt-get install openjdk-25-source`, which fills the `lib/src.zip` link of `/usr/lib/jvm/java-25-openjdk-amd64` |
+//! | `JAVA_HOME` | one of the JDKs looked at ([`jdk`]); never decides alone |
+//! | `JDTLS_COMPAT_JDK`, `JDTLS_COMPAT_JDK_<PROJECT>` | the JDK (a Java major, or a JDK's home) every project, or that one (`JDTLS_COMPAT_JDK_STRIKT`), runs on, instead of the one chosen by [`jdk`]: the newest installed JDK its build tool supports, with its full `lib/src.zip`. A project may also name one in the catalog |
 //! | `JDTLS_COMPAT_REPOS=jsoup,javapoet` | only these projects |
 //! | `JDTLS_COMPAT_LANGUAGE=kotlin` | only the projects of this language, `java` or `kotlin` (all by default) |
 //! | `JDTLS_COMPAT_PRIORITY=P0,P1` | only the requests of these priorities (`P0` critical: diagnostics, completion, hover, definition; `P1` essential; `P2` advanced); all by default |
@@ -57,6 +58,7 @@
 //! | `JDTLS_CMD`, `KOTLIN_LSP_CMD`, `JAVAK_LSP_CMD` | the servers (default: `jdtls` on the `PATH` or a downloaded milestone; `kotlin-lsp` on the `PATH` or a downloaded release; `target/release/javak-lsp`) |
 
 mod catalog;
+mod jdk;
 mod prepare;
 mod probe;
 pub(super) mod record;
@@ -93,10 +95,17 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         !selected.is_empty(),
         "JDTLS_COMPAT_REPOS and JDTLS_COMPAT_LANGUAGE select no project"
     );
-    // Before anything is cloned or downloaded: a JDK without its sources
-    // makes jdtls answer from class files javak-lsp never sees.
-    let java_home = super::compat::java_home_with_sources();
-    eprintln!("JDK: {}", java_home.display());
+    // Before anything is cloned or downloaded: which JDKs there are. Each
+    // project gets the newest one its build tool supports, with its sources
+    // (without them jdtls answers from class files javak-lsp never sees).
+    let installed = jdk::discover(&jdk::Places::of_machine());
+    assert!(
+        !installed.is_empty(),
+        "no JDK found (JAVA_HOME, sdkman, /usr/libexec/java_home, /usr/lib/jvm, ~/.jdks)"
+    );
+    for found in &installed {
+        eprintln!("JDK installed: {} [{}]", found.describe(), found.origin);
+    }
     let priorities = priorities();
     eprintln!(
         "priorities: {}",
@@ -151,7 +160,7 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
             Language::Kotlin => reference_server(&kotlin_lsp, repo),
         };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compare_repo(&runtime, repo, reference, &javak, budget, &priorities, &out)
+            compare_repo(&runtime, repo, reference, &javak, budget, &priorities, &out, &installed)
         }));
         match outcome {
             Ok(report) => reports.push(report),
@@ -217,6 +226,7 @@ fn compare_repo(
     budget: Budget,
     priorities: &[Priority],
     out: &Path,
+    installed: &[jdk::Jdk],
 ) -> RepoReport {
     let work = tempfile::Builder::new()
         .prefix(&format!("jdtls-compat-{}-", repo.name))
@@ -225,7 +235,24 @@ fn compare_repo(
     let pristine = work.path().join("pristine");
     let commit = prepare::clone(repo, &pristine);
     eprintln!("  cloned {commit}");
-    prepare::fetch_dependencies(repo, &pristine);
+    // The build tool and both servers run on one JDK, chosen from what the
+    // project's own build allows, not from the ambient `JAVA_HOME`.
+    let build_dir = prepare::build_directory(repo, &pristine);
+    let selection = jdk::select(repo, &pristine, &build_dir, installed)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut environment = selection.environment(std::env::var_os("PATH"));
+    if repo.language == Language::Kotlin {
+        // Some projects' build scripts cast publishing credentials to
+        // `String` while configuring (strikt's `published` plugin), so
+        // without them Gradle fails before any module exists and the Kotlin
+        // LSP imports nothing. Gradle reads these as project properties.
+        for property in ["ossrhToken", "ossrhTokenPassword"] {
+            environment.push((format!("ORG_GRADLE_PROJECT_{property}"), "unused".to_owned()));
+        }
+    }
+    let jdk_name = selection.jdk.describe();
+    eprintln!("  JDK: {jdk_name}: {}", selection.why);
+    prepare::fetch_dependencies(repo, &pristine, &environment);
     // Chosen from the whole set first, so asking for fewer priorities
     // never moves the places the others are asked about.
     let mut probes = probe::probes(&pristine, repo.language, budget);
@@ -256,6 +283,7 @@ fn compare_repo(
         .flatten()
         .filter(|recorded| {
             recorded.commit == commit
+                && recorded.jdk == jdk_name
                 && recorded.answers.len() == probes.len()
                 && recorded
                     .answers
@@ -276,6 +304,8 @@ fn compare_repo(
                 command: reference.clone(),
                 extra_arguments,
                 ready_markers,
+                environment: environment.clone(),
+                jdk: jdk_name.clone(),
             };
             let recording = runtime.block_on(record::record(
                 &server,
@@ -285,6 +315,9 @@ fn compare_repo(
                 &probes,
                 &repo_out.join(format!("{reference_name}.log")),
             ));
+            if repo.language == Language::Kotlin {
+                assert_kotlin_lsp_imported(&repo_out.join(format!("{reference_name}.log")));
+            }
             recording.save(&jdtls_file);
             recording
         }
@@ -297,6 +330,8 @@ fn compare_repo(
         command: javak.clone(),
         extra_arguments: Vec::new(),
         ready_markers: record::JAVAK_READY,
+        environment,
+        jdk: jdk_name,
     };
     let javak_recording = runtime.block_on(record::record(
         &server,
@@ -391,4 +426,36 @@ fn number(variable: &str, default: usize) -> usize {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(default)
+}
+
+/// The Kotlin LSP answers `[]`/`null` for everything outside the open file
+/// when its Gradle build fails to load or configure, and that would be
+/// recorded as its truth. Its own log (named on the `Log file:` line it
+/// prints) says so: a failed build stops the run. A dependency one module
+/// cannot resolve (strikt's docs module needs repositories that are gone)
+/// leaves the other modules imported, so it is only reported.
+fn assert_kotlin_lsp_imported(stderr_log: &Path) {
+    let printed = std::fs::read_to_string(stderr_log).unwrap_or_default();
+    let Some(log) = printed
+        .lines()
+        .find_map(|line| line.strip_prefix("Log file: "))
+    else {
+        return;
+    };
+    let log = std::fs::read_to_string(log.trim()).unwrap_or_default();
+    let error = log
+        .lines()
+        .find(|line| line.contains("[IMPORT ERR]") && !line.trim_end().ends_with("[IMPORT ERR]:"))
+        .map(|line| line.split("[IMPORT ERR]:").last().unwrap_or(line).trim());
+    let build_failed = ["Load build failed", "Configure build failed", "Run build failed"]
+        .iter()
+        .any(|stage| log.contains(&format!("[IMPORT PROGRESS]: {stage}")));
+    match (build_failed, error) {
+        (true, error) => panic!(
+            "the Kotlin LSP could not import the project, so its answers are not a reference: {}",
+            error.unwrap_or("its Gradle build failed")
+        ),
+        (false, Some(error)) => eprintln!("  kotlin-lsp: imported with an error: {error}"),
+        (false, None) => {}
+    }
 }

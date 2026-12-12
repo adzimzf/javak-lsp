@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> run(action: () -> T) {
+    runCat$0ching {
+        action()
+    }
+}
+//= expected
+[{"range":{"end":{"character":33,"line":140},"start":{"character":22,"line":140}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/util/Result.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":33,"line":140},"start":{"character":22,"line":140}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/util/Result.kt"}]

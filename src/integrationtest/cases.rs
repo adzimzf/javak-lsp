@@ -359,6 +359,14 @@ pub(super) fn write_answer_block(file: &Path, name: &str, answer: &str) {
         .unwrap_or_else(|error| panic!("{} is writable: {error}", file.display()));
 }
 
+/// Whether `file` already holds a `//= <name>` block: what that server was
+/// recorded answering, so a recording that only fills gaps can leave it.
+pub(super) fn has_answer_block(file: &Path, name: &str) -> bool {
+    let text = std::fs::read_to_string(file)
+        .unwrap_or_else(|error| panic!("{} is readable: {error}", file.display()));
+    block_span(&text, &format!("{ANSWER_HEADER} {name}")).is_some()
+}
+
 /// Where the `header` block of `text` starts and ends: from its header
 /// line to the next `//=` line, or the end of the file.
 fn block_span(text: &str, header: &str) -> Option<(usize, usize)> {
@@ -441,6 +449,9 @@ fn a_recorded_answer_is_not_the_case() {
          //= jdtls\n/A.java:1:15\n//= kotlinlsp\n(nothing)\n",
         "the recorded blocks stay beside the case, in the order written"
     );
+    assert!(has_answer_block(&file, "jdtls"));
+    assert!(has_answer_block(&file, "kotlinlsp"));
+    assert!(!has_answer_block(&file, "javak"));
 
     // A case with no recorded answer is unchanged by reading it.
     let pristine = directory.path().join("b.case");

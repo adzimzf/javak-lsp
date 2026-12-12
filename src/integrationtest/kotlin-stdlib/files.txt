@@ -1,0 +1,3 @@
+# Entries of kotlin-stdlib-2.2.20-sources.jar the harness keeps (see rebuild_kotlin_stdlib).
+commonMain/kotlin/Annotations.kt
+commonMain/kotlin/util/Result.kt

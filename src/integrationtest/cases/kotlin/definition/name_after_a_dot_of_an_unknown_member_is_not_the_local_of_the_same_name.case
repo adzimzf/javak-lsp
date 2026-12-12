@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run() {
+    val line = listOf(1).first().li$0ne
+}
+//= expected
+null
+//= kotlinlsp
+null

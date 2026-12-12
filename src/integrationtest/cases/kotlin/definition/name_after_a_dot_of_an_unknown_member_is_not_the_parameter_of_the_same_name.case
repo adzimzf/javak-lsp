@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(value: Int) {
+    val other = listOf(1).first()
+    if (other.val$0ue == value) {}
+}
+//= expected
+null
+//= kotlinlsp
+null

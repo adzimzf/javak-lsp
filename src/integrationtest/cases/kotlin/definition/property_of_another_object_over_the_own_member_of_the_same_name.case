@@ -14,3 +14,5 @@ class Core(val containingFile: File) {
 }
 //= expected
 [{"range":{"end":{"character":16,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/File.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":16,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/File.kt"}]

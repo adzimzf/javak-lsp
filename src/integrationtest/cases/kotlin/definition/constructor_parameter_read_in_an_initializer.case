@@ -6,3 +6,5 @@ class Circle(radius: Double) {
 }
 //= expected
 [{"range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/Circle.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/Circle.kt"}]

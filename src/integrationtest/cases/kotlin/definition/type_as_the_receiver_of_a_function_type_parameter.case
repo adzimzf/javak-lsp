@@ -1,0 +1,12 @@
+//- /com/demo/Probe.kt
+package com.demo
+
+interface Probe
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> check(check: Pro$0be.(T) -> Unit) {}
+//= expected
+[{"range":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Probe.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Probe.kt"}]

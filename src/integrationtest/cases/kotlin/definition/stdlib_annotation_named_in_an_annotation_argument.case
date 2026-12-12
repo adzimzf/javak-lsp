@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+@Deprecated("old", replaceWith = Replace$0With("run"))
+fun old() {}
+//= expected
+[{"range":{"end":{"character":35,"line":78},"start":{"character":24,"line":78}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Annotations.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":35,"line":78},"start":{"character":24,"line":78}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Annotations.kt"}]

@@ -12,3 +12,5 @@ fun <T : Named> List<T>.named(name: String): List<T> {
 }
 //= expected
 [{"range":{"end":{"character":15,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Named.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":15,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Named.kt"}]

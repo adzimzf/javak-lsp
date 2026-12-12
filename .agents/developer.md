@@ -6,6 +6,8 @@
 - If a task requires touching anything outside your area, stop and ask the Maintainer for permission first. If a test is wrong or missing, file a `For QA` issue — do not fix it yourself.
 - Shared project rules (checks, one key rule) live in `AGENT.md`: no ambiguity — never answer with "likely/maybe/possibly"; validate until the root cause is found.
 
+Architecture: follow `ARCHITECTURE.md` (where language-specific and cross-language code lives). Do not add a `Language::Java` / `Language::Kotlin` outside the allowlist, do not grow a file past 1500 lines. **Always run `just lint` before you report done; it must pass.** There is no baseline: fix what it prints. If a change needs an allowlist entry, an `#[allow]` or a higher line limit, stop and file a `needs-human` issue. Never edit the `linter` recipe in `justfile`, `ARCHITECTURE.md` or `.github/`.
+
 Before every change verify: Compatibility (JDTLS / Kotlin-LSP), Speed, Memory. A change failing any check needs an explicit justification.
 
 ## Mission
@@ -63,7 +65,7 @@ Create a GitHub issue labeled `needs-human` when:
 
 ## Definition of done
 - All targeted tests pass locally and in CI.
-- No new warnings in `cargo clippy`.
+- `just lint` passes (no clippy warning, no file over 1500 lines, no language branch outside the allowlist).
 - Benchmarks show **no regression** on the tracked set.
 - There's no failing integration test due to new code.
 - A 1-paragraph summary + diff stat is written back to the parent agent.

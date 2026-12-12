@@ -101,6 +101,8 @@ pub(super) struct Session {
     patience: Duration,
     /// What the server said it can do in its `initialize` answer.
     capabilities: Value,
+    /// The JDK the server was started with, when it is not `JAVA_HOME`'s.
+    java_home: Option<PathBuf>,
     _host: Option<Host>,
     _child: Option<tokio::process::Child>,
     /// The directory an in-memory server reads unopened files from, removed
@@ -149,7 +151,11 @@ impl Session {
             .as_ref()
             .map_or_else(|| PathBuf::from(MEMORY_ROOT), |(_, directory)| directory.clone());
         let scratch = scratch.map(|(parent, _)| parent);
-        let (reader, writer, root, host) = in_memory(workspace, &fixture.jdk);
+        let (reader, writer, root, host) = in_memory(
+            workspace,
+            &fixture.jdk,
+            fixture.files.iter().any(|file| file.path.ends_with(".kt")),
+        );
         let mut session = Self {
             writer,
             incoming: frames(reader),
@@ -161,6 +167,7 @@ impl Session {
             disk: None,
             patience: PATIENCE,
             capabilities: Value::Null,
+            java_home: None,
             _host: Some(host),
             _child: None,
             _scratch: scratch,
@@ -203,6 +210,7 @@ impl Session {
             disk: Some(source_root.to_owned()),
             patience: CHILD_PATIENCE,
             capabilities: Value::Null,
+            java_home: None,
             _host: None,
             _child: Some(child),
             _scratch: None,
@@ -221,9 +229,11 @@ impl Session {
         project_root: &Path,
         stderr: std::process::Stdio,
         patience: Duration,
+        environment: &[(String, String)],
     ) -> Self {
         let mut child = tokio::process::Command::new(program)
             .args(arguments)
+            .envs(environment.iter().map(|(name, value)| (name, value)))
             .current_dir(project_root)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -245,6 +255,10 @@ impl Session {
             disk: None,
             patience,
             capabilities: Value::Null,
+            java_home: environment
+                .iter()
+                .find(|(name, _)| name == "JAVA_HOME")
+                .map(|(_, home)| PathBuf::from(home)),
             _host: None,
             _child: Some(child),
             _scratch: None,
@@ -724,7 +738,7 @@ impl Session {
             "initializationOptions": {
                 "settings": {"java": {
                     "signatureHelp": {"enabled": true},
-                    "configuration": java_runtimes(),
+                    "configuration": java_runtimes(self.java_home.as_deref()),
                 }},
                 // Without it jdtls answers nothing for a declaration in the
                 // JDK or a library, which an editor opens through `jdt://`.
@@ -999,13 +1013,14 @@ fn write_file(directory: &Path, file: &FixtureFile) {
 }
 
 /// This crate's server on the other end of an in-memory pipe, its
-/// workspace pinned at `workspace`, reading JDK `jdk` ([`harness_jdk`]).
-fn in_memory(workspace: PathBuf, jdk: &str) -> (Reader, Writer, Url, Host) {
+/// workspace pinned at `workspace`, reading JDK `jdk` ([`harness_jdk`]) and,
+/// for a case with Kotlin files, the Kotlin stdlib sources too.
+fn in_memory(workspace: PathBuf, jdk: &str, kotlin: bool) -> (Reader, Writer, Url, Host) {
     let (client_side, server_side) = tokio::io::duplex(PIPE_CAPACITY);
     let (server_reader, server_writer) = tokio::io::split(server_side);
     let root = directory_url(&workspace);
     let (service, socket) =
-        crate::backend::service::service(Arc::new(pinned_indexer(workspace, jdk)));
+        crate::backend::service::service(Arc::new(pinned_indexer(workspace, jdk, kotlin)));
     let server = tokio::spawn(
         Server::new(server_reader, server_writer, socket)
             .concurrency_level(64)
@@ -1021,9 +1036,9 @@ fn in_memory(workspace: PathBuf, jdk: &str) -> (Reader, Writer, Url, Host) {
 /// What the server derives from the root (a file's package from its
 /// directory) and what it reads below it are the fixture's alone, never
 /// the directory the tests run in.
-fn pinned_indexer(workspace: PathBuf, jdk: &str) -> Indexer {
+fn pinned_indexer(workspace: PathBuf, jdk: &str, kotlin: bool) -> Indexer {
     let mut indexer = Indexer::new();
-    indexer.libraries = harness_jdk(jdk);
+    indexer.libraries = harness_jdk(jdk, kotlin);
     indexer.workspace_pinned.store(true, Ordering::Relaxed);
     let _ = indexer.workspace_root.set(workspace);
     indexer
@@ -1040,6 +1055,69 @@ const JDK_FILES: &str = concat!(
     "/src/integrationtest/jdk/files.txt"
 );
 
+/// The Kotlin stdlib sources every case with Kotlin files reads: the real,
+/// unmodified files of the entries [`KOTLIN_STDLIB_FILES`] lists, cut from
+/// the stdlib's `-sources.jar` the Kotlin LSP was recorded with
+/// ([`rebuild_kotlin_stdlib`]). The file name is the jar's own, so a place
+/// in it is named `<library>/kotlin-stdlib-2.2.20.jar/…`.
+const KOTLIN_STDLIB_JAR: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/src/integrationtest/kotlin-stdlib/kotlin-stdlib-2.2.20-sources.jar"
+);
+/// The `-sources.jar` entries the harness keeps, one per line.
+const KOTLIN_STDLIB_FILES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/src/integrationtest/kotlin-stdlib/files.txt"
+);
+
+/// Rebuilds the harness's Kotlin stdlib sources from the real jar: `KOTLIN_STDLIB_SOURCES`
+/// names it (default `~/.m2/repository/org/jetbrains/kotlin/kotlin-stdlib/2.2.20/kotlin-stdlib-2.2.20-sources.jar`).
+/// Run it after adding an entry to [`KOTLIN_STDLIB_FILES`]:
+///
+/// ```text
+/// cargo test --lib integrationtest::server::rebuild_kotlin_stdlib -- --ignored
+/// ```
+#[test]
+#[ignore = "reads the Kotlin stdlib sources jar installed on this machine; run it by hand"]
+fn rebuild_kotlin_stdlib() {
+    let source = std::env::var("KOTLIN_STDLIB_SOURCES").unwrap_or_else(|_| {
+        format!(
+            "{}/.m2/repository/org/jetbrains/kotlin/kotlin-stdlib/2.2.20/kotlin-stdlib-2.2.20-sources.jar",
+            std::env::var("HOME").expect("HOME is set")
+        )
+    });
+    let list = std::fs::read_to_string(KOTLIN_STDLIB_FILES)
+        .expect("the Kotlin stdlib file list is readable");
+    let mut wanted: Vec<&str> = list
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+        .collect();
+    wanted.sort();
+    wanted.dedup();
+    let mut archive = zip::ZipArchive::new(
+        std::fs::File::open(&source).unwrap_or_else(|error| panic!("{source} opens: {error}")),
+    )
+    .expect("the sources jar is a zip");
+    let mut writer = zip::ZipWriter::new(
+        std::fs::File::create(KOTLIN_STDLIB_JAR).expect("the zip is writable"),
+    );
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_level(Some(9));
+    for entry in &wanted {
+        let mut file = archive
+            .by_name(entry)
+            .unwrap_or_else(|error| panic!("{source} has no {entry}: {error}"));
+        let mut text = Vec::new();
+        std::io::Read::read_to_end(&mut file, &mut text).expect("an entry is readable");
+        writer.start_file(*entry, options).expect("an entry starts");
+        std::io::Write::write_all(&mut writer, &text).expect("an entry is written");
+    }
+    writer.finish().expect("the zip is finished");
+    eprintln!("kotlin stdlib: {} files from {source}", wanted.len());
+}
+
 /// The home of the harness's JDK `version`.
 pub(super) fn jdk_home(version: &str) -> PathBuf {
     Path::new(JDK_HOMES).join(version)
@@ -1051,15 +1129,19 @@ pub(super) fn jdk_home(version: &str) -> PathBuf {
 /// the same on every machine, whichever JDK (if any) is installed. Only
 /// the files [`JDK_FILES`] lists are there: a type the JDK has but the
 /// list leaves out is one no case may ask for.
-fn harness_jdk(version: &str) -> Arc<Libraries> {
+///
+/// A case with Kotlin files also reads the harness's Kotlin stdlib
+/// sources ([`KOTLIN_STDLIB_JAR`]), as the Kotlin LSP reads the stdlib's
+/// `-sources.jar` next to the stdlib it resolves against.
+fn harness_jdk(version: &str, kotlin: bool) -> Arc<Libraries> {
     static JDKS: OnceLock<
-        std::sync::Mutex<HashMap<String, (Arc<tempfile::TempDir>, Arc<Libraries>)>>,
+        std::sync::Mutex<HashMap<(String, bool), (Arc<tempfile::TempDir>, Arc<Libraries>)>>,
     > = OnceLock::new();
     let mut jdks = JDKS
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (_, libraries) = jdks.entry(version.to_owned()).or_insert_with(|| {
+    let (_, libraries) = jdks.entry((version.to_owned(), kotlin)).or_insert_with(|| {
         let zip = jdk_home(version).join("lib/src.zip");
         assert!(
             zip.is_file(),
@@ -1068,7 +1150,17 @@ fn harness_jdk(version: &str) -> Arc<Libraries> {
         );
         let extracted = tempfile::tempdir().expect("a temporary directory");
         let libraries = Libraries::extracting_into(extracted.path().join("sources"));
-        libraries.replace(&[zip]);
+        let mut zips = vec![zip];
+        if kotlin {
+            let stdlib = Path::new(KOTLIN_STDLIB_JAR);
+            assert!(
+                stdlib.is_file(),
+                "no harness Kotlin stdlib: {} is missing (see `rebuild_kotlin_stdlib`)",
+                stdlib.display()
+            );
+            zips.push(stdlib.to_owned());
+        }
+        libraries.replace(&zips);
         (Arc::new(extracted), Arc::new(libraries))
     });
     Arc::clone(libraries)
@@ -1278,8 +1370,11 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
 /// and gives a Java 8 project the oldest that runs it (a JDK 21 beside
 /// the JDK 25 both are started with): the two would answer from different
 /// JDKs. Without `JAVA_HOME`, jdtls chooses as it does.
-fn java_runtimes() -> Value {
-    let Some(home) = std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from) else {
+fn java_runtimes(started_with: Option<&Path>) -> Value {
+    let Some(home) = started_with
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::var_os("JAVA_HOME").map(std::path::PathBuf::from))
+    else {
         return json!({});
     };
     let release = std::fs::read_to_string(home.join("release")).unwrap_or_default();

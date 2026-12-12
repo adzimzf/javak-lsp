@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> blocking(block: () -> T): T = block()
+
+fun <T> run(action: () -> T): T = blocking { act$0ion() }
+//= expected
+[{"range":{"end":{"character":18,"line":4},"start":{"character":12,"line":4}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":18,"line":4},"start":{"character":12,"line":4}},"uri":"file:///com/demo/Main.kt"}]

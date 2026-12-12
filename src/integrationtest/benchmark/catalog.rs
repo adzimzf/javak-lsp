@@ -68,6 +68,10 @@ pub(super) struct Repo {
     /// with both a `pom.xml` and a `build.gradle` is made one of the two,
     /// so both servers import it the same way.
     pub(super) remove: &'static [&'static str],
+    /// The JDK both servers and the build tool run on, when the one the
+    /// build allows ([`super::jdk`]) is not the right one: a Java major
+    /// (`"21"`) or a JDK's home. `JDTLS_COMPAT_JDK_<PROJECT>` wins over it.
+    pub(super) jdk: Option<&'static str>,
 }
 
 pub(super) const REPOS: &[Repo] = &[
@@ -94,6 +98,7 @@ pub(super) const REPOS: &[Repo] = &[
         rev: "jsoup-1.17.2",
         build: Build::Maven,
         remove: &[],
+        jdk: None,
     },
     // A multi-module Maven project (five modules that depend on each
     // other) built on Spring Boot, Spring Data JPA and Lombok. Its only
@@ -105,6 +110,7 @@ pub(super) const REPOS: &[Repo] = &[
         rev: "master",
         build: Build::Maven,
         remove: &[],
+        jdk: None,
     },
     // Repo {
     //     name: "spring-petclinic",
@@ -128,6 +134,7 @@ pub(super) const REPOS: &[Repo] = &[
         rev: "v0.18.1",
         build: Build::Gradle,
         remove: &[],
+        jdk: None,
     },
     // Nine Gradle modules (an assertion library and its integrations
     // with Jackson, MockK, Arrow and Spring) of about 110 files.
@@ -138,5 +145,6 @@ pub(super) const REPOS: &[Repo] = &[
         rev: "v0.35.1",
         build: Build::Gradle,
         remove: &[],
+        jdk: None,
     },
 ];

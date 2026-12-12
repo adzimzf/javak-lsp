@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Builder<T>
+
+fun <T> expectCatching(action: () -> T): Builder<Res$0ult<T>> = Builder()
+//= expected
+[{"range":{"end":{"character":25,"line":21},"start":{"character":19,"line":21}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/util/Result.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":25,"line":21},"start":{"character":19,"line":21}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/util/Result.kt"}]
