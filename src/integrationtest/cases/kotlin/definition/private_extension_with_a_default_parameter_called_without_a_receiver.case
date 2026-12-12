@@ -1,0 +1,15 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+class Builder<T>(val subject: T)
+//- /com/demo/Main.kt
+package com.demo
+
+infix fun <T : Any> Builder<T>.sameAs(other: T): Builder<T> = compareField$0ByField(other)
+
+private fun <T : Any> Builder<T>.compareFieldByField(
+    other: T,
+    ignored: List<String> = emptyList()
+): Builder<T> = this
+//= expected
+[{"range":{"end":{"character":52,"line":4},"start":{"character":33,"line":4}},"uri":"file:///com/demo/Main.kt"}]
