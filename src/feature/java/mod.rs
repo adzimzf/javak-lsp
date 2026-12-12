@@ -112,6 +112,15 @@ impl LanguageFeatures for Java {
         )
     }
 
+    fn offers_jdt_completion_extras(&self) -> bool {
+        true
+    }
+
+    /// A static method of an interface is not inherited in Java.
+    fn inherits_static_interface_methods(&self) -> bool {
+        false
+    }
+
     fn literal_type(&self, kind: &str, text: &str) -> &'static str {
         match Literal::of(kind, text) {
             Literal::Int => "int",

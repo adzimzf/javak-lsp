@@ -18,7 +18,6 @@ use crate::feature::semantic::{
     Bindings, FileView, Found, Snapshot, Type, is_identifier, is_type_declaration, members_of,
     package_of, path_to, type_of_node, types_of,
 };
-use crate::language::Language;
 use crate::parser::{Position, Syn, syntax};
 
 /// The name the file is read with in place of what is being typed.
@@ -499,7 +498,7 @@ pub fn items(
     implied_package: Option<&str>,
 ) -> (Vec<Proposal>, bool) {
     let prefix = typed_prefix(&file.text, at);
-    if file.language == Language::Java
+    if features(file.language).offers_jdt_completion_extras()
         && let Some(stub) = javadoc_stub(file, at)
     {
         return (vec![stub], false);
@@ -539,7 +538,7 @@ impl Site {
         // `settings().n|(key)`: the call's parentheses are written already.
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
-        let call_ends = if file.language == Language::Java {
+        let call_ends = if features(file.language).offers_jdt_completion_extras() {
             rewritten_call_statement(file, at)
         } else {
             None
@@ -602,7 +601,7 @@ fn rewritten_call_statement(file: &FileView, at: Position) -> Option<Position> {
 /// (`if`, `else`, `while`, `for`, `synchronized`, `switch`, a lambda), not
 /// in a `try`, a `do`, a plain block or the method's own.
 fn writes_a_call_anyway(file: &FileView, at: Position, before: &[u16]) -> bool {
-    if file.language != Language::Java {
+    if !features(file.language).offers_jdt_completion_extras() {
         return false;
     }
     let before = String::from_utf16_lossy(before);
@@ -872,7 +871,7 @@ fn gather(
     }
     // `import module java.|`, which the parser does not read: jdtls offers
     // the packages there, written as an import's.
-    if file.language == Language::Java
+    if features(file.language).offers_jdt_completion_extras()
         && let Some(dotted) = module_import_written(&file.text, at)
     {
         let start = Position {
@@ -946,7 +945,7 @@ fn gather(
             );
         }
         offers
-    } else if file.language == Language::Java {
+    } else if features(file.language).offers_jdt_completion_extras() {
         java::contextual(&java::Context {
             snapshot: &world,
             file: probe_file,
@@ -959,7 +958,7 @@ fn gather(
     } else {
         contextual(&world, probe_file, &path, name, &prefix, dotted.as_deref())
     };
-    if file.language == Language::Java {
+    if features(file.language).offers_jdt_completion_extras() {
         in_declarations(&mut offers, &path, &file.text, at, dotted.as_deref());
         offers.retain(|offer| {
             prefix.is_empty()
@@ -1329,7 +1328,7 @@ fn members(
             },
         );
         // Its member types (`Order.OrderBuilder`), after its members.
-        if file.language == Language::Java && !calling {
+        if features(file.language).offers_jdt_completion_extras() && !calling {
             let body = declaration.node.children.iter().find(|child| {
                 matches!(
                     child.kind.as_str(),
@@ -1359,7 +1358,7 @@ fn members(
         }
         // `Suit.class`: a class literal, after the members; jdtls offers it
         // as well where arguments follow (`Validate.|(ok)`).
-        if file.language == Language::Java {
+        if features(file.language).offers_jdt_completion_extras() {
             let literal = format!(
                 "Class<{}>",
                 snapshot.qualified_type_name(declaration.file, declaration.node)
@@ -1393,7 +1392,7 @@ fn members(
         // Its packages begun (`java.util|`), each written whole over the
         // receiver, ranked as JDT ranks a package: the one named exactly
         // first.
-        if file.language == Language::Java && !prefix.is_empty() {
+        if features(file.language).offers_jdt_completion_extras() && !prefix.is_empty() {
             let dotted = format!("{package}.{prefix}");
             offers.extend(packages(snapshot, &dotted).into_iter().map(|mut offer| {
                 offer.relevance = Some(
@@ -1418,7 +1417,7 @@ fn members(
     let Some(written) = type_of_receiver(snapshot, file, receiver) else {
         return Vec::new();
     };
-    if file.language == Language::Java
+    if features(file.language).offers_jdt_completion_extras()
         && let Some(offers) =
             members_of_unimported(snapshot, file, receiver, &written, methods_only, ask)
     {
@@ -1427,7 +1426,7 @@ fn members(
     let declaration = snapshot
         .of_type(&written, file)
         .or_else(|| bound_of(snapshot, file, receiver, &written));
-    let raw = file.language == Language::Java
+    let raw = features(file.language).offers_jdt_completion_extras()
         && declaration
             .as_ref()
             .is_some_and(|declaration| declaration.node.child("type_parameters").is_some())
@@ -1878,7 +1877,7 @@ fn visible(
     // `signatures`' order: JDT names the public supertype's declaration of
     // the same method instead (`CharSequence.length()` of a `StringBuilder`).
     let mut hidden: Vec<Vec<bool>> = Vec::new();
-    let java = from.language == Language::Java && at.is_some();
+    let java = features(from.language).offers_jdt_completion_extras() && at.is_some();
     let inside = |declaration: &Found<'_>| {
         at.is_some_and(|at| {
             declaration.file.uri == from.uri
@@ -1901,7 +1900,8 @@ fn visible(
     }
     // An enum's type is `Enum`'s subtype, though no `extends` says so: its
     // static `valueOf(Class, String)` is the enum's too.
-    let an_enum = from.language == Language::Java && of.node.kind == "enum_declaration";
+    let an_enum = features(from.language).offers_jdt_completion_extras()
+        && of.node.kind == "enum_declaration";
     if an_enum
         && wanted == Wanted::Static
         && let Some(base) = snapshot.type_named("java.lang.Enum", from)
@@ -1926,7 +1926,7 @@ fn visible(
                 && is_static
                 && member.kind == "method_declaration"
                 && type_of.node.kind == "interface_declaration"
-                && type_of.file.language == Language::Java
+                && !features(type_of.file.language).inherits_static_interface_methods()
             {
                 continue;
             }
@@ -1984,7 +1984,7 @@ fn visible(
                 && request.is_some()
                 && member.kind == "method_declaration"
                 && !type_of.file.library
-                && type_of.file.language == Language::Java
+                && features(type_of.file.language).offers_jdt_completion_extras()
                 && type_of.file.uri != from.uri
                 && has_annotated_parameter(member)
             {

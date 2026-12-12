@@ -80,6 +80,17 @@ pub trait LanguageFeatures: Send + Sync {
     /// Whether a member that says nothing of its visibility is public in
     /// a type declared as `owner`.
     fn public_by_default(&self, owner: &Syn) -> bool;
+    /// Whether completion offers what Eclipse JDT offers beyond the members
+    /// of a type: javadoc stubs, `import module`, `Type.class`, member types,
+    /// types not yet imported, raw-type filtering.
+    fn offers_jdt_completion_extras(&self) -> bool {
+        false
+    }
+    /// Whether a type's static interface methods are offered through the
+    /// type's implementors and sub-interfaces. Java does not inherit them.
+    fn inherits_static_interface_methods(&self) -> bool {
+        true
+    }
 }
 
 /// What a literal is, whatever the language calls it.
