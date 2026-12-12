@@ -514,7 +514,10 @@ impl Snapshot {
                 let member = self.member(&owner, &field.text, None)?;
                 let path = path_to(&member.file.tree, member.name.start);
                 let declaration = path.iter().rev().find(|node| {
-                    matches!(node.kind.as_str(), "field_declaration" | "constant_declaration")
+                    matches!(
+                        node.kind.as_str(),
+                        "field_declaration" | "constant_declaration"
+                    )
                 })?;
                 if member.node.child("dimensions").is_some() {
                     return None;
@@ -1090,7 +1093,7 @@ mod tests {
     use crate::language::Language;
 
     fn messages(source: &str) -> Vec<String> {
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let uri = Url::parse("file:///work/Holder.java").unwrap();
         indexer.open(uri.clone(), source.to_owned(), Language::Java);
         let snapshot = indexer.snapshot();
@@ -1104,12 +1107,24 @@ mod tests {
 
     #[test]
     fn a_constant_of_another_type_is_an_argument_of_a_known_type() {
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let files = [
-            ("file:///work/java/lang/Object.java", "package java.lang;\npublic class Object {}\n"),
-            ("file:///work/java/lang/String.java", "package java.lang;\npublic final class String {}\n"),
-            ("file:///work/a/Consts.java", "package a;\npublic class Consts {\n  public static final String NAME = \"n\";\n}\n"),
-            ("file:///work/a/Expr.java", "package a;\npublic interface Expr {\n  Object eval(String name);\n}\n"),
+            (
+                "file:///work/java/lang/Object.java",
+                "package java.lang;\npublic class Object {}\n",
+            ),
+            (
+                "file:///work/java/lang/String.java",
+                "package java.lang;\npublic final class String {}\n",
+            ),
+            (
+                "file:///work/a/Consts.java",
+                "package a;\npublic class Consts {\n  public static final String NAME = \"n\";\n}\n",
+            ),
+            (
+                "file:///work/a/Expr.java",
+                "package a;\npublic interface Expr {\n  Object eval(String name);\n}\n",
+            ),
             (
                 "file:///work/b/Use.java",
                 "package b;\nimport a.Consts;\nimport a.Expr;\nclass Use {\n  void m(Expr e) {\n    e.evalMissing(Consts.NAME);\n  }\n}\n",
@@ -1119,13 +1134,22 @@ mod tests {
             indexer.open(Url::parse(uri).unwrap(), text.to_owned(), Language::Java);
         }
         let snapshot = indexer.snapshot();
-        let file = snapshot.file(&Url::parse("file:///work/b/Use.java").unwrap()).unwrap();
-        let messages: Vec<String> =
-            snapshot.type_reports(file).into_iter().map(|report| report.finding.message).collect();
-        assert_eq!(messages, ["The method evalMissing(String) is undefined for the type Expr"]);
+        let file = snapshot
+            .file(&Url::parse("file:///work/b/Use.java").unwrap())
+            .unwrap();
+        let messages: Vec<String> = snapshot
+            .type_reports(file)
+            .into_iter()
+            .map(|report| report.finding.message)
+            .collect();
+        assert_eq!(
+            messages,
+            ["The method evalMissing(String) is undefined for the type Expr"]
+        );
     }
 
-    const HOLDER: &str = "import java.util.Map;\nclass Holder {\n  Object data() { return null; }\n";
+    const HOLDER: &str =
+        "import java.util.Map;\nclass Holder {\n  Object data() { return null; }\n";
 
     #[test]
     fn a_cast_of_an_object_to_a_parameterized_type_is_unchecked() {

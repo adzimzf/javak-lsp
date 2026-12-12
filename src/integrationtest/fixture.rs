@@ -283,7 +283,10 @@ fn a_source_level_line_sets_the_projects_level_before_the_first_file() {
     assert_eq!(fixture.source_level, None, "no line, the default project");
 
     let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n//- source-level: 8\n");
-    assert_eq!(fixture.source_level, None, "inside a file it is the file's text");
+    assert_eq!(
+        fixture.source_level, None,
+        "inside a file it is the file's text"
+    );
 }
 
 #[test]

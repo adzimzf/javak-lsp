@@ -639,7 +639,7 @@ mod maven {
     }
 
     /// 2. Maven 3.6.3, the oldest Maven maven-dependency-plugin 3.8.1
-    /// accepts, syncs.
+    ///    accepts, syncs.
     #[test]
     fn wrapper_3_6_3_syncs() {
         if enabled(false, "maven 3.6.3") {
@@ -648,8 +648,8 @@ mod maven {
     }
 
     /// 3. Maven 3.6.0 is older than maven-dependency-plugin 3.8.1 allows
-    /// ("requires Maven version 3.6.3"). The sync must still succeed with
-    /// the same dependencies, without a "dependency sync failed" popup.
+    ///    ("requires Maven version 3.6.3"). The sync must still succeed with
+    ///    the same dependencies, without a "dependency sync failed" popup.
     #[test]
     fn wrapper_3_6_0_syncs() {
         if enabled(false, "maven 3.6.0") {
@@ -666,8 +666,8 @@ mod maven {
     }
 
     /// 5. Sync cannot work: a dependency that only an unreachable
-    /// repository could serve. One clear message, naming the real cause
-    /// (the repository that could not be reached), not Maven's output.
+    ///    repository could serve. One clear message, naming the real cause
+    ///    (the repository that could not be reached), not Maven's output.
     #[test]
     fn unreachable_repository_is_one_clear_message() {
         if !enabled(false, "maven unreachable repository") {

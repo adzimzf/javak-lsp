@@ -325,10 +325,10 @@ fn apply_build_tool_environment(command: &mut Command, launcher: &Path) {
     if let Ok(joined) = std::env::join_paths(&path) {
         command.env("PATH", joined);
     }
-    if std::env::var_os("JAVA_HOME").is_none() {
-        if let Some(java_home) = &shell.java_home {
-            command.env("JAVA_HOME", java_home);
-        }
+    if std::env::var_os("JAVA_HOME").is_none()
+        && let Some(java_home) = &shell.java_home
+    {
+        command.env("JAVA_HOME", java_home);
     }
 }
 
@@ -889,10 +889,10 @@ pub(crate) fn sync(root: &Path, force: bool, options: SyncOptions) -> SyncOutcom
     };
     // Decompiling waits for `decompile_saved`, after the sources jars are
     // in use; a decompiler Gradle resolved in this run is kept for it.
-    if options.decompile.is_on() {
-        if let Some(resolved_decompiler) = resolved.decompiler.as_deref() {
-            decompile::remember_decompiler(resolved_decompiler);
-        }
+    if options.decompile.is_on()
+        && let Some(resolved_decompiler) = resolved.decompiler.as_deref()
+    {
+        decompile::remember_decompiler(resolved_decompiler);
     }
     let previous = load_manifest(root).filter(|previous| previous.fingerprint == fingerprint);
     let sources_retries = match previous {

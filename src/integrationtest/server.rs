@@ -145,9 +145,10 @@ impl Session {
             }
             (parent, directory)
         });
-        let workspace = scratch
-            .as_ref()
-            .map_or_else(|| PathBuf::from(MEMORY_ROOT), |(_, directory)| directory.clone());
+        let workspace = scratch.as_ref().map_or_else(
+            || PathBuf::from(MEMORY_ROOT),
+            |(_, directory)| directory.clone(),
+        );
         let scratch = scratch.map(|(parent, _)| parent);
         let (reader, writer, root, host) = in_memory(workspace, &fixture.jdk);
         let mut session = Self {
@@ -274,10 +275,10 @@ impl Session {
         let mut last_said = String::new();
         loop {
             let now = Instant::now();
-            if let Some((_, until)) = quiet {
-                if now >= until {
-                    return true;
-                }
+            if let Some((_, until)) = quiet
+                && now >= until
+            {
+                return true;
             }
             if now >= deadline {
                 eprintln!(
@@ -685,13 +686,13 @@ impl Session {
             .await
             .ok()
             .flatten()?;
-        if message["method"] == "textDocument/publishDiagnostics" {
-            if let Some(uri) = message["params"]["uri"].as_str() {
-                let uri = resolved(uri);
-                self.diagnosed.insert(uri.clone());
-                self.published
-                    .insert(uri, message["params"]["diagnostics"].clone());
-            }
+        if message["method"] == "textDocument/publishDiagnostics"
+            && let Some(uri) = message["params"]["uri"].as_str()
+        {
+            let uri = resolved(uri);
+            self.diagnosed.insert(uri.clone());
+            self.published
+                .insert(uri, message["params"]["diagnostics"].clone());
         }
         Some(message)
     }
@@ -1045,6 +1046,8 @@ pub(super) fn jdk_home(version: &str) -> PathBuf {
     Path::new(JDK_HOMES).join(version)
 }
 
+type JdkCache = std::sync::Mutex<HashMap<String, (Arc<tempfile::TempDir>, Arc<Libraries>)>>;
+
 /// The JDK every in-memory server of a case reads: `jdk_home(version)`'s
 /// `src.zip`, indexed once per test run and version. A case may name
 /// `String`, `List` or `Runnable` as jdtls's tests do, and its answer is
@@ -1052,9 +1055,7 @@ pub(super) fn jdk_home(version: &str) -> PathBuf {
 /// the files [`JDK_FILES`] lists are there: a type the JDK has but the
 /// list leaves out is one no case may ask for.
 fn harness_jdk(version: &str) -> Arc<Libraries> {
-    static JDKS: OnceLock<
-        std::sync::Mutex<HashMap<String, (Arc<tempfile::TempDir>, Arc<Libraries>)>>,
-    > = OnceLock::new();
+    static JDKS: OnceLock<JdkCache> = OnceLock::new();
     let mut jdks = JDKS
         .get_or_init(Default::default)
         .lock()
@@ -1265,10 +1266,12 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
     let (folder, inside) = extracted.split_once('/')?;
     // A jar's folder is `<name>-sources-<16 hex digits>`; jdtls names the
     // jar (`spring-web-5.3.39.jar`) where the JDK has its module.
-    if let Some((name, hash)) = folder.rsplit_once("-sources-") {
-        if !name.is_empty() && hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Some(format!("{LIBRARY}/{name}.jar/{inside}"));
-        }
+    if let Some((name, hash)) = folder.rsplit_once("-sources-")
+        && !name.is_empty()
+        && hash.len() == 16
+        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Some(format!("{LIBRARY}/{name}.jar/{inside}"));
     }
     Some(format!("{LIBRARY}/{inside}"))
 }

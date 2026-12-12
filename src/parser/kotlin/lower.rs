@@ -720,7 +720,10 @@ fn string_literal(node: &Syn, context: Context) -> Syn {
             continue;
         }
         let name: String = child.text.chars().take(length).collect();
-        let columns: u32 = name.chars().map(|character| character.len_utf16() as u32).sum();
+        let columns: u32 = name
+            .chars()
+            .map(|character| character.len_utf16() as u32)
+            .sum();
         let mut identifier = leaf(child, "identifier");
         identifier.end = Position {
             line: child.start.line,
@@ -772,7 +775,13 @@ mod tests {
             .into_iter()
             .find(|node| node.kind == "named_argument")
             .expect("a named argument");
-        assert_eq!(named.child("key").map(|key| key.text.as_str()), Some("copies"));
-        assert_eq!(named.child("value").map(|value| value.text.as_str()), Some("2"));
+        assert_eq!(
+            named.child("key").map(|key| key.text.as_str()),
+            Some("copies")
+        );
+        assert_eq!(
+            named.child("value").map(|value| value.text.as_str()),
+            Some("2")
+        );
     }
 }

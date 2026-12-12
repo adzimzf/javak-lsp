@@ -320,12 +320,16 @@ fn says_nothing(answer: &str) -> bool {
     match serde_json::from_str::<Value>(answer.trim()) {
         Ok(Value::Null) => true,
         Ok(Value::Array(items)) => items.is_empty(),
-        Ok(Value::Object(fields)) => fields.len() == 1
-            && fields.get("contents").is_some_and(|contents| match contents {
-                Value::String(text) => text.is_empty(),
-                Value::Array(parts) => parts.is_empty(),
-                _ => false,
-            }),
+        Ok(Value::Object(fields)) => {
+            fields.len() == 1
+                && fields
+                    .get("contents")
+                    .is_some_and(|contents| match contents {
+                        Value::String(text) => text.is_empty(),
+                        Value::Array(parts) => parts.is_empty(),
+                        _ => false,
+                    })
+        }
         _ => false,
     }
 }
@@ -343,10 +347,10 @@ fn strip_completion_kinds(list: &mut Value) {
             defaults.remove("data");
         }
     }
-    if defaults.is_empty() {
-        if let Some(list) = list.as_object_mut() {
-            list.remove("itemDefaults");
-        }
+    if defaults.is_empty()
+        && let Some(list) = list.as_object_mut()
+    {
+        list.remove("itemDefaults");
     }
 }
 
@@ -484,7 +488,11 @@ mod tests {
                 assert!(kind.difference_in(a, b, &fixture, false).is_some());
             }
         }
-        assert!(Kind::Definition.difference_in("null\n", "[1]\n", &fixture, true).is_some());
+        assert!(
+            Kind::Definition
+                .difference_in("null\n", "[1]\n", &fixture, true)
+                .is_some()
+        );
     }
 
     /// The LSP gives diagnostics no order, and "none" is `null` or `[]`.
@@ -529,7 +537,8 @@ mod tests {
             let items: Vec<String> = lines.iter().map(|line| loc(*line)).collect();
             format!("[{}]\n", items.join(","))
         };
-        kind.difference(&list(expected), &list(actual), &fixture).is_none()
+        kind.difference(&list(expected), &list(actual), &fixture)
+            .is_none()
     }
 
     #[test]

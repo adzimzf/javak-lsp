@@ -3,15 +3,15 @@
 //! names its nodes the way the Java grammar does.
 
 mod checks;
-mod resolve;
-pub mod rules;
 mod modern;
 mod patterns;
-mod typerules;
+mod resolve;
+pub mod rules;
 mod tokens;
 mod typecheck;
+mod typerules;
 
-pub use tokens::{Token as SemanticToken, MODIFIERS as TOKEN_MODIFIERS, TYPES as TOKEN_TYPES};
+pub use tokens::{MODIFIERS as TOKEN_MODIFIERS, TYPES as TOKEN_TYPES, Token as SemanticToken};
 pub mod compiler;
 
 use std::collections::HashMap;
@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use tower_lsp::lsp_types::Url;
 
-use crate::feature::{features, MethodShape, Parameter};
+use crate::feature::{MethodShape, Parameter, features};
 use crate::indexer::kotlin::extension_key;
 use crate::indexer::library::{Libraries, LibraryFile};
 use crate::language::Language;
@@ -101,7 +101,12 @@ pub struct LinkProject {
 }
 
 impl LinkProject {
-    pub fn new(name: String, maven: bool, dir: std::path::PathBuf, java_level: Option<u32>) -> Self {
+    pub fn new(
+        name: String,
+        maven: bool,
+        dir: std::path::PathBuf,
+        java_level: Option<u32>,
+    ) -> Self {
         Self {
             name,
             maven,
@@ -182,7 +187,10 @@ impl FileView {
             self.text.len()
         };
         let (start, end) = (offset(start), offset(end));
-        self.text.get(start..end.max(start)).unwrap_or_default().to_owned()
+        self.text
+            .get(start..end.max(start))
+            .unwrap_or_default()
+            .to_owned()
     }
 }
 
@@ -243,27 +251,32 @@ fn places_beyond_imports(text: &str, places: impl Iterator<Item = Position>) -> 
 /// package's annotations (`package-info.java`).
 fn searches_uses_in(file: &LibraryFile) -> bool {
     let jar = file.jar.to_string_lossy();
-    let decompiled = jar.ends_with("-decompiled-sources.jar") || jar.ends_with("-missing-sources.jar");
+    let decompiled =
+        jar.ends_with("-decompiled-sources.jar") || jar.ends_with("-missing-sources.jar");
     !decompiled && !file.entry.ends_with("package-info.java")
 }
 
 /// Whether `text` has a `case` label naming `constant` (`case RUNTIME:`).
 pub(crate) fn labels_case(text: &str, constant: &str) -> bool {
     text.match_indices("case").any(|(at, _)| {
-        let is_part = |character: char| character.is_alphanumeric() || character == '_' || character == '$';
+        let is_part =
+            |character: char| character.is_alphanumeric() || character == '_' || character == '$';
         if text[..at].chars().next_back().is_some_and(is_part) {
             return false;
         }
         let rest = text[at + 4..].trim_start();
         rest.len() < text.len() - at - 4
             && rest.starts_with(constant)
-            && !rest[constant.len()..].starts_with(|character: char| character.is_alphanumeric() || character == '_' || character == '$')
+            && !rest[constant.len()..].starts_with(|character: char| {
+                character.is_alphanumeric() || character == '_' || character == '$'
+            })
     })
 }
 
 /// Whether `text` writes `word` as a whole word.
 fn writes_word(text: &str, word: &str) -> bool {
-    let is_part = |character: char| character.is_alphanumeric() || character == '_' || character == '$';
+    let is_part =
+        |character: char| character.is_alphanumeric() || character == '_' || character == '$';
     text.match_indices(word).any(|(at, _)| {
         !text[..at].chars().next_back().is_some_and(is_part)
             && !text[at + word.len()..].chars().next().is_some_and(is_part)
@@ -329,20 +342,26 @@ impl Snapshot {
     /// snapshot (not extracted): what a search for uses looks through
     /// beyond the workspace, as jdtls searches the libraries too.
     pub fn library_files_containing(&self, word: &str) -> Vec<&FileView> {
-        self.library_files_where(word.to_owned(), |libraries| libraries.files_containing(word))
+        self.library_files_where(word.to_owned(), |libraries| {
+            libraries.files_containing(word)
+        })
     }
 
     /// The library files that call (or declare) a method called `name`,
     /// read into the snapshot.
     pub fn library_files_calling(&self, name: &str) -> Vec<&FileView> {
-        self.library_files_where(format!("calls {name}"), |libraries| libraries.files_calling(name))
+        self.library_files_where(format!("calls {name}"), |libraries| {
+            libraries.files_calling(name)
+        })
     }
 
     /// The library files whose types may extend a type called `name`
     /// ([`crate::indexer::words::supertype_names`]), read into the
     /// snapshot.
     pub fn library_files_extending(&self, name: &str) -> Vec<&FileView> {
-        self.library_files_where(format!("extends {name}"), |libraries| libraries.files_extending(name))
+        self.library_files_where(format!("extends {name}"), |libraries| {
+            libraries.files_extending(name)
+        })
     }
 
     fn library_files_where(
@@ -377,33 +396,37 @@ impl Snapshot {
                     .map_or(4, std::num::NonZero::get)
                     .min(unread.len().max(1));
                 let chunk = unread.len().div_ceil(threads).max(1);
-                let parsed: Vec<(LibraryFile, Url, Option<FileView>)> = std::thread::scope(|scope| {
-                    let workers: Vec<_> = unread
-                        .chunks(chunk)
-                        .map(|chunk| {
-                            scope.spawn(move || {
-                                chunk
-                                    .iter()
-                                    .map(|(file, text, uri)| {
-                                        let known = self.every_file().any(|known| known.uri == *uri);
-                                        let view = (!known).then(|| FileView {
-                                            uri: uri.clone(),
-                                            language: file.language,
-                                            text: Arc::new(text.clone()),
-                                            tree: Arc::new(crate::parser::syntax(file.language).tree(text)),
-                                            library: true,
-                                        });
-                                        (file.clone(), uri.clone(), view)
-                                    })
-                                    .collect::<Vec<_>>()
+                let parsed: Vec<(LibraryFile, Url, Option<FileView>)> =
+                    std::thread::scope(|scope| {
+                        let workers: Vec<_> = unread
+                            .chunks(chunk)
+                            .map(|chunk| {
+                                scope.spawn(move || {
+                                    chunk
+                                        .iter()
+                                        .map(|(file, text, uri)| {
+                                            let known =
+                                                self.every_file().any(|known| known.uri == *uri);
+                                            let view = (!known).then(|| FileView {
+                                                uri: uri.clone(),
+                                                language: file.language,
+                                                text: Arc::new(text.clone()),
+                                                tree: Arc::new(
+                                                    crate::parser::syntax(file.language).tree(text),
+                                                ),
+                                                library: true,
+                                            });
+                                            (file.clone(), uri.clone(), view)
+                                        })
+                                        .collect::<Vec<_>>()
+                                })
                             })
-                        })
-                        .collect();
-                    workers
-                        .into_iter()
-                        .flat_map(|worker| worker.join().unwrap_or_default())
-                        .collect()
-                });
+                            .collect();
+                        workers
+                            .into_iter()
+                            .flat_map(|worker| worker.join().unwrap_or_default())
+                            .collect()
+                    });
                 let mut uris = Vec::new();
                 for (file, uri, view) in parsed {
                     if let Some(view) = view
@@ -423,7 +446,8 @@ impl Snapshot {
     /// Writes a library file an answer names into the cache, so a client
     /// can open it: a searched file is read, not extracted.
     pub fn extract_if_searched(&self, uri: &Url) {
-        let (Some(libraries), Some(file)) = (self.libraries.as_ref(), self.searched_files.get(uri)) else {
+        let (Some(libraries), Some(file)) = (self.libraries.as_ref(), self.searched_files.get(uri))
+        else {
             return;
         };
         if let Some(view) = self.file(uri) {
@@ -454,7 +478,11 @@ impl Snapshot {
     /// The same, reading what else it needs from `libraries`.
     /// The members of `declaration` ([`members_of`]) that `wanted` asks
     /// for, listed once per snapshot.
-    fn members_named_by<'a>(&self, declaration: &'a Syn, wanted: Wanted<'_>) -> Vec<(&'a Syn, &'a Syn)> {
+    fn members_named_by<'a>(
+        &self,
+        declaration: &'a Syn,
+        wanted: Wanted<'_>,
+    ) -> Vec<(&'a Syn, &'a Syn)> {
         let key = std::ptr::from_ref(declaration) as usize;
         let listed = match self.members.get(&key) {
             Some(listed) => listed,
@@ -581,7 +609,10 @@ impl Snapshot {
     /// `java` package: the one jdtls reads, the workspace's being none its
     /// search finds.
     pub fn jdk_counterpart<'a>(&'a self, found: &Found<'a>) -> Option<Found<'a>> {
-        if found.file.library || found.file.language != Language::Java || !is_type_declaration(found.node) {
+        if found.file.library
+            || found.file.language != Language::Java
+            || !is_type_declaration(found.node)
+        {
             return None;
         }
         let package = self.package(found.file)?;
@@ -590,14 +621,14 @@ impl Snapshot {
         }
         let name = found.name.text.as_str();
         let candidates = self.libraries.as_ref()?.declaring(name);
-        self.library_files(candidates, Some(&package), Language::Java).find_map(|file| {
-            let declaration = file
-                .tree
-                .children
-                .iter()
-                .find(|node| is_type_declaration(node) && node.child("name").is_some_and(|named| named.text == name))?;
-            self.declared(file, declaration)
-        })
+        self.library_files(candidates, Some(&package), Language::Java)
+            .find_map(|file| {
+                let declaration = file.tree.children.iter().find(|node| {
+                    is_type_declaration(node)
+                        && node.child("name").is_some_and(|named| named.text == name)
+                })?;
+                self.declared(file, declaration)
+            })
     }
 
     /// The package a file declares.
@@ -650,12 +681,17 @@ impl Snapshot {
         }
         let qualified = self.qualified_type_name(found.file, found.node);
         let package = self.package(found.file).unwrap_or_default();
-        if qualified.strip_prefix(&format!("{package}.")).is_some_and(|rest| rest.contains('.')) {
+        if qualified
+            .strip_prefix(&format!("{package}."))
+            .is_some_and(|rest| rest.contains('.'))
+        {
             return true;
         }
         let own = self.package(from).unwrap_or_default();
         package == own
-            || features(from.language).implicit_packages().contains(&package.as_str())
+            || features(from.language)
+                .implicit_packages()
+                .contains(&package.as_str())
             || imports(from).into_iter().any(|import| {
                 if import.wildcard {
                     import.name == package
@@ -727,7 +763,12 @@ impl Snapshot {
             return None;
         }
         let found = (|| {
-            let classes: Vec<&Syn> = from.tree.walk().into_iter().filter(|node| is_type_declaration(node)).collect();
+            let classes: Vec<&Syn> = from
+                .tree
+                .walk()
+                .into_iter()
+                .filter(|node| is_type_declaration(node))
+                .collect();
             let mut seen = Vec::new();
             let mut queue: Vec<Found<'a>> = Vec::new();
             for class in classes {
@@ -741,11 +782,17 @@ impl Snapshot {
                     continue;
                 }
                 seen.push(key);
-                let member = supertype.node.children.iter().find(|child| child.field.as_deref() == Some("body")).and_then(|body| {
-                    body.children
-                        .iter()
-                        .find(|child| is_type_declaration(child) && child.child("name").is_some_and(|named| named.text == name))
-                });
+                let member = supertype
+                    .node
+                    .children
+                    .iter()
+                    .find(|child| child.field.as_deref() == Some("body"))
+                    .and_then(|body| {
+                        body.children.iter().find(|child| {
+                            is_type_declaration(child)
+                                && child.child("name").is_some_and(|named| named.text == name)
+                        })
+                    });
                 if let Some(member) = member {
                     return self.declared(supertype.file, member);
                 }
@@ -788,7 +835,9 @@ impl Snapshot {
         let outer = self
             .type_in_package(outer, Some(package), from.language)
             .or_else(|| {
-                (!package.is_empty()).then(|| self.type_qualified_without_fallback(package, outer, from)).flatten()
+                (!package.is_empty())
+                    .then(|| self.type_qualified_without_fallback(package, outer, from))
+                    .flatten()
             })?;
         let nested = nested_types(outer.node)
             .into_iter()
@@ -831,7 +880,10 @@ impl Snapshot {
             file.tree
                 .children
                 .iter()
-                .find(|node| is_type_declaration(node) && node.child("name").is_some_and(|named| named.text == name))
+                .find(|node| {
+                    is_type_declaration(node)
+                        && node.child("name").is_some_and(|named| named.text == name)
+                })
                 .and_then(|declaration| self.declared(file, declaration))
         };
         if let Some(found) = self.every_file().filter(in_package).find_map(top_level) {
@@ -843,8 +895,15 @@ impl Snapshot {
         // A library's top-level type before any nested one of the same
         // name: `java.util.ArrayList`, not `Arrays.ArrayList` because
         // `Arrays.java` happens to be read already.
-        let candidates = self.libraries.as_ref().map(|libraries| libraries.declaring(name)).unwrap_or_default();
-        let library: Vec<&'a FileView> = self.library_files(candidates, package, prefer).filter(in_package).collect();
+        let candidates = self
+            .libraries
+            .as_ref()
+            .map(|libraries| libraries.declaring(name))
+            .unwrap_or_default();
+        let library: Vec<&'a FileView> = self
+            .library_files(candidates, package, prefer)
+            .filter(in_package)
+            .collect();
         if let Some(found) = library.iter().copied().find_map(top_level) {
             return Some(found);
         }
@@ -922,15 +981,27 @@ impl Snapshot {
         // Kotlin reads what a class's companion object holds as the class's
         // own: `Circle.PI`, or `PI` inside `Circle`.
         if candidates.is_empty() && of.file.language == Language::Kotlin {
-            for companion in of.node.child("body").into_iter().flat_map(|body| &body.children) {
+            for companion in of
+                .node
+                .child("body")
+                .into_iter()
+                .flat_map(|body| &body.children)
+            {
                 if companion.kind == "companion_object" {
-                    let holder = Found { node: companion, ..of.clone() };
+                    let holder = Found {
+                        node: companion,
+                        ..of.clone()
+                    };
                     self.members_named(&holder, name, &mut candidates, &mut 0);
                 }
             }
         }
         // A call means a method, not a field of the same name.
-        if call.is_some() && candidates.iter().any(|candidate| is_callable(candidate.node)) {
+        if call.is_some()
+            && candidates
+                .iter()
+                .any(|candidate| is_callable(candidate.node))
+        {
             candidates.retain(|candidate| is_callable(candidate.node));
         }
         if candidates.len() > 1
@@ -1040,30 +1111,39 @@ impl Snapshot {
                 }
             })
         });
-        let wider = || {
-            same_count.iter().find(|candidate| {
-                wanted(candidate).iter().enumerate().all(|(index, wanted)| {
-                    let Some(wanted) = wanted else {
-                        return false;
-                    };
-                    // A lambda or a method reference is a functional
-                    // interface: any interface fits it, a class does not.
-                    if matches!(passed[index].kind.as_str(), "lambda_expression" | "method_reference") {
-                        return self
-                            .of_type(wanted, candidate.file)
-                            .is_some_and(|declaration| declaration.node.kind == "interface_declaration");
-                    }
-                    let exactly = given_at(index)
-                        .is_some_and(|given| given.name == wanted.name && given.dimensions == wanted.dimensions);
-                    // An array is wanted as an array of the same depth whose
-                    // element type the given one's is or extends.
-                    let array = wanted.dimensions > 0
-                        && given_at(index).is_some_and(|given| given.dimensions == wanted.dimensions && !is_primitive(&given.name))
-                        && accepted_at(index).contains(&wanted.name);
-                    exactly || array || wanted.dimensions == 0 && accepted_at(index).contains(&wanted.name)
+        let wider =
+            || {
+                same_count.iter().find(|candidate| {
+                    wanted(candidate).iter().enumerate().all(|(index, wanted)| {
+                        let Some(wanted) = wanted else {
+                            return false;
+                        };
+                        // A lambda or a method reference is a functional
+                        // interface: any interface fits it, a class does not.
+                        if matches!(
+                            passed[index].kind.as_str(),
+                            "lambda_expression" | "method_reference"
+                        ) {
+                            return self.of_type(wanted, candidate.file).is_some_and(
+                                |declaration| declaration.node.kind == "interface_declaration",
+                            );
+                        }
+                        let exactly = given_at(index).is_some_and(|given| {
+                            given.name == wanted.name && given.dimensions == wanted.dimensions
+                        });
+                        // An array is wanted as an array of the same depth whose
+                        // element type the given one's is or extends.
+                        let array = wanted.dimensions > 0
+                            && given_at(index).is_some_and(|given| {
+                                given.dimensions == wanted.dimensions && !is_primitive(&given.name)
+                            })
+                            && accepted_at(index).contains(&wanted.name);
+                        exactly
+                            || array
+                            || wanted.dimensions == 0 && accepted_at(index).contains(&wanted.name)
+                    })
                 })
-            })
-        };
+            };
         // `format(String, Object...)` takes any number of arguments after
         // its fixed ones.
         let every: Vec<&Found<'a>> = candidates.iter().collect();
@@ -1072,27 +1152,34 @@ impl Snapshot {
                 .iter()
                 .filter(|candidate| {
                     let parameters = parameters_of(candidate.node);
-                    let Some(last) = parameters.last().filter(|last| last.kind == "spread_parameter") else {
+                    let Some(last) = parameters
+                        .last()
+                        .filter(|last| last.kind == "spread_parameter")
+                    else {
                         return false;
                     };
                     let fixed = parameters.len() - 1;
                     let fixed_fit = passed.len() >= fixed
-                        && wanted(candidate).iter().take(fixed).enumerate().all(|(index, wanted)| {
-                            let Some(wanted) = wanted else {
-                                return false;
-                            };
-                            given_at(index).is_none_or(|given| given.name == wanted.name)
-                                || accepted_at(index).contains(&wanted.name)
-                        });
+                        && wanted(candidate).iter().take(fixed).enumerate().all(
+                            |(index, wanted)| {
+                                let Some(wanted) = wanted else {
+                                    return false;
+                                };
+                                given_at(index).is_none_or(|given| given.name == wanted.name)
+                                    || accepted_at(index).contains(&wanted.name)
+                            },
+                        );
                     // What is passed for the varargs is of their element type,
                     // or is their array itself.
                     let element = last.children.first().map(type_of_node);
                     let rest_fit = (fixed..passed.len()).all(|index| {
-                        let (Some(element), Some(given)) = (element.as_ref(), given_at(index)) else {
+                        let (Some(element), Some(given)) = (element.as_ref(), given_at(index))
+                        else {
                             return true;
                         };
                         if given.dimensions == element.dimensions + 1 {
-                            return given.name == element.name || accepted_at(index).contains(&element.name);
+                            return given.name == element.name
+                                || accepted_at(index).contains(&element.name);
                         }
                         let primitive_given = is_primitive(&given.name) && given.dimensions == 0;
                         if primitive_given {
@@ -1100,17 +1187,27 @@ impl Snapshot {
                             // A type variable (`T... values`) takes it boxed too.
                             return is_primitive(&element.name)
                                 || element.name.len() == 1
-                                || matches!(element.name.as_str(), "Object" | "Number" | "Comparable" | "Serializable");
+                                || matches!(
+                                    element.name.as_str(),
+                                    "Object" | "Number" | "Comparable" | "Serializable"
+                                );
                         }
                         given.dimensions == element.dimensions
-                            && (given.name == element.name || accepted_at(index).contains(&element.name) || element.name.len() == 1)
+                            && (given.name == element.name
+                                || accepted_at(index).contains(&element.name)
+                                || element.name.len() == 1)
                     });
                     fixed_fit && rest_fit
                 })
                 .collect();
             // The most specific: the one fixing the most parameters.
-            let most = fitting.iter().map(|candidate| parameters_of(candidate.node).len()).max()?;
-            fitting.into_iter().find(|candidate| parameters_of(candidate.node).len() == most)
+            let most = fitting
+                .iter()
+                .map(|candidate| parameters_of(candidate.node).len())
+                .max()?;
+            fitting
+                .into_iter()
+                .find(|candidate| parameters_of(candidate.node).len() == most)
         };
         // A Kotlin argument whose type the sources do not give (`listOf(…)`)
         // refutes no overload: the one with as many parameters as arguments
@@ -1183,21 +1280,32 @@ impl Snapshot {
                     // `Token.TokenType.StartTag`: the object names a type.
                     None => {
                         let written: String = object.text.split_whitespace().collect();
-                        let names_a_type = written
-                            .split('.')
-                            .all(|part| !part.is_empty() && part.chars().all(|character| character.is_alphanumeric() || character == '_'));
+                        let names_a_type = written.split('.').all(|part| {
+                            !part.is_empty()
+                                && part.chars().all(|character| {
+                                    character.is_alphanumeric() || character == '_'
+                                })
+                        });
                         let first = written.split('.').next().unwrap_or_default();
-                        if !names_a_type || self.name_in_scope(first, from, object.start).is_some_and(|found| !is_type_declaration(found.node)) {
+                        if !names_a_type
+                            || self
+                                .name_in_scope(first, from, object.start)
+                                .is_some_and(|found| !is_type_declaration(found.node))
+                        {
                             return None;
                         }
-                        self.type_named(&written, from).filter(|found| is_type_declaration(found.node))?
+                        self.type_named(&written, from)
+                            .filter(|found| is_type_declaration(found.node))?
                     }
                 };
                 // A member type is found in the owner's body.
                 let member_type = owner.node.child("body").and_then(|body| {
-                    body.children
-                        .iter()
-                        .find(|child| is_type_declaration(child) && child.child("name").is_some_and(|named| named.text == field.text))
+                    body.children.iter().find(|child| {
+                        is_type_declaration(child)
+                            && child
+                                .child("name")
+                                .is_some_and(|named| named.text == field.text)
+                    })
                 });
                 let member = match member_type {
                     Some(declaration) => self.declared(owner.file, declaration)?,
@@ -1236,14 +1344,21 @@ impl Snapshot {
             // `new Node[0]` is a `Node[]`.
             "array_creation_expression" => {
                 let element = expression.child("type").map(type_of_node)?;
-                let dimensions = expression.walk().into_iter().filter(|node| node.kind == "dimensions_expr").count()
+                let dimensions = expression
+                    .walk()
+                    .into_iter()
+                    .filter(|node| node.kind == "dimensions_expr")
+                    .count()
                     + expression
                         .children
                         .iter()
                         .filter(|child| child.kind == "dimensions")
                         .map(|dimensions| dimensions.text.matches('[').count())
                         .sum::<usize>();
-                Some(Type { dimensions: element.dimensions + dimensions, ..element })
+                Some(Type {
+                    dimensions: element.dimensions + dimensions,
+                    ..element
+                })
             }
             "cast_expression" => expression.child("type").map(type_of_node),
             "parenthesized_expression" => {
@@ -1261,12 +1376,16 @@ impl Snapshot {
                 Some(element)
             }
             "string_literal" => Some(Type::named("String")),
-            "decimal_integer_literal" | "hex_integer_literal" | "binary_integer_literal"
-            | "octal_integer_literal" | "decimal_floating_point_literal" | "character_literal"
-            | "true" | "false" => Some(Type::named(features(from.language).literal_type(
-                &expression.kind,
-                &expression.text,
-            ))),
+            "decimal_integer_literal"
+            | "hex_integer_literal"
+            | "binary_integer_literal"
+            | "octal_integer_literal"
+            | "decimal_floating_point_literal"
+            | "character_literal"
+            | "true"
+            | "false" => Some(Type::named(
+                features(from.language).literal_type(&expression.kind, &expression.text),
+            )),
             "binary_expression" => {
                 // A comparison or a logical operator yields a boolean,
                 // whatever its operands are (JLS 15.20, 15.21, 15.23, 15.24).
@@ -1321,7 +1440,12 @@ impl Snapshot {
     /// The type parameters of a generic method that the arguments of a
     /// call to it bind: `<T> T unwrap(T value)` called with a `Dog` binds
     /// `T` to `Dog`.
-    fn bound_by_arguments(&self, method: &Found<'_>, call: &Syn, from: &FileView) -> Option<Bindings> {
+    fn bound_by_arguments(
+        &self,
+        method: &Found<'_>,
+        call: &Syn,
+        from: &FileView,
+    ) -> Option<Bindings> {
         let introduced = type_parameter_names(method.node);
         let passed: Vec<&Syn> = call
             .child("arguments")?
@@ -1333,7 +1457,8 @@ impl Snapshot {
         let parameters = parameters_of(method.node);
         for (index, argument) in passed.iter().enumerate() {
             // The arguments past the last parameter go to its varargs.
-            let Some(parameter) = parameters.get(index.min(parameters.len().saturating_sub(1))) else {
+            let Some(parameter) = parameters.get(index.min(parameters.len().saturating_sub(1)))
+            else {
                 continue;
             };
             let spread = parameter.kind == "spread_parameter";
@@ -1344,7 +1469,11 @@ impl Snapshot {
                 parameter
                     .children
                     .iter()
-                    .find(|child| child.field.as_deref() == Some("type") || child.kind.ends_with("_type") || child.kind == "type_identifier")
+                    .find(|child| {
+                        child.field.as_deref() == Some("type")
+                            || child.kind.ends_with("_type")
+                            || child.kind == "type_identifier"
+                    })
                     .map(type_of_node)
             } else {
                 parameter.child("type").map(type_of_node)
@@ -1384,26 +1513,41 @@ impl Snapshot {
     /// wildcard's bound for a wildcard.
     fn functional_return(&self, written: &Type, from: &FileView) -> Option<Type> {
         let interface = self.of_type(written, from)?;
-        let method = self.with_supertypes(&interface).into_iter().find_map(|owner| {
-            members_of(owner.node)
-                .into_iter()
-                .find(|(member, _)| {
-                    member.kind == "method_declaration"
-                        && member.child("body").is_none()
-                        && !member
-                            .first("modifiers")
-                            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| matches!(word, "static" | "default")))
-                })
-                .map(|(member, _)| (member, owner.bindings.clone()))
-        })?;
+        let method = self
+            .with_supertypes(&interface)
+            .into_iter()
+            .find_map(|owner| {
+                members_of(owner.node)
+                    .into_iter()
+                    .find(|(member, _)| {
+                        member.kind == "method_declaration"
+                            && member.child("body").is_none()
+                            && !member.first("modifiers").is_some_and(|modifiers| {
+                                modifiers
+                                    .text
+                                    .split_whitespace()
+                                    .any(|word| matches!(word, "static" | "default"))
+                            })
+                    })
+                    .map(|(member, _)| (member, owner.bindings.clone()))
+            })?;
         let returned = method.0.child("type").map(type_of_node)?;
         let returned = substituted(returned, &method.1);
-        Some(Type { wildcard: None, ..returned })
+        Some(Type {
+            wildcard: None,
+            ..returned
+        })
     }
 
     /// The type an expression lambda's body has, where its parameters can
     /// be read without the call around it: `m -> m.toString()`.
-    fn lambda_returns(&self, _written: &Type, lambda: &Syn, _declared_in: &FileView, from: &FileView) -> Option<Type> {
+    fn lambda_returns(
+        &self,
+        _written: &Type,
+        lambda: &Syn,
+        _declared_in: &FileView,
+        from: &FileView,
+    ) -> Option<Type> {
         let body = lambda.child("body")?;
         if body.kind == "block" {
             return None;
@@ -1420,25 +1564,41 @@ impl Snapshot {
             "method_declaration" => node.child("type").map(type_of_node),
             "catch_formal_parameter" => node
                 .child("type")
-                .or_else(|| node.first("catch_type").and_then(|caught| caught.children.first()))
+                .or_else(|| {
+                    node.first("catch_type")
+                        .and_then(|caught| caught.children.first())
+                })
                 .map(type_of_node),
-            "formal_parameter" | "field_declaration" | "local_variable_declaration" | "resource" | "type_pattern" => {
-                node.child("type").map(type_of_node)
-            }
+            "formal_parameter"
+            | "field_declaration"
+            | "local_variable_declaration"
+            | "resource"
+            | "type_pattern" => node.child("type").map(type_of_node),
             // `String... names` is a `String[]`.
             "spread_parameter" => node
                 .children
                 .iter()
-                .find(|child| child.field.as_deref() == Some("type") || child.kind.ends_with("_type") || child.kind == "type_identifier")
+                .find(|child| {
+                    child.field.as_deref() == Some("type")
+                        || child.kind.ends_with("_type")
+                        || child.kind == "type_identifier"
+                })
                 .map(type_of_node)
-                .map(|element| Type { dimensions: element.dimensions + 1, ..element }),
+                .map(|element| Type {
+                    dimensions: element.dimensions + 1,
+                    ..element
+                }),
             "instanceof_expression" | "lambda_expression" => self.inferred(declaration),
             // A Kotlin lambda's parameter: written, or what the call gives.
             "variable_declaration" => {
                 return self.kotlin_lambda_parameter_type(declaration);
             }
-            "enum_constant" => Some(Type::named(&enclosing_type(&declaration.file.tree, node.start)?.0)),
-            "class_declaration" | "record_declaration" | "interface_declaration"
+            "enum_constant" => Some(Type::named(
+                &enclosing_type(&declaration.file.tree, node.start)?.0,
+            )),
+            "class_declaration"
+            | "record_declaration"
+            | "interface_declaration"
             | "enum_declaration" => Some(Type::named(&node.child("name")?.text)),
             _ => node.child("type").map(type_of_node),
         }?;
@@ -1470,7 +1630,9 @@ impl Snapshot {
         }
         if let Some(found) = self.type_named(&written.name, file) {
             let qualified = self.qualified_type_name(found.file, found.node);
-            written.qualifier = qualified.rsplit_once('.').map(|(qualifier, _)| qualifier.to_owned());
+            written.qualifier = qualified
+                .rsplit_once('.')
+                .map(|(qualifier, _)| qualifier.to_owned());
         }
         written
     }
@@ -1487,7 +1649,8 @@ impl Snapshot {
         }
         // `for (var name : names)`: what `names` holds.
         if declaration.node.kind == "enhanced_for_statement" {
-            let iterated = self.type_of_expression(declaration.node.child("value")?, declaration.file)?;
+            let iterated =
+                self.type_of_expression(declaration.node.child("value")?, declaration.file)?;
             return self.element_type(&iterated, declaration.file);
         }
         let declarator = declaration
@@ -1519,14 +1682,21 @@ impl Snapshot {
         let parameter = type_parameter_names(iterable.node).into_iter().next()?;
         let element = iterable.bindings.get(&parameter)?.clone();
         // `Iterable<? extends Shape>` gives a `Shape`.
-        Some(Type { wildcard: None, ..element }).filter(|element| element.name != "?")
+        Some(Type {
+            wildcard: None,
+            ..element
+        })
+        .filter(|element| element.name != "?")
     }
 
     /// The type of `x` in `{ x -> … }`: the one written for it, else the
     /// one the function type the lambda is passed as gives it.
     fn kotlin_lambda_parameter_type(&self, declaration: &Found<'_>) -> Option<Type> {
         let path = path_to(&declaration.file.tree, declaration.node.start);
-        let lambda = path.iter().rev().find(|node| node.kind == "lambda_literal")?;
+        let lambda = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "lambda_literal")?;
         let parameters = lambda.first("lambda_parameters")?;
         let at = parameters
             .children
@@ -1534,21 +1704,25 @@ impl Snapshot {
             .filter(|child| child.kind == "variable_declaration")
             .position(|child| child.start == declaration.node.start)?;
         if let Some(written) = declaration.node.children.iter().find(|child| {
-            matches!(child.kind.as_str(), "type_identifier" | "generic_type" | "scoped_type_identifier")
+            matches!(
+                child.kind.as_str(),
+                "type_identifier" | "generic_type" | "scoped_type_identifier"
+            )
         }) {
             return Some(type_of_node(written));
         }
-        self.lambda_signature(lambda, declaration.file)?.into_iter().nth(at)
+        self.lambda_signature(lambda, declaration.file)?
+            .into_iter()
+            .nth(at)
     }
 
     /// `it` in a Kotlin lambda written without parameters: the one
     /// parameter of the function type it is passed as.
     fn implicit_lambda_parameter(&self, expression: &Syn, from: &FileView) -> Option<Type> {
         let path = path_to(&from.tree, expression.start);
-        let lambda = path
-            .iter()
-            .rev()
-            .find(|node| node.kind == "lambda_literal" && node.first("lambda_parameters").is_none())?;
+        let lambda = path.iter().rev().find(|node| {
+            node.kind == "lambda_literal" && node.first("lambda_parameters").is_none()
+        })?;
         let Some(mut types) = self.lambda_signature(lambda, from) else {
             return self.stdlib_lambda_parameter(lambda, from);
         };
@@ -1580,7 +1754,9 @@ impl Snapshot {
                 .position(|child| child.start == lambda.start),
             _ => return None,
         };
-        if call.kind != "method_invocation" || (parent.kind == "argument_list" && position.is_none()) {
+        if call.kind != "method_invocation"
+            || (parent.kind == "argument_list" && position.is_none())
+        {
             return None;
         }
         let callee = self.invoked(call, from)?;
@@ -1589,9 +1765,16 @@ impl Snapshot {
             Some(at) => parameters.get(at)?,
             None => parameters.last()?,
         };
-        let function = parameter.child("type").filter(|written| written.kind == "function_type")?;
+        let function = parameter
+            .child("type")
+            .filter(|written| written.kind == "function_type")?;
         let types = function.first("function_type_parameters")?;
-        let is_type = |child: &&Syn| matches!(child.kind.as_str(), "type_identifier" | "generic_type" | "scoped_type_identifier");
+        let is_type = |child: &&Syn| {
+            matches!(
+                child.kind.as_str(),
+                "type_identifier" | "generic_type" | "scoped_type_identifier"
+            )
+        };
         // The type written before the `.` of `Builder.() -> Unit`.
         let receiver = function
             .children
@@ -1615,7 +1798,10 @@ impl Snapshot {
         for ancestor in path_to(&file.tree, at).into_iter().rev() {
             match ancestor.kind.as_str() {
                 "lambda_literal" => {
-                    if let Some(receiver) = self.lambda_function(ancestor, file).and_then(|(receiver, _)| receiver) {
+                    if let Some(receiver) = self
+                        .lambda_function(ancestor, file)
+                        .and_then(|(receiver, _)| receiver)
+                    {
                         return Some(receiver);
                     }
                 }
@@ -1645,16 +1831,24 @@ impl Snapshot {
         };
         match name.text.as_str() {
             "let" | "also" | "takeIf" | "takeUnless" => Some(receiver),
-            "filter" | "filterNot" | "map" | "mapNotNull" | "flatMap" | "forEach" | "onEach" | "any" | "all" | "none"
-            | "count" | "first" | "firstOrNull" | "last" | "lastOrNull" | "find" | "findLast" | "takeWhile"
-            | "dropWhile" | "partition" | "groupBy" | "associateBy" | "associateWith" | "sortedBy"
-            | "sortedByDescending" | "maxBy" | "minBy" | "maxByOrNull" | "minByOrNull" | "sumOf" | "distinctBy"
+            "filter" | "filterNot" | "map" | "mapNotNull" | "flatMap" | "forEach" | "onEach"
+            | "any" | "all" | "none" | "count" | "first" | "firstOrNull" | "last"
+            | "lastOrNull" | "find" | "findLast" | "takeWhile" | "dropWhile" | "partition"
+            | "groupBy" | "associateBy" | "associateWith" | "sortedBy" | "sortedByDescending"
+            | "maxBy" | "minBy" | "maxByOrNull" | "minByOrNull" | "sumOf" | "distinctBy"
             | "indexOfFirst" | "indexOfLast"
                 if receiver.dimensions == 0
                     && matches!(
                         receiver.name.as_str(),
-                        "List" | "MutableList" | "Set" | "MutableSet" | "Collection" | "MutableCollection" | "Iterable"
-                            | "MutableIterable" | "Sequence"
+                        "List"
+                            | "MutableList"
+                            | "Set"
+                            | "MutableSet"
+                            | "Collection"
+                            | "MutableCollection"
+                            | "Iterable"
+                            | "MutableIterable"
+                            | "Sequence"
                     ) =>
             {
                 receiver.arguments.into_iter().next()
@@ -1693,10 +1887,15 @@ impl Snapshot {
         let interface = self.of_type(&expected, file)?;
         for owner in self.with_supertypes(&interface) {
             let abstract_method = members_of(owner.node).into_iter().find(|(member, _)| {
-                let modifiers = member.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+                let modifiers = member
+                    .first("modifiers")
+                    .map(|modifiers| modifiers.text.as_str())
+                    .unwrap_or_default();
                 member.kind == "method_declaration"
                     && member.child("body").is_none()
-                    && !modifiers.split_whitespace().any(|word| matches!(word, "static" | "default" | "private"))
+                    && !modifiers
+                        .split_whitespace()
+                        .any(|word| matches!(word, "static" | "default" | "private"))
             });
             if let Some((member, name)) = abstract_method {
                 return Some(Found {
@@ -1728,7 +1927,11 @@ impl Snapshot {
     /// position (whatever the number of arguments written), and the name of
     /// the first overload declared with a parameter there. One resolution
     /// of the call serves all three.
-    pub(crate) fn argument_wanted(&self, expression: &Syn, file: &FileView) -> Option<ArgumentWanted> {
+    pub(crate) fn argument_wanted(
+        &self,
+        expression: &Syn,
+        file: &FileView,
+    ) -> Option<ArgumentWanted> {
         let path = path_to(&file.tree, expression.start);
         let list = path.iter().rposition(|node| node.kind == "argument_list")?;
         let call = path.get(list.checked_sub(1)?)?;
@@ -1739,10 +1942,16 @@ impl Snapshot {
             .children
             .iter()
             .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
-            .position(|argument| argument.start == expression.start && argument.end == expression.end)?;
+            .position(|argument| {
+                argument.start == expression.start && argument.end == expression.end
+            })?;
         let callee = self.invoked(call, file)?;
         let own = self.parameter_type_at(&callee, at);
-        let mut wanted = ArgumentWanted { own, others: Vec::new(), name: None };
+        let mut wanted = ArgumentWanted {
+            own,
+            others: Vec::new(),
+            name: None,
+        };
         let owner = path_to(&callee.file.tree, callee.node.start)
             .into_iter()
             .rev()
@@ -1753,8 +1962,14 @@ impl Snapshot {
         };
         let mut overloads = Vec::new();
         self.members_named(&owner, &callee.name.text, &mut overloads, &mut 0);
-        for overload in overloads.iter().filter(|overload| overload.node.kind == "method_declaration") {
-            let overload = Found { bindings: callee.bindings.clone(), ..overload.clone() };
+        for overload in overloads
+            .iter()
+            .filter(|overload| overload.node.kind == "method_declaration")
+        {
+            let overload = Found {
+                bindings: callee.bindings.clone(),
+                ..overload.clone()
+            };
             if wanted.name.is_none()
                 && let Some(parameter) = parameters_of(overload.node).get(at)
                 && let Some(name) = parameter.child("name")
@@ -1763,7 +1978,10 @@ impl Snapshot {
             }
             if let Some(found) = self.parameter_type_at(&overload, at)
                 && wanted.own.as_ref().map(Type::written) != Some(found.written())
-                && !wanted.others.iter().any(|known| known.written() == found.written())
+                && !wanted
+                    .others
+                    .iter()
+                    .any(|known| known.written() == found.written())
             {
                 wanted.others.push(found);
             }
@@ -1788,9 +2006,9 @@ impl Snapshot {
                         .iter()
                         .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
                         .collect();
-                    let at = arguments
-                        .iter()
-                        .position(|argument| argument.start == expression.start && argument.end == expression.end)?;
+                    let at = arguments.iter().position(|argument| {
+                        argument.start == expression.start && argument.end == expression.end
+                    })?;
                     let call = *path.get(index.checked_sub(1)?)?;
                     let callee = match call.kind.as_str() {
                         "method_invocation" => self.invoked(call, file),
@@ -1810,7 +2028,9 @@ impl Snapshot {
                             path[index - 1].kind.as_str(),
                             "if_statement" | "while_statement" | "do_statement"
                         )
-                        && path[index - 1].child("condition").is_some_and(|condition| std::ptr::eq(condition, *ancestor)) =>
+                        && path[index - 1]
+                            .child("condition")
+                            .is_some_and(|condition| std::ptr::eq(condition, *ancestor)) =>
                 {
                     return Some(Type::named("boolean"));
                 }
@@ -1819,7 +2039,9 @@ impl Snapshot {
                 "assignment_expression" => {
                     let left = ancestor.child("left")?;
                     let right = ancestor.child("right")?;
-                    if ancestor.child("operator").is_some_and(|operator| operator.text != "=")
+                    if ancestor
+                        .child("operator")
+                        .is_some_and(|operator| operator.text != "=")
                         || right.start != expression.start
                         || right.end != expression.end
                     {
@@ -1835,15 +2057,12 @@ impl Snapshot {
                     return method.child("type").map(type_of_node);
                 }
                 "variable_declarator" => {
-                    let declaration = path
-                        .iter()
-                        .rev()
-                        .find(|node| {
-                            matches!(
-                                node.kind.as_str(),
-                                "local_variable_declaration" | "field_declaration"
-                            )
-                        })?;
+                    let declaration = path.iter().rev().find(|node| {
+                        matches!(
+                            node.kind.as_str(),
+                            "local_variable_declaration" | "field_declaration"
+                        )
+                    })?;
                     return declaration.child("type").map(type_of_node);
                 }
                 _ => {}
@@ -1857,12 +2076,19 @@ impl Snapshot {
     /// expression is written: a type, or a type variable in scope there
     /// (`E e` of `<E extends Enum<E> & EnumIf<V>>`), whose members are
     /// its bounds'.
-    fn members_holder<'a>(&'a self, receiver: &Type, from: &'a FileView, at: Position) -> Option<Found<'a>> {
+    fn members_holder<'a>(
+        &'a self,
+        receiver: &Type,
+        from: &'a FileView,
+        at: Position,
+    ) -> Option<Found<'a>> {
         self.of_type(receiver, from).or_else(|| {
             let variable = receiver.qualifier.is_none()
                 && receiver.arguments.is_empty()
                 && receiver.dimensions == 0;
-            variable.then(|| self.name_in_scope(&receiver.name, from, at)).flatten()
+            variable
+                .then(|| self.name_in_scope(&receiver.name, from, at))
+                .flatten()
                 .filter(|found| found.node.kind == "type_parameter")
         })
     }
@@ -1894,7 +2120,9 @@ impl Snapshot {
         let captured: Vec<(String, Type)> = declaration
             .bindings
             .iter()
-            .filter(|(_, given)| given.name == "?" && given.wildcard.is_none() && given.arguments.is_empty())
+            .filter(|(_, given)| {
+                given.name == "?" && given.wildcard.is_none() && given.arguments.is_empty()
+            })
             .filter_map(|(name, _)| Some((name.clone(), erased_bound(declaration.node, name)?)))
             .collect();
         for (name, bound) in captured {
@@ -1909,11 +2137,16 @@ impl Snapshot {
     /// name(String)` of a raw `Builder<C, B extends Builder<C, B>>` is a
     /// `Builder`.
     fn unbound_variable_erased(&self, method: &Found<'_>, returned: Type) -> Type {
-        if returned.qualifier.is_some() || !returned.arguments.is_empty() || method.bindings.contains_key(&returned.name) {
+        if returned.qualifier.is_some()
+            || !returned.arguments.is_empty()
+            || method.bindings.contains_key(&returned.name)
+        {
             return returned;
         }
         let written = method.node.child("type").map(type_of_node);
-        if written.is_none_or(|written| written.name != returned.name || written.dimensions != returned.dimensions) {
+        if written.is_none_or(|written| {
+            written.name != returned.name || written.dimensions != returned.dimensions
+        }) {
             return returned;
         }
         // A member Lombok generates sits at its annotation, outside the
@@ -1923,16 +2156,25 @@ impl Snapshot {
             .node
             .is_generated()
             .then(|| {
-                nested_types(&method.file.tree).into_iter().rev().find(|declaration| {
-                    declaration
-                        .child("body")
-                        .is_some_and(|body| body.children.iter().any(|member| std::ptr::eq(member, method.node)))
-                })
+                nested_types(&method.file.tree)
+                    .into_iter()
+                    .rev()
+                    .find(|declaration| {
+                        declaration.child("body").is_some_and(|body| {
+                            body.children
+                                .iter()
+                                .any(|member| std::ptr::eq(member, method.node))
+                        })
+                    })
             })
             .flatten();
         let declaring = std::iter::once(method.node)
             .chain(holder)
-            .chain(path_to(&method.file.tree, method.node.start).into_iter().rev())
+            .chain(
+                path_to(&method.file.tree, method.node.start)
+                    .into_iter()
+                    .rev(),
+            )
             .find(|node| type_parameter_names(node).contains(&returned.name));
         let Some(bound) = declaring.and_then(|node| erased_bound(node, &returned.name)) else {
             return returned;
@@ -2025,7 +2267,10 @@ impl Snapshot {
         let declares_members = (node.kind == "enum_constant" && node.child("body").is_some())
             || matches!(
                 node.kind.as_str(),
-                "class_declaration" | "record_declaration" | "interface_declaration" | "enum_declaration"
+                "class_declaration"
+                    | "record_declaration"
+                    | "interface_declaration"
+                    | "enum_declaration"
             );
         let name = if is_anonymous_class(node) {
             node.child("type")?
@@ -2034,7 +2279,12 @@ impl Snapshot {
         } else {
             return None;
         };
-        Some(Found { file, node, name, bindings: Bindings::new() })
+        Some(Found {
+            file,
+            node,
+            name,
+            bindings: Bindings::new(),
+        })
     }
 
     /// A member a `import static` names, by the type it is imported from.
@@ -2046,7 +2296,10 @@ impl Snapshot {
                 let (owner, member) = if import.wildcard {
                     (import.name.clone(), name.to_owned())
                 } else {
-                    (import.qualifier().to_owned(), import.last_segment().to_owned())
+                    (
+                        import.qualifier().to_owned(),
+                        import.last_segment().to_owned(),
+                    )
                 };
                 if member != name {
                     return None;
@@ -2078,19 +2331,23 @@ impl Snapshot {
                 // `ShapesKt.unitCircle()`: a Kotlin top-level function,
                 // through the class its file is compiled to.
                 if file.language == Language::Java
-                    && let Some(function) = self.facade_function(object, &name.text, arguments, file)
+                    && let Some(function) =
+                        self.facade_function(object, &name.text, arguments, file)
                 {
                     return Some(function);
                 }
                 // `org.jsoup.parser.Tag.valueOf(…)`: a type named in full.
                 let written: String = object.text.split_whitespace().collect();
                 let owner = self.dotted_type(object, file).filter(|found| {
-                    is_type_declaration(found.node) && self.qualified_type_name(found.file, found.node) == written
+                    is_type_declaration(found.node)
+                        && self.qualified_type_name(found.file, found.node) == written
                 })?;
                 return self.member(&owner, &name.text, passed);
             };
             let owner = self.members_holder(&receiver, file, object.start);
-            let member = owner.as_ref().and_then(|owner| self.member(owner, &name.text, passed));
+            let member = owner
+                .as_ref()
+                .and_then(|owner| self.member(owner, &name.text, passed));
             // What every enum has from `Enum`, every class from `Object`.
             let inherited = || {
                 if file.language != Language::Java || receiver.dimensions > 0 {
@@ -2116,7 +2373,9 @@ impl Snapshot {
         if file.language == Language::Java {
             for ancestor in path_to(&file.tree, name.start).iter().rev() {
                 if let Some(scope) = self.member_scope(file, ancestor)
-                    && let Some(found) = self.member(&scope, &name.text, passed).filter(|found| !is_constructor(found.node))
+                    && let Some(found) = self
+                        .member(&scope, &name.text, passed)
+                        .filter(|found| !is_constructor(found.node))
                 {
                     member = Some(found);
                     break;
@@ -2134,7 +2393,9 @@ impl Snapshot {
             // the class.
             for ancestor in path_to(&file.tree, name.start).iter().rev() {
                 let receiver = match ancestor.kind.as_str() {
-                    "lambda_literal" => self.lambda_function(ancestor, file).and_then(|(receiver, _)| receiver),
+                    "lambda_literal" => self
+                        .lambda_function(ancestor, file)
+                        .and_then(|(receiver, _)| receiver),
                     "method_declaration" => ancestor.child("receiver").map(type_of_node),
                     _ => None,
                 };
@@ -2176,28 +2437,40 @@ impl Snapshot {
         }
         let field = access.child("field")?;
         let written: String = access.child("object")?.text.split_whitespace().collect();
-        let owner = self
-            .type_named(&written, from)
-            .filter(|owner| owner.file.language == Language::Kotlin && is_type_declaration(owner.node))?;
+        let owner = self.type_named(&written, from).filter(|owner| {
+            owner.file.language == Language::Kotlin && is_type_declaration(owner.node)
+        })?;
         if field.text == "INSTANCE" && owner.node.first("object").is_some() {
             return Some(owner);
         }
         let body = owner.node.child("body")?;
-        body.children.iter().filter(|child| child.kind == "companion_object").find_map(|companion| {
-            let named = companion.first("identifier").or_else(|| companion.first("type_identifier"));
-            let name = named.map_or("Companion", |named| named.text.as_str());
-            (name == field.text).then(|| Found {
-                file: owner.file,
-                node: companion,
-                name: named.or_else(|| companion.first("companion")).unwrap_or(companion),
-                bindings: Bindings::new(),
+        body.children
+            .iter()
+            .filter(|child| child.kind == "companion_object")
+            .find_map(|companion| {
+                let named = companion
+                    .first("identifier")
+                    .or_else(|| companion.first("type_identifier"));
+                let name = named.map_or("Companion", |named| named.text.as_str());
+                (name == field.text).then(|| Found {
+                    file: owner.file,
+                    node: companion,
+                    name: named
+                        .or_else(|| companion.first("companion"))
+                        .unwrap_or(companion),
+                    bindings: Bindings::new(),
+                })
             })
-        })
     }
 
     /// The getter a Kotlin property read of a Java class means: `radius`
     /// of `getRadius()`. (`isEmpty` reads `isEmpty()` by its own name.)
-    fn java_getter<'a>(&'a self, owner: &Found<'a>, property: &str, from: &FileView) -> Option<Found<'a>> {
+    fn java_getter<'a>(
+        &'a self,
+        owner: &Found<'a>,
+        property: &str,
+        from: &FileView,
+    ) -> Option<Found<'a>> {
         if from.language != Language::Kotlin || owner.file.language != Language::Java {
             return None;
         }
@@ -2206,15 +2479,24 @@ impl Snapshot {
         let getter = format!("get{}{}", first.to_uppercase(), characters.as_str());
         let mut found = Vec::new();
         self.members_named(owner, &getter, &mut found, &mut 0);
-        found
-            .into_iter()
-            .find(|candidate| candidate.node.kind == "method_declaration" && parameters_of(candidate.node).is_empty())
+        found.into_iter().find(|candidate| {
+            candidate.node.kind == "method_declaration" && parameters_of(candidate.node).is_empty()
+        })
     }
 
     /// The Kotlin top-level function `name` a Java call through a file's
     /// class (`ShapesKt`, or `com.demo.ShapesKt` in full) means.
-    fn facade_function<'a>(&'a self, object: &Syn, name: &str, arguments: Option<&Syn>, from: &'a FileView) -> Option<Found<'a>> {
-        if !matches!(object.kind.as_str(), "identifier" | "field_access" | "scoped_identifier") {
+    fn facade_function<'a>(
+        &'a self,
+        object: &Syn,
+        name: &str,
+        arguments: Option<&Syn>,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if !matches!(
+            object.kind.as_str(),
+            "identifier" | "field_access" | "scoped_identifier"
+        ) {
             return None;
         }
         let written: String = object.text.split_whitespace().collect();
@@ -2223,13 +2505,18 @@ impl Snapshot {
             None => (self.packages_seen(from, Some(&written)), written),
         };
         let mut candidates = Vec::new();
-        for file in self.every_file().filter(|file| file.language == Language::Kotlin) {
+        for file in self
+            .every_file()
+            .filter(|file| file.language == Language::Kotlin)
+        {
             if !package.contains(&self.package(file).unwrap_or_default())
                 || facade_class_name(file).as_deref() != Some(class.as_str())
             {
                 continue;
             }
-            for function in top_level_functions(file).filter(|function| function.child("receiver").is_none()) {
+            for function in
+                top_level_functions(file).filter(|function| function.child("receiver").is_none())
+            {
                 if let Some(named) = function.child("name").filter(|named| named.text == name) {
                     candidates.push(Found {
                         file,
@@ -2246,7 +2533,9 @@ impl Snapshot {
     /// Whether a field access is `length` of an array.
     pub fn is_array_length(&self, access: &Syn, file: &FileView) -> bool {
         access.kind == "field_access"
-            && access.child("field").is_some_and(|field| field.text == "length")
+            && access
+                .child("field")
+                .is_some_and(|field| field.text == "length")
             && access
                 .child("object")
                 .and_then(|object| self.type_of_expression(object, file))
@@ -2263,7 +2552,10 @@ impl Snapshot {
         };
         let path = path_to(&file.tree, name.start);
         path.iter().rev().nth(1).is_some_and(|access| {
-            access.child("field").is_some_and(|field| field.start == name.start) && self.is_array_length(access, file)
+            access
+                .child("field")
+                .is_some_and(|field| field.start == name.start)
+                && self.is_array_length(access, file)
         })
     }
 
@@ -2271,7 +2563,11 @@ impl Snapshot {
     /// constructor or field of the workspace that reads one.
     pub fn array_length_readers(&self) -> Vec<(&Url, &Syn)> {
         let mut readers = Vec::new();
-        for file in self.files.iter().filter(|file| !file.library && file.language == Language::Java) {
+        for file in self
+            .files
+            .iter()
+            .filter(|file| !file.library && file.language == Language::Java)
+        {
             if !file.text.contains(".length") {
                 continue;
             }
@@ -2281,7 +2577,9 @@ impl Snapshot {
                 }
                 let path = path_to(&file.tree, access.start);
                 let member = path.iter().rev().find_map(|node| match node.kind.as_str() {
-                    "method_declaration" | "constructor_declaration" | "compact_constructor_declaration" => node.child("name"),
+                    "method_declaration"
+                    | "constructor_declaration"
+                    | "compact_constructor_declaration" => node.child("name"),
                     "variable_declarator"
                         if path.iter().any(|outer| outer.kind == "field_declaration")
                             && !path.iter().any(|inner| is_callable(inner)) =>
@@ -2291,7 +2589,9 @@ impl Snapshot {
                     _ => None,
                 });
                 if let Some(member) = member
-                    && !readers.iter().any(|(uri, named): &(&Url, &Syn)| **uri == file.uri && named.start == member.start)
+                    && !readers.iter().any(|(uri, named): &(&Url, &Syn)| {
+                        **uri == file.uri && named.start == member.start
+                    })
                 {
                     readers.push((&file.uri, member));
                 }
@@ -2315,9 +2615,15 @@ impl Snapshot {
             && written.node.kind == "constructor_declaration"
         {
             let given = creation.child("arguments").map_or(0, |arguments| {
-                arguments.children.iter().filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",")).count()
+                arguments
+                    .children
+                    .iter()
+                    .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+                    .count()
             });
-            if given != parameters_of(written.node).len() && given == components_of(declaration.node).len() {
+            if given != parameters_of(written.node).len()
+                && given == components_of(declaration.node).len()
+            {
                 return Some(declaration);
             }
         }
@@ -2357,8 +2663,15 @@ impl Snapshot {
         // Where the overloads cannot be told apart, one that takes as many
         // arguments as are given, else the first.
         if let Some(arguments) = arguments {
-            let given = arguments.children.iter().filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ",")).count();
-            if let Some(at) = candidates.iter().position(|candidate| parameters_of(candidate.node).len() == given) {
+            let given = arguments
+                .children
+                .iter()
+                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+                .count();
+            if let Some(at) = candidates
+                .iter()
+                .position(|candidate| parameters_of(candidate.node).len() == given)
+            {
                 return Some(candidates.swap_remove(at));
             }
         }
@@ -2385,7 +2698,10 @@ impl Snapshot {
             .map(|owner| self.with_supertypes(&owner))
             .unwrap_or_default();
         let anywhere = family.len() + 1;
-        let mut receivers: Vec<String> = family.iter().map(|member| member.name.text.clone()).collect();
+        let mut receivers: Vec<String> = family
+            .iter()
+            .map(|member| member.name.text.clone())
+            .collect();
         receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
         let mut ranked: Vec<(usize, Found<'a>)> = Vec::new();
         for candidate in self.functions_named(name, from, Some(&receivers)) {
@@ -2418,7 +2734,13 @@ impl Snapshot {
             } else {
                 continue;
             };
-            ranked.push((distance, Found { bindings, ..candidate }));
+            ranked.push((
+                distance,
+                Found {
+                    bindings,
+                    ..candidate
+                },
+            ));
         }
         let nearest = ranked.iter().map(|(distance, _)| *distance).min()?;
         let candidates = ranked
@@ -2432,13 +2754,23 @@ impl Snapshot {
     /// The Kotlin extension property `name` a value of type `receiver`
     /// has, where the file at `from` sees it (`val Circle.diameter`): one
     /// declared on its type or the nearest of its supertypes.
-    fn extension_property<'a>(&'a self, receiver: &Type, name: &str, from: &'a FileView) -> Option<Found<'a>> {
+    fn extension_property<'a>(
+        &'a self,
+        receiver: &Type,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
         if from.language != Language::Kotlin {
             return None;
         }
         let mut receivers: Vec<String> = self
             .of_type(receiver, from)
-            .map(|owner| self.with_supertypes(&owner).iter().map(|member| member.name.text.clone()).collect())
+            .map(|owner| {
+                self.with_supertypes(&owner)
+                    .iter()
+                    .map(|member| member.name.text.clone())
+                    .collect()
+            })
             .unwrap_or_default();
         if !receivers.contains(&receiver.name) {
             receivers.insert(0, receiver.name.clone());
@@ -2448,22 +2780,43 @@ impl Snapshot {
         let mut best: Option<(usize, Found<'a>)> = None;
         for file in std::iter::once(from).chain(self.every_file()) {
             let seen = std::ptr::eq(file, from)
-                || (file.language == Language::Kotlin && packages.contains(&self.package(file).unwrap_or_default()));
+                || (file.language == Language::Kotlin
+                    && packages.contains(&self.package(file).unwrap_or_default()));
             if !seen || (!std::ptr::eq(file, from) && file.uri == from.uri) {
                 continue;
             }
-            for declaration in file.tree.children.iter().filter(|node| node.kind == "field_declaration") {
+            for declaration in file
+                .tree
+                .children
+                .iter()
+                .filter(|node| node.kind == "field_declaration")
+            {
                 let Some(written) = declaration.child("receiver").map(type_of_node) else {
                     continue;
                 };
                 let named = declaration
                     .all("variable_declarator")
-                    .find_map(|declarator| declarator.child("name").filter(|declared| declared.text == name));
-                let (Some(named), Some(rank)) = (named, receivers.iter().position(|known| *known == written.name)) else {
+                    .find_map(|declarator| {
+                        declarator
+                            .child("name")
+                            .filter(|declared| declared.text == name)
+                    });
+                let (Some(named), Some(rank)) = (
+                    named,
+                    receivers.iter().position(|known| *known == written.name),
+                ) else {
                     continue;
                 };
                 if best.as_ref().is_none_or(|(nearest, _)| rank < *nearest) {
-                    best = Some((rank, Found { file, node: declaration, name: named, bindings: Bindings::new() }));
+                    best = Some((
+                        rank,
+                        Found {
+                            file,
+                            node: declaration,
+                            name: named,
+                            bindings: Bindings::new(),
+                        },
+                    ));
                 }
             }
         }
@@ -2516,7 +2869,9 @@ impl Snapshot {
             let candidates: Vec<LibraryFile> = match receivers {
                 Some(receivers) => receivers
                     .iter()
-                    .flat_map(|receiver| libraries.declaring_function(&extension_key(receiver, name)))
+                    .flat_map(|receiver| {
+                        libraries.declaring_function(&extension_key(receiver, name))
+                    })
                     .collect(),
                 None => libraries.declaring_function(name),
             };
@@ -2582,13 +2937,14 @@ impl Snapshot {
         let packages = self.packages_seen(from, None);
         let mut names: Vec<String> = Vec::new();
         for file in self.every_file() {
-            let seen = file.uri == from.uri
-                || packages.contains(&self.package(file).unwrap_or_default());
+            let seen =
+                file.uri == from.uri || packages.contains(&self.package(file).unwrap_or_default());
             if !seen || file.library {
                 continue;
             }
             for function in top_level_functions(file) {
-                let (Some(written), Some(named)) = (function.child("receiver"), function.child("name"))
+                let (Some(written), Some(named)) =
+                    (function.child("receiver"), function.child("name"))
                 else {
                     continue;
                 };
@@ -2598,7 +2954,10 @@ impl Snapshot {
                 } else {
                     written.name
                 };
-                if receivers.contains(&key) && named.text.starts_with(prefix) && !names.contains(&named.text) {
+                if receivers.contains(&key)
+                    && named.text.starts_with(prefix)
+                    && !names.contains(&named.text)
+                {
                     names.push(named.text.clone());
                 }
             }
@@ -2631,15 +2990,22 @@ impl Snapshot {
             if !packages.contains(&self.package(file).unwrap_or_default()) {
                 continue;
             }
-            for function in top_level_functions(file).filter(|function| function.child("receiver").is_none()) {
-                if let Some(named) = function.child("name").filter(|named| named.text.starts_with(prefix))
+            for function in
+                top_level_functions(file).filter(|function| function.child("receiver").is_none())
+            {
+                if let Some(named) = function
+                    .child("name")
+                    .filter(|named| named.text.starts_with(prefix))
                     && !names.contains(&named.text)
                 {
                     names.push(named.text.clone());
                 }
             }
         }
-        for (key, files) in libraries.map(|libraries| libraries.functions_starting(prefix)).unwrap_or_default() {
+        for (key, files) in libraries
+            .map(|libraries| libraries.functions_starting(prefix))
+            .unwrap_or_default()
+        {
             let seen = files.iter().any(|file| packages.contains(&file.package));
             if !key.contains('.') && seen && !names.contains(&key) {
                 names.push(key);
@@ -2656,7 +3022,12 @@ fn is_expected(declaration: &Syn) -> bool {
         .children
         .iter()
         .filter(|child| child.kind == "modifiers")
-        .any(|modifiers| modifiers.text.split_whitespace().any(|word| word == "expect"))
+        .any(|modifiers| {
+            modifiers
+                .text
+                .split_whitespace()
+                .any(|word| word == "expect")
+        })
 }
 
 /// The functions declared at the top of a file, outside any type.
@@ -2674,11 +3045,17 @@ fn kotlin_properties_of_accessor(name: &str) -> Vec<String> {
     if let Some(rest) = name.strip_prefix("get") {
         return decapitalized(rest).into_iter().collect();
     }
-    if name.strip_prefix("is").is_some_and(|rest| rest.starts_with(char::is_uppercase)) {
+    if name
+        .strip_prefix("is")
+        .is_some_and(|rest| rest.starts_with(char::is_uppercase))
+    {
         return vec![name.to_owned()];
     }
     if let Some(rest) = name.strip_prefix("set") {
-        return decapitalized(rest).into_iter().chain(Some(format!("is{rest}"))).collect();
+        return decapitalized(rest)
+            .into_iter()
+            .chain(Some(format!("is{rest}")))
+            .collect();
     }
     Vec::new()
 }
@@ -2690,7 +3067,12 @@ fn is_kotlin_property(node: &Syn) -> bool {
         "field_declaration" => true,
         "formal_parameter" | "class_parameter" => {
             let written = node.text.trim_start();
-            written.starts_with("val ") || written.starts_with("var ") || node.children.iter().any(|child| matches!(child.text.as_str(), "val" | "var"))
+            written.starts_with("val ")
+                || written.starts_with("var ")
+                || node
+                    .children
+                    .iter()
+                    .any(|child| matches!(child.text.as_str(), "val" | "var"))
         }
         _ => false,
     }
@@ -2704,9 +3086,13 @@ pub fn facade_class_name(file: &FileView) -> Option<String> {
         return None;
     }
     // File annotations come before the package header.
-    let header = file.tree.first("package_declaration").map_or(file.text.len(), |package| {
-        file.text_between(Position { line: 0, column: 0 }, package.start).len()
-    });
+    let header = file
+        .tree
+        .first("package_declaration")
+        .map_or(file.text.len(), |package| {
+            file.text_between(Position { line: 0, column: 0 }, package.start)
+                .len()
+        });
     if let Some(at) = file.text[..header].find("@file:JvmName(") {
         let named = &file.text[at + "@file:JvmName(".len()..];
         let named = named.split(')').next()?.trim().trim_matches('"');
@@ -2714,7 +3100,9 @@ pub fn facade_class_name(file: &FileView) -> Option<String> {
             return Some(named.to_owned());
         }
     }
-    let stem = std::path::Path::new(file.uri.path()).file_stem()?.to_str()?;
+    let stem = std::path::Path::new(file.uri.path())
+        .file_stem()?
+        .to_str()?;
     let mut characters = stem.chars();
     let first = characters.next()?;
     Some(format!("{}{}Kt", first.to_uppercase(), characters.as_str()))
@@ -2830,10 +3218,7 @@ pub fn type_of_node(node: &Syn) -> Type {
             }
         }
         "array_type" => {
-            let mut element = node
-                .child("element")
-                .map(type_of_node)
-                .unwrap_or_default();
+            let mut element = node.child("element").map(type_of_node).unwrap_or_default();
             element.dimensions += 1;
             element
         }
@@ -2845,11 +3230,12 @@ pub fn type_of_node(node: &Syn) -> Type {
             match bound {
                 Some(bound) => {
                     let mut written = type_of_node(bound);
-                    written.wildcard = Some(if node.children.iter().any(|child| child.kind == "super") {
-                        "? super "
-                    } else {
-                        "? extends "
-                    });
+                    written.wildcard =
+                        Some(if node.children.iter().any(|child| child.kind == "super") {
+                            "? super "
+                        } else {
+                            "? extends "
+                        });
                     written
                 }
                 None => Type::named("?"),
@@ -2874,7 +3260,12 @@ fn written_name(node: &Syn) -> String {
     }
     node.children
         .iter()
-        .filter(|child| matches!(child.kind.as_str(), "type_identifier" | "scoped_type_identifier"))
+        .filter(|child| {
+            matches!(
+                child.kind.as_str(),
+                "type_identifier" | "scoped_type_identifier"
+            )
+        })
         .map(written_name)
         .collect::<Vec<_>>()
         .join(".")
@@ -2882,8 +3273,12 @@ fn written_name(node: &Syn) -> String {
 
 /// `org.demo` of `org.demo.Shape`: what a dotted name is qualified with.
 fn qualifier_of(name: &str) -> Option<String> {
-    let name: String = name.chars().filter(|character| !character.is_whitespace()).collect();
-    name.rsplit_once('.').map(|(qualifier, _)| qualifier.to_owned())
+    let name: String = name
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    name.rsplit_once('.')
+        .map(|(qualifier, _)| qualifier.to_owned())
 }
 
 fn last_segment(name: &str) -> &str {
@@ -2908,7 +3303,11 @@ fn type_paths(node: &Syn, path: &mut Vec<u32>, found: &mut Vec<TypePath>) {
 /// The types `node` declares, itself included: those written, then those
 /// Lombok generates (a builder class).
 fn nested_types(node: &Syn) -> Vec<&Syn> {
-    let written: Vec<&Syn> = node.walk().into_iter().filter(|node| is_type_declaration(node)).collect();
+    let written: Vec<&Syn> = node
+        .walk()
+        .into_iter()
+        .filter(|node| is_type_declaration(node))
+        .collect();
     let generated = written
         .iter()
         .filter_map(|declaration| declaration.first("class_body"))
@@ -3056,7 +3455,10 @@ pub fn is_lombok_generated(member: &Syn) -> bool {
                 && annotation
                     .child("name")
                     .is_some_and(|name| name.text.rsplit('.').next() == Some("Generated"))
-                && annotation.walk().into_iter().any(|node| node.kind == "string_literal" && node.text == "\"lombok\"")
+                && annotation
+                    .walk()
+                    .into_iter()
+                    .any(|node| node.kind == "string_literal" && node.text == "\"lombok\"")
         })
     })
 }
@@ -3075,8 +3477,11 @@ pub fn members_of(declaration: &Syn) -> Vec<(&Syn, &Syn)> {
     let mut members = components_of(declaration);
     for child in own_members(body) {
         match child.kind.as_str() {
-            "method_declaration" | "constructor_declaration" | "compact_constructor_declaration"
-            | "enum_constant" | "annotation_type_element_declaration" => {
+            "method_declaration"
+            | "constructor_declaration"
+            | "compact_constructor_declaration"
+            | "enum_constant"
+            | "annotation_type_element_declaration" => {
                 if let Some(name) = child.child("name") {
                     members.push((child, name));
                 }
@@ -3149,7 +3554,8 @@ fn indices_to(root: &Syn, target: &Syn) -> Option<Vec<u32>> {
     }
     root.children.iter().enumerate().find_map(|(index, child)| {
         let spans = child.start <= target.start && target.end <= child.end;
-        let holds_generated = || child.kind == "class_body" && child.children.iter().any(Syn::is_generated);
+        let holds_generated =
+            || child.kind == "class_body" && child.children.iter().any(Syn::is_generated);
         if !spans && !holds_generated() {
             return None;
         }
@@ -3178,7 +3584,10 @@ fn recovered_members(body: &Syn) -> Vec<(&Syn, &Syn)> {
             // A lambda's or a record's parameters are not a method's.
             matches!(
                 node.kind.as_str(),
-                "method_declaration" | "constructor_declaration" | "lambda_expression" | "record_declaration"
+                "method_declaration"
+                    | "constructor_declaration"
+                    | "lambda_expression"
+                    | "record_declaration"
             )
         })
         .filter_map(|node| node.child("parameters"))
@@ -3245,9 +3654,13 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
         "method_declaration" | "constructor_declaration" | "lambda_expression" => {
             for parameter in parameters_of(node) {
                 // `String... names`: the name is its declarator's.
-                let name = parameter
-                    .child("name")
-                    .or_else(|| parameter.children.iter().find(|child| child.kind == "variable_declarator").and_then(|declarator| declarator.child("name")));
+                let name = parameter.child("name").or_else(|| {
+                    parameter
+                        .children
+                        .iter()
+                        .find(|child| child.kind == "variable_declarator")
+                        .and_then(|declarator| declarator.child("name"))
+                });
                 if let Some(name) = name {
                     declarations.push((parameter, name));
                 }
@@ -3266,10 +3679,13 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
                 }
                 _ => {}
             }
-            if node.child("parameters").is_none() {
-                if let Some(name) = node.children.iter().find(|child| child.kind == "identifier") {
-                    declarations.push((node, name));
-                }
+            if node.child("parameters").is_none()
+                && let Some(name) = node
+                    .children
+                    .iter()
+                    .find(|child| child.kind == "identifier")
+            {
+                declarations.push((node, name));
             }
         }
         "enhanced_for_statement" => {
@@ -3279,7 +3695,11 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
         }
         // `{ x, y -> … }` of Kotlin.
         "lambda_literal" => {
-            for parameter in node.first("lambda_parameters").into_iter().flat_map(|list| list.all("variable_declaration")) {
+            for parameter in node
+                .first("lambda_parameters")
+                .into_iter()
+                .flat_map(|list| list.all("variable_declaration"))
+            {
                 if let Some(name) = parameter.first("identifier") {
                     declarations.push((parameter, name));
                 }
@@ -3287,8 +3707,16 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
         }
         // A local of one `case` is in scope in the cases after it.
         "switch_block" => {
-            for group in node.children.iter().filter(|child| child.kind == "switch_block_statement_group") {
-                for statement in group.children.iter().filter(|child| child.kind == "local_variable_declaration") {
+            for group in node
+                .children
+                .iter()
+                .filter(|child| child.kind == "switch_block_statement_group")
+            {
+                for statement in group
+                    .children
+                    .iter()
+                    .filter(|child| child.kind == "local_variable_declaration")
+                {
                     for declarator in statement.all("variable_declarator") {
                         if let Some(name) = declarator.child("name") {
                             declarations.push((statement, name));
@@ -3299,10 +3727,10 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
         }
         "catch_clause" => {
             for parameter in node.walk() {
-                if parameter.kind == "catch_formal_parameter" {
-                    if let Some(name) = parameter.child("name") {
-                        declarations.push((parameter, name));
-                    }
+                if parameter.kind == "catch_formal_parameter"
+                    && let Some(name) = parameter.child("name")
+                {
+                    declarations.push((parameter, name));
                 }
             }
         }
@@ -3319,7 +3747,11 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
             }
             // A pattern's variable is declared by `instanceof` or a `case`:
             // a statement that writes neither is not walked.
-            "expression_statement" | "if_statement" | "while_statement" | "for_statement" | "return_statement"
+            "expression_statement"
+            | "if_statement"
+            | "while_statement"
+            | "for_statement"
+            | "return_statement"
                 if child.text.contains("instanceof") || child.text.contains("case") =>
             {
                 for pattern in child.walk() {
@@ -3345,10 +3777,10 @@ fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
             }
             "resource_specification" => {
                 for resource in child.walk() {
-                    if resource.kind == "resource" {
-                        if let Some(name) = resource.child("name") {
-                            declarations.push((resource, name));
-                        }
+                    if resource.kind == "resource"
+                        && let Some(name) = resource.child("name")
+                    {
+                        declarations.push((resource, name));
                     }
                 }
             }
@@ -3382,7 +3814,7 @@ pub fn path_to(tree: &Syn, at: Position) -> Vec<&Syn> {
 /// The child to follow towards `at`: the one that holds it outright, and
 /// only failing that the one that ends there — a position at the start of
 /// a name is in the name, not in the `.` in front of it.
-fn next_child<'a>(node: &'a Syn, at: Position) -> Option<&'a Syn> {
+fn next_child(node: &Syn, at: Position) -> Option<&Syn> {
     let written = || node.children.iter().filter(|child| !child.is_generated());
     written()
         .find(|child| child.start <= at && at < child.end)
@@ -3402,7 +3834,8 @@ impl Snapshot {
     /// means, or for a Kotlin type written by its import alias
     /// (`Round` of `import a.Circle as Round`), the alias itself.
     pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
-        self.alias_at(uri, at).or_else(|| self.declaration_at(uri, at))
+        self.alias_at(uri, at)
+            .or_else(|| self.declaration_at(uri, at))
     }
 
     fn alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
@@ -3418,8 +3851,15 @@ impl Snapshot {
         // A member selected through a receiver is not the type.
         let parent = parent_of(&path, name)?;
         let selected = match parent.kind.as_str() {
-            "method_invocation" => parent.child("name").is_some_and(|child| child.start == name.start) && parent.child("object").is_some(),
-            "field_access" => parent.child("field").is_some_and(|child| child.start == name.start),
+            "method_invocation" => {
+                parent
+                    .child("name")
+                    .is_some_and(|child| child.start == name.start)
+                    && parent.child("object").is_some()
+            }
+            "field_access" => parent
+                .child("field")
+                .is_some_and(|child| child.start == name.start),
             _ => false,
         };
         if selected {
@@ -3435,7 +3875,12 @@ impl Snapshot {
         })?;
         // A local or a member of that name hides the alias.
         let means = self.name_in_scope(&name.text, file, name.start)?;
-        is_type_declaration(means.node).then_some(Found { file, node: import, name: alias, bindings: Bindings::new() })
+        is_type_declaration(means.node).then_some(Found {
+            file,
+            node: import,
+            name: alias,
+            bindings: Bindings::new(),
+        })
     }
 
     pub fn declaration_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
@@ -3473,7 +3918,9 @@ impl Snapshot {
                 // `new Document.OutputSettings()` calls a constructor.
                 let creation = path.iter().rev().find(|node| {
                     node.kind == "object_creation_expression"
-                        && node.child("type").is_some_and(|created| created.start == dotted.start && created.end == dotted.end)
+                        && node.child("type").is_some_and(|created| {
+                            created.start == dotted.start && created.end == dotted.end
+                        })
                 });
                 if let Some(creation) = creation {
                     return self.created(creation, file);
@@ -3554,12 +4001,12 @@ impl Snapshot {
         let loop_or_label = match label {
             Some(label) => path.iter().find(|node| {
                 node.kind == "labeled_statement"
-                    && node.children.first().is_some_and(|named| named.text == label.text)
+                    && node
+                        .children
+                        .first()
+                        .is_some_and(|named| named.text == label.text)
             })?,
-            None => path
-                .iter()
-                .rev()
-                .find(|node| is_loop_or_switch(node))?,
+            None => path.iter().rev().find(|node| is_loop_or_switch(node))?,
         };
         Some(Found {
             file,
@@ -3576,8 +4023,14 @@ impl Snapshot {
         file: &'a FileView,
         at: Position,
     ) -> Option<Found<'a>> {
-        let comment = path.iter().rev().find(|node| node.kind == "block_comment")?;
-        let line = comment.text.lines().nth((at.line - comment.start.line) as usize)?;
+        let comment = path
+            .iter()
+            .rev()
+            .find(|node| node.kind == "block_comment")?;
+        let line = comment
+            .text
+            .lines()
+            .nth((at.line - comment.start.line) as usize)?;
         let linked = line.split_once("{@link")?.1;
         let name: String = linked
             .trim()
@@ -3646,7 +4099,10 @@ impl Snapshot {
             // `printer.print(copies = 2)`: the parameter of the call.
             "named_argument" if names_it("key") => {
                 let path = path_to(&file.tree, name.start);
-                let call = path.iter().rev().find(|node| node.kind == "method_invocation")?;
+                let call = path
+                    .iter()
+                    .rev()
+                    .find(|node| node.kind == "method_invocation")?;
                 let callee = self.invoked(call, file)?;
                 parameters_of(callee.node)
                     .into_iter()
@@ -3662,10 +4118,9 @@ impl Snapshot {
             }
             "element_value_pair" if names_it("key") => {
                 let path = path_to(&file.tree, name.start);
-                let annotation = path
-                    .iter()
-                    .rev()
-                    .find(|node| matches!(node.kind.as_str(), "annotation" | "marker_annotation"))?;
+                let annotation = path.iter().rev().find(|node| {
+                    matches!(node.kind.as_str(), "annotation" | "marker_annotation")
+                })?;
                 let declaration = self.type_named(&annotation.child("name")?.text, file)?;
                 self.member(&declaration, &name.text, None)
             }
@@ -3680,11 +4135,18 @@ impl Snapshot {
     /// The type a dotted name of identifiers names in full
     /// (`org.demo.Outer.Inner`), if it names one.
     fn dotted_type<'a>(&'a self, dotted: &Syn, file: &'a FileView) -> Option<Found<'a>> {
-        let written: String = dotted.text.chars().filter(|character| !character.is_whitespace()).collect();
+        let written: String = dotted
+            .text
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect();
         let is_dotted = written.contains('.')
-            && written
-                .split('.')
-                .all(|part| !part.is_empty() && part.chars().all(|character| character.is_alphanumeric() || matches!(character, '_' | '$')));
+            && written.split('.').all(|part| {
+                !part.is_empty()
+                    && part.chars().all(|character| {
+                        character.is_alphanumeric() || matches!(character, '_' | '$')
+                    })
+            });
         if !is_dotted {
             return None;
         }
@@ -3711,7 +4173,11 @@ impl Snapshot {
 /// Whether two methods' erased parameter types agree, a type variable
 /// (`?`) agreeing with any type.
 fn same_erasure(left: &[String], right: &[String]) -> bool {
-    left.len() == right.len() && left.iter().zip(right).all(|(left, right)| left == right || left == "?" || right == "?")
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| left == right || left == "?" || right == "?")
 }
 
 /// What a `break` or `continue` with no label leaves.
@@ -3738,14 +4204,23 @@ fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
             "if_expression" => {
                 let condition = node.child("condition")?;
                 let in_consequence = condition.end <= at
-                    && !node.children.iter().any(|child| child.kind == "else" && child.start <= at);
+                    && !node
+                        .children
+                        .iter()
+                        .any(|child| child.kind == "else" && child.start <= at);
                 if in_consequence && let Some(written) = narrowed_by(condition, &variable.text) {
                     return Some(type_of_node(written));
                 }
             }
-            "binary_expression" if node.child("operator").is_some_and(|operator| operator.text == "&&") => {
+            "binary_expression"
+                if node
+                    .child("operator")
+                    .is_some_and(|operator| operator.text == "&&") =>
+            {
                 let (left, right) = (node.child("left")?, node.child("right")?);
-                if inside(right) && let Some(written) = narrowed_by(left, &variable.text) {
+                if inside(right)
+                    && let Some(written) = narrowed_by(left, &variable.text)
+                {
                     return Some(type_of_node(written));
                 }
             }
@@ -3756,12 +4231,18 @@ fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                     continue;
                 }
                 let when = path.get(index.checked_sub(1)?)?;
-                let subject = when
-                    .first("when_subject")
-                    .and_then(|subject| subject.children.iter().find(|child| child.kind == "identifier"));
+                let subject = when.first("when_subject").and_then(|subject| {
+                    subject
+                        .children
+                        .iter()
+                        .find(|child| child.kind == "identifier")
+                });
                 let written = match subject {
                     Some(subject) if subject.text == variable.text && entry.kind == "type_test" => {
-                        entry.children.iter().find(|child| !matches!(child.kind.as_str(), "is" | "!is"))
+                        entry
+                            .children
+                            .iter()
+                            .find(|child| !matches!(child.kind.as_str(), "is" | "!is"))
                             .filter(|_| entry.children.iter().any(|child| child.kind == "is"))
                     }
                     None => narrowed_by(entry, &variable.text),
@@ -3792,7 +4273,11 @@ fn narrowed_by<'a>(condition: &'a Syn, variable: &str) -> Option<&'a Syn> {
             .children
             .iter()
             .find_map(|inner| narrowed_by(inner, variable)),
-        "binary_expression" if condition.child("operator").is_some_and(|operator| operator.text == "&&") => {
+        "binary_expression"
+            if condition
+                .child("operator")
+                .is_some_and(|operator| operator.text == "&&") =>
+        {
             narrowed_by(condition.child("left")?, variable)
                 .or_else(|| narrowed_by(condition.child("right")?, variable))
         }
@@ -3808,7 +4293,11 @@ fn identifier_at(tree: &Syn, at: Position) -> Option<&Syn> {
 
 /// The first identifier, in tree order, that `accepts`: only the nodes
 /// covering `at` are entered, where every identifier asked for lies.
-fn first_identifier<'a>(node: &'a Syn, at: Position, accepts: &dyn Fn(&Syn) -> bool) -> Option<&'a Syn> {
+fn first_identifier<'a>(
+    node: &'a Syn,
+    at: Position,
+    accepts: &dyn Fn(&Syn) -> bool,
+) -> Option<&'a Syn> {
     if is_identifier(node) && accepts(node) {
         return Some(node);
     }
@@ -3942,11 +4431,21 @@ impl Snapshot {
         }
         // Asked only of a comment with a snippet: it reads the build file.
         let snippet_tags = || {
-            java_level(if found.file.library { uri } else { &found.file.uri })
-                .is_none_or(|level| level >= SNIPPET_LEVEL)
+            java_level(if found.file.library {
+                uri
+            } else {
+                &found.file.uri
+            })
+            .is_none_or(|level| level >= SNIPPET_LEVEL)
         };
         // JDT cannot parse a sealed type below Java 17: its Javadoc is lost.
-        let level_of = || java_level(if found.file.library { uri } else { &found.file.uri });
+        let level_of = || {
+            java_level(if found.file.library {
+                uri
+            } else {
+                &found.file.uri
+            })
+        };
         let documentation = if found.file.language == Language::Java
             && is_type_declaration(found.node)
             && is_sealed(found.node)
@@ -3972,8 +4471,16 @@ impl Snapshot {
     /// `None` at the declaration, for a method with no type parameters of
     /// its own, and where the arguments leave one unbound or bind it to a
     /// wildcard: there the declaration's own form stands.
-    fn type_arguments_of_call(&self, method: &Found<'_>, file: &FileView, at: Position) -> Option<Bindings> {
-        if method.file.language != Language::Java || file.language != Language::Java || method.node.kind != "method_declaration" {
+    fn type_arguments_of_call(
+        &self,
+        method: &Found<'_>,
+        file: &FileView,
+        at: Position,
+    ) -> Option<Bindings> {
+        if method.file.language != Language::Java
+            || file.language != Language::Java
+            || method.node.kind != "method_declaration"
+        {
             return None;
         }
         let introduced = type_parameter_names(method.node);
@@ -3986,7 +4493,10 @@ impl Snapshot {
             .iter()
             .rev()
             .find(|node| node.kind == "method_invocation")
-            .filter(|call| call.child("name").is_some_and(|named| named.start == name.start && named.end == name.end))?;
+            .filter(|call| {
+                call.child("name")
+                    .is_some_and(|named| named.start == name.start && named.end == name.end)
+            })?;
         let bindings = match call.child("type_arguments") {
             Some(written) => {
                 let arguments: Vec<Type> = written
@@ -4006,7 +4516,10 @@ impl Snapshot {
             .iter()
             .map(|parameter| {
                 let bound = bindings.get(parameter)?;
-                if bound.wildcard.is_some() || bound.name == "?" || mentions(bound, &["?".to_owned()]) {
+                if bound.wildcard.is_some()
+                    || bound.name == "?"
+                    || mentions(bound, &["?".to_owned()])
+                {
                     return None;
                 }
                 let boxed = (bound.dimensions == 0)
@@ -4048,9 +4561,18 @@ impl Snapshot {
         let is_method =
             found.file.language == Language::Java && found.node.kind == "method_declaration";
         // What the method overrides: jdtls says so under the description.
-        let nearest = if is_method { self.overridden_nearest(found) } else { Vec::new() };
-        let relation = (!nearest.is_empty())
-            .then(|| nearest.iter().map(overriding_line).collect::<Vec<_>>().join(", "));
+        let nearest = if is_method {
+            self.overridden_nearest(found)
+        } else {
+            Vec::new()
+        };
+        let relation = (!nearest.is_empty()).then(|| {
+            nearest
+                .iter()
+                .map(overriding_line)
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
         // What Lombok documents a member with, jdtls's hover does not
         // show: it reads the source, where the member is not.
         if let Some(comment) = self
@@ -4066,14 +4588,20 @@ impl Snapshot {
                 })
                 .flatten();
             let comment = inherited.as_deref().unwrap_or(comment);
-            let type_parameters = if is_method { type_parameter_names(found.node) } else { Vec::new() };
+            let type_parameters = if is_method {
+                type_parameter_names(found.node)
+            } else {
+                Vec::new()
+            };
             // A type parameter it says nothing of is what the method it
             // overrides says of it.
             let with_type_parameters = is_method
                 .then(|| {
-                    crate::feature::javadoc::with_inherited_type_parameters(comment, &type_parameters, &|name| {
-                        self.inherited_tag(found, "param", name)
-                    })
+                    crate::feature::javadoc::with_inherited_type_parameters(
+                        comment,
+                        &type_parameters,
+                        &|name| self.inherited_tag(found, "param", name),
+                    )
                 })
                 .flatten();
             let comment = with_type_parameters.as_deref().unwrap_or(comment);
@@ -4140,7 +4668,10 @@ impl Snapshot {
         let names: Vec<(String, String)> = if own_names.len() == overridden_names.len() {
             own_names.into_iter().zip(overridden_names).collect()
         } else {
-            overridden_names.into_iter().map(|name| (name.clone(), name)).collect()
+            overridden_names
+                .into_iter()
+                .map(|name| (name.clone(), name))
+                .collect()
         };
         let thrown: Vec<String> = found
             .node
@@ -4217,15 +4748,31 @@ impl Snapshot {
             // method it overrides.
             let inherited = self.description_inherited(found, comment);
             let comment = inherited.as_deref().unwrap_or(comment);
-            let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: found }, self.snippet_tags(comment));
+            let markdown = crate::feature::javadoc::javadoc_summary(
+                comment,
+                &Linker {
+                    snapshot: self,
+                    from: found,
+                },
+                self.snippet_tags(comment),
+            );
             return Some(markdown).filter(|markdown| !markdown.is_empty());
         }
         if found.file.language != Language::Java || found.node.kind != "method_declaration" {
             return None;
         }
-        let overridden = self.documented_overridden(found).or_else(|| self.documenting_overridden(found))?;
+        let overridden = self
+            .documented_overridden(found)
+            .or_else(|| self.documenting_overridden(found))?;
         let comment = self.javadoc_comment(&overridden)?;
-        let markdown = crate::feature::javadoc::javadoc_summary(comment, &Linker { snapshot: self, from: &overridden }, self.snippet_tags(comment));
+        let markdown = crate::feature::javadoc::javadoc_summary(
+            comment,
+            &Linker {
+                snapshot: self,
+                from: &overridden,
+            },
+            self.snippet_tags(comment),
+        );
         Some(markdown).filter(|markdown| !markdown.is_empty())
     }
 
@@ -4259,7 +4806,9 @@ impl Snapshot {
             }
             written.kind == "scoped_type_identifier"
                 && written.children.len() >= 2
-                && self.type_named(&written.children[0].text, method.file).is_some()
+                && self
+                    .type_named(&written.children[0].text, method.file)
+                    .is_some()
         })
     }
 
@@ -4295,11 +4844,16 @@ impl Snapshot {
             // Only block tags (`@throws X {@inheritDoc}`): the description goes
             // above them.
             let (opening, rest) = comment.split_once('\n')?;
-            return (opening.trim() == "/**").then(|| format!("{opening}\n * {description}\n{rest}"));
+            return (opening.trim() == "/**")
+                .then(|| format!("{opening}\n * {description}\n{rest}"));
         }
         let start = comment.find(INHERIT)?;
         let end = start + comment[start..].find('}')? + 1;
-        Some(format!("{}{description}{}", &comment[..start], &comment[end..]))
+        Some(format!(
+            "{}{description}{}",
+            &comment[..start],
+            &comment[end..]
+        ))
     }
 
     /// The method whose description a method's completion item takes where
@@ -4317,7 +4871,10 @@ impl Snapshot {
             }) {
                 return Some(found.clone());
             }
-            level = level.iter().flat_map(|above| self.overridden_nearest(above)).collect();
+            level = level
+                .iter()
+                .flat_map(|above| self.overridden_nearest(above))
+                .collect();
             if level.is_empty() {
                 break;
             }
@@ -4334,7 +4891,12 @@ impl Snapshot {
             path_to(&found.file.tree, found.node.start)
                 .into_iter()
                 .rev()
-                .find(|node| matches!(node.kind.as_str(), "field_declaration" | "constant_declaration"))
+                .find(|node| {
+                    matches!(
+                        node.kind.as_str(),
+                        "field_declaration" | "constant_declaration"
+                    )
+                })
                 .unwrap_or(found.node)
         } else {
             found.node
@@ -4355,10 +4917,20 @@ impl Snapshot {
 /// A Javadoc comment's description: what comes before its first block tag,
 /// one line each, without the comment's own markup.
 fn description_of(comment: &str) -> String {
-    let body = |line: &str| line.trim_start().trim_start_matches('*').trim_start().to_owned();
+    let body = |line: &str| {
+        line.trim_start()
+            .trim_start_matches('*')
+            .trim_start()
+            .to_owned()
+    };
     let lines: Vec<String> = comment
         .lines()
-        .map(|line| line.trim_start().trim_start_matches("/**").trim_end().trim_end_matches("*/"))
+        .map(|line| {
+            line.trim_start()
+                .trim_start_matches("/**")
+                .trim_end()
+                .trim_end_matches("*/")
+        })
         .map(body)
         .take_while(|line| !line.starts_with('@'))
         .skip_while(String::is_empty)
@@ -4411,7 +4983,8 @@ impl Linker<'_, '_> {
             if is_type_declaration(self.from.node) {
                 self.snapshot.declared(self.from.file, self.from.node)?
             } else {
-                self.snapshot.enclosing(self.from.file, self.from.node.start)?
+                self.snapshot
+                    .enclosing(self.from.file, self.from.node.start)?
             }
         } else {
             self.snapshot.type_named(type_name, self.from.file)?
@@ -4467,11 +5040,13 @@ impl Linker<'_, '_> {
     fn linked(&self, target: &str) -> Option<Found<'_>> {
         let (owner, found) = self.named_in(target)?;
         let written = !target.split('#').next().unwrap_or_default().is_empty();
-        Some(if written && found.file.library && found.file.uri != owner.file.uri {
-            owner
-        } else {
-            found
-        })
+        Some(
+            if written && found.file.library && found.file.uri != owner.file.uri {
+                owner
+            } else {
+                found
+            },
+        )
     }
 }
 
@@ -4550,10 +5125,11 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
 
     fn value(&self, target: &str) -> Option<(String, String)> {
         let found = self.named(target)?;
-        let declarator = found
-            .node
-            .all("variable_declarator")
-            .find(|declarator| declarator.child("name").is_some_and(|named| named.text == found.name.text))?;
+        let declarator = found.node.all("variable_declarator").find(|declarator| {
+            declarator
+                .child("name")
+                .is_some_and(|named| named.text == found.name.text)
+        })?;
         let value = declarator.child("value")?;
         let at = if found.file.library {
             found.file.uri.to_string()
@@ -4566,37 +5142,142 @@ impl crate::feature::javadoc::Resolve for Linker<'_, '_> {
 
 /// The types of `java.lang`, which every file sees without an import, sorted.
 const JAVA_LANG: &[&str] = &[
-    "AbstractMethodError", "AbstractStringBuilder", "Appendable", "ApplicationShutdownHooks",
-    "ArithmeticException", "ArrayIndexOutOfBoundsException", "ArrayStoreException",
-    "AssertionError", "AssertionStatusDirectives", "AutoCloseable", "Boolean",
-    "BootstrapMethodError", "Byte", "Character", "CharacterData", "CharacterData00",
-    "CharacterData01", "CharacterData02", "CharacterData03", "CharacterData0E",
-    "CharacterDataLatin1", "CharacterDataPrivateUse", "CharacterDataUndefined", "CharacterName",
-    "CharSequence", "Class", "ClassCastException", "ClassCircularityError", "ClassFormatError",
-    "ClassLoader", "ClassNotFoundException", "ClassValue", "Cloneable",
-    "CloneNotSupportedException", "Comparable", "Compiler", "ConditionalSpecialCasing",
-    "Deprecated", "Double", "Enum", "EnumConstantNotPresentException", "Error", "Exception",
-    "ExceptionInInitializerError", "FdLibm", "Float", "FunctionalInterface",
-    "IllegalAccessError", "IllegalAccessException", "IllegalArgumentException",
-    "IllegalCallerException", "IllegalMonitorStateException", "IllegalStateException",
-    "IllegalThreadStateException", "IncompatibleClassChangeError", "IndexOutOfBoundsException",
-    "InheritableThreadLocal", "InstantiationError", "InstantiationException", "Integer",
-    "InternalError", "InterruptedException", "Iterable", "LayerInstantiationException",
-    "LinkageError", "LiveStackFrame", "LiveStackFrameInfo", "Long", "Math", "Module",
-    "ModuleLayer", "NamedPackage", "NegativeArraySizeException", "NoClassDefFoundError",
-    "NoSuchFieldError", "NoSuchFieldException", "NoSuchMethodError", "NoSuchMethodException",
-    "NullPointerException", "Number", "NumberFormatException", "Object", "OutOfMemoryError",
-    "Override", "Package", "Process", "ProcessBuilder", "ProcessEnvironment", "ProcessHandle",
-    "ProcessHandleImpl", "ProcessImpl", "PublicMethods", "Readable", "Record",
-    "ReflectiveOperationException", "Runnable", "Runtime", "RuntimeException",
-    "RuntimePermission", "SafeVarargs", "SecurityException", "SecurityManager", "Short",
-    "Shutdown", "StackFrameInfo", "StackOverflowError", "StackStreamFactory",
-    "StackTraceElement", "StackWalker", "StrictMath", "String", "StringBuffer", "StringBuilder",
-    "StringCoding", "StringConcatHelper", "StringIndexOutOfBoundsException", "StringLatin1",
-    "StringUTF16", "SuppressWarnings", "System", "Terminator", "Thread", "ThreadDeath",
-    "ThreadGroup", "ThreadLocal", "Throwable", "TypeNotPresentException", "UnknownError",
-    "UnsatisfiedLinkError", "UnsupportedClassVersionError", "UnsupportedOperationException",
-    "VerifyError", "VersionProps", "VirtualMachineError", "Void", "WeakPairMap",
+    "AbstractMethodError",
+    "AbstractStringBuilder",
+    "Appendable",
+    "ApplicationShutdownHooks",
+    "ArithmeticException",
+    "ArrayIndexOutOfBoundsException",
+    "ArrayStoreException",
+    "AssertionError",
+    "AssertionStatusDirectives",
+    "AutoCloseable",
+    "Boolean",
+    "BootstrapMethodError",
+    "Byte",
+    "Character",
+    "CharacterData",
+    "CharacterData00",
+    "CharacterData01",
+    "CharacterData02",
+    "CharacterData03",
+    "CharacterData0E",
+    "CharacterDataLatin1",
+    "CharacterDataPrivateUse",
+    "CharacterDataUndefined",
+    "CharacterName",
+    "CharSequence",
+    "Class",
+    "ClassCastException",
+    "ClassCircularityError",
+    "ClassFormatError",
+    "ClassLoader",
+    "ClassNotFoundException",
+    "ClassValue",
+    "Cloneable",
+    "CloneNotSupportedException",
+    "Comparable",
+    "Compiler",
+    "ConditionalSpecialCasing",
+    "Deprecated",
+    "Double",
+    "Enum",
+    "EnumConstantNotPresentException",
+    "Error",
+    "Exception",
+    "ExceptionInInitializerError",
+    "FdLibm",
+    "Float",
+    "FunctionalInterface",
+    "IllegalAccessError",
+    "IllegalAccessException",
+    "IllegalArgumentException",
+    "IllegalCallerException",
+    "IllegalMonitorStateException",
+    "IllegalStateException",
+    "IllegalThreadStateException",
+    "IncompatibleClassChangeError",
+    "IndexOutOfBoundsException",
+    "InheritableThreadLocal",
+    "InstantiationError",
+    "InstantiationException",
+    "Integer",
+    "InternalError",
+    "InterruptedException",
+    "Iterable",
+    "LayerInstantiationException",
+    "LinkageError",
+    "LiveStackFrame",
+    "LiveStackFrameInfo",
+    "Long",
+    "Math",
+    "Module",
+    "ModuleLayer",
+    "NamedPackage",
+    "NegativeArraySizeException",
+    "NoClassDefFoundError",
+    "NoSuchFieldError",
+    "NoSuchFieldException",
+    "NoSuchMethodError",
+    "NoSuchMethodException",
+    "NullPointerException",
+    "Number",
+    "NumberFormatException",
+    "Object",
+    "OutOfMemoryError",
+    "Override",
+    "Package",
+    "Process",
+    "ProcessBuilder",
+    "ProcessEnvironment",
+    "ProcessHandle",
+    "ProcessHandleImpl",
+    "ProcessImpl",
+    "PublicMethods",
+    "Readable",
+    "Record",
+    "ReflectiveOperationException",
+    "Runnable",
+    "Runtime",
+    "RuntimeException",
+    "RuntimePermission",
+    "SafeVarargs",
+    "SecurityException",
+    "SecurityManager",
+    "Short",
+    "Shutdown",
+    "StackFrameInfo",
+    "StackOverflowError",
+    "StackStreamFactory",
+    "StackTraceElement",
+    "StackWalker",
+    "StrictMath",
+    "String",
+    "StringBuffer",
+    "StringBuilder",
+    "StringCoding",
+    "StringConcatHelper",
+    "StringIndexOutOfBoundsException",
+    "StringLatin1",
+    "StringUTF16",
+    "SuppressWarnings",
+    "System",
+    "Terminator",
+    "Thread",
+    "ThreadDeath",
+    "ThreadGroup",
+    "ThreadLocal",
+    "Throwable",
+    "TypeNotPresentException",
+    "UnknownError",
+    "UnsatisfiedLinkError",
+    "UnsupportedClassVersionError",
+    "UnsupportedOperationException",
+    "VerifyError",
+    "VersionProps",
+    "VirtualMachineError",
+    "Void",
+    "WeakPairMap",
 ];
 
 impl Linker<'_, '_> {
@@ -4650,7 +5331,12 @@ impl Linker<'_, '_> {
             // that has it, else the comment's own package.
             let own = self.snapshot.package(file);
             imported
-                .or_else(|| JAVA_LANG.binary_search(&type_name).is_ok().then(|| "java.lang".to_owned()))
+                .or_else(|| {
+                    JAVA_LANG
+                        .binary_search(&type_name)
+                        .is_ok()
+                        .then(|| "java.lang".to_owned())
+                })
                 .or(own)
                 .or_else(|| Some("java.lang".to_owned()))?
         } else {
@@ -4680,10 +5366,17 @@ impl Snapshot {
         let file = self.file(uri)?;
         let name = identifier_at(&file.tree, at)?;
         let path = path_to(&file.tree, name.start);
-        let import = path.iter().position(|node| node.kind == "import_declaration")?;
-        let dotted = path[import..].iter().find(|node| node.kind == "scoped_identifier" || node.kind == "identifier")?;
+        let import = path
+            .iter()
+            .position(|node| node.kind == "import_declaration")?;
+        let dotted = path[import..]
+            .iter()
+            .find(|node| node.kind == "scoped_identifier" || node.kind == "identifier")?;
         let prefix = file.text_between(dotted.start, name.end);
-        let package: String = prefix.chars().filter(|character| !character.is_whitespace()).collect();
+        let package: String = prefix
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect();
         // The last segment of a single-type import is the type.
         if name.end == dotted.end && path[import].first("asterisk").is_none() {
             return None;
@@ -4694,13 +5387,19 @@ impl Snapshot {
     /// Whether the project's dependencies are still being resolved: what no
     /// library has is then not what there is none of.
     pub fn libraries_resolving(&self) -> bool {
-        self.libraries.as_ref().is_some_and(|libraries| libraries.is_resolving())
+        self.libraries
+            .as_ref()
+            .is_some_and(|libraries| libraries.is_resolving())
     }
 
     /// Whether a file of the workspace or of a library is in `package` or
     /// below it.
     pub fn package_exists(&self, package: &str) -> bool {
-        self.workspace_has_package(package) || self.libraries.as_ref().is_some_and(|libraries| libraries.has_package(package))
+        self.workspace_has_package(package)
+            || self
+                .libraries
+                .as_ref()
+                .is_some_and(|libraries| libraries.has_package(package))
     }
 
     /// Whether a file of the workspace is in `package` or below it.
@@ -4708,7 +5407,8 @@ impl Snapshot {
         let below = format!("{package}.");
         self.files.iter().any(|candidate| {
             !candidate.library
-                && package_of(self, candidate).is_some_and(|declared| declared == package || declared.starts_with(&below))
+                && package_of(self, candidate)
+                    .is_some_and(|declared| declared == package || declared.starts_with(&below))
         })
     }
 }
@@ -4726,9 +5426,12 @@ const SEALED_LEVEL: u32 = 17;
 
 /// Whether a type declaration has the `sealed` modifier.
 fn is_sealed(declaration: &Syn) -> bool {
-    declaration
-        .first("modifiers")
-        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "sealed"))
+    declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| word == "sealed")
+    })
 }
 
 /// How a generic type is shown where it is used rather than declared: with
@@ -4744,10 +5447,16 @@ fn type_arguments_at_use(file: &FileView, at: Position, found: &Found<'_>) -> Op
         return None;
     }
     let path = path_to(&file.tree, name.start);
-    let mut at_name = path.iter().rposition(|node| node.start == name.start && node.kind == name.kind)?;
+    let mut at_name = path
+        .iter()
+        .rposition(|node| node.start == name.start && node.kind == name.kind)?;
     // `Outer.Inner<T>`: the arguments belong to the whole dotted name.
     while at_name > 0 && path[at_name - 1].kind == "scoped_type_identifier" {
-        if path[at_name - 1].children.last().is_none_or(|last| last.start != path[at_name].start) {
+        if path[at_name - 1]
+            .children
+            .last()
+            .is_none_or(|last| last.start != path[at_name].start)
+        {
             return None;
         }
         at_name -= 1;
@@ -4755,7 +5464,9 @@ fn type_arguments_at_use(file: &FileView, at: Position, found: &Found<'_>) -> Op
     let parent = at_name.checked_sub(1).map(|index| path[index]);
     match parent {
         Some(generic) if generic.kind == "generic_type" => {
-            let arguments = generic.child("type_arguments").or_else(|| generic.first("type_arguments"))?;
+            let arguments = generic
+                .child("type_arguments")
+                .or_else(|| generic.first("type_arguments"))?;
             // jdtls names each argument by its simple name (`AttributeRange`
             // of `Range.AttributeRange`); a diamond has none to name.
             let named: Vec<String> = arguments
@@ -4798,7 +5509,9 @@ impl Snapshot {
                 let language = features(found.file.language);
                 let parameters: Vec<String> = parameters(node, &Bindings::new())
                     .iter()
-                    .map(|parameter| format!("{}{}", parameter.annotations, language.parameter(parameter)))
+                    .map(|parameter| {
+                        format!("{}{}", parameter.annotations, language.parameter(parameter))
+                    })
                     .collect();
                 // jdtls names a constructor after its class, qualified:
                 // `com.demo.Point.Point(int x)`.
@@ -4810,12 +5523,24 @@ impl Snapshot {
                 let thrown = node
                     .first("throws")
                     .filter(|_| found.file.language == Language::Java)
-                    .map(|throws| format!(" {}", throws.text.split_whitespace().collect::<Vec<_>>().join(" ")))
+                    .map(|throws| {
+                        format!(
+                            " {}",
+                            throws.text.split_whitespace().collect::<Vec<_>>().join(" ")
+                        )
+                    })
                     .unwrap_or_default();
-                Some(format!("{owner}{}({}){thrown}", found.name.text, parameters.join(", ")))
+                Some(format!(
+                    "{owner}{}({}){thrown}",
+                    found.name.text,
+                    parameters.join(", ")
+                ))
             }
-            "class_declaration" | "record_declaration" | "interface_declaration"
-            | "enum_declaration" | "annotation_type_declaration" => {
+            "class_declaration"
+            | "record_declaration"
+            | "interface_declaration"
+            | "enum_declaration"
+            | "annotation_type_declaration" => {
                 let parameters = type_parameters_of(node);
                 let written = if parameters.is_empty() {
                     String::new()
@@ -4836,8 +5561,18 @@ impl Snapshot {
                 if let Some(field) = path_to(&found.file.tree, node.start)
                     .into_iter()
                     .rev()
-                    .find(|around| around.children.iter().any(|child| std::ptr::eq(child, node)))
-                    .filter(|around| matches!(around.kind.as_str(), "field_declaration" | "constant_declaration")) =>
+                    .find(|around| {
+                        around
+                            .children
+                            .iter()
+                            .any(|child| std::ptr::eq(child, node))
+                    })
+                    .filter(|around| {
+                        matches!(
+                            around.kind.as_str(),
+                            "field_declaration" | "constant_declaration"
+                        )
+                    }) =>
             {
                 let field = Found {
                     file: found.file,
@@ -4907,7 +5642,11 @@ impl Snapshot {
         let (bindings, type_parameters) = match arguments {
             Some(arguments) => {
                 let mut bindings = bindings;
-                bindings.extend(arguments.iter().map(|(name, bound)| (name.clone(), bound.clone())));
+                bindings.extend(
+                    arguments
+                        .iter()
+                        .map(|(name, bound)| (name.clone(), bound.clone())),
+                );
                 let written = type_parameter_names(node)
                     .iter()
                     .filter_map(|name| arguments.get(name))
@@ -4993,7 +5732,10 @@ impl Snapshot {
         let (owner, declaration) = enclosing_type(&found.file.tree, method.start)?;
         // Java names every type it is nested in; Kotlin only the innermost.
         let (package, owner) = match found.file.language {
-            Language::Java => (String::new(), self.qualified_type_name(found.file, declaration)),
+            Language::Java => (
+                String::new(),
+                self.qualified_type_name(found.file, declaration),
+            ),
             _ => (
                 self.package(found.file)
                     .map(|package| format!("{package}."))
@@ -5004,7 +5746,10 @@ impl Snapshot {
         let types: Vec<String> = parameters_of(method)
             .iter()
             .map(|parameter| {
-                let written = parameter.child("type").map(type_of_node).unwrap_or_default();
+                let written = parameter
+                    .child("type")
+                    .map(type_of_node)
+                    .unwrap_or_default();
                 written.written()
             })
             .collect();
@@ -5070,9 +5815,16 @@ fn erased_bound(declaration: &Syn, name: &str) -> Option<Type> {
     let parameter = declaration
         .child("type_parameters")?
         .all("type_parameter")
-        .find(|parameter| parameter.first("type_identifier").is_some_and(|named| named.text == name))?;
+        .find(|parameter| {
+            parameter
+                .first("type_identifier")
+                .is_some_and(|named| named.text == name)
+        })?;
     let bound = parameter.first("type_bound")?;
-    let first = bound.children.iter().find(|child| child.kind != "extends" && child.kind != "&")?;
+    let first = bound
+        .children
+        .iter()
+        .find(|child| child.kind != "extends" && child.kind != "&")?;
     let mut erased = type_of_node(first);
     erased.arguments.clear();
     Some(erased)
@@ -5139,7 +5891,10 @@ fn written_type_parameter(parameter: &Syn) -> String {
 fn is_compile_time_constant(declaration: &Syn, name: &str, written: &str) -> bool {
     let is_final = declaration.kind == "constant_declaration"
         || declaration.first("modifiers").is_some_and(|modifiers| {
-            modifiers.children.iter().any(|modifier| modifier.kind == "final")
+            modifiers
+                .children
+                .iter()
+                .any(|modifier| modifier.kind == "final")
         });
     let constant_type = matches!(
         written,
@@ -5147,7 +5902,11 @@ fn is_compile_time_constant(declaration: &Syn, name: &str, written: &str) -> boo
     );
     let Some(value) = declaration
         .all("variable_declarator")
-        .find(|declarator| declarator.child("name").is_some_and(|named| named.text == name))
+        .find(|declarator| {
+            declarator
+                .child("name")
+                .is_some_and(|named| named.text == name)
+        })
         .and_then(|declarator| declarator.child("value"))
     else {
         return false;
@@ -5205,7 +5964,11 @@ fn decimal_integer(value: &str, written: &str) -> Option<String> {
         32 => magnitude as u32 as i32 as i64,
         _ => return None,
     };
-    let signed = if negative { wrapped.wrapping_neg() } else { wrapped };
+    let signed = if negative {
+        wrapped.wrapping_neg()
+    } else {
+        wrapped
+    };
     Some(signed.to_string())
 }
 
@@ -5235,30 +5998,35 @@ fn decoded_unicode_escapes(value: &str) -> String {
     };
     while index < characters.len() {
         let character = characters[index];
-        if character == '\\' && backslashes % 2 == 0 {
-            if let Some((unit, end)) = escape(index) {
-                let (decoded, end) = match unit {
-                    0xD800..=0xDBFF => match characters.get(end) == Some(&'\\') {
-                        true => match escape(end) {
-                            Some((low @ 0xDC00..=0xDFFF, after)) => (
-                                char::from_u32(0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)),
-                                after,
-                            ),
-                            _ => (None, end),
-                        },
-                        false => (None, end),
+        if character == '\\'
+            && backslashes % 2 == 0
+            && let Some((unit, end)) = escape(index)
+        {
+            let (decoded, end) = match unit {
+                0xD800..=0xDBFF => match characters.get(end) == Some(&'\\') {
+                    true => match escape(end) {
+                        Some((low @ 0xDC00..=0xDFFF, after)) => (
+                            char::from_u32(0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)),
+                            after,
+                        ),
+                        _ => (None, end),
                     },
-                    _ => (char::from_u32(unit), end),
-                };
-                if let Some(decoded) = decoded {
-                    out.push(decoded);
-                    index = end;
-                    backslashes = 0;
-                    continue;
-                }
+                    false => (None, end),
+                },
+                _ => (char::from_u32(unit), end),
+            };
+            if let Some(decoded) = decoded {
+                out.push(decoded);
+                index = end;
+                backslashes = 0;
+                continue;
             }
         }
-        backslashes = if character == '\\' { backslashes + 1 } else { 0 };
+        backslashes = if character == '\\' {
+            backslashes + 1
+        } else {
+            0
+        };
         out.push(character);
         index += 1;
     }
@@ -5269,7 +6037,11 @@ fn decoded_unicode_escapes(value: &str) -> String {
 fn assigned_value<'a>(declaration: &'a Syn, name: &str) -> Option<&'a str> {
     declaration
         .all("variable_declarator")
-        .find(|declarator| declarator.child("name").is_some_and(|named| named.text == name))?
+        .find(|declarator| {
+            declarator
+                .child("name")
+                .is_some_and(|named| named.text == name)
+        })?
         .child("value")
         .map(|value| value.text.as_str())
 }
@@ -5351,7 +6123,10 @@ impl Snapshot {
     /// [`Self::library_uses_of`] for several declarations of one name at
     /// once (a method and those it overrides or is overridden by), each
     /// use resolved once, with which of `declarations` it means.
-    pub fn library_uses_of_any<'a>(&'a self, declarations: &[&Found<'_>]) -> Vec<(&'a Url, Position, usize)> {
+    pub fn library_uses_of_any<'a>(
+        &'a self,
+        declarations: &[&Found<'_>],
+    ) -> Vec<(&'a Url, Position, usize)> {
         if let [declaration] = declarations
             && let Some(uses) = self.library_uses_by_name(declaration)
         {
@@ -5398,15 +6173,18 @@ impl Snapshot {
         places.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
         places.dedup();
         // Sorted by file: each file's places are one run.
-        let declared: Vec<&Url> = declarations.iter().map(|declaration| &declaration.file.uri).collect();
+        let declared: Vec<&Url> = declarations
+            .iter()
+            .map(|declaration| &declaration.file.uri)
+            .collect();
         places
             .chunk_by(|left, right| left.0 == right.0)
             .filter(|run| {
                 let uri = run[0].0;
                 declared.contains(&uri)
-                    || self
-                        .file(uri)
-                        .is_none_or(|file| places_beyond_imports(&file.text, run.iter().map(|(_, at, _)| *at)))
+                    || self.file(uri).is_none_or(|file| {
+                        places_beyond_imports(&file.text, run.iter().map(|(_, at, _)| *at))
+                    })
             })
             .flatten()
             .copied()
@@ -5417,14 +6195,28 @@ impl Snapshot {
     /// name ([`crate::indexer::words::Named`]): its package, the types it
     /// is in, and its own name for a member. `None` for anything else, and
     /// for a private member, which only its own file can use.
-    fn named_target(&self, declaration: &Found<'_>) -> Option<(String, Vec<String>, Option<String>, bool)> {
-        let modifiers = declaration.node.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
-        if modifiers.split_whitespace().any(|written| written == "private") {
+    fn named_target(
+        &self,
+        declaration: &Found<'_>,
+    ) -> Option<(String, Vec<String>, Option<String>, bool)> {
+        let modifiers = declaration
+            .node
+            .first("modifiers")
+            .map(|modifiers| modifiers.text.as_str())
+            .unwrap_or_default();
+        if modifiers
+            .split_whitespace()
+            .any(|written| written == "private")
+        {
             return None;
         }
         let package = self.package(declaration.file).unwrap_or_default();
         let path = path_to(&declaration.file.tree, declaration.name.start);
-        let types: Vec<&Syn> = path.iter().copied().filter(|node| is_type_declaration(node)).collect();
+        let types: Vec<&Syn> = path
+            .iter()
+            .copied()
+            .filter(|node| is_type_declaration(node))
+            .collect();
         let owner: Vec<String> = types
             .iter()
             .filter_map(|node| node.child("name").map(|name| name.text.clone()))
@@ -5435,11 +6227,21 @@ impl Snapshot {
         let is_field = matches!(
             declaration.node.kind.as_str(),
             "variable_declarator" | "field_declaration" | "constant_declaration" | "enum_constant"
-        ) && path.iter().any(|node| matches!(node.kind.as_str(), "field_declaration" | "constant_declaration" | "enum_constant"));
+        ) && path.iter().any(|node| {
+            matches!(
+                node.kind.as_str(),
+                "field_declaration" | "constant_declaration" | "enum_constant"
+            )
+        });
         if !is_field || owner.is_empty() {
             return None;
         }
-        Some((package, owner, Some(declaration.name.text.clone()), declaration.node.kind == "enum_constant"))
+        Some((
+            package,
+            owner,
+            Some(declaration.name.text.clone()),
+            declaration.node.kind == "enum_constant",
+        ))
     }
 
     /// The library files that write `member` and may mean the one `owner`
@@ -5449,7 +6251,13 @@ impl Snapshot {
     /// An enum constant is also reached as a bare `case N:` in a switch
     /// over a value of its enum, which a file may get without naming the
     /// enum: those files are kept too.
-    fn library_files_naming(&self, package: &str, owner: &str, member: &str, enum_constant: bool) -> Vec<(LibraryFile, String)> {
+    fn library_files_naming(
+        &self,
+        package: &str,
+        owner: &str,
+        member: &str,
+        enum_constant: bool,
+    ) -> Vec<(LibraryFile, String)> {
         let Some(libraries) = self.libraries.as_ref() else {
             return Vec::new();
         };
@@ -5457,7 +6265,9 @@ impl Snapshot {
             .files_containing(member)
             .into_iter()
             .filter(|(file, text)| {
-                file.package == package || writes_word(text, owner) || (enum_constant && labels_case(text, member))
+                file.package == package
+                    || writes_word(text, owner)
+                    || (enum_constant && labels_case(text, member))
             })
             .collect()
     }
@@ -5468,17 +6278,26 @@ impl Snapshot {
     /// ([`crate::indexer::words::named_uses`]), no file kept parsed. `None`
     /// where the files are few enough to parse and resolve, or for another
     /// kind of declaration: a method's calls need the receivers' types.
-    fn library_uses_by_name<'a>(&'a self, declaration: &Found<'_>) -> Option<Vec<(&'a Url, Position)>> {
+    fn library_uses_by_name<'a>(
+        &'a self,
+        declaration: &Found<'_>,
+    ) -> Option<Vec<(&'a Url, Position)>> {
         if !declaration.file.library {
             return None;
         }
         let (package, owner, member, enum_constant) = self.named_target(declaration)?;
-        let key = format!("{package} {} {}", owner.join("."), member.as_deref().unwrap_or_default());
+        let key = format!(
+            "{package} {} {}",
+            owner.join("."),
+            member.as_deref().unwrap_or_default()
+        );
         if let Some(known) = self.named_uses.get(&key) {
             return Some(known.iter().map(|(uri, at)| (uri, *at)).collect());
         }
         let libraries = self.libraries.as_ref()?;
-        let name = member.as_deref().unwrap_or_else(|| owner.last().map_or("", String::as_str));
+        let name = member
+            .as_deref()
+            .unwrap_or_else(|| owner.last().map_or("", String::as_str));
         let mut candidates = match &member {
             Some(member) => self.library_files_naming(&package, &owner[0], member, enum_constant),
             None => libraries.files_containing(name),
@@ -5489,9 +6308,10 @@ impl Snapshot {
         // A file reaching the constant only through `case N:` cannot tell
         // from its tokens whose `N` it is: it is parsed and resolved.
         candidates.retain(|(file, _)| searches_uses_in(file));
-        let (by_case, named_in): (Vec<_>, Vec<_>) = candidates.drain(..).partition(|(file, text)| {
-            enum_constant && file.package != package && !writes_word(text, &owner[0])
-        });
+        let (by_case, named_in): (Vec<_>, Vec<_>) =
+            candidates.drain(..).partition(|(file, text)| {
+                enum_constant && file.package != package && !writes_word(text, &owner[0])
+            });
         let candidates = named_in;
         let owner_names: Vec<&str> = owner.iter().map(String::as_str).collect();
         let named = crate::indexer::words::Named {
@@ -5517,8 +6337,10 @@ impl Snapshot {
                         let mut found = Vec::new();
                         for (file, text) in chunk {
                             let offsets = crate::indexer::words::named_uses(text, named);
-                            let positions: Vec<Position> =
-                                offsets.iter().map(|offset| crate::parser::position_of(text, *offset)).collect();
+                            let positions: Vec<Position> = offsets
+                                .iter()
+                                .map(|offset| crate::parser::position_of(text, *offset))
+                                .collect();
                             if !places_beyond_imports(text, positions.iter().copied()) {
                                 continue;
                             }
@@ -5566,7 +6388,11 @@ impl Snapshot {
             return Vec::new();
         }
         let name = declaration.name.text.as_str();
-        let modifiers = declaration.node.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let modifiers = declaration
+            .node
+            .first("modifiers")
+            .map(|modifiers| modifiers.text.as_str())
+            .unwrap_or_default();
         let says = |word: &str| modifiers.split_whitespace().any(|written| written == word);
         let package = self.package(declaration.file).unwrap_or_default();
         let owner_is_interface = path_to(&declaration.file.tree, declaration.node.start)
@@ -5574,15 +6400,26 @@ impl Snapshot {
             .rev()
             .filter(|node| !std::ptr::eq(**node, declaration.node))
             .find(|node| is_type_declaration(node))
-            .is_some_and(|owner| matches!(owner.kind.as_str(), "interface_declaration" | "annotation_type_declaration"));
+            .is_some_and(|owner| {
+                matches!(
+                    owner.kind.as_str(),
+                    "interface_declaration" | "annotation_type_declaration"
+                )
+            });
         // An enum constant is public without saying so.
-        let package_private =
-            !says("public") && !says("protected") && !owner_is_interface && declaration.node.kind != "enum_constant";
+        let package_private = !says("public")
+            && !says("protected")
+            && !owner_is_interface
+            && declaration.node.kind != "enum_constant";
         let files = if says("private") {
             self.file(&declaration.file.uri).into_iter().collect()
-        } else if is_callable(declaration.node) && declaration.node.kind != "constructor_declaration" {
+        } else if is_callable(declaration.node)
+            && declaration.node.kind != "constructor_declaration"
+        {
             self.library_files_calling(name)
-        } else if let Some((package, owner, Some(member), enum_constant)) = self.named_target(declaration) {
+        } else if let Some((package, owner, Some(member), enum_constant)) =
+            self.named_target(declaration)
+        {
             // A field is used where its type is written too.
             let owner = owner[0].clone();
             self.library_files_where(format!("{member} with {owner} in {package}"), |_| {
@@ -5658,11 +6495,16 @@ impl Snapshot {
         let name = declaration.name.text.as_str();
         let capitalized = |rest: &str| {
             let mut characters = rest.chars();
-            characters.next().map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
+            characters
+                .next()
+                .map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
         };
         let (other, names): (Language, Vec<String>) = match declaration.file.language {
             Language::Kotlin if is_kotlin_property(declaration.node) => {
-                let names = match name.strip_prefix("is").filter(|rest| rest.starts_with(char::is_uppercase)) {
+                let names = match name
+                    .strip_prefix("is")
+                    .filter(|rest| rest.starts_with(char::is_uppercase))
+                {
                     Some(rest) => vec![name.to_owned(), format!("set{rest}")],
                     None => capitalized(name)
                         .map(|rest| vec![format!("get{rest}"), format!("set{rest}")])
@@ -5688,11 +6530,9 @@ impl Snapshot {
         let wanted = (&declaration.file.uri, declaration.selection());
         let mut places = Vec::new();
         for name in &names {
-            for file in self
-                .files
-                .iter()
-                .filter(|file| !file.library && file.language == other && file.text.contains(name.as_str()))
-            {
+            for file in self.files.iter().filter(|file| {
+                !file.library && file.language == other && file.text.contains(name.as_str())
+            }) {
                 places.extend(self.uses_in_file(file, name, wanted));
             }
         }
@@ -5711,7 +6551,11 @@ impl Snapshot {
         let wanted = (&declaration.file.uri, declaration.selection());
         let name = declaration.name.text.as_str();
         let mut places = Vec::new();
-        for file in self.files.iter().filter(|file| !file.library && file.text.contains(name)) {
+        for file in self
+            .files
+            .iter()
+            .filter(|file| !file.library && file.text.contains(name))
+        {
             if file.language != Language::Java {
                 continue;
             }
@@ -5723,7 +6567,9 @@ impl Snapshot {
                     continue;
                 }
                 for (written, start) in javadoc_references(comment) {
-                    for (at, found) in self.javadoc_reference_names(file, comment, &written, start, name) {
+                    for (at, found) in
+                        self.javadoc_reference_names(file, comment, &written, start, name)
+                    {
                         if (&found.file.uri, found.selection()) == wanted {
                             places.push((&file.uri, at));
                         }
@@ -5778,7 +6624,11 @@ impl Snapshot {
             for parameter in written_parameters.split(',') {
                 let leading = parameter.len() - parameter.trim_start().len();
                 let type_written = parameter.split_whitespace().next().unwrap_or_default();
-                let raw = type_written.split('<').next().unwrap_or_default().trim_end_matches("...");
+                let raw = type_written
+                    .split('<')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches("...");
                 let raw = raw.trim_end_matches("[]");
                 if raw.rsplit('.').next() == Some(name)
                     && let Some(found) = self.type_named(raw, file)
@@ -5808,9 +6658,16 @@ impl Snapshot {
                 .map(|parameter| {
                     // `String name` or `java.lang.String`: the type, simply named.
                     let written = parameter.split_whitespace().next().unwrap_or(parameter);
-                    let raw = written.split('<').next().unwrap_or(written).trim_end_matches("...");
+                    let raw = written
+                        .split('<')
+                        .next()
+                        .unwrap_or(written)
+                        .trim_end_matches("...");
                     let simple = raw.rsplit('.').next().unwrap_or(raw);
-                    format!("{simple}{}", if written.ends_with("...") { "..." } else { "" })
+                    format!(
+                        "{simple}{}",
+                        if written.ends_with("...") { "..." } else { "" }
+                    )
                 })
                 .collect()
         });
@@ -5827,7 +6684,12 @@ impl Snapshot {
             let declared: Vec<String> = parameters(candidate.node, &Bindings::new())
                 .into_iter()
                 .map(|parameter| {
-                    let raw = parameter.written.split('<').next().unwrap_or_default().to_owned();
+                    let raw = parameter
+                        .written
+                        .split('<')
+                        .next()
+                        .unwrap_or_default()
+                        .to_owned();
                     let raw = raw.rsplit('.').next().unwrap_or_default().to_owned();
                     let dimensions = "[]".repeat(parameter.written.matches("[]").count());
                     let raw = raw.trim_end_matches("[]").to_owned();
@@ -5872,7 +6734,14 @@ impl Snapshot {
 /// what follows `{@link`, `{@linkplain`, `{@value`, `@see`, `@throws` and
 /// `@exception`, on the same line or the next.
 fn javadoc_references(comment: &Syn) -> Vec<(String, Position)> {
-    const TAGS: &[&str] = &["{@link", "{@linkplain", "{@value", "@see", "@throws", "@exception"];
+    const TAGS: &[&str] = &[
+        "{@link",
+        "{@linkplain",
+        "{@value",
+        "@see",
+        "@throws",
+        "@exception",
+    ];
     let text = &comment.text;
     let mut found = Vec::new();
     let position_of = |offset: usize| {
@@ -5980,7 +6849,10 @@ impl Snapshot {
                 while let Some(method) = queue.pop() {
                     for related in self.dispatching_to(&method) {
                         let place = (&related.file.uri, related.selection());
-                        if tied.iter().any(|seen| (&seen.file.uri, seen.selection()) == place) {
+                        if tied
+                            .iter()
+                            .any(|seen| (&seen.file.uri, seen.selection()) == place)
+                        {
                             continue;
                         }
                         tied.push(related.clone());
@@ -6023,15 +6895,22 @@ impl Snapshot {
     pub fn accessors_of<'a>(&'a self, field: &Found<'a>) -> Vec<Found<'a>> {
         let path = path_to(&field.file.tree, field.name.start);
         let Some(declaration) = path.iter().rev().nth(2).filter(|declaration| {
-            declaration.kind == "field_declaration" && matches!(field.node.kind.as_str(), "variable_declarator" | "field_declaration")
+            declaration.kind == "field_declaration"
+                && matches!(
+                    field.node.kind.as_str(),
+                    "variable_declarator" | "field_declaration"
+                )
         }) else {
             return Vec::new();
         };
         let Some(owner) = self.owning_type(field) else {
             return Vec::new();
         };
-        let written_type = declaration.child("type").map_or("", |written| written.text.as_str());
-        let (getter, setter) = crate::parser::java::lombok::accessor_names(&field.name.text, written_type);
+        let written_type = declaration
+            .child("type")
+            .map_or("", |written| written.text.as_str());
+        let (getter, setter) =
+            crate::parser::java::lombok::accessor_names(&field.name.text, written_type);
         // A `boolean`'s getter may be `getActive` as well as `isActive`.
         let plain_getter = getter
             .strip_prefix("is")
@@ -6042,7 +6921,9 @@ impl Snapshot {
             .filter(|nested| nested.is_generated())
             .flat_map(members_of)
             .filter(|(member, named)| {
-                member.kind == "method_declaration" && parameters_of(member).len() == 1 && named.text == field.name.text
+                member.kind == "method_declaration"
+                    && parameters_of(member).len() == 1
+                    && named.text == field.name.text
             });
         members_of(owner.node)
             .into_iter()
@@ -6180,7 +7061,8 @@ impl Snapshot {
     /// An abstract method's (one without a body) are counted down its
     /// subtypes too: calls of its implementations.
     pub fn overridden_by_call<'a>(&'a self, method: &Found<'a>) -> Vec<Found<'a>> {
-        let is_abstract = method.node.kind == "method_declaration" && method.node.child("body").is_none();
+        let is_abstract =
+            method.node.kind == "method_declaration" && method.node.child("body").is_none();
         self.dispatching(method, is_abstract)
     }
 
@@ -6191,16 +7073,28 @@ impl Snapshot {
         if !candidate.file.library {
             return true;
         }
-        let modifiers = candidate.node.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
+        let modifiers = candidate
+            .node
+            .first("modifiers")
+            .map(|modifiers| modifiers.text.as_str())
+            .unwrap_or_default();
         let words: Vec<&str> = modifiers.split_whitespace().collect();
-        if words.iter().any(|word| matches!(*word, "public" | "protected")) {
+        if words
+            .iter()
+            .any(|word| matches!(*word, "public" | "protected"))
+        {
             return true;
         }
         let in_interface = path_to(&candidate.file.tree, candidate.node.start)
             .into_iter()
             .rev()
             .find(|node| is_type_declaration(node) && !std::ptr::eq(*node, candidate.node))
-            .is_some_and(|owner| matches!(owner.kind.as_str(), "interface_declaration" | "annotation_type_declaration"));
+            .is_some_and(|owner| {
+                matches!(
+                    owner.kind.as_str(),
+                    "interface_declaration" | "annotation_type_declaration"
+                )
+            });
         if in_interface && !words.contains(&"private") {
             return true;
         }
@@ -6223,24 +7117,27 @@ impl Snapshot {
             return None;
         }
         let wanted = self.erased_parameter_types(method);
-        members_of(object.node).into_iter().find_map(|(member, named)| {
-            let candidate = Found {
-                file: object.file,
-                node: member,
-                name: named,
-                bindings: Bindings::new(),
-            };
-            (member.kind == "method_declaration"
-                && named.text == method.name.text
-                && self.erased_parameter_types(&candidate) == wanted)
-                .then_some(candidate)
-        })
+        members_of(object.node)
+            .into_iter()
+            .find_map(|(member, named)| {
+                let candidate = Found {
+                    file: object.file,
+                    node: member,
+                    name: named,
+                    bindings: Bindings::new(),
+                };
+                (member.kind == "method_declaration"
+                    && named.text == method.name.text
+                    && self.erased_parameter_types(&candidate) == wanted)
+                    .then_some(candidate)
+            })
     }
 
     /// The method whose Javadoc a method without one shows: the one it
     /// overrides, `Object`'s among them.
     fn documenting_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
-        self.overridden(method).or_else(|| self.object_method_overridden(method))
+        self.overridden(method)
+            .or_else(|| self.object_method_overridden(method))
     }
 
     /// The methods whose calls may run `method`, as jdtls counts them among
@@ -6257,8 +7154,15 @@ impl Snapshot {
         if method.node.kind != "method_declaration" {
             return Vec::new();
         }
-        let modifiers = method.node.first("modifiers").map(|modifiers| modifiers.text.as_str()).unwrap_or_default();
-        if modifiers.split_whitespace().any(|word| word == "static" || word == "private") {
+        let modifiers = method
+            .node
+            .first("modifiers")
+            .map(|modifiers| modifiers.text.as_str())
+            .unwrap_or_default();
+        if modifiers
+            .split_whitespace()
+            .any(|word| word == "static" || word == "private")
+        {
             return Vec::new();
         }
         let Some(owner) = self.owning_type(method) else {
@@ -6319,7 +7223,10 @@ impl Snapshot {
                         let bound = parameter
                             .first("type_bound")
                             .and_then(|bound| {
-                                bound.children.iter().find(|child| !matches!(child.kind.as_str(), "extends" | "&"))
+                                bound
+                                    .children
+                                    .iter()
+                                    .find(|child| !matches!(child.kind.as_str(), "extends" | "&"))
                             })
                             .map_or_else(|| "Object".to_owned(), |bound| type_of_node(bound).name);
                         Some((name, bound))
@@ -6359,8 +7266,16 @@ impl Snapshot {
                 let dimensions = parameter.written.matches("[]").count();
                 let raw = raw.trim_end_matches("[]");
                 let raw = raw.rsplit('.').next().unwrap_or(raw);
-                let name = if variables.iter().any(|variable| variable == raw) { "?" } else { raw };
-                format!("{name}{}{}", "[]".repeat(dimensions), if parameter.spread { "..." } else { "" })
+                let name = if variables.iter().any(|variable| variable == raw) {
+                    "?"
+                } else {
+                    raw
+                };
+                format!(
+                    "{name}{}{}",
+                    "[]".repeat(dimensions),
+                    if parameter.spread { "..." } else { "" }
+                )
             })
             .collect()
     }
@@ -6391,7 +7306,11 @@ impl Snapshot {
 
     /// [`Self::overridden_once`], among the interfaces' methods only where
     /// `interface` is `Some(true)`, among the classes' where `Some(false)`.
-    fn overridden_in<'a>(&'a self, method: &Found<'a>, interface: Option<bool>) -> Option<Found<'a>> {
+    fn overridden_in<'a>(
+        &'a self,
+        method: &Found<'a>,
+        interface: Option<bool>,
+    ) -> Option<Found<'a>> {
         let owner = self.owning_type(method)?;
         let wanted = self.erased_parameter_types(method);
         let mut seen = vec![(owner.file.uri.clone(), owner.name.start)];
@@ -6403,21 +7322,27 @@ impl Snapshot {
             }
             seen.push(place);
             // `setValue(String)` overrides `Map.Entry`'s `setValue(V)`.
-            let same = members_of(supertype.node).into_iter().find(|(member, named)| {
-                member.kind == "method_declaration"
-                    && named.text == method.name.text
-                    && same_erasure(
-                        &self.erased_parameter_types(&Found {
-                            file: supertype.file,
-                            node: member,
-                            name: named,
-                            bindings: Bindings::new(),
-                        }),
-                        &wanted,
-                    )
-            });
+            let same = members_of(supertype.node)
+                .into_iter()
+                .find(|(member, named)| {
+                    member.kind == "method_declaration"
+                        && named.text == method.name.text
+                        && same_erasure(
+                            &self.erased_parameter_types(&Found {
+                                file: supertype.file,
+                                node: member,
+                                name: named,
+                                bindings: Bindings::new(),
+                            }),
+                            &wanted,
+                        )
+                });
             let wanted_kind = interface.is_none_or(|interface| {
-                interface == matches!(supertype.node.kind.as_str(), "interface_declaration" | "annotation_type_declaration")
+                interface
+                    == matches!(
+                        supertype.node.kind.as_str(),
+                        "interface_declaration" | "annotation_type_declaration"
+                    )
             });
             if let Some((member, named)) = same.filter(|_| wanted_kind) {
                 return Some(Found {
@@ -6478,7 +7403,9 @@ impl Snapshot {
                     .into_iter()
                     .map(|(_, declaration)| declaration)
                     .find(|declaration| {
-                        declaration.child("name").is_some_and(|named| named.start == at)
+                        declaration
+                            .child("name")
+                            .is_some_and(|named| named.start == at)
                     })?;
                 Some(Found {
                     file,
@@ -6542,7 +7469,11 @@ impl Snapshot {
                         &self.file(&found.file.uri).expect("the file is open").uri,
                         Position {
                             line: comment.start.line + index as u32,
-                            column: if index == 0 { comment.start.column + column } else { column },
+                            column: if index == 0 {
+                                comment.start.column + column
+                            } else {
+                                column
+                            },
                         },
                     )
                 })
@@ -6565,7 +7496,11 @@ impl Snapshot {
             let Some(text) = lines.get(line as usize) else {
                 return true;
             };
-            let from = if line == comment.end.line { comment.end.column as usize } else { 0 };
+            let from = if line == comment.end.line {
+                comment.end.column as usize
+            } else {
+                0
+            };
             let to = if line == declaration.start.line {
                 declaration.start.column as usize
             } else {
@@ -6573,7 +7508,11 @@ impl Snapshot {
             };
             // A line comment between them (`// Implicitly …`) leaves the
             // Javadoc the declaration's, as JDT reads it.
-            let text: String = text.chars().skip(from).take(to.saturating_sub(from)).collect();
+            let text: String = text
+                .chars()
+                .skip(from)
+                .take(to.saturating_sub(from))
+                .collect();
             let code = text.split("//").next().unwrap_or_default();
             code.chars().all(char::is_whitespace)
         });
@@ -6591,7 +7530,9 @@ impl Snapshot {
             let mut listed = Vec::new();
             for (index, file) in self.files.iter().enumerate() {
                 if !file.library {
-                    extending_paths(&file.tree, &mut Vec::new(), &mut |path| listed.push((index, path)));
+                    extending_paths(&file.tree, &mut Vec::new(), &mut |path| {
+                        listed.push((index, path))
+                    });
                 }
             }
             listed
@@ -6652,7 +7593,14 @@ impl Snapshot {
         let mut seen: Vec<(Url, Position)> = vec![(of.file.uri.clone(), of.name.start)];
         while let Some(above) = queue.pop() {
             let place = (&above.file.uri, above.name.start);
-            let name = above.name.text.split('<').next().unwrap_or_default().trim().to_owned();
+            let name = above
+                .name
+                .text
+                .split('<')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
             for file in self.library_files_extending(&name) {
                 let declarations = file.tree.walk().into_iter().filter_map(|node| {
                     let named = if is_type_declaration(node) {
@@ -6667,13 +7615,18 @@ impl Snapshot {
                     let lists = node.children.iter().filter(|child| {
                         matches!(
                             child.kind.as_str(),
-                            "superclass" | "super_interfaces" | "extends_interfaces" | "interface_type_list"
+                            "superclass"
+                                | "super_interfaces"
+                                | "extends_interfaces"
+                                | "interface_type_list"
                         )
                     });
                     let names_it = if is_anonymous_class(node) {
                         named.text.contains(name.as_str())
                     } else {
-                        lists.into_iter().any(|list| list.text.contains(name.as_str()))
+                        lists
+                            .into_iter()
+                            .any(|list| list.text.contains(name.as_str()))
                     };
                     names_it.then_some((node, named))
                 });
@@ -6738,7 +7691,8 @@ impl Snapshot {
         let Some(file) = self.file(uri) else {
             return Vec::new();
         };
-        let at_its_declaration = found.file.uri == *uri && (found.name.covers(at) || found.name.end == at);
+        let at_its_declaration =
+            found.file.uri == *uri && (found.name.covers(at) || found.name.end == at);
         // `new Point(…)` of a constructor Point declares is that
         // constructor, as jdtls answers it; of one it does not declare, the
         // class (below).
@@ -6765,10 +7719,12 @@ impl Snapshot {
             let mut answer = Vec::new();
             let concrete = found.node.kind != "interface_declaration"
                 && found.node.kind != "annotation_type_declaration"
-                && !found
-                    .node
-                    .first("modifiers")
-                    .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "abstract"));
+                && !found.node.first("modifiers").is_some_and(|modifiers| {
+                    modifiers
+                        .text
+                        .split_whitespace()
+                        .any(|word| word == "abstract")
+                });
             if !at_its_declaration && concrete {
                 answer.push(itself());
             }
@@ -6797,17 +7753,19 @@ impl Snapshot {
         };
         let wanted = self.erased_parameter_types(&found);
         for subtype in self.subtypes_everywhere(&owner) {
-            let implementing = members_of(subtype.node).into_iter().find(|(member, named)| {
-                member.kind == "method_declaration"
-                    && named.text == found.name.text
-                    && !is_abstract(member)
-                    && self.erased_parameter_types(&Found {
-                        file: subtype.file,
-                        node: member,
-                        name: named,
-                        bindings: Bindings::new(),
-                    }) == wanted
-            });
+            let implementing = members_of(subtype.node)
+                .into_iter()
+                .find(|(member, named)| {
+                    member.kind == "method_declaration"
+                        && named.text == found.name.text
+                        && !is_abstract(member)
+                        && self.erased_parameter_types(&Found {
+                            file: subtype.file,
+                            node: member,
+                            name: named,
+                            bindings: Bindings::new(),
+                        }) == wanted
+                });
             if let Some((member, named)) = implementing {
                 answer.push(Found {
                     file: subtype.file,
@@ -6843,16 +7801,24 @@ impl Snapshot {
     /// is left out: a private one outside its file, a package-private one
     /// outside its package, and a protected one there too unless it is
     /// called as `super(…)`.
-    pub fn constructors_of<'a>(&'a self, of: &Found<'a>, from: &FileView, as_super: bool) -> Vec<Found<'a>> {
+    pub fn constructors_of<'a>(
+        &'a self,
+        of: &Found<'a>,
+        from: &FileView,
+        as_super: bool,
+    ) -> Vec<Found<'a>> {
         let same_package = self.package(of.file) == self.package(from);
         let declared: Vec<Found<'a>> = members_of(of.node)
             .into_iter()
             .filter(|(member, _)| member.kind == "constructor_declaration")
             .filter(|(member, _)| {
                 let says = |word: &str| {
-                    member
-                        .first("modifiers")
-                        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|written| written == word))
+                    member.first("modifiers").is_some_and(|modifiers| {
+                        modifiers
+                            .text
+                            .split_whitespace()
+                            .any(|written| written == word)
+                    })
                 };
                 if says("private") {
                     of.file.uri == from.uri
@@ -6946,8 +7912,7 @@ impl Snapshot {
         while at < family.len() && at < 64 {
             for supertype in self.supertypes(&family[at]) {
                 let known = family.iter().any(|found| {
-                    found.file.uri == supertype.file.uri
-                        && found.name.start == supertype.name.start
+                    found.file.uri == supertype.file.uri && found.name.start == supertype.name.start
                 });
                 if !known {
                     family.push(supertype);
@@ -6972,7 +7937,7 @@ impl Snapshot {
                 .filter(|(_, named)| named.start <= at)
                 .map(|(_, named)| (named.start, named.text.clone()))
                 .collect();
-            here.sort_by(|left, right| right.0.cmp(&left.0));
+            here.sort_by_key(|entry| std::cmp::Reverse(entry.0));
             for (_, name) in here {
                 if !names.contains(&name) {
                     names.push(name);
@@ -6990,7 +7955,10 @@ pub fn package_of(snapshot: &Snapshot, file: &FileView) -> Option<String> {
 
 /// Whether a type name is one of Java's primitive types.
 fn is_primitive(name: &str) -> bool {
-    matches!(name, "int" | "long" | "short" | "byte" | "char" | "float" | "double" | "boolean")
+    matches!(
+        name,
+        "int" | "long" | "short" | "byte" | "char" | "float" | "double" | "boolean"
+    )
 }
 
 #[cfg(test)]
@@ -6999,10 +7967,22 @@ mod library_search_tests {
 
     #[test]
     fn a_library_integer_constant_is_decimal() {
-        assert_eq!(super::decimal_integer("0x00000100", "int").as_deref(), Some("256"));
-        assert_eq!(super::decimal_integer("0xFFFFFFFF", "int").as_deref(), Some("-1"));
-        assert_eq!(super::decimal_integer("1_000L", "long").as_deref(), Some("1000"));
-        assert_eq!(super::decimal_integer("-0b11", "int").as_deref(), Some("-3"));
+        assert_eq!(
+            super::decimal_integer("0x00000100", "int").as_deref(),
+            Some("256")
+        );
+        assert_eq!(
+            super::decimal_integer("0xFFFFFFFF", "int").as_deref(),
+            Some("-1")
+        );
+        assert_eq!(
+            super::decimal_integer("1_000L", "long").as_deref(),
+            Some("1000")
+        );
+        assert_eq!(
+            super::decimal_integer("-0b11", "int").as_deref(),
+            Some("-3")
+        );
         assert_eq!(super::decimal_integer("1 << 3", "int"), None);
     }
 
@@ -7010,7 +7990,10 @@ mod library_search_tests {
     fn a_unicode_escape_of_a_constant_is_the_character() {
         assert_eq!(decoded_unicode_escapes("'\\uFFFD'"), "'\u{fffd}'");
         assert_eq!(decoded_unicode_escapes("\"\\uuu0041b\""), "\"Ab\"");
-        assert_eq!(decoded_unicode_escapes("\"\\uD83D\\uDE00\""), "\"\u{1F600}\"");
+        assert_eq!(
+            decoded_unicode_escapes("\"\\uD83D\\uDE00\""),
+            "\"\u{1F600}\""
+        );
         // Escaped backslash, a lone surrogate, other escapes and plain text.
         assert_eq!(decoded_unicode_escapes("\"\\\\u0041\""), "\"\\\\u0041\"");
         assert_eq!(decoded_unicode_escapes("'\\uD83D'"), "'\\uD83D'");
@@ -7028,7 +8011,10 @@ mod library_search_tests {
 
     #[test]
     fn a_word_is_written_whole() {
-        assert!(writes_word("import org.springframework.http.HttpStatus;", "HttpStatus"));
+        assert!(writes_word(
+            "import org.springframework.http.HttpStatus;",
+            "HttpStatus"
+        ));
         assert!(!writes_word("HttpStatusCode code;", "HttpStatus"));
     }
 }
@@ -7042,7 +8028,7 @@ mod hover_type_arguments {
     use crate::parser::Position;
 
     fn hover(source: &str, line: u32, column: u32) -> String {
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let uri = Url::parse("file:///work/Holder.java").unwrap();
         indexer.open(uri.clone(), source.to_owned(), Language::Java);
         let snapshot = indexer.snapshot();
@@ -7083,9 +8069,18 @@ mod hover_type_arguments {
     fn a_call_shows_the_type_arguments_it_binds() {
         let source = "class Holder {\n  <T extends java.lang.Number & java.lang.Comparable<T>> T m(T t) { return t; }\n  <T> T get(String key, Class<T> type) { return null; }\n  <T> java.util.List<T> one(T o) { return null; }\n  void n(String s) {\n    m(1);\n    get(s, String.class);\n    one(s);\n    this.<Integer>one(null);\n  }\n}\n";
         assert_eq!(hover(source, 5, 4), "<Integer> Integer Holder.m(Integer t)");
-        assert_eq!(hover(source, 6, 5), "<String> String Holder.get(String key, Class<String> type)");
-        assert_eq!(hover(source, 7, 5), "<String> List<String> Holder.one(String o)");
-        assert_eq!(hover(source, 8, 20), "<Integer> List<Integer> Holder.one(Integer o)");
+        assert_eq!(
+            hover(source, 6, 5),
+            "<String> String Holder.get(String key, Class<String> type)"
+        );
+        assert_eq!(
+            hover(source, 7, 5),
+            "<String> List<String> Holder.one(String o)"
+        );
+        assert_eq!(
+            hover(source, 8, 20),
+            "<Integer> List<Integer> Holder.one(Integer o)"
+        );
     }
 
     /// A comment is read at the Java level of its project: below 18 a
@@ -7093,7 +8088,7 @@ mod hover_type_arguments {
     #[test]
     fn a_snippet_is_text_below_java_18() {
         let source = "class Holder {\n  /**\n   * Runs {@snippet :\n   * go();\n   * }\n   * @throws Error if bad\n   */\n  void run() throws Error {}\n}\n";
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let uri = Url::parse("file:///work/Holder.java").unwrap();
         indexer.open(uri.clone(), source.to_owned(), Language::Java);
         let snapshot = indexer.snapshot();
@@ -7103,8 +8098,16 @@ mod hover_type_arguments {
                 .and_then(|hover| hover.documentation)
                 .unwrap_or_default()
         };
-        assert!(documentation(Some(8)).starts_with("Runs {@snippet : go();"), "{}", documentation(Some(8)));
-        assert!(documentation(Some(8)).contains("  * Error if bad\n  * **Error**"), "{}", documentation(Some(8)));
+        assert!(
+            documentation(Some(8)).starts_with("Runs {@snippet : go();"),
+            "{}",
+            documentation(Some(8))
+        );
+        assert!(
+            documentation(Some(8)).contains("  * Error if bad\n  * **Error**"),
+            "{}",
+            documentation(Some(8))
+        );
         assert!(!documentation(Some(18)).contains("{@snippet"));
         assert!(!documentation(None).contains("{@snippet"));
     }
@@ -7119,7 +8122,10 @@ mod hover_type_arguments {
     #[test]
     fn nested_arguments_and_wildcards_keep_their_form() {
         let source = "class Holder {\n  class Box<T, U> {}\n  void m() {\n    Box<Holder.Box<String, Integer>, ? extends Number> b = null;\n  }\n}\n";
-        assert_eq!(hover(source, 3, 5), "Holder.Box<Box<String, Integer>, ? extends Number>");
+        assert_eq!(
+            hover(source, 3, 5),
+            "Holder.Box<Box<String, Integer>, ? extends Number>"
+        );
     }
 }
 
@@ -7137,14 +8143,20 @@ mod definition_of_a_nested_enum_constant {
     fn an_imported_nested_enum_constant_is_not_a_method_of_the_same_name() {
         let document = "package org.demo;\npublic class Document {\n  public static class OutputSettings {\n    public enum Syntax {html, xml}\n  }\n}\n";
         let attribute = "package org.demo;\nimport org.demo.Document.OutputSettings.Syntax;\npublic class Attribute {\n  public String html() { return \"\"; }\n  boolean m(Syntax syntax) {\n    return syntax == Syntax.html;\n  }\n}\n";
-        let mut indexer = Indexer::new();
+        let indexer = Indexer::new();
         let document_uri = Url::parse("file:///work/org/demo/Document.java").unwrap();
         let attribute_uri = Url::parse("file:///work/org/demo/Attribute.java").unwrap();
         indexer.open(document_uri.clone(), document.to_owned(), Language::Java);
         indexer.open(attribute_uri.clone(), attribute.to_owned(), Language::Java);
         let snapshot = indexer.snapshot();
         let found = snapshot
-            .declaration_at(&attribute_uri, Position { line: 5, column: 29 })
+            .declaration_at(
+                &attribute_uri,
+                Position {
+                    line: 5,
+                    column: 29,
+                },
+            )
             .expect("a declaration");
         assert_eq!(found.file.uri, document_uri);
         assert_eq!(found.name.start.line, 3);
