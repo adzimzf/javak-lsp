@@ -1,0 +1,442 @@
+use super::*;
+
+/// Whether the name at `at` is called as `super.name(…)`.
+pub(super) fn is_super_call(
+    snapshot: &crate::feature::semantic::Snapshot,
+    uri: &Url,
+    at: Position,
+) -> bool {
+    let Some(file) = snapshot.file(uri) else {
+        return false;
+    };
+    crate::feature::semantic::path_to(&file.tree, at)
+        .iter()
+        .rev()
+        .find(|node| node.kind == "method_invocation")
+        .is_some_and(|call| {
+            call.child("name").is_some_and(|name| name.start == at)
+                && call
+                    .child("object")
+                    .is_some_and(|object| object.kind == "super")
+        })
+}
+
+pub(super) fn as_jdtls_reports<'a>(
+    snapshot: &'a crate::feature::semantic::Snapshot,
+    found: &crate::feature::semantic::Found<'_>,
+    uses: Vec<(&'a Url, Position)>,
+) -> Vec<(&'a Url, Position)> {
+    let declared_by_for = found.node.kind == "enhanced_for_statement";
+    let constructor = is_constructor(found);
+    let is_type = crate::feature::semantic::is_type_declaration(found.node);
+    uses.into_iter()
+        .filter(|(uri, at)| {
+            !(declared_by_for && **uri == found.file.uri && *at == found.selection())
+        })
+        .map(|(uri, at)| {
+            let Some(file) = snapshot.file(uri) else {
+                return (uri, at);
+            };
+            let path = crate::feature::semantic::path_to(&file.tree, at);
+            let creation = path.iter().rev().find(|node| {
+                node.kind == "object_creation_expression"
+                    && node.child("type").is_some_and(|created| created.covers(at))
+            });
+            if let Some(creation) = creation.filter(|_| constructor) {
+                return (uri, creation.start);
+            }
+            let import = path.iter().find(|node| node.kind == "import_declaration");
+            let name = import.and_then(|import| {
+                import
+                    .children
+                    .iter()
+                    .find(|child| matches!(child.kind.as_str(), "scoped_identifier" | "identifier"))
+            });
+            if let Some(name) = name {
+                return (uri, name.start);
+            }
+            // A type named with its qualifier (`org.demo.Shape`,
+            // `Outer.Inner`) is reported from where the qualifier starts.
+            if is_type {
+                let qualified = path.iter().rev().find(|node| {
+                    matches!(
+                        node.kind.as_str(),
+                        "scoped_type_identifier" | "scoped_identifier" | "field_access"
+                    ) && node.children.last().is_some_and(|last| last.start == at)
+                        && node.text.chars().all(|character| {
+                            character.is_alphanumeric()
+                                || matches!(character, '_' | '$' | '.')
+                                || character.is_whitespace()
+                        })
+                });
+                if let Some(qualified) = qualified {
+                    return (uri, qualified.start);
+                }
+            }
+            (uri, at)
+        })
+        .collect()
+}
+
+pub(super) fn highlighted(place: highlight::Highlight) -> DocumentHighlight {
+    DocumentHighlight {
+        range: Range {
+            start: lsp_position(place.start),
+            end: lsp_position(place.end),
+        },
+        kind: Some(if place.write {
+            DocumentHighlightKind::WRITE
+        } else {
+            DocumentHighlightKind::READ
+        }),
+    }
+}
+
+pub(super) fn goto_implementation_now(
+    indexer: &Indexer,
+    params: request::GotoImplementationParams,
+) -> Result<Option<request::GotoImplementationResponse>> {
+    let at = params.text_document_position_params;
+    let snapshot = indexer.snapshot();
+    let mut places: Vec<Location> = snapshot
+        .implementations_at(&at.text_document.uri, cursor(at.position))
+        .into_iter()
+        .map(|found| Location {
+            uri: found.file.uri.clone(),
+            range: name_range(found.name),
+        })
+        .collect();
+    // The snapshot lists its files in the order of a hash map, which
+    // differs from run to run; jdtls answers in the order of the files'
+    // paths.
+    places.sort_by(|a, b| {
+        (a.uri.as_str(), a.range.start.line, a.range.start.character).cmp(&(
+            b.uri.as_str(),
+            b.range.start.line,
+            b.range.start.character,
+        ))
+    });
+    Ok(Some(request::GotoImplementationResponse::Array(places)))
+}
+
+/// The jar a library's source file was extracted from: its folder in the
+/// cache is `<jar name without .jar>-sources-<hash>`.
+pub(super) fn library_jar_name(uri: &Url) -> Option<String> {
+    let mut segments = uri.path_segments()?;
+    segments.find(|segment| *segment == "sources")?;
+    let directory = segments.next()?;
+    let (name, hash) = directory.rsplit_once("-sources-")?;
+    let hashed = !hash.is_empty() && hash.chars().all(|character| character.is_ascii_hexdigit());
+    hashed.then(|| format!("{name}.jar"))
+}
+
+impl Backend {
+    pub(super) async fn goto_definition(
+        &self,
+        params: GotoDefinitionParams,
+    ) -> Result<Option<GotoDefinitionResponse>> {
+        let at = params.text_document_position_params;
+        let snapshot = self.indexer.snapshot();
+        let Some(found) = snapshot.definition_at(&at.text_document.uri, cursor(at.position)) else {
+            // jdtls answers the `length` of an array with no place.
+            if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
+                return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
+            }
+            return Ok(None);
+        };
+        let target = found.file.uri.clone();
+        let mut range = name_range(found.name);
+        // jdtls goes from the loop (or its label) a `break`/`continue`
+        // leaves to the end of that `break`/`continue` keyword.
+        if let Some(keyword) = snapshot
+            .jump_at(&at.text_document.uri, cursor(at.position))
+            .and_then(|jump| jump.children.first())
+        {
+            range = Range {
+                start: lsp_position(found.node.start),
+                end: lsp_position(keyword.end),
+            };
+        }
+        let location = Location {
+            uri: target.clone(),
+            range,
+        };
+        drop(snapshot);
+        // A class read from its class file is decompiled when it is opened,
+        // as jdtls does; then the declaration is found again in the code.
+        if self.decompile_class_at(&target).await {
+            let snapshot = self.indexer.snapshot();
+            if let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
+            {
+                return Ok(Some(GotoDefinitionResponse::Array(vec![Location {
+                    uri: found.file.uri.clone(),
+                    range: name_range(found.name),
+                }])));
+            }
+        }
+        Ok(Some(GotoDefinitionResponse::Array(vec![location])))
+    }
+
+    /// The method the one at the cursor overrides, as jdtls answers: a
+    /// declaration request names nothing else.
+    pub(super) async fn goto_declaration(
+        &self,
+        params: request::GotoDeclarationParams,
+    ) -> Result<Option<request::GotoDeclarationResponse>> {
+        let at = params.text_document_position_params;
+        let snapshot = self.indexer.snapshot();
+        let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
+        else {
+            return Ok(None);
+        };
+        let Some(overridden) = snapshot.overridden(&found) else {
+            return Ok(None);
+        };
+        Ok(Some(request::GotoDeclarationResponse::Array(vec![
+            Location {
+                uri: overridden.file.uri.clone(),
+                range: name_range(overridden.name),
+            },
+        ])))
+    }
+
+    pub(super) async fn goto_type_definition(
+        &self,
+        params: request::GotoTypeDefinitionParams,
+    ) -> Result<Option<request::GotoTypeDefinitionResponse>> {
+        let at = params.text_document_position_params;
+        let language = self
+            .indexer
+            .language(&at.text_document.uri)
+            .unwrap_or(Language::Java);
+        if !features(language).answers_type_definition() {
+            return Ok(None);
+        }
+        let snapshot = self.indexer.snapshot();
+        let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
+        else {
+            return Ok(None);
+        };
+        if language == Language::Java {
+            match found.node.kind.as_str() {
+                // jdtls goes to the type of a variable, not of what a
+                // method returns; a constructor's is its class.
+                "method_declaration" => return Ok(None),
+                "constructor_declaration" | "compact_constructor_declaration" => {
+                    let path =
+                        crate::feature::semantic::path_to(&found.file.tree, found.node.start);
+                    let Some(class) = path
+                        .iter()
+                        .rev()
+                        .find(|node| {
+                            !std::ptr::eq(**node, found.node)
+                                && crate::feature::semantic::is_type_declaration(node)
+                        })
+                        .and_then(|class| class.child("name"))
+                    else {
+                        return Ok(None);
+                    };
+                    return Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![
+                        Location {
+                            uri: found.file.uri.clone(),
+                            range: name_range(class),
+                        },
+                    ])));
+                }
+                // A type variable is a type: its own declaration.
+                "type_parameter" => {
+                    return Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![
+                        Location {
+                            uri: found.file.uri.clone(),
+                            range: name_range(found.name),
+                        },
+                    ])));
+                }
+                _ => {}
+            }
+        }
+        let Some(written) = snapshot.type_of_declaration(&found) else {
+            return Ok(None);
+        };
+        let Some(declaration) = snapshot.of_type(&written, found.file) else {
+            return Ok(None);
+        };
+        Ok(Some(request::GotoTypeDefinitionResponse::Array(vec![
+            Location {
+                uri: declaration.file.uri.clone(),
+                range: name_range(declaration.name),
+            },
+        ])))
+    }
+
+    pub(super) async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
+        let at = params.text_document_position_params;
+        let snapshot = self
+            .indexer
+            .snapshot()
+            .in_project(self.indexer.link_project_of(&at.text_document.uri));
+        // A comment is read at the Java level its project compiles with.
+        let java_level = |uri: &Url| self.indexer.compiler_level_of(uri);
+        let Some(hover) =
+            snapshot.hover_at_with(&at.text_document.uri, cursor(at.position), &java_level)
+        else {
+            // jdtls answers the `length` of an array with an empty text.
+            if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
+                return Ok(Some(Hover {
+                    contents: HoverContents::Scalar(MarkedString::String(String::new())),
+                    range: None,
+                }));
+            }
+            let package = snapshot.package_at(&at.text_document.uri, cursor(at.position));
+            return Ok(package.map(|package| {
+                // A package only the JDK has says which JDK and module.
+                let source = snapshot
+                    .libraries()
+                    .filter(|_| !snapshot.workspace_has_package(&package))
+                    .and_then(|libraries| {
+                        Some((
+                            libraries.jdk_module_of_package(&package)?,
+                            libraries.jdk_version()?,
+                        ))
+                    })
+                    .map(|(module, version)| {
+                        MarkedString::String(format!("Source: *Java {version} (module: {module})*"))
+                    });
+                let name = MarkedString::LanguageString(LanguageString {
+                    language: "java".to_owned(),
+                    value: package,
+                });
+                Hover {
+                    contents: HoverContents::Array(std::iter::once(name).chain(source).collect()),
+                    range: None,
+                }
+            }));
+        };
+        let signature = MarkedString::LanguageString(LanguageString {
+            language: protocol(hover.found.file.language).language_id().to_owned(),
+            value: hover.signature,
+        });
+        if hover.found.file.language != Language::Java {
+            return Ok(Some(Hover {
+                contents: HoverContents::Scalar(signature),
+                range: None,
+            }));
+        }
+        // jdtls follows the signature with the javadoc, then says where the
+        // declaration is from, apart from it.
+        let mut parts = vec![signature];
+        if let Some(documentation) = hover.documentation {
+            parts.push(MarkedString::String(documentation));
+        }
+        let file = hover.found.file;
+        let source = if file.library {
+            // A JDK declaration says which JDK and module it is from.
+            crate::feature::inlay::jdk_module(&file.uri)
+                .zip(
+                    snapshot
+                        .libraries()
+                        .and_then(|libraries| libraries.jdk_version()),
+                )
+                .map(|(module, version)| {
+                    format!(
+                        "Source: *[Java {version} (module: {module})]({})*",
+                        file.uri
+                    )
+                })
+                // A library of the project says which jar it is from.
+                .or_else(|| {
+                    library_jar_name(&file.uri)
+                        .map(|jar| format!("Source: *[{jar}]({})*", file.uri))
+                })
+        } else {
+            // A declaration of the workspace, the project it is in and the
+            // line it is on.
+            self.indexer.project_name_of(&file.uri).map(|project| {
+                format!(
+                    "Source: *[{project}]({}#{})*",
+                    file.uri,
+                    hover.found.name.start.line + 1
+                )
+            })
+        };
+        parts.extend(source.map(MarkedString::String));
+        Ok(Some(Hover {
+            contents: HoverContents::Array(parts),
+            range: None,
+        }))
+    }
+
+    pub(super) async fn goto_implementation(
+        &self,
+        params: request::GotoImplementationParams,
+    ) -> Result<Option<request::GotoImplementationResponse>> {
+        // Searches the libraries: off the request loop, so that other
+        // requests are answered meanwhile.
+        let indexer = Arc::clone(&self.indexer);
+        blocking(move || goto_implementation_now(&indexer, params)).await
+    }
+
+    pub(super) async fn signature_help(
+        &self,
+        params: SignatureHelpParams,
+    ) -> Result<Option<SignatureHelp>> {
+        let at = params.text_document_position_params;
+        let snapshot = self.indexer.snapshot();
+        let Some(file) = snapshot.file(&at.text_document.uri) else {
+            return Ok(None);
+        };
+        let Some(help) = crate::feature::signature::help_at(&snapshot, file, cursor(at.position))
+        else {
+            return Ok(None);
+        };
+        let information = |parameters: &[String]| -> Vec<ParameterInformation> {
+            parameters
+                .iter()
+                .map(|written| ParameterInformation {
+                    label: ParameterLabel::Simple(written.clone()),
+                    documentation: None,
+                })
+                .collect()
+        };
+        if file.language != Language::Java {
+            let label = format!("{}({})", help.name, help.parameters.join(", "));
+            return Ok(Some(SignatureHelp {
+                signatures: vec![SignatureInformation {
+                    label,
+                    documentation: None,
+                    parameters: Some(information(&help.parameters)),
+                    active_parameter: help.active.map(|at| at as u32),
+                }],
+                active_signature: Some(0),
+                active_parameter: help.active.map(|at| at as u32),
+            }));
+        }
+        // jdtls offers every overload, `name(String text) : void`.
+        let signatures = help
+            .overloads
+            .iter()
+            .map(|overload| {
+                let returns = overload
+                    .returns
+                    .as_ref()
+                    .map(|returns| format!(" : {returns}"))
+                    .unwrap_or_default();
+                SignatureInformation {
+                    label: format!(
+                        "{}({}){returns}",
+                        overload.name,
+                        overload.parameters.join(", ")
+                    ),
+                    documentation: None,
+                    parameters: Some(information(&overload.parameters)),
+                    active_parameter: None,
+                }
+            })
+            .collect();
+        Ok(Some(SignatureHelp {
+            signatures,
+            active_signature: Some(help.active_overload as u32),
+            active_parameter: help.active.map(|at| at as u32),
+        }))
+    }
+}
