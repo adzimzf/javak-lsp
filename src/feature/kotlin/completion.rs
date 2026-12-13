@@ -395,22 +395,41 @@ fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> 
     let Some(parameters) = declaration.node.first("type_parameters") else {
         return true;
     };
+    let declared: Vec<&str> = parameters
+        .all("type_parameter")
+        .filter_map(|parameter| parameter.first("identifier").map(|name| name.text.as_str()))
+        .collect();
+    if !declared.contains(&receiver) {
+        return true;
+    }
+    // The inline bound (`<T : A>`) and every `where T : B` clause must hold.
+    let mut bounds: Vec<String> = Vec::new();
     for parameter in parameters.all("type_parameter") {
         let named = parameter
             .first("identifier")
             .is_some_and(|name| name.text == receiver);
-        if !named {
-            continue;
+        if named && let Some(bound) = parameter.children.iter().find(|child| is_type_node(child)) {
+            bounds.push(type_text(bound));
         }
-        let Some(bound) = parameter.children.iter().find(|child| is_type_node(child)) else {
-            return true;
-        };
-        let bound = type_text(bound);
+    }
+    if let Some(constraints) = declaration.node.first("type_constraints") {
+        for constraint in constraints.all("type_constraint") {
+            let named = constraint
+                .first("identifier")
+                .is_some_and(|name| name.text == receiver);
+            if named && let Some(bound) = constraint.children.iter().find(|child| is_type_node(child)) {
+                bounds.push(type_text(bound));
+            }
+        }
+    }
+    bounds.iter().all(|bound| {
         let bound = bound.trim_end_matches('?');
         let bound = bound.split('<').next().unwrap_or(bound);
-        return bound == "Any" || family.iter().any(|class| class.name.text == bound);
-    }
-    true
+        // A bound on another type parameter (`C : R`) is inferred.
+        bound == "Any"
+            || declared.contains(&bound)
+            || family.iter().any(|class| class.name.text == bound)
+    })
 }
 
 /// `{ block: (T) -> Unit }` of a function whose last parameter is a
