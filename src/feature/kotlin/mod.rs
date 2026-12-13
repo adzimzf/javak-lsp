@@ -4,6 +4,7 @@
 pub mod completion;
 mod diagnostics;
 mod hover;
+mod java_hover;
 mod kdoc;
 
 use super::semantic::{FileView, Found, Snapshot};
@@ -181,6 +182,10 @@ impl LanguageFeatures for Kotlin {
 
     fn semantic_problems(&self, snapshot: &Snapshot, file: &FileView) -> Vec<super::Problem> {
         diagnostics::problems(snapshot, file)
+    }
+
+    fn java_hover(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {
+        java_hover::markup(snapshot, found)
     }
 
     /// Whether a property can extend a type from outside it (`val Circle.diameter`).

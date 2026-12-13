@@ -1,0 +1,485 @@
+//! What hover shows of a Java declaration a Kotlin file uses, as the Kotlin
+//! LSP writes it: where the declaration is from (with a link to it), the
+//! Java header, the Javadoc, then the declaration as Kotlin sees it.
+
+use crate::feature::semantic::{Found, Snapshot};
+use crate::parser::Syn;
+
+/// The hover of `found`, a Java declaration of the JDK, for a Kotlin file.
+/// `None` where the declaration is none of those this writes.
+pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
+    let home = snapshot
+        .libraries()?
+        .jdk_home()?
+        .to_string_lossy()
+        .into_owned();
+    let (java, kotlin, origin) = match found.node.kind.as_str() {
+        "method_declaration" => {
+            let owner = snapshot.owner_of(found)?;
+            (
+                method_header(found.node)?,
+                method_kotlin(found.node, &owner)?,
+                from_class(snapshot, &home, &owner)?,
+            )
+        }
+        "class_declaration"
+        | "interface_declaration"
+        | "enum_declaration"
+        | "record_declaration"
+        | "annotation_type_declaration" => (
+            class_header(found.node)?,
+            class_kotlin(found.node)?,
+            match outer_of(snapshot, found) {
+                Some(owner) => from_class(snapshot, &home, &owner)?,
+                None => format!("From package: `{}`", snapshot.package(found.file)?),
+            },
+        ),
+        _ => return None,
+    };
+    let mut text = format!("{origin}\n```java\n{java}\n```\n");
+    if let Some(comment) = snapshot.javadoc_comment(found) {
+        let scope = if found.node.kind.ends_with("_declaration")
+            && found.node.kind != "method_declaration"
+        {
+            Some(found.clone())
+        } else {
+            snapshot.owner_of(found)
+        };
+        let doc = javadoc(comment, &|reference| {
+            link_of(snapshot, &home, found, scope.as_ref(), reference)
+        });
+        text.push_str(&format!("\n---\n\n{doc}\n"));
+    }
+    text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
+    Some(text)
+}
+
+fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> {
+    let name = qualified_name(snapshot, owner)?;
+    let link = place(
+        home,
+        owner.file,
+        owner.name.start.line,
+        owner.name.start.column,
+    )?;
+    Some(format!("From class: [`{name}`]({link})"))
+}
+
+/// The type a type is declared in, none for a top-level one.
+fn outer_of<'a>(snapshot: &'a Snapshot, class: &Found<'a>) -> Option<Found<'a>> {
+    snapshot
+        .owner_of(class)
+        .filter(|owner| !std::ptr::eq(owner.node, class.node))
+}
+
+fn qualified_name(snapshot: &Snapshot, class: &Found) -> Option<String> {
+    let mut names = vec![class.name.text.clone()];
+    let mut current = class.clone();
+    while let Some(outer) = outer_of(snapshot, &current) {
+        names.push(outer.name.text.clone());
+        current = outer;
+    }
+    names.reverse();
+    let package = snapshot.package(class.file)?;
+    Some(format!("{package}.{}", names.join(".")))
+}
+
+/// The `command:` link that opens `line`:`column` of a JDK source file, as
+/// the Kotlin LSP writes it: the whole JSON of the command, URL-encoded.
+fn place(
+    home: &str,
+    file: &crate::feature::semantic::FileView,
+    line: u32,
+    column: u32,
+) -> Option<String> {
+    let module = crate::feature::inlay::jdk_module(&file.uri)?;
+    let segments: Vec<&str> = file.uri.path_segments()?.collect();
+    let at = segments.iter().position(|segment| *segment == module)?;
+    let inside = segments[at..].join("/");
+    let target = format!("jar://{home}/lib/src.zip!/{inside}");
+    let json = format!("[\"{target}\",{line},{column}]");
+    Some(format!(
+        "command:jetbrains.navigateToLocation?{}",
+        encode(&json)
+    ))
+}
+
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' => {
+                char::from(byte).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+/// The link a `{@link reference}` of the Javadoc of `found` makes.
+fn link_of(
+    snapshot: &Snapshot,
+    home: &str,
+    found: &Found,
+    scope: Option<&Found>,
+    reference: &str,
+) -> Option<String> {
+    let (class, member) = match reference.split_once('#') {
+        Some((class, member)) => (class, Some(member)),
+        None => (reference, None),
+    };
+    let member = member.map(|member| member.split('(').next().unwrap_or(member).trim());
+    let class = class.trim();
+    let class_found = if class.is_empty() {
+        scope?.clone()
+    } else {
+        snapshot.type_named(class.rsplit('.').next()?, found.file)?
+    };
+    let target = match member {
+        None => class_found,
+        Some(member) => {
+            let mut members = Vec::new();
+            snapshot.members_of_named(&class_found, member, &mut members);
+            members.into_iter().next()?
+        }
+    };
+    place(
+        home,
+        target.file,
+        target.name.start.line,
+        target.name.start.column,
+    )
+}
+
+fn collapsed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn modifier_words(node: &Syn) -> Vec<String> {
+    node.first("modifiers")
+        .map(|modifiers| {
+            modifiers
+                .children
+                .iter()
+                .filter(|modifier| !modifier.kind.ends_with("annotation"))
+                .map(|modifier| modifier.text.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn method_header(node: &Syn) -> Option<String> {
+    let mut words = modifier_words(node);
+    if let Some(parameters) = node.first("type_parameters") {
+        words.push(collapsed(&parameters.text));
+    }
+    words.push(collapsed(&node.child("type")?.text));
+    let name = node.child("name")?;
+    let parameters = collapsed(&node.child("parameters")?.text);
+    let throws = node
+        .first("throws")
+        .map(|throws| format!(" {}", collapsed(&throws.text)))
+        .unwrap_or_default();
+    Some(format!(
+        "{} {}{parameters}{throws}",
+        words.join(" "),
+        name.text
+    ))
+}
+
+fn class_header(node: &Syn) -> Option<String> {
+    let mut words = modifier_words(node);
+    words.push(
+        match node.kind.as_str() {
+            "interface_declaration" => "interface",
+            "enum_declaration" => "enum",
+            "record_declaration" => "record",
+            "annotation_type_declaration" => "@interface",
+            _ => "class",
+        }
+        .to_owned(),
+    );
+    let name = node.child("name")?;
+    let mut head = format!("{} {}", words.join(" "), name.text);
+    if let Some(parameters) = node.first("type_parameters") {
+        head.push_str(&collapsed(&parameters.text));
+    }
+    for part in ["superclass", "interfaces", "extends_interfaces"] {
+        if let Some(part) = node.first(part).or_else(|| node.child(part)) {
+            head.push('\n');
+            head.push_str(&collapsed(&part.text));
+        }
+    }
+    Some(head)
+}
+
+/// A Java type as Kotlin writes the platform type of it.
+fn kotlin_type(text: &str) -> String {
+    let text = text.trim();
+    if let Some(element) = text.strip_suffix("[]") {
+        return match element {
+            "int" | "long" | "short" | "byte" | "char" | "float" | "double" | "boolean" => {
+                format!("{}Array!", kotlin_primitive(element))
+            }
+            _ => format!("Array<{}>!", kotlin_type(element)),
+        };
+    }
+    if text == "void" {
+        return "Unit".to_owned();
+    }
+    if matches!(
+        text,
+        "int" | "long" | "short" | "byte" | "char" | "float" | "double" | "boolean"
+    ) {
+        return kotlin_primitive(text).to_owned();
+    }
+    let text = if text == "Object" { "Any" } else { text };
+    match text.split_once('<') {
+        Some((name, rest)) => {
+            let inside = rest.trim_end().trim_end_matches('>');
+            let mut arguments = Vec::new();
+            let mut depth = 0;
+            let mut from = 0;
+            for (at, character) in inside.char_indices() {
+                match character {
+                    '<' => depth += 1,
+                    '>' => depth -= 1,
+                    ',' if depth == 0 => {
+                        arguments.push(kotlin_type(&inside[from..at]));
+                        from = at + 1;
+                    }
+                    _ => {}
+                }
+            }
+            arguments.push(kotlin_type(&inside[from..]));
+            format!(
+                "{}<{}>!",
+                name.rsplit('.').next().unwrap_or(name),
+                arguments.join(", ")
+            )
+        }
+        None if text == "?" => "*".to_owned(),
+        None => format!("{}!", text.rsplit('.').next().unwrap_or(text)),
+    }
+}
+
+fn kotlin_primitive(name: &str) -> &'static str {
+    match name {
+        "int" => "Int",
+        "long" => "Long",
+        "short" => "Short",
+        "byte" => "Byte",
+        "char" => "Char",
+        "float" => "Float",
+        "double" => "Double",
+        _ => "Boolean",
+    }
+}
+
+fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
+    let modifiers = modifier_words(node);
+    let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
+    let owner_final = modifier_words(owner.node)
+        .iter()
+        .any(|word| word == "final")
+        || matches!(
+            owner.node.kind.as_str(),
+            "enum_declaration" | "record_declaration"
+        );
+    let prefix = if has("abstract") {
+        "abstract "
+    } else if has("static") || has("final") || has("private") || owner_final {
+        ""
+    } else {
+        "open "
+    };
+    let parameters: Vec<String> = node
+        .child("parameters")?
+        .children
+        .iter()
+        .filter(|parameter| parameter.kind == "formal_parameter")
+        .filter_map(|parameter| {
+            Some(format!(
+                "{}: {}",
+                parameter.child("name")?.text,
+                kotlin_type(&parameter.child("type")?.text)
+            ))
+        })
+        .collect();
+    let returns = kotlin_type(&node.child("type")?.text);
+    let returns = if returns == "Unit" {
+        String::new()
+    } else {
+        format!(": {returns}")
+    };
+    Some(format!(
+        "{prefix}fun {}({}){returns}",
+        node.child("name")?.text,
+        parameters.join(", ")
+    ))
+}
+
+fn class_kotlin(node: &Syn) -> Option<String> {
+    let modifiers = modifier_words(node);
+    let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
+    let mut words = String::new();
+    let (keyword, closed) = match node.kind.as_str() {
+        "interface_declaration" => ("interface", true),
+        "enum_declaration" => ("enum class", true),
+        "annotation_type_declaration" => ("annotation class", true),
+        "record_declaration" => ("class", true),
+        _ => ("class", has("final")),
+    };
+    if has("abstract") && keyword == "class" {
+        words.push_str("abstract ");
+    } else if !closed && keyword == "class" {
+        words.push_str("open ");
+    }
+    let mut head = format!("{words}{keyword} {}", node.child("name")?.text);
+    if let Some(parameters) = node.first("type_parameters") {
+        head.push_str(&collapsed(&parameters.text));
+    }
+    let mut supertypes = Vec::new();
+    if let Some(superclass) = node
+        .first("superclass")
+        .or_else(|| node.child("superclass"))
+    {
+        let name = collapsed(superclass.text.trim_start_matches("extends"));
+        supertypes.push(format!("{}()", kotlin_type(&name).trim_end_matches('!')));
+    }
+    for part in ["interfaces", "extends_interfaces"] {
+        if let Some(interfaces) = node.first(part).or_else(|| node.child(part)) {
+            let list = interfaces
+                .text
+                .trim_start_matches("implements")
+                .trim_start_matches("extends");
+            for interface in list.split(',') {
+                supertypes.push(kotlin_type(interface).trim_end_matches('!').to_owned());
+            }
+        }
+    }
+    if !supertypes.is_empty() {
+        head.push_str(&format!(" : {}", supertypes.join(", ")));
+    }
+    Some(head)
+}
+
+/// The Javadoc `comment` as the Kotlin LSP writes it as Markdown.
+fn javadoc(comment: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
+    let body = comment.trim_start_matches("/**").trim_end_matches("*/");
+    let mut lines: Vec<&str> = body.lines().collect();
+    if lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+    if lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    let lines: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            let line = line.trim_end();
+            let trimmed = line.trim_start();
+            trimmed.strip_prefix('*').unwrap_or(line).to_owned()
+        })
+        .collect();
+    let first_tag = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with('@'));
+    let (description, tags) = lines.split_at(first_tag.unwrap_or(lines.len()));
+    let mut text = inline(&description.join("\n"), link);
+    if tags.is_empty() {
+        return text;
+    }
+    text.push_str("\n \n\n");
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for line in tags {
+        let trimmed = line.trim_start();
+        if let Some(tag) = trimmed.strip_prefix('@') {
+            let (name, rest) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
+            entries.push((name.to_owned(), rest.trim_start().to_owned()));
+        } else if let Some((_, last)) = entries.last_mut() {
+            last.push('\n');
+            last.push_str(line);
+        }
+    }
+    let rendered: Vec<String> = entries
+        .iter()
+        .map(|(name, content)| {
+            let label = match name.as_str() {
+                "return" => "Returns",
+                "since" => "Since",
+                "author" => "Author",
+                "param" => "Params",
+                "throws" | "exception" => "Throws",
+                "see" => "See also",
+                "deprecated" => "Deprecated",
+                "version" => "Version",
+                other => other,
+            };
+            format!("**{label}:**\n{}", inline(content.trim_end(), link))
+        })
+        .collect();
+    text.push_str(&rendered.join("  \n\n"));
+    text
+}
+
+/// `{@link …}`, `{@code …}` and `<p>` of a Javadoc text as Markdown.
+fn inline(text: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
+    let text = text.replace("<p>", "");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("{@") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let Some(end) = after.find('}') else {
+            out.push_str(&rest[at..]);
+            rest = "";
+            break;
+        };
+        let inside = &after[..end];
+        let (tag, content) = inside
+            .split_once(char::is_whitespace)
+            .map_or((inside, ""), |(tag, _)| (tag, &inside[tag.len()..]));
+        match tag {
+            "code" | "literal" => {
+                let content = content.strip_prefix(' ').unwrap_or(content);
+                if tag == "code" {
+                    out.push_str(&format!("`{content}`"));
+                } else {
+                    out.push_str(content);
+                }
+            }
+            "link" | "linkplain" => {
+                let spacing: String = content.chars().take_while(|c| c.is_whitespace()).collect();
+                // One space after the tag is the tag's own.
+                let spacing = spacing.strip_prefix(' ').unwrap_or(&spacing).to_owned();
+                let content = content.trim();
+                let mut depth = 0;
+                let split = content.char_indices().find(|(_, character)| {
+                    match character {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0 && character.is_whitespace()
+                });
+                let (reference, label) = match split {
+                    Some((at, _)) => (&content[..at], Some(content[at..].trim())),
+                    None => (content, None),
+                };
+                let display = label.map_or_else(
+                    || reference.trim_start_matches('#').replace('#', "."),
+                    str::to_owned,
+                );
+                out.push_str(&spacing);
+                match link(reference) {
+                    Some(target) => out.push_str(&format!("[`{display}`]({target})")),
+                    None => out.push_str(&format!("`{display}`")),
+                }
+            }
+            _ => out.push_str(&rest[at..at + 2 + end + 1]),
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}

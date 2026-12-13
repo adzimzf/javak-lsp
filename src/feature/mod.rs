@@ -253,6 +253,13 @@ pub trait LanguageFeatures: Send + Sync {
     fn semantic_problems(&self, _snapshot: &Snapshot, _file: &FileView) -> Vec<Problem> {
         Vec::new()
     }
+
+    /// What hover shows of a Java library declaration a file of this
+    /// language uses, where the server this language matches words it
+    /// otherwise than jdtls does.
+    fn java_hover(&self, _snapshot: &Snapshot, _found: &Found) -> Option<String> {
+        None
+    }
 }
 
 /// A problem of the code the compiler reports.

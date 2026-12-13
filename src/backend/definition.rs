@@ -329,6 +329,24 @@ impl Backend {
                 }
             }));
         };
+        // A Kotlin file reads a Java declaration as the Kotlin LSP writes it.
+        if hover.found.file.language == crate::language::Language::Java
+            && let Some(requesting) = snapshot.file(&at.text_document.uri)
+            && requesting.language != hover.found.file.language
+            && let Some(markup) = crate::feature::features(requesting.language)
+                .java_hover(&snapshot, &hover.found)
+        {
+            let range = snapshot
+                .identifier_in(&at.text_document.uri, cursor(at.position))
+                .map(name_range);
+            return Ok(Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: markup,
+                }),
+                range,
+            }));
+        }
         if let Some(markup) = protocol(hover.found.file.language)
             .hover_markup(&hover.signature, hover.documentation.as_deref())
         {

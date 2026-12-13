@@ -532,7 +532,7 @@ impl Snapshot {
         None
     }
 
-    pub(super) fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
+    pub(crate) fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
         if !features(found.file.language).has_javadoc() {
             return None;
         }
