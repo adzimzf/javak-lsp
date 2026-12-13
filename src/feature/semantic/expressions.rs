@@ -150,6 +150,20 @@ impl Snapshot {
                 let consequence = expression.child("consequence")?;
                 self.type_of_expression(consequence, from)
             }
+            // `if (flag) A() else B()` is what its branches are: the first
+            // that tells.
+            "if_expression" if features(from.language).has_smart_casts() => expression
+                .children
+                .iter()
+                .filter(|branch| {
+                    branch.field.as_deref() != Some("condition")
+                        && matches!(
+                            branch.kind.as_str(),
+                            "block" | "method_invocation" | "identifier" | "field_access"
+                        )
+                })
+                .filter_map(branch_value)
+                .find_map(|value| self.type_of_expression(value, from)),
             "array_access" => {
                 let array = expression.child("array")?;
                 let mut element = self.type_of_expression(array, from)?;
@@ -1026,5 +1040,23 @@ impl Snapshot {
         let mut erased = self.anchored(bound, method.file, &[]);
         erased.dimensions = returned.dimensions;
         erased
+    }
+}
+
+/// What a branch of a Kotlin `if` evaluates to: its last statement.
+fn branch_value(branch: &Syn) -> Option<&Syn> {
+    if branch.kind != "block" {
+        return Some(branch);
+    }
+    let last = branch.children.iter().rev().find(|child| {
+        !matches!(
+            child.kind.as_str(),
+            "{" | "}" | "comment" | "block_comment" | "line_comment"
+        )
+    })?;
+    if last.kind == "expression_statement" {
+        last.children.first()
+    } else {
+        Some(last)
     }
 }

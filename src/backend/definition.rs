@@ -142,6 +142,23 @@ impl Backend {
             if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
                 return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
             }
+            // The implicit `it` of a lambda: where the lambda's body begins.
+            if let Some((start, end, known)) =
+                snapshot.implicit_parameter_at(&at.text_document.uri, cursor(at.position))
+            {
+                let places = if known {
+                    vec![Location {
+                        uri: at.text_document.uri.clone(),
+                        range: Range {
+                            start: lsp_position(start),
+                            end: lsp_position(end),
+                        },
+                    }]
+                } else {
+                    Vec::new()
+                };
+                return Ok(Some(GotoDefinitionResponse::Array(places)));
+            }
             return Ok(None);
         };
         let target = found.file.uri.clone();
