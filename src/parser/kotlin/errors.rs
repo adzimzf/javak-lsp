@@ -10,6 +10,7 @@ enum Kind {
     Open(char),
     Close(char),
     Comma,
+    Arrow,
     Fun,
     Other,
 }
@@ -68,6 +69,16 @@ pub(super) fn open_calls(text: &str) -> Vec<Finding> {
                     && matches!(before, Some(Kind::Open('(')) | Some(Kind::Comma))
                 {
                     report("Expecting an argument", token.start, &mut findings);
+                }
+            }
+            // A `when` branch's `->` where an argument is wanted: the parser
+            // names the argument that is missing and goes on past the call.
+            Kind::Arrow => {
+                if open.last() == Some(&'(')
+                    && matches!(before, Some(Kind::Open('(')) | Some(Kind::Comma))
+                {
+                    report("Expecting an argument", token.start, &mut findings);
+                    open.pop();
                 }
             }
             Kind::Fun => {
@@ -242,6 +253,10 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
                 index += 1;
                 Kind::Comma
             }
+            b'-' if bytes.get(index + 1) == Some(&b'>') => {
+                index += 2;
+                Kind::Arrow
+            }
             _ if byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80 => {
                 while index < bytes.len()
                     && (bytes[index].is_ascii_alphanumeric()
@@ -338,6 +353,15 @@ mod tests {
                 (1, 16, "Expecting ','".to_owned()),
                 (4, 14, "Expecting ')'".to_owned())
             ]
+        );
+    }
+
+    #[test]
+    fn an_arrow_where_an_argument_is_wanted() {
+        let text = "fun f(names: List<String>) =\n    when {\n        names.isEmpty( -> {\n            true\n        }\n        else -> false\n    }\n";
+        assert_eq!(
+            messages(text),
+            vec![(2, 23, "Expecting an argument".to_owned())]
         );
     }
 

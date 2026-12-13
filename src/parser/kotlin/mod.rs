@@ -49,6 +49,20 @@ impl Syntax for Kotlin {
                 return open;
             }
         }
+        // A call left open before a `->` is missing an argument, whatever the
+        // grammar makes of what follows.
+        if findings
+            .iter()
+            .any(|finding| finding.message.starts_with("missing"))
+        {
+            let open = errors::open_calls(text);
+            if open
+                .iter()
+                .any(|finding| finding.message == "Expecting an argument")
+            {
+                return open;
+            }
+        }
         findings
     }
 
