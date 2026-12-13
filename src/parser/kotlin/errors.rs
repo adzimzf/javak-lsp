@@ -32,7 +32,7 @@ pub(super) fn open_calls(text: &str) -> Vec<Finding> {
     let mut open: Vec<char> = Vec::new();
     let mut previous_end = 0;
     let mut index = 0;
-    let mut report = |message: &str, offset: usize, findings: &mut Vec<Finding>| {
+    let report = |message: &str, offset: usize, findings: &mut Vec<Finding>| {
         findings.push(Finding {
             at: position_of(text, offset),
             end: None,

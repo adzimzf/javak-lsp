@@ -578,6 +578,11 @@ impl Snapshot {
             .of_type(receiver, from)
             .map(|owner| self.with_supertypes(&owner))
             .unwrap_or_default();
+        let mut simple = receiver.clone();
+        if let Some((_, last)) = receiver.name.rsplit_once('.') {
+            simple.name = last.to_owned();
+        }
+        let receiver = &simple;
         let anywhere = family.len() + 1;
         let mut receivers: Vec<String> = family
             .iter()
@@ -586,9 +591,13 @@ impl Snapshot {
         receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
         let mut ranked: Vec<(usize, Found<'a>)> = Vec::new();
         for candidate in self.functions_named(name, from, Some(&receivers)) {
-            let Some(written) = candidate.node.child("receiver").map(type_of_node) else {
+            let Some(mut written) = candidate.node.child("receiver").map(type_of_node) else {
                 continue;
             };
+            // `Assertion.Builder<T>` is the nested type `Builder`.
+            if let Some((_, simple)) = written.name.clone().rsplit_once('.') {
+                written.name = simple.to_owned();
+            }
             let introduced = type_parameter_names(candidate.node);
             let mut bindings = Bindings::new();
             let distance = if introduced.contains(&written.name) {

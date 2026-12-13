@@ -61,6 +61,7 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "function_declaration" => function(node),
         "block" => block(node),
         "call_expression" => call(node),
+        "infix_expression" => infix_call(node, context),
         "binary_expression" => generic_call_with_lambda(node)
             .unwrap_or_else(|| renamed(node, "binary_expression", context)),
         "navigation_expression" => navigation(node),
@@ -656,6 +657,30 @@ fn call(node: &Syn) -> Syn {
             lowered.children.push(lower_node(child, Context::Block));
         }
     }
+    lowered
+}
+
+/// `receiver name argument`: the call `receiver.name(argument)`.
+fn infix_call(node: &Syn, context: Context) -> Syn {
+    let [receiver, name, argument] = node.children.as_slice() else {
+        return renamed(node, "infix_expression", context);
+    };
+    if name.kind != "identifier" {
+        return renamed(node, "infix_expression", context);
+    }
+    let mut arguments = spanning(
+        "argument_list",
+        Some("arguments"),
+        argument,
+        vec![lower_node(argument, Context::Block)],
+    );
+    arguments.text = argument.text.clone();
+    let mut lowered = leaf(node, "method_invocation");
+    lowered.children = vec![
+        with_field(lower_node(receiver, Context::Block), "object"),
+        with_field(leaf(name, "identifier"), "name"),
+        arguments,
+    ];
     lowered
 }
 
