@@ -779,11 +779,20 @@ impl Snapshot {
         found: &mut Vec<Found<'a>>,
         depth: &mut usize,
     ) {
+        // How far up the supertypes go, not how many types were visited: a
+        // class with two dozen interfaces (konsist's `KoFileDeclarationCore`)
+        // has its members in the thirteenth.
         if *depth > 8 {
             return;
         }
         *depth += 1;
         for (member, identifier) in self.members_named_by(of.node, wanted) {
+            // A type met by two paths (a diamond) is read once.
+            if found.iter().any(|known| {
+                known.name.start == identifier.start && known.file.uri == of.file.uri
+            }) {
+                continue;
+            }
             found.push(Found {
                 file: of.file,
                 node: member,
@@ -794,6 +803,7 @@ impl Snapshot {
         for supertype in self.supertypes(of) {
             self.members_where(&supertype, wanted, found, depth);
         }
+        *depth -= 1;
     }
 
     /// The overload a call picks: the one with as many parameters as the
