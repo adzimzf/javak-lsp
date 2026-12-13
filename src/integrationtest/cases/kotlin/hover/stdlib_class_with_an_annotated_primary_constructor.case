@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(regex: Re$0gex) {
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Represents a compiled regular expression.\nProvides functions to match strings in text with a pattern, replace the found occurrences and split text around matches.\n\nFor pattern syntax reference see Pattern.\n````kotlin\nclass Regex @PublishedApi internal constructor(nativePattern: Pattern) : Serializable\n````\n"},"range":{"end":{"character":20,"line":2},"start":{"character":15,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Represents a compiled regular expression.\nProvides functions to match strings in text with a pattern, replace the found occurrences and split text around matches.\n\nFor pattern syntax reference see Pattern.\n````kotlin\nclass Regex @PublishedApi internal constructor(nativePattern: Pattern) : Serializable\n````\n"},"range":{"end":{"character":20,"line":2},"start":{"character":15,"line":2}}}

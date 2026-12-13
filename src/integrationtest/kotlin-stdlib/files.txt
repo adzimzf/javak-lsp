@@ -20,3 +20,4 @@ commonMain/generated/_UArrays.kt
 jvmMain/kotlin/io/IOStreams.kt
 jvmMain/kotlin/TypeAliases.kt
 commonMain/kotlin/ExceptionsH.kt
+jvmMain/kotlin/text/regex/Regex.kt
