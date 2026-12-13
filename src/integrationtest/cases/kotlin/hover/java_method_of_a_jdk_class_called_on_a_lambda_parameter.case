@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(error: Throwable) {
+    val at = error.stackTrace.indexOfLast { it.class$0Name == "x" }
+}
+//= expected
+{"contents":{"kind":"markdown","value":"From class: [`java.lang.StackTraceElement`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FStackTraceElement.java%22%2C52%2C19%5D)\n```java\n@NonNls \n@Contract(pure = true) \npublic @NotNull String getClassName()\n```\n\n---\n\n Returns the [binary name](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FClassLoader.java%22%2C222%2C22%5D)  of the `Class` containing the execution point represented  by this stack trace element.\n\n**Returns:**\nthe [binary name](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FClassLoader.java%22%2C222%2C22%5D)  of the `Class` containing the execution point represented\n by this stack trace element\n````kotlin\nfun getClassName(): String\n````\n"},"range":{"end":{"character":56,"line":3},"start":{"character":47,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"From class: [`java.lang.StackTraceElement`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FStackTraceElement.java%22%2C52%2C19%5D)\n```java\n@NonNls \n@Contract(pure = true) \npublic @NotNull String getClassName()\n```\n\n---\n\n Returns the [binary name](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FClassLoader.java%22%2C222%2C22%5D)  of the `Class` containing the execution point represented  by this stack trace element.\n\n**Returns:**\nthe [binary name](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FClassLoader.java%22%2C222%2C22%5D)  of the `Class` containing the execution point represented\n by this stack trace element\n````kotlin\nfun getClassName(): String\n````\n"},"range":{"end":{"character":56,"line":3},"start":{"character":47,"line":3}}}

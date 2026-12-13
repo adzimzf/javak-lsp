@@ -1,0 +1,18 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/**
+ * Determines whether it has any parent.
+ *
+ * @param indirect specifies whether to include more.
+ *                 If `true`, it includes only those within our scope.
+ *                 For example:
+ *
+ *     // Android
+ *     class A : B
+ */
+fun has$0Parents(indirect: Boolean = true): Boolean = indirect
+//= expected
+{"contents":{"kind":"markdown","value":"Determines whether it has any parent.\n\n**Params:**\n\n[`indirect`](file:///com/demo/Main.kt#13,16) – specifies whether to include more.\n                 If `true`, it includes only those within our scope.\n                 For example:\n\n    // Android\n    class A : B\n````kotlin\nfun hasParents(indirect: Boolean = ...): Boolean\n````\n"},"range":{"end":{"character":14,"line":12},"start":{"character":4,"line":12}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Determines whether it has any parent.\n\n**Params:**\n\n[`indirect`](file:///com/demo/Main.kt#13,16) – specifies whether to include more.\n                 If `true`, it includes only those within our scope.\n                 For example:\n\n    // Android\n    class A : B\n````kotlin\nfun hasParents(indirect: Boolean = ...): Boolean\n````\n"},"range":{"end":{"character":14,"line":12},"start":{"character":4,"line":12}}}

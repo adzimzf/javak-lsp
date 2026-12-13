@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+abstract class Box(private val items: List<String>) : AbstractList<String>() {
+    override val si$0ze: Int get() = items.size
+}
+//= expected
+{"contents":{"kind":"markdown","value":"Returns the size of the collection.\n\nIf a collection contains more than [Int.MAX_VALUE](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Primitives.kt#761,26) elements, the value of this property is unspecified.\nFor implementations allowing to have more than [Int.MAX_VALUE](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Primitives.kt#761,26) elements,\nit is recommended to explicitly document behavior of this property.\n\n\n````kotlin\nopen override val size: Int\n    get()\n````\n"},"range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Returns the size of the collection.\n\nIf a collection contains more than [Int.MAX_VALUE](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Primitives.kt#761,26) elements, the value of this property is unspecified.\nFor implementations allowing to have more than [Int.MAX_VALUE](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Primitives.kt#761,26) elements,\nit is recommended to explicitly document behavior of this property.\n\n\n````kotlin\nopen override val size: Int\n    get()\n````\n"},"range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}

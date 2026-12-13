@@ -1,0 +1,13 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/**
+ * A generic holder.
+ *
+ * @param E the type of the held value.
+ */
+interface Hol$0der<E>
+//= expected
+{"contents":{"kind":"markdown","value":"A generic holder.\n\n**Type parameters:**\n\n[`E`](file:///com/demo/Main.kt#8,18) – the type of the held value.\n````kotlin\ninterface Holder<E>\n````\n"},"range":{"end":{"character":16,"line":7},"start":{"character":10,"line":7}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"A generic holder.\n\n**Type parameters:**\n\n[`E`](file:///com/demo/Main.kt#8,18) – the type of the held value.\n````kotlin\ninterface Holder<E>\n````\n"},"range":{"end":{"character":16,"line":7},"start":{"character":10,"line":7}}}

@@ -1,0 +1,16 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/**
+ * Wraps a [Throwable] frame.
+ *
+ * @see other
+ * @see java.lang.Thread
+ */
+fun wra$0p(): Int = 0
+
+fun other(): Int = 1
+//= expected
+{"contents":{"kind":"markdown","value":"Wraps a Throwable frame.\n\n**See Also:**\n\n[`other`](file:///com/demo/Main.kt#11,5)\n\n`java.lang.Thread`\n````kotlin\nfun wrap(): Int\n````\n"},"range":{"end":{"character":8,"line":8},"start":{"character":4,"line":8}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Wraps a Throwable frame.\n\n**See Also:**\n\n[`other`](file:///com/demo/Main.kt#11,5)\n\n`java.lang.Thread`\n````kotlin\nfun wrap(): Int\n````\n"},"range":{"end":{"character":8,"line":8},"start":{"character":4,"line":8}}}

@@ -1,0 +1,16 @@
+//- /com/demo/Trace.java
+package com.demo;
+
+public class Trace {
+    public StackTraceElement[] getFrames() { return null; }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(trace: Trace) {
+    val at = trace.frames.indexOfLast { it.class$0Name == "x" }
+}
+//= expected
+[{"range":{"end":{"character":30,"line":256},"start":{"character":18,"line":256}},"uri":"<library>/java.base/java/lang/StackTraceElement.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":30,"line":256},"start":{"character":18,"line":256}},"uri":"<library>/java.base/java/lang/StackTraceElement.java"}]

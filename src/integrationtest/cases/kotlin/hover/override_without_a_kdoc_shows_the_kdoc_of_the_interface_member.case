@@ -1,0 +1,21 @@
+//- /com/demo/Provider.kt
+package com.demo
+
+interface Provider {
+    /**
+     * Determines whether it has any.
+     *
+     * @return `true` if it has any, `false` otherwise.
+     */
+    fun hasAny(): Boolean
+}
+//- /com/demo/Core.kt
+package com.demo
+
+class Core : Provider {
+    override fun has$0Any(): Boolean = true
+}
+//= expected
+{"contents":{"kind":"markdown","value":"Determines whether it has any.\n\n**Returns:**\n\n`true` if it has any, `false` otherwise.\n````kotlin\noverride fun hasAny(): Boolean\n````\n"},"range":{"end":{"character":23,"line":3},"start":{"character":17,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Determines whether it has any.\n\n**Returns:**\n\n`true` if it has any, `false` otherwise.\n````kotlin\noverride fun hasAny(): Boolean\n````\n"},"range":{"end":{"character":23,"line":3},"start":{"character":17,"line":3}}}

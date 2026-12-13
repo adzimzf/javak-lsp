@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/**
+ * Specifies a code fragment.
+ *
+ * @property expression The replacement expression. It is interpreted in the context
+ *   of the symbol being used, and can reference members.
+ *   For function calls, it may contain argument names.
+ */
+annotation class Replac$0e(val expression: String)
+//= expected
+{"contents":{"kind":"markdown","value":"Specifies a code fragment.\n\n**Properties:**\n\n[`expression`](file:///com/demo/Main.kt#10,30) – The replacement expression. It is interpreted in the context\nof the symbol being used, and can reference members.\nFor function calls, it may contain argument names.\n````kotlin\nannotation class Replace(val expression: String)\n````\n"},"range":{"end":{"character":24,"line":9},"start":{"character":17,"line":9}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Specifies a code fragment.\n\n**Properties:**\n\n[`expression`](file:///com/demo/Main.kt#10,30) – The replacement expression. It is interpreted in the context\nof the symbol being used, and can reference members.\nFor function calls, it may contain argument names.\n````kotlin\nannotation class Replace(val expression: String)\n````\n"},"range":{"end":{"character":24,"line":9},"start":{"character":17,"line":9}}}
