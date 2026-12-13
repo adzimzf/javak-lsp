@@ -2,7 +2,7 @@
 package com.demo
 
 fun <T : CharSequence> check(subject: T): Boolean = subject.ends$0With("a")
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":32,"line":893},"start":{"character":24,"line":893}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":32,"line":893},"start":{"character":24,"line":893}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]

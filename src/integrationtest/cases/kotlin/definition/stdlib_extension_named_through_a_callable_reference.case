@@ -2,7 +2,7 @@
 package com.demo
 
 fun check(subject: String): Boolean = subject.all(Char::isLower$0Case)
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":41,"line":124},"start":{"character":30,"line":124}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/text/CharJVM.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":41,"line":124},"start":{"character":30,"line":124}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/text/CharJVM.kt"}]
