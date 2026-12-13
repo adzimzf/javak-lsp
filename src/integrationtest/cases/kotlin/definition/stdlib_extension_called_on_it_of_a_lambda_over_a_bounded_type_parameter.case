@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T : CharSequence> squeeze(subject: T): CharSequence = subject.filterNot { it.isWhite$0space() }
+//= expected (pending)
+[{"range":{"end":{"character":35,"line":102},"start":{"character":23,"line":102}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/text/CharJVM.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":35,"line":102},"start":{"character":23,"line":102}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/text/CharJVM.kt"}]

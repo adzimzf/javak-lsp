@@ -21,3 +21,9 @@ jvmMain/kotlin/io/IOStreams.kt
 jvmMain/kotlin/TypeAliases.kt
 commonMain/kotlin/ExceptionsH.kt
 jvmMain/kotlin/text/regex/Regex.kt
+commonMain/kotlin/text/Strings.kt
+commonMain/kotlin/text/Char.kt
+jvmMain/kotlin/text/CharJVM.kt
+commonMain/generated/_Strings.kt
+commonMain/kotlin/Char.kt
+jvmMain/kotlin/Char.kt
