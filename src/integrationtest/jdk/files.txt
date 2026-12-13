@@ -2,12 +2,14 @@
 # A case may name only what is here; add a file, then rebuild every version.
 java.base/java/io/IOException.java
 java.base/java/io/PrintStream.java
+java.base/java/lang/AssertionError.java
 java.base/java/lang/AutoCloseable.java
 java.base/java/lang/CharSequence.java
 java.base/java/lang/Class.java
 java.base/java/lang/Comparable.java
 java.base/java/lang/Deprecated.java
 java.base/java/lang/Double.java
+java.base/java/lang/Error.java
 java.base/java/lang/Exception.java
 java.base/java/lang/Float.java
 java.base/java/lang/FunctionalInterface.java

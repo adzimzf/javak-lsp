@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> check(block: (T) -> Unit) {}
+
+fun run() = che$0ck<Any?> {
+    println(it)
+}
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <T> check(block: (T) -> Unit)\n````\n"},"range":{"end":{"character":17,"line":4},"start":{"character":12,"line":4}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <T> check(block: (T) -> Unit)\n````\n"},"range":{"end":{"character":17,"line":4},"start":{"character":12,"line":4}}}

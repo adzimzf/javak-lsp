@@ -1,0 +1,18 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun describe(text: String, size: Int): String = text
+
+fun r$0un(items: List<String>): List<String> {
+    return items
+        .map {
+            describe(
+                it.trim(,
+                it.length
+            )
+        }
+}
+//= expected
+[{"code":"SYNTAX","message":"Expecting an argument","range":{"end":{"character":24,"line":8},"start":{"character":24,"line":8}},"severity":1},{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":13,"line":10},"start":{"character":13,"line":10}},"severity":1}]
+//= kotlinlsp
+[{"code":"SYNTAX","message":"Expecting an argument","range":{"end":{"character":24,"line":8},"start":{"character":24,"line":8}},"severity":1},{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":13,"line":10},"start":{"character":13,"line":10}},"severity":1}]

@@ -1,0 +1,17 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun check(outcome: String): Boolean = outcome.isEmpty()
+
+fun <T> List<T>.r$0un() =
+    check("none"
+
+/**
+ * Checks a success.
+ */
+fun <T> List<T>.isSuccess() =
+    check("success")
+//= expected
+[{"code":"SYNTAX","message":"Expecting ','","range":{"end":{"character":16,"line":5},"start":{"character":16,"line":5}},"severity":1},{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":20,"line":11},"start":{"character":20,"line":11}},"severity":1}]
+//= kotlinlsp
+[{"code":"SYNTAX","message":"Expecting ','","range":{"end":{"character":16,"line":5},"start":{"character":16,"line":5}},"severity":1},{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":20,"line":11},"start":{"character":20,"line":11}},"severity":1}]

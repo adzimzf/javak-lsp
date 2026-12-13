@@ -246,6 +246,10 @@ impl Kind {
             }
             _ => answer,
         };
+        let mut answer = answer;
+        if matches!(self, Self::Diagnostics) {
+            strip_kotlin_diagnostic_data(&mut answer);
+        }
         session.masked(&answer).to_string() + "\n"
     }
 
@@ -313,6 +317,11 @@ impl Kind {
             {
                 None
             }
+            Self::Definition | Self::Declaration | Self::TypeDefinition
+                if builtins_answered_by_their_source(expected, actual) =>
+            {
+                None
+            }
             Self::Diagnostics
                 if diagnostic_set(expected)
                     .is_some_and(|expected| diagnostic_set(actual) == Some(expected)) =>
@@ -336,6 +345,53 @@ impl Kind {
             }),
         }
     }
+}
+
+/// The `data` of a Kotlin LSP diagnostic (`diagnosticClass`, the PSI
+/// element's class and offsets, its own `diagnosticSource`): the analysis's
+/// internal handle, which no other server can reproduce. Only a `data` that
+/// holds a `diagnosticClass` is taken out, and only that field: `code`,
+/// `source`, `message` and `range` stay. jdtls's `data` is not touched.
+fn strip_kotlin_diagnostic_data(answer: &mut Value) {
+    let Some(items) = answer.as_array_mut() else {
+        return;
+    };
+    for item in items {
+        let private = item
+            .get("data")
+            .is_some_and(|data| data.get("diagnosticClass").is_some());
+        if private && let Some(fields) = item.as_object_mut() {
+            fields.remove("data");
+        }
+    }
+}
+
+/// Where the Kotlin LSP has no sources for the stdlib of a Gradle project it
+/// answers a definition of `Boolean`, `String`, `List`… with a place in its
+/// own binary description of the builtins (`util-8.jar!/kotlin/
+/// kotlin.kotlin_builtins`, named `<library>/util-8.jar/…` as
+/// [`super::server`] names it), at an offset of that file. javak-lsp has the
+/// sources and points at the declaration in the stdlib's own file. The two
+/// are the same answer when each location is equal, or the expected one is
+/// in a `.kotlin_builtins` file and the actual one in a `<library>/
+/// kotlin-stdlib-…` file: only that range is not compared.
+fn builtins_answered_by_their_source(expected: &str, actual: &str) -> bool {
+    let (Ok(Value::Array(expected)), Ok(Value::Array(actual))) = (
+        serde_json::from_str::<Value>(expected.trim()),
+        serde_json::from_str::<Value>(actual.trim()),
+    ) else {
+        return false;
+    };
+    let uri = |location: &Value| location["uri"].as_str().unwrap_or_default().to_owned();
+    expected.len() == actual.len()
+        && expected.iter().zip(&actual).all(|(expected, actual)| {
+            expected == actual
+                || (uri(expected).ends_with(".kotlin_builtins")
+                    && uri(actual).starts_with("<library>/kotlin-stdlib-"))
+        })
+        && expected
+            .iter()
+            .any(|location| uri(location).ends_with(".kotlin_builtins"))
 }
 
 /// Whether an answer is `null`, `[]` or a hover with empty contents.
@@ -618,6 +674,37 @@ mod tests {
         // This crate's server, in the test's own process.
         assert!(!reads_what_was_pushed(false, true));
         assert!(!reads_what_was_pushed(false, false));
+    }
+
+    #[test]
+    fn the_private_data_of_a_kotlin_diagnostic_is_the_only_thing_stripped() {
+        let mut answer: Value = serde_json::from_str(
+            r#"[{"code":"UNRESOLVED_REFERENCE","data":{"diagnosticClass":"X","psi":{"startOffset":1}},"message":"m","range":{},"severity":1,"source":"Kotlin"},
+                {"code":"1","data":{"id":"jdtls"},"message":"m","range":{},"severity":1,"source":"Java"}]"#,
+        )
+        .unwrap();
+        strip_kotlin_diagnostic_data(&mut answer);
+        assert_eq!(
+            answer,
+            serde_json::from_str::<Value>(
+                r#"[{"code":"UNRESOLVED_REFERENCE","message":"m","range":{},"severity":1,"source":"Kotlin"},
+                    {"code":"1","data":{"id":"jdtls"},"message":"m","range":{},"severity":1,"source":"Java"}]"#
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn a_builtins_place_is_answered_by_the_stdlib_source_and_nothing_else_is() {
+        let builtins = r#"[{"range":{"end":{"character":26,"line":60},"start":{"character":19,"line":60}},"uri":"<library>/util-8.jar/kotlin/kotlin.kotlin_builtins"}]"#;
+        let source = r#"[{"range":{"end":{"character":27,"line":18},"start":{"character":20,"line":18}},"uri":"<library>/kotlin-stdlib-2.4.21.jar/jvmMain/kotlin/Boolean.kt"}]"#;
+        let elsewhere = r#"[{"range":{"end":{"character":27,"line":18},"start":{"character":20,"line":18}},"uri":"file:///com/demo/Boolean.kt"}]"#;
+        assert!(builtins_answered_by_their_source(builtins, source));
+        assert!(!builtins_answered_by_their_source(builtins, elsewhere));
+        assert!(!builtins_answered_by_their_source(builtins, "[]"));
+        // Two stdlib sources are not a builtins place: their ranges count.
+        assert!(!builtins_answered_by_their_source(source, source.replace("18", "19").as_str()));
+        assert!(!builtins_answered_by_their_source(source, source));
     }
 
     #[test]
