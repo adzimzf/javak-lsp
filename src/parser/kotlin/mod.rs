@@ -2,6 +2,7 @@
 //! Kotlin tree lowered to the Java shape ([`lower`]); the outline and the
 //! declared names are read off the Kotlin tree itself ([`outline`]).
 
+mod errors;
 mod lower;
 mod outline;
 
@@ -36,7 +37,16 @@ pub fn raw_tree(text: &str) -> Option<Syn> {
 
 impl Syntax for Kotlin {
     fn syntax_errors(&self, text: &str) -> Vec<Finding> {
-        GRAMMAR.syntax_errors(text)
+        let findings = GRAMMAR.syntax_errors(text);
+        // Where the parser could place nothing, the compiler's parser still
+        // says which call is left open.
+        if findings.iter().any(|finding| finding.message.starts_with("unexpected")) {
+            let open = errors::open_calls(text);
+            if !open.is_empty() {
+                return open;
+            }
+        }
+        findings
     }
 
     fn package(&self, text: &str) -> Option<String> {
