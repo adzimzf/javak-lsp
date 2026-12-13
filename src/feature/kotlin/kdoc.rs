@@ -180,7 +180,15 @@ impl Resolver<'_, '_> {
             })
             .or_else(|| node.all("parameter").find(named));
         let identifier = declared?.first("identifier")?;
-        Some(self.href(self.found.file.uri.as_str(), identifier.start))
+        Some(self.href(self.found.file.uri.as_str(), self.shifted(identifier.start)))
+    }
+
+    /// A place of the declaration's own tree, in the file.
+    fn shifted(&self, at: Position) -> Position {
+        Position {
+            line: at.line + self.declaration.line_shift,
+            column: at.column,
+        }
     }
 
     /// A property of the class a `@property` tag documents: a constructor
@@ -199,7 +207,7 @@ impl Resolver<'_, '_> {
                 })
             })?;
         let identifier = parameter.first("identifier")?;
-        Some(self.href(self.found.file.uri.as_str(), identifier.start))
+        Some(self.href(self.found.file.uri.as_str(), self.shifted(identifier.start)))
     }
 
     /// Where a name written in a reference leads, from the declaration.

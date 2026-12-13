@@ -1,0 +1,603 @@
+//! What the Kotlin LSP offers after the `.` of a value: its members, then
+//! the extensions it has, each as the Kotlin LSP words and orders it.
+//!
+//! The declarations are read from the file as the grammar parses it (see
+//! [`super::hover`]), the types they mention with what the receiver's type
+//! arguments stand for written in.
+
+use std::collections::HashMap;
+
+use tower_lsp::lsp_types::Url;
+
+use super::hover::{
+    Declaration, Snippet, anonymous_function_types, is_type_node, modifiers_with, parameter_list_with, type_text,
+};
+use super::kdoc;
+use crate::feature::completion::member_site;
+use crate::feature::semantic::{
+    Bindings, ExtensionCandidate, FileView, Found, Snapshot, members_of,
+};
+use crate::parser::{Position, Syn};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Method,
+    Function,
+    Property,
+    Operator,
+}
+
+/// One item of the list, in the order it is listed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub label: String,
+    /// What follows the label: `(index: Int)`, ` for T in kotlin`.
+    pub detail: String,
+    /// The type of a property, what a function returns.
+    pub description: String,
+    pub kind: Option<Kind>,
+    /// Where it is declared, to document it once it is asked for.
+    pub declaration: Option<(Url, Position)>,
+    /// Whether a comment is written above it.
+    pub documented: bool,
+}
+
+/// How well what is typed matches a name: its start, the humps of its camel
+/// case, or its letters spread over it.
+fn match_tier(label: &str, prefix: &str) -> Option<u8> {
+    if prefix.is_empty() {
+        return Some(0);
+    }
+    let lowered = label.to_lowercase();
+    let wanted = prefix.to_lowercase();
+    if lowered.starts_with(&wanted) {
+        return Some(0);
+    }
+    let mut remaining = wanted.chars().peekable();
+    for letter in lowered.chars() {
+        if remaining.peek() == Some(&letter) {
+            remaining.next();
+        }
+    }
+    if remaining.peek().is_some() {
+        return None;
+    }
+    let first = wanted.chars().next()?;
+    let on_a_hump = label
+        .chars()
+        .enumerate()
+        .any(|(index, letter)| index > 0 && letter.is_uppercase() && letter.to_lowercase().next() == Some(first));
+    Some(if on_a_hump { 1 } else { 2 })
+}
+
+/// The ordering key of an item: what the Kotlin LSP files it under.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    group: u8,
+    rank: usize,
+    tier: u8,
+    label: String,
+    length: usize,
+    lambda: u8,
+}
+
+struct Entry {
+    key: Key,
+    item: Item,
+}
+
+/// The lines of the files the declarations are read from.
+#[derive(Default)]
+struct Sources<'a> {
+    lines: HashMap<String, Vec<&'a str>>,
+}
+
+impl<'a> Sources<'a> {
+    /// The declaration `node` of `file`, parsed on its own.
+    fn snippet(&mut self, file: &'a FileView, node: &Syn) -> Option<Snippet> {
+        let lines = self
+            .lines
+            .entry(file.uri.to_string())
+            .or_insert_with(|| file.text.lines().collect());
+        Snippet::of(lines, node)
+    }
+}
+
+/// The items after the `.` at `at` of a value, in the order to list them;
+/// none when the cursor is not after one.
+pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec<Item>> {
+    let site = member_site(snapshot, file, at);
+    let site = site?;
+    let world = &site.world;
+    let probe_file = world.file(&file.uri)?;
+    let mut family: Vec<Found<'_>> = world
+        .of_type(&site.receiver, probe_file)
+        .map(|owner| world.with_supertypes(&owner))
+        .unwrap_or_default();
+    if !family.iter().any(|class| class.name.text == "Any")
+        && let Some(any) = world.type_named("Any", probe_file)
+    {
+        family.push(any);
+    }
+    let mut sources = Sources::default();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut member_names: Vec<(String, usize)> = Vec::new();
+    for (class_index, class) in family.iter().enumerate() {
+        for (member, name) in members_of(class.node) {
+            let property = match member.kind.as_str() {
+                "method_declaration" => false,
+                "field_declaration" => true,
+                _ => continue,
+            };
+            let Some(snippet) = sources.snippet(class.file, member) else {
+                continue;
+            };
+            let Some(declaration) = snippet.declaration(name.start) else {
+                continue;
+            };
+            if !visible(&declaration, class, probe_file, at) {
+                continue;
+            }
+            let found = Found {
+                file: class.file,
+                node: member,
+                name,
+                bindings: class.bindings.clone(),
+            };
+            let Some(item) = render(world, &found, &declaration, &class.bindings, false) else {
+                continue;
+            };
+            if property {
+                push(&mut entries, 0, class_index * 2, &site.prefix, item, 0, 0);
+                continue;
+            }
+            let parameter_count = declaration
+                .node
+                .first("function_value_parameters")
+                .map_or(0, |parameters| parameters.all("parameter").count());
+            if member_names.contains(&(item.label.clone(), parameter_count))
+                && class_index > 0
+                && member_names
+                    .iter()
+                    .any(|(known, count)| *known == item.label && *count == parameter_count)
+            {
+                continue;
+            }
+            member_names.push((item.label.clone(), parameter_count));
+            let operator = item.kind == Some(Kind::Operator);
+            let label = item.label.clone();
+            let indexed = operator && matches!(label.as_str(), "get" | "set");
+            if indexed {
+                let mut bracketed = item.clone();
+                bracketed.label = "[]".to_owned();
+                push_function(&mut entries, 1, class_index, &site.prefix, bracketed, &declaration);
+            }
+            push_function(&mut entries, 1, class_index, &site.prefix, item, &declaration);
+        }
+    }
+    // An array's `clone()`, which the sources do not write.
+    if let Some(head) = family.first()
+        && head.name.text.ends_with("Array")
+    {
+        let written = site.receiver.written();
+        let item = Item {
+            label: "clone".to_owned(),
+            detail: "()".to_owned(),
+            description: written,
+            kind: None,
+            declaration: None,
+            documented: false,
+        };
+        push(&mut entries, 1, family.len(), &site.prefix, item, 0, 0);
+    }
+    let candidates = world.extension_candidates(&site.receiver, probe_file);
+    for candidate in candidates {
+        let ExtensionCandidate {
+            found,
+            rank,
+            property,
+        } = candidate;
+        let Some(snippet) = sources.snippet(found.file, found.node) else {
+            continue;
+        };
+        let Some(declaration) = snippet.declaration(found.name.start) else {
+            continue;
+        };
+        let library = found.file.library;
+        let words = modifiers_with(declaration.node, &[], library).words;
+        if words.iter().any(|word| word == "private" || word == "internal")
+            && (library || found.file.uri != probe_file.uri)
+        {
+            continue;
+        }
+        if declaration.leading_annotations().iter().any(|annotation| annotation.text.contains("HIDDEN")) {
+            continue;
+        }
+        if !receiver_bound_holds(&declaration, &family) {
+            continue;
+        }
+        let bindings = found.bindings.clone();
+        let Some(mut item) = render(world, &found, &declaration, &bindings, true) else {
+            continue;
+        };
+            let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
+        let rank = rank * 2 + usize::from(nullable);
+        let package = crate::feature::semantic::package_of(world, found.file).unwrap_or_default();
+        let receiver = receiver_text(&declaration).unwrap_or_default();
+        let suffix = format!(" for {receiver} in {package}");
+        item.detail.push_str(&suffix);
+        if property {
+            push(&mut entries, 0, rank * 2 + 1, &site.prefix, item, 0, 0);
+            continue;
+        }
+        // A member of the same name and arity hides the extension.
+        let count = declaration
+            .node
+            .first("function_value_parameters")
+            .map_or(0, |parameters| parameters.all("parameter").count());
+        if member_names.contains(&(item.label.clone(), count)) {
+            continue;
+        }
+        let variant = lambda_variant(&declaration, &item, &bindings, suffix.as_str());
+        let length = item.detail.len();
+        if let Some(variant) = variant {
+            push(&mut entries, 2, rank, &site.prefix, variant, length, 0);
+        }
+        push(&mut entries, 2, rank, &site.prefix, item, length, 1);
+    }
+    entries.retain(|entry| match_tier(&entry.item.label, &site.prefix).is_some());
+    entries.sort_by(|left, right| left.key.cmp(&right.key));
+    let mut seen: Vec<(String, String, String)> = Vec::new();
+    let mut items: Vec<Item> = Vec::new();
+    for entry in entries {
+        let signature = (
+            entry.item.label.clone(),
+            entry.item.detail.clone(),
+            entry.item.description.clone(),
+        );
+        if let Some(at) = seen.iter().position(|known| *known == signature) {
+            // The same declaration written for another platform: the one
+            // that documents it wins.
+            if !items[at].documented && entry.item.documented {
+                items[at] = entry.item;
+            }
+            continue;
+        }
+        seen.push(signature);
+        items.push(entry.item);
+    }
+    Some(items)
+}
+
+fn push(
+    entries: &mut Vec<Entry>,
+    group: u8,
+    rank: usize,
+    prefix: &str,
+    item: Item,
+    length: usize,
+    lambda: u8,
+) {
+    let Some(tier) = match_tier(&item.label, prefix) else {
+        return;
+    };
+    // A member is ranked by how well it matches before the class it comes
+    // from; an extension by how near its receiver is before that.
+    let (rank, tier) = if group == 1 {
+        (usize::from(tier), rank as u8)
+    } else {
+        (rank, tier)
+    };
+    entries.push(Entry {
+        key: Key {
+            group,
+            rank,
+            tier,
+            label: item.label.clone(),
+            length,
+            lambda,
+        },
+        item,
+    });
+}
+
+fn push_function(
+    entries: &mut Vec<Entry>,
+    group: u8,
+    rank: usize,
+    prefix: &str,
+    item: Item,
+    _declaration: &Declaration<'_>,
+) {
+    let length = item.detail.len();
+    push(entries, group, rank, prefix, item, length, 1);
+}
+
+/// Whether a member is one the cursor may use: not a private one of another
+/// class.
+fn visible(
+    declaration: &Declaration<'_>,
+    class: &Found<'_>,
+    at_file: &FileView,
+    at: Position,
+) -> bool {
+    let words = modifiers_with(declaration.node, &[], class.file.library).words;
+    let private = words.iter().any(|word| word == "private");
+    let protected = words.iter().any(|word| word == "protected");
+    let internal = words.iter().any(|word| word == "internal");
+    if private {
+        return class.file.uri == at_file.uri && class.node.start <= at && at <= class.node.end;
+    }
+    if protected {
+        return false;
+    }
+    !(internal && class.file.library)
+}
+
+/// The type an extension is declared on, as written.
+fn receiver_text(declaration: &Declaration<'_>) -> Option<String> {
+    let node = declaration.node;
+    let end = match node.kind.as_str() {
+        "function_declaration" => node.child("name")?.start,
+        _ => node.first("variable_declaration")?.start,
+    };
+    node.children
+        .iter()
+        .take_while(|child| child.start < end)
+        .find(|child| is_type_node(child))
+        .map(type_text)
+}
+
+/// Whether the bound of an extension's own type parameter, where the
+/// receiver is that parameter, holds for the value's type
+/// (`T : Annotation` of `annotationClass`).
+fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> bool {
+    let Some(receiver) = receiver_text(declaration) else {
+        return true;
+    };
+    let receiver = receiver.trim_end_matches('?');
+    let Some(parameters) = declaration.node.first("type_parameters") else {
+        return true;
+    };
+    for parameter in parameters.all("type_parameter") {
+        let named = parameter
+            .first("identifier")
+            .is_some_and(|name| name.text == receiver);
+        if !named {
+            continue;
+        }
+        let Some(bound) = parameter.children.iter().find(|child| is_type_node(child)) else {
+            return true;
+        };
+        let bound = type_text(bound);
+        let bound = bound.trim_end_matches('?');
+        let bound = bound.split('<').next().unwrap_or(bound);
+        return bound == "Any" || family.iter().any(|class| class.name.text == bound);
+    }
+    true
+}
+
+/// `{ block: (T) -> Unit }` of a function whose last parameter is a
+/// function and the others have defaults.
+fn lambda_variant(
+    declaration: &Declaration<'_>,
+    item: &Item,
+    bindings: &Bindings,
+    suffix: &str,
+) -> Option<Item> {
+    let parameters = declaration.node.first("function_value_parameters")?;
+    let mut listed: Vec<(&Syn, bool)> = Vec::new();
+    for (index, child) in parameters.children.iter().enumerate() {
+        if child.kind == "parameter" {
+            let defaulted = parameters
+                .children
+                .get(index + 1)
+                .is_some_and(|next| next.kind == "=");
+            listed.push((child, defaulted));
+        }
+    }
+    let (last, _) = *listed.last()?;
+    if listed[..listed.len() - 1].iter().any(|(_, defaulted)| !defaulted) {
+        return None;
+    }
+    let written = last.children.iter().find(|child| is_type_node(child))?;
+    let is_function = written.kind == "function_type"
+        || written
+            .walk()
+            .into_iter()
+            .next()
+            .is_some_and(|first| first.kind == "function_type")
+        || (written.kind == "nullable_type" && written.walk().into_iter().any(|inner| inner.kind == "function_type"))
+        || written.kind == "parenthesized_type";
+    if !is_function {
+        return None;
+    }
+    let name = last.first("identifier")?.text.clone();
+    let listed = anonymous_function_types(&format!("{name}: {}", type_text(written)));
+    let detail = format!(" {{ {} }}{}", substitute(&listed, bindings), suffix);
+    Some(Item {
+        detail,
+        ..item.clone()
+    })
+}
+
+/// The item of a function or property declaration, `None` where it is
+/// neither.
+fn render(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+    bindings: &Bindings,
+    extension: bool,
+) -> Option<Item> {
+    let node = declaration.node;
+    let library = found.file.library;
+    let words = modifiers_with(node, &[], library).words;
+    let origin = Some((found.file.uri.clone(), found.name.start));
+    let documented = declaration.comment().is_some();
+    match node.kind.as_str() {
+        "function_declaration" => {
+            let label = node.child("name")?.text.clone();
+            let parameters = node
+                .first("function_value_parameters")
+                .map(|parameters| parameter_list_with(parameters, true))
+                .unwrap_or_default();
+            let written = node
+                .children
+                .iter()
+                .skip_while(|child| child.kind != "function_value_parameters")
+                .skip(1)
+                .find(|child| is_type_node(child))
+                .map(type_text)
+                .or_else(|| {
+                    let expression = node
+                        .first("function_body")
+                        .is_some_and(|body| body.first("=").is_some());
+                    if expression {
+                        snapshot.type_of_declaration(found).map(|inferred| inferred.written())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| "Unit".to_owned());
+            let operator = words.iter().any(|word| word == "operator");
+            Some(Item {
+                label,
+                detail: substitute(&format!("({parameters})"), bindings),
+                description: substitute(&written, bindings),
+                kind: Some(if operator {
+                    Kind::Operator
+                } else if extension {
+                    Kind::Function
+                } else {
+                    Kind::Method
+                }),
+                declaration: origin.clone(),
+                documented,
+            })
+        }
+        "property_declaration" => {
+            let declared = node.first("variable_declaration")?;
+            let label = declared.first("identifier")?.text.clone();
+            let written = declared
+                .children
+                .iter()
+                .find(|child| is_type_node(child))
+                .map(type_text)
+                .or_else(|| {
+                    snapshot
+                        .type_of_declaration(found)
+                        .map(|inferred| inferred.written())
+                })
+                .unwrap_or_default();
+            Some(Item {
+                label,
+                detail: String::new(),
+                description: substitute(&written, bindings),
+                kind: Some(Kind::Property),
+                declaration: origin.clone(),
+                documented,
+            })
+        }
+        "class_parameter" => {
+            let label = node.first("identifier")?.text.clone();
+            let written = node
+                .children
+                .iter()
+                .find(|child| is_type_node(child))
+                .map(type_text)
+                .unwrap_or_default();
+            // Only a parameter that is a property is a member.
+            if node.first("val").is_none() && node.first("var").is_none() {
+                return None;
+            }
+            Some(Item {
+                label,
+                detail: String::new(),
+                description: substitute(&written, bindings),
+                kind: Some(Kind::Property),
+                declaration: origin.clone(),
+                documented,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// `text` with each type parameter bound in `bindings` written as what it
+/// stands for.
+fn substitute(text: &str, bindings: &Bindings) -> String {
+    if bindings.is_empty() {
+        return text.to_owned();
+    }
+    let mut result = String::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, result: &mut String| {
+        if let Some(bound) = bindings.get(word.as_str()) {
+            result.push_str(&bound.written());
+        } else {
+            result.push_str(word);
+        }
+        word.clear();
+    };
+    for character in text.chars() {
+        if character.is_alphanumeric() || character == '_' {
+            word.push(character);
+        } else {
+            flush(&mut word, &mut result);
+            result.push(character);
+        }
+    }
+    flush(&mut word, &mut result);
+    result
+}
+
+/// The KDoc of the declaration whose name is at `at` of the file at `uri`,
+/// as Markdown.
+pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<String> {
+    let file = snapshot
+        .file(uri)
+        .or_else(|| snapshot.read_library_at(uri))?;
+    let found = declaration_named_at(snapshot, file, at)?;
+    let lines: Vec<&str> = file.text.lines().collect();
+    let snippet = Snippet::of(&lines, found.node)?;
+    let declaration = snippet.declaration(at)?;
+    let comment = declaration.comment()?;
+    Some(kdoc::markdown(snapshot, &found, &declaration, &comment.text)).filter(|text| !text.is_empty())
+}
+
+/// The declaration of the lowered tree whose name starts at `at`.
+fn declaration_named_at<'a>(
+    snapshot: &Snapshot,
+    file: &'a FileView,
+    at: Position,
+) -> Option<Found<'a>> {
+    let _ = snapshot;
+    fn descend<'a>(file: &'a FileView, node: &'a Syn, at: Position) -> Option<Found<'a>> {
+        for child in &node.children {
+            if child.start > at || child.end < at {
+                continue;
+            }
+            let name = match child.kind.as_str() {
+                "method_declaration" => child.child("name"),
+                "field_declaration" => child
+                    .all("variable_declarator")
+                    .find_map(|declarator| declarator.child("name")),
+                _ => None,
+            };
+            if let Some(name) = name.filter(|name| name.start == at) {
+                return Some(Found {
+                    file,
+                    node: child,
+                    name,
+                    bindings: Bindings::new(),
+                });
+            }
+            if let Some(found) = descend(file, child, at) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    descend(file, &file.tree, at)
+}

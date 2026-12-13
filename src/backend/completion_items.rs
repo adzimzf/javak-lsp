@@ -322,7 +322,38 @@ pub(super) fn default_ranges(text: &str, cursor: tower_lsp::lsp_types::Position)
 }
 
 impl Backend {
-    pub(super) async fn completion_resolve(&self, item: CompletionItem) -> Result<CompletionItem> {
+    pub(super) async fn completion_resolve(
+        &self,
+        mut item: CompletionItem,
+    ) -> Result<CompletionItem> {
+        // An item of the Kotlin list is documented once it is asked for.
+        if let Some(declaration) = item
+            .data
+            .as_ref()
+            .and_then(|data| data.get("declaration"))
+            .filter(|declaration| declaration.is_object())
+        {
+            let uri = declaration["uri"]
+                .as_str()
+                .and_then(|uri| Url::parse(uri).ok());
+            let at = crate::parser::Position {
+                line: declaration["line"].as_u64().unwrap_or_default() as u32,
+                column: declaration["character"].as_u64().unwrap_or_default() as u32,
+            };
+            if let Some(uri) = uri
+                && let Some(text) = crate::feature::kotlin::completion::documentation(
+                    &self.indexer.snapshot(),
+                    &uri,
+                    at,
+                )
+            {
+                item.documentation = Some(Documentation::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: text,
+                }));
+            }
+            return Ok(item);
+        }
         Ok(self.completion_lists.resolve(item))
     }
 
@@ -373,6 +404,16 @@ impl Backend {
                 items,
             })));
         }
+        if let Some(items) = crate::feature::kotlin::completion::member_items(
+            &snapshot,
+            file,
+            cursor(at.position),
+        ) {
+            return Ok(Some(CompletionResponse::List(CompletionList {
+                is_incomplete: true,
+                items: kotlin_completion_items(items, at.position),
+            })));
+        }
         let offers = crate::feature::completion::offers(
             &snapshot,
             file,
@@ -404,4 +445,57 @@ impl Backend {
                 .collect(),
         )))
     }
+}
+
+/// The items of a list the Kotlin LSP answers after a `.`: each with its
+/// details beside the label, an empty edit at the cursor, and the command
+/// the client runs to have the server write what was chosen.
+fn kotlin_completion_items(
+    items: Vec<crate::feature::kotlin::completion::Item>,
+    cursor: tower_lsp::lsp_types::Position,
+) -> Vec<CompletionItem> {
+    use crate::feature::kotlin::completion::Kind;
+    use tower_lsp::lsp_types::{CompletionTextEdit, InsertReplaceEdit};
+    let at = Range {
+        start: cursor,
+        end: cursor,
+    };
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| CompletionItem {
+            label: item.label,
+            label_details: Some(CompletionItemLabelDetails {
+                detail: (!item.detail.is_empty()).then_some(item.detail),
+                description: (!item.description.is_empty()).then_some(item.description),
+            }),
+            kind: item.kind.map(|kind| match kind {
+                Kind::Method => CompletionItemKind::METHOD,
+                Kind::Function => CompletionItemKind::FUNCTION,
+                Kind::Property => CompletionItemKind::PROPERTY,
+                Kind::Operator => CompletionItemKind::OPERATOR,
+            }),
+            sort_text: Some(format!("{index:010}")),
+            text_edit: Some(CompletionTextEdit::InsertAndReplace(InsertReplaceEdit {
+                new_text: String::new(),
+                insert: at,
+                replace: at,
+            })),
+            command: Some(tower_lsp::lsp_types::Command {
+                title: "Apply Completion".to_owned(),
+                command: "jetbrains.kotlin.completion.apply".to_owned(),
+                arguments: Some(vec![serde_json::json!(index)]),
+            }),
+            data: Some(serde_json::json!({
+                "KotlinCompletionItemKey": index,
+                "configurationEntryId": "KotlinCompletionProvider",
+                "declaration": item.declaration.map(|(uri, at)| serde_json::json!({
+                    "uri": uri,
+                    "line": at.line,
+                    "character": at.column,
+                })),
+            })),
+            ..CompletionItem::default()
+        })
+        .collect()
 }

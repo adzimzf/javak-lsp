@@ -451,7 +451,9 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
         let inside = |part: &Syn| part.start <= at && at < part.end;
         match node.kind.as_str() {
             "if_expression" => {
-                let condition = node.child("condition")?;
+                let Some(condition) = node.child("condition") else {
+                    continue;
+                };
                 let in_consequence = condition.end <= at
                     && !node
                         .children
@@ -466,7 +468,9 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                     .child("operator")
                     .is_some_and(|operator| operator.text == "&&") =>
             {
-                let (left, right) = (node.child("left")?, node.child("right")?);
+                let (Some(left), Some(right)) = (node.child("left"), node.child("right")) else {
+                    continue;
+                };
                 if inside(right)
                     && let Some(written) = narrowed_by(left, &variable.text)
                 {
@@ -474,12 +478,29 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                 }
             }
             "when_entry" => {
-                let arrow = node.children.iter().find(|child| child.kind == "->")?;
-                let entry = node.child("condition")?;
+                // An entry whose body the parser could not place has its
+                // first arrow inside the error it makes.
+                let Some(arrow) = node
+                    .children
+                    .iter()
+                    .flat_map(|child| {
+                        let inner = (child.kind == "ERROR").then(|| child.children.iter());
+                        std::iter::once(child).chain(inner.into_iter().flatten())
+                    })
+                    .filter(|child| child.kind == "->")
+                    .min_by_key(|arrow| arrow.start)
+                else {
+                    continue;
+                };
+                let Some(entry) = node.child("condition") else {
+                    continue;
+                };
                 if at < arrow.end {
                     continue;
                 }
-                let when = path.get(index.checked_sub(1)?)?;
+                let Some(when) = index.checked_sub(1).and_then(|above| path.get(above)) else {
+                    continue;
+                };
                 let subject = when.first("when_subject").and_then(|subject| {
                     subject
                         .children

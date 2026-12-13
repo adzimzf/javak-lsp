@@ -253,11 +253,23 @@ impl Snapshot {
         }
         let libraries = self.libraries.as_ref()?;
         let stem = std::path::Path::new(uri.path()).file_stem()?.to_str()?;
-        let file = libraries
+        let declared = libraries
             .declaring(stem)
             .into_iter()
-            .find(|file| libraries.uri_of(file).as_ref() == Some(uri))?;
-        self.library_file(&file)
+            .find(|file| libraries.uri_of(file).as_ref() == Some(uri));
+        if let Some(file) = declared {
+            return self.library_file(&file);
+        }
+        // A file that declares no type of its name (`JvmClassMapping.kt`)
+        // that was read before.
+        let loaded = libraries.loaded_at(uri)?;
+        Some(self.read.push_get(Box::new(FileView {
+            uri: loaded.uri.clone(),
+            language: loaded.language,
+            text: loaded.text.clone(),
+            tree: loaded.tree.clone(),
+            library: true,
+        })))
     }
 
     /// A library file, read now unless it already is.

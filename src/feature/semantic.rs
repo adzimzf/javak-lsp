@@ -7,6 +7,7 @@ mod checks;
 mod declarations;
 mod definition;
 mod expressions;
+mod extensions;
 mod hover;
 mod linker;
 mod lookup;
@@ -27,6 +28,7 @@ pub mod compiler;
 
 pub use self::declarations::*;
 pub use self::definition::*;
+pub use self::extensions::ExtensionCandidate;
 pub use self::hover::*;
 use self::linker::*;
 use self::overrides::*;

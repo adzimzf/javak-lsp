@@ -1,6 +1,7 @@
 //! How Kotlin writes and offers things. Where the Kotlin cases record an
 //! answer of the reference server they were taken from, this follows it.
 
+pub mod completion;
 mod hover;
 mod kdoc;
 

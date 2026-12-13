@@ -118,7 +118,7 @@ impl Backend {
                 })),
                 completion_provider: Some(CompletionOptions {
                     trigger_characters: Some(vec![".".to_owned()]),
-                    resolve_provider: completion_defaults.then_some(true),
+                    resolve_provider: Some(true),
                     ..CompletionOptions::default()
                 }),
                 folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),

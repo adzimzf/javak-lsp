@@ -95,16 +95,20 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
     }
     let lines: Vec<&str> = text.split('\n').collect();
     let mut blank = Vec::new();
+    let mut joined: Vec<(usize, String)> = Vec::new();
     for (index, line) in lines.iter().enumerate().skip(1) {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let constructor = match words.as_slice() {
-            [first, ..] if first.starts_with("constructor") => true,
-            [modifier, second, ..] => {
-                matches!(*modifier, "internal" | "private" | "protected" | "public")
-                    && second.starts_with("constructor")
-            }
-            _ => false,
-        };
+        let constructor = words
+            .iter()
+            .position(|word| word.starts_with("constructor"))
+            .is_some_and(|at| {
+                words[..at].iter().all(|word| {
+                    matches!(
+                        *word,
+                        "internal" | "private" | "protected" | "public" | "actual" | "expect"
+                    )
+                })
+            });
         let above = lines[index - 1].trim();
         let annotation = above.starts_with('@')
             && above.len() > 1
@@ -121,6 +125,27 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
         if constructor && annotation && header_above {
             blank.push(index - 1);
         }
+        // The same for the comment of the constructor, written between the
+        // class's header and the constructor (`public expect class ByteArray`
+        // / `/** … */` / `public constructor(size: Int) {`).
+        if constructor
+            && above.ends_with("*/")
+            && let Some(start) = (0..index)
+                .rev()
+                .find(|above| lines[*above].trim_start().starts_with("/*"))
+            && start >= 1
+            && ["class ", "object ", "interface "].iter().any(|keyword| {
+                let written = lines[start - 1].trim_start();
+                written.contains(keyword) && !written.contains('{') && !written.contains('(')
+            })
+        {
+            // The constructor goes up onto the header, where the grammar
+            // reads it with the body that follows.
+            if let Some(at) = line.find("constructor") {
+                joined.push((start - 1, line[at..].to_owned()));
+                blank.extend(start..=index);
+            }
+        }
     }
     if blank.is_empty() {
         return std::borrow::Cow::Borrowed(text);
@@ -131,6 +156,8 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
         .map(|(index, line)| {
             if blank.contains(&index) {
                 " ".repeat(line.len())
+            } else if let Some((_, rest)) = joined.iter().find(|(header, _)| *header == index) {
+                format!("{} {rest}", line.trim_end())
             } else {
                 (*line).to_owned()
             }

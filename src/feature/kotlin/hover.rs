@@ -15,6 +15,9 @@ use crate::parser::kotlin::raw_tree;
 /// A declaration of the raw tree, with what is above and around it.
 pub(super) struct Declaration<'t> {
     pub node: &'t Syn,
+    /// How many lines the tree the declaration is read from lies below the
+    /// file's first: a declaration parsed on its own begins at line 0.
+    pub line_shift: u32,
     /// The nodes from the root down to the declaration's parent.
     pub parents: Vec<&'t Syn>,
 }
@@ -97,6 +100,7 @@ pub(super) fn declaration_at(root: &Syn, at: crate::parser::Position) -> Option<
         {
             return Some(Declaration {
                 node,
+                line_shift: 0,
                 parents: parents.clone(),
             });
         }
@@ -152,11 +156,11 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
 }
 
 /// Annotations and modifiers written in front of a declaration.
-struct Modifiers {
+pub(super) struct Modifiers {
     /// One per line, `@Name` with no arguments.
-    annotations: Vec<String>,
+    pub annotations: Vec<String>,
     /// Each modifier keyword, in the order written.
-    words: Vec<String>,
+    pub words: Vec<String>,
 }
 
 fn modifiers_of(node: &Syn, library: bool) -> Modifiers {
@@ -164,7 +168,7 @@ fn modifiers_of(node: &Syn, library: bool) -> Modifiers {
 }
 
 /// The modifiers of `node`, after the annotations `leading` it as siblings.
-fn modifiers_with(node: &Syn, leading: &[&Syn], library: bool) -> Modifiers {
+pub(super) fn modifiers_with(node: &Syn, leading: &[&Syn], library: bool) -> Modifiers {
     let mut annotations = Vec::new();
     let mut words = Vec::new();
     for expression in leading {
@@ -432,7 +436,7 @@ fn type_parameter(node: &Syn) -> String {
     }
 }
 
-fn is_type_node(node: &Syn) -> bool {
+pub(super) fn is_type_node(node: &Syn) -> bool {
     matches!(
         node.kind.as_str(),
         "user_type"
@@ -529,7 +533,13 @@ fn function(
 }
 
 /// `a: A, vararg b: B = ...` of a `function_value_parameters`.
-fn parameter_list(parameters: &Syn) -> String {
+pub(super) fn parameter_list(parameters: &Syn) -> String {
+    parameter_list_with(parameters, false)
+}
+
+/// [`parameter_list`], the names of a function type's parameters
+/// (`(index: Int, Byte) -> R`) left out where `anonymous`.
+pub(super) fn parameter_list_with(parameters: &Syn, anonymous: bool) -> String {
     let mut listed = Vec::new();
     let mut pending: Vec<String> = Vec::new();
     let children = &parameters.children;
@@ -540,6 +550,13 @@ fn parameter_list(parameters: &Syn) -> String {
             }
             "parameter" => {
                 let mut text = parameter(child, &pending);
+                if anonymous {
+                    text = anonymous_function_types(&text);
+                    // What a call site does not see of the parameter.
+                    for word in ["crossinline ", "noinline "] {
+                        text = text.replacen(word, "", 1);
+                    }
+                }
                 pending.clear();
                 if children.get(index + 1).is_some_and(|next| next.kind == "=") {
                     text.push_str(" = ...");
@@ -775,4 +792,82 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
     } else {
         written
     })
+}
+
+/// One declaration of a file parsed on its own, with the comment and the
+/// annotations written above it: reading a whole library file again for
+/// each of its declarations would take far longer than the declaration.
+pub(super) struct Snippet {
+    tree: Syn,
+    /// The line of the file the snippet begins at.
+    first_line: u32,
+}
+
+impl Snippet {
+    /// The lines of `file` from the comment above `node` to its end.
+    pub fn of(lines: &[&str], node: &Syn) -> Option<Self> {
+        let mut first = node.start.line as usize;
+        while first > 0 {
+            let above = lines.get(first - 1)?.trim();
+            let part_of_it = above.starts_with('@')
+                || above.starts_with('*')
+                || above.starts_with("/*")
+                || above.starts_with("//")
+                || above.ends_with("*/");
+            if !part_of_it {
+                break;
+            }
+            first -= 1;
+        }
+        let last = (node.end.line as usize).min(lines.len().checked_sub(1)?);
+        let text = lines.get(first..=last)?.join("\n");
+        Some(Self {
+            tree: raw_tree(&text)?,
+            first_line: first as u32,
+        })
+    }
+
+    /// The declaration named by the identifier at `name` of the file.
+    pub fn declaration(&self, name: crate::parser::Position) -> Option<Declaration<'_>> {
+        let at = crate::parser::Position {
+            line: name.line.checked_sub(self.first_line)?,
+            column: name.column,
+        };
+        let mut declaration = declaration_at(&self.tree, at)?;
+        declaration.line_shift = self.first_line;
+        Some(declaration)
+    }
+}
+
+/// `name: (index: Int, Byte) -> R` as `name: (Int, Byte) -> R`: the Kotlin
+/// LSP does not list the names a function type gives its parameters.
+pub(super) fn anonymous_function_types(parameter: &str) -> String {
+    // Everything after the parameter's own `name: `.
+    let Some((name, written)) = parameter.split_once(": ") else {
+        return parameter.to_owned();
+    };
+    let characters: Vec<char> = written.chars().collect();
+    let mut result = String::new();
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        if character.is_alphabetic() || character == '_' {
+            let start = index;
+            while index < characters.len()
+                && (characters[index].is_alphanumeric() || characters[index] == '_')
+            {
+                index += 1;
+            }
+            let follows = characters.get(index) == Some(&':') && characters.get(index + 1) == Some(&' ');
+            if follows {
+                index += 2;
+                continue;
+            }
+            result.extend(&characters[start..index]);
+            continue;
+        }
+        result.push(character);
+        index += 1;
+    }
+    format!("{name}: {result}")
 }

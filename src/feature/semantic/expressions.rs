@@ -618,6 +618,19 @@ impl Snapshot {
             return None;
         }
         let callee = self.invoked(call, from)?;
+        // `check<Any?> { … }`: the type arguments written stand for the
+        // function's type parameters.
+        let mut bindings = callee.bindings.clone();
+        if let Some(written) = call.first("type_arguments") {
+            for (name, projection) in type_parameter_names(callee.node)
+                .into_iter()
+                .zip(written.all("type_projection"))
+            {
+                if let Some(inner) = projection.children.first() {
+                    bindings.insert(name, type_of_node(inner));
+                }
+            }
+        }
         let parameters = parameters_of(callee.node);
         let parameter = match position {
             Some(at) => parameters.get(at)?,
@@ -639,12 +652,12 @@ impl Snapshot {
             .iter()
             .take_while(|child| child.kind != "function_type_parameters")
             .find(is_type)
-            .map(|written| substituted(type_of_node(written), &callee.bindings));
+            .map(|written| substituted(type_of_node(written), &bindings));
         let parameters = types
             .children
             .iter()
             .filter(is_type)
-            .map(|child| substituted(type_of_node(child), &callee.bindings))
+            .map(|child| substituted(type_of_node(child), &bindings))
             .collect();
         Some((receiver, parameters))
     }

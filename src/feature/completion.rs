@@ -718,3 +718,49 @@ pub(super) fn starts_a_declaration(text: &str) -> bool {
 #[cfg(test)]
 #[path = "completion_tests.rs"]
 mod tests;
+
+/// Where a member is being completed: after the `.` of a value.
+pub struct MemberSite {
+    /// The file read with the name being typed completed by a placeholder.
+    pub world: Snapshot,
+    /// The type of the value before the dot.
+    pub receiver: Type,
+    /// What is typed of the name already.
+    pub prefix: String,
+}
+
+/// The value whose members are being completed at `at`, if a value's are.
+pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<MemberSite> {
+    let prefix = typed_prefix(&file.text, at);
+    if in_comment_or_string(&file.text, at) {
+        return None;
+    }
+    let probed = probe(&file.text, at, &prefix);
+    let tree = syntax(file.language).tree(&probed);
+    let world = snapshot.with_file(FileView {
+        uri: file.uri.clone(),
+        language: file.language,
+        text: Arc::new(probed),
+        tree: Arc::new(tree),
+        library: file.library,
+    });
+    let receiver = {
+        let probe_file = world.file(&file.uri)?;
+        let name = probe_node(&probe_file.tree)?;
+        let path = path_to(&probe_file.tree, name.start);
+        let receiver = receiver_of(&path, name)?;
+        if names_a_type(&world, probe_file, receiver) {
+            return None;
+        }
+        // What the language knows of the value here, a smart cast included,
+        // before what it was declared as.
+        world
+            .type_of_expression(receiver, probe_file)
+            .or_else(|| type_of_receiver(&world, probe_file, receiver))?
+    };
+    Some(MemberSite {
+        world,
+        receiver,
+        prefix,
+    })
+}
