@@ -218,6 +218,7 @@ impl Snapshot {
         // The types around the call, innermost first, then what `import
         // static` brings, then `Object`'s.
         let mut member = None;
+        let mut implicit: Vec<Type> = Vec::new();
         if !features(file.language).has_implicit_receivers() {
             for ancestor in path_to(&file.tree, name.start).iter().rev() {
                 if let Some(scope) = self.member_scope(file, ancestor)
@@ -247,6 +248,15 @@ impl Snapshot {
                     "method_declaration" => ancestor.child("receiver").map(type_of_node),
                     _ => None,
                 };
+                if let Some(receiver) = &receiver {
+                    implicit.push(receiver.clone());
+                } else if (is_type_declaration(ancestor) || is_anonymous_class(ancestor))
+                    && let Some(owner) = self
+                        .enclosing(file, ancestor.start)
+                        .filter(|owner| std::ptr::eq(owner.node, *ancestor))
+                {
+                    implicit.push(Type::named(&owner.name.text));
+                }
                 let found = match receiver {
                     Some(receiver) => self
                         .members_holder(&receiver, file, name.start)
@@ -265,6 +275,15 @@ impl Snapshot {
         }
         if member.is_some() || !features(file.language).has_top_level_functions() {
             return member;
+        }
+        // An extension of a receiver around the call (`isNotNull()` inside
+        // `fun Builder<T?>.check()`) comes before a plain function.
+        if features(file.language).has_implicit_receivers() {
+            for receiver in &implicit {
+                if let Some(extension) = self.extension(receiver, &name.text, arguments, file) {
+                    return Some(extension);
+                }
+            }
         }
         let candidates = self.functions_named(&name.text, file, None);
         if let Some(function) = self.chosen(candidates, arguments, file) {
@@ -680,10 +699,17 @@ impl Snapshot {
                             .child("name")
                             .filter(|declared| declared.text == name)
                     });
-                let (Some(named), Some(rank)) = (
-                    named,
-                    receivers.iter().position(|known| *known == written.name),
-                ) else {
+                // `val <T : Any> T.javaClass` extends any type, after the
+                // types it names.
+                let rank = receivers
+                    .iter()
+                    .position(|known| *known == written.name)
+                    .or_else(|| {
+                        type_parameter_names(declaration)
+                            .contains(&written.name)
+                            .then_some(receivers.len())
+                    });
+                let (Some(named), Some(rank)) = (named, rank) else {
                     continue;
                 };
                 if best.as_ref().is_none_or(|(nearest, _)| rank < *nearest) {

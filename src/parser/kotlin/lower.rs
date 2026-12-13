@@ -61,6 +61,8 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "function_declaration" => function(node),
         "block" => block(node),
         "call_expression" => call(node),
+        "binary_expression" => generic_call_with_lambda(node)
+            .unwrap_or_else(|| renamed(node, "binary_expression", context)),
         "navigation_expression" => navigation(node),
         "return_expression" => {
             let mut lowered = renamed(node, "return_statement", context);
@@ -655,6 +657,64 @@ fn call(node: &Syn) -> Syn {
         }
     }
     lowered
+}
+
+/// `check<Int> { … }`: the grammar reads a call with type arguments and
+/// nothing but a trailing lambda as `(check < Int) > { … }`; it is the call.
+fn generic_call_with_lambda(node: &Syn) -> Option<Syn> {
+    let (left, operator, right) = (
+        node.child("left")?,
+        node.child("operator")?,
+        node.child("right")?,
+    );
+    if operator.kind != ">" || right.kind != "lambda_literal" || left.kind != "binary_expression" {
+        return None;
+    }
+    let (callee, less, argument) = (
+        left.child("left")?,
+        left.child("operator")?,
+        left.child("right")?,
+    );
+    if callee.kind != "identifier" || less.kind != "<" || argument.kind != "identifier" {
+        return None;
+    }
+    let made = |kind: &str, start: Position, end: Position, children: Vec<Syn>| Syn {
+        kind: kind.to_owned(),
+        field: None,
+        text: String::new(),
+        start,
+        end,
+        children,
+    };
+    let user_type = made(
+        "user_type",
+        argument.start,
+        argument.end,
+        vec![argument.clone()],
+    );
+    let projection = made(
+        "type_projection",
+        argument.start,
+        argument.end,
+        vec![user_type],
+    );
+    let mut arguments = made(
+        "type_arguments",
+        less.start,
+        operator.end,
+        vec![less.clone(), projection, operator.clone()],
+    );
+    arguments.text = format!("<{}>", argument.text);
+    let mut lambda = made("annotated_lambda", right.start, right.end, vec![right.clone()]);
+    lambda.text = right.text.clone();
+    let mut invocation = made(
+        "call_expression",
+        node.start,
+        node.end,
+        vec![callee.clone(), arguments, lambda],
+    );
+    invocation.text = node.text.clone();
+    Some(call(&invocation))
 }
 
 /// The receiver, the dot and the name of `receiver.name`.
