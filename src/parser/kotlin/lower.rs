@@ -62,6 +62,7 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "block" => block(node),
         "call_expression" => call(node),
         "infix_expression" => infix_call(node, context),
+        "object_literal" => object_literal(node),
         "binary_expression" => generic_call_with_lambda(node)
             .unwrap_or_else(|| renamed(node, "binary_expression", context)),
         "navigation_expression" => navigation(node),
@@ -660,6 +661,32 @@ fn call(node: &Syn) -> Syn {
     lowered
 }
 
+/// `object : Base(1), Named { … }` as the anonymous class Java writes: the
+/// first supertype is its type, the class_body its members.
+fn object_literal(node: &Syn) -> Syn {
+    let mut lowered = leaf(node, "object_creation_expression");
+    let first = node
+        .first("delegation_specifiers")
+        .and_then(|specifiers| specifiers.first("delegation_specifier"));
+    if let Some(specifier) = first {
+        let inside = specifier.walk();
+        if let Some(written) = inside.iter().find(|inner| inner.kind == "user_type") {
+            lowered
+                .children
+                .push(with_field(written_type(written), "type"));
+        }
+        if let Some(arguments) = inside.iter().find(|inner| inner.kind == "value_arguments") {
+            lowered
+                .children
+                .push(with_field(argument_list(arguments), "arguments"));
+        }
+    }
+    if let Some(class_body) = node.first("class_body") {
+        lowered.children.push(body(class_body, "class_body"));
+    }
+    lowered
+}
+
 /// `receiver name argument`: the call `receiver.name(argument)`.
 fn infix_call(node: &Syn, context: Context) -> Syn {
     let [receiver, name, argument] = node.children.as_slice() else {
@@ -730,7 +757,12 @@ fn generic_call_with_lambda(node: &Syn) -> Option<Syn> {
         vec![less.clone(), projection, operator.clone()],
     );
     arguments.text = format!("<{}>", argument.text);
-    let mut lambda = made("annotated_lambda", right.start, right.end, vec![right.clone()]);
+    let mut lambda = made(
+        "annotated_lambda",
+        right.start,
+        right.end,
+        vec![right.clone()],
+    );
     lambda.text = right.text.clone();
     let mut invocation = made(
         "call_expression",
