@@ -477,6 +477,11 @@ pub(super) fn erased_bound(declaration: &Syn, name: &str) -> Option<Type> {
                 .first("type_identifier")
                 .is_some_and(|named| named.text == name)
         })?;
+    erased_bound_of(parameter)
+}
+
+/// The erasure of the first bound a `type_parameter` node declares.
+pub(super) fn erased_bound_of(parameter: &Syn) -> Option<Type> {
     let bound = parameter.first("type_bound")?;
     let first = bound
         .children

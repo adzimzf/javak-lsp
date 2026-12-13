@@ -213,7 +213,10 @@ impl Snapshot {
             };
             return member
                 .or_else(inherited)
-                .or_else(|| self.extension(&receiver, &name.text, arguments, file));
+                .or_else(|| {
+                    let receiver = self.extension_receiver(&receiver, file, object.start);
+                    self.extension(&receiver, &name.text, arguments, file)
+                });
         }
         // The types around the call, innermost first, then what `import
         // static` brings, then `Object`'s.
