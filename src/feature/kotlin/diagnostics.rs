@@ -165,4 +165,20 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
         );
         assert!(found.is_some(), "no definition");
     }
+
+    #[test]
+    fn an_extension_written_in_the_file_is_not_unresolved() {
+        let found = problems_of(
+            "package demo\n\nclass Node\n\nclass Group(val children: Pile<Node>)\n\nclass Pile<T>\n\nprivate fun Group.shout() {}\n\nfun run(group: Group) {\n    group.shout()\n    group.children.shout()\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_class_with_a_secondary_constructor_or_a_vararg_is_not_judged() {
+        let found = problems_of(
+            "package demo\n\nclass Box(val first: Int, val second: Int) {\n    constructor(only: Int) : this(only, only)\n}\n\nannotation class Tag(val text: String, vararg val more: String)\n\nfun run() {\n    Box(1)\n    Tag(\"a\")\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
 }
