@@ -788,9 +788,7 @@ impl Snapshot {
         *depth += 1;
         for (member, identifier) in self.members_named_by(of.node, wanted) {
             // A type met by two paths (a diamond) is read once.
-            if found.iter().any(|known| {
-                known.name.start == identifier.start && known.file.uri == of.file.uri
-            }) {
+            if found.iter().any(|known| std::ptr::eq(known.node, member)) {
                 continue;
             }
             found.push(Found {
