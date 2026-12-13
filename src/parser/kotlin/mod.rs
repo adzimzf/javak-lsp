@@ -40,7 +40,10 @@ impl Syntax for Kotlin {
         let findings = GRAMMAR.syntax_errors(text);
         // Where the parser could place nothing, the compiler's parser still
         // says which call is left open.
-        if findings.iter().any(|finding| finding.message.starts_with("unexpected")) {
+        if findings
+            .iter()
+            .any(|finding| finding.message.starts_with("unexpected"))
+        {
             let open = errors::open_calls(text);
             if !open.is_empty() {
                 return open;
@@ -207,4 +210,3 @@ mod tests {
         assert_eq!(methods, vec!["fun find() {}"]);
     }
 }
-

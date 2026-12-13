@@ -60,7 +60,11 @@ impl Snapshot {
     /// The implicit `it` of a Kotlin lambda the cursor is on: where the
     /// lambda's body begins (the Kotlin LSP's place for the parameter it
     /// declares itself), and whether the type of the parameter is known.
-    pub fn implicit_parameter_at(&self, uri: &Url, at: Position) -> Option<(Position, Position, bool)> {
+    pub fn implicit_parameter_at(
+        &self,
+        uri: &Url,
+        at: Position,
+    ) -> Option<(Position, Position, bool)> {
         let file = self.file(uri)?;
         if !features(file.language).has_implicit_lambda_parameter() {
             return None;
@@ -74,10 +78,13 @@ impl Snapshot {
             node.kind == "lambda_literal" && node.first("lambda_parameters").is_none()
         })?;
         let open = lambda.children.iter().find(|child| child.kind == "{")?;
-        let first = lambda
-            .children
-            .iter()
-            .find(|child| child.start >= open.end && !matches!(child.kind.as_str(), "{" | "comment" | "block_comment" | "line_comment"))?;
+        let first = lambda.children.iter().find(|child| {
+            child.start >= open.end
+                && !matches!(
+                    child.kind.as_str(),
+                    "{" | "comment" | "block_comment" | "line_comment"
+                )
+        })?;
         let parameter = self.implicit_lambda_parameter(name, file);
         let known = parameter.is_some_and(|parameter| {
             // A type variable whose bound names nothing is no type.

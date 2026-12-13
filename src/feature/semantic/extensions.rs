@@ -50,10 +50,7 @@ impl Snapshot {
             }
         }
         if let Some(libraries) = &self.libraries {
-            let keys = names
-                .iter()
-                .map(String::as_str)
-                .chain(["Any", "*"]);
+            let keys = names.iter().map(String::as_str).chain(["Any", "*"]);
             for key in keys {
                 for (_, candidates) in libraries.functions_starting(&extension_key(key, "")) {
                     for candidate in candidates {

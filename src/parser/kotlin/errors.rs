@@ -343,7 +343,8 @@ mod tests {
 
     #[test]
     fn an_empty_argument_and_a_call_left_open_in_a_lambda() {
-        let text = "fun f() {\n    g {\n        h(\n            t(,\n            x\n        )\n    }\n}\n";
+        let text =
+            "fun f() {\n    g {\n        h(\n            t(,\n            x\n        )\n    }\n}\n";
         assert_eq!(
             messages(text),
             vec![

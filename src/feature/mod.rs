@@ -23,7 +23,7 @@ pub mod type_hierarchy;
 
 use crate::language::Language;
 use crate::parser::Syn;
-use semantic::{Found, Snapshot};
+use semantic::{FileView, Found, Snapshot};
 
 /// One parameter of a declaration, as the source writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,6 +247,20 @@ pub trait LanguageFeatures: Send + Sync {
     fn invokes_function_typed_values(&self) -> bool {
         false
     }
+
+    /// What the compiler of the language reports of the calls in `file`, as
+    /// the server this language matches words and files it.
+    fn semantic_problems(&self, _snapshot: &Snapshot, _file: &FileView) -> Vec<Problem> {
+        Vec::new()
+    }
+}
+
+/// A problem of the code the compiler reports.
+pub struct Problem {
+    pub at: crate::parser::Position,
+    pub end: crate::parser::Position,
+    pub code: &'static str,
+    pub message: String,
 }
 
 /// What a literal is, whatever the language calls it.

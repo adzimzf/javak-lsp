@@ -71,10 +71,16 @@ pub(super) fn markdown(
     };
     let mut sections: Vec<String> = Vec::new();
     for tag in with(&["constructor"]) {
-        sections.push(format!("**Constructor:**\n\n{}", resolver.text(tag.text.trim())));
+        sections.push(format!(
+            "**Constructor:**\n\n{}",
+            resolver.text(tag.text.trim())
+        ));
     }
     for tag in with(&["receiver"]) {
-        sections.push(format!("**Receiver:**\n\n{}", resolver.text(tag.text.trim())));
+        sections.push(format!(
+            "**Receiver:**\n\n{}",
+            resolver.text(tag.text.trim())
+        ));
     }
     let entries = |names: &[&str], resolve: &dyn Fn(&str) -> Option<String>| -> Option<String> {
         let listed: Vec<String> = with(names)
@@ -105,7 +111,10 @@ pub(super) fn markdown(
         sections.push(format!("**Properties:**\n\n{properties}"));
     }
     for tag in with(&["return"]) {
-        sections.push(format!("**Returns:**\n\n{}", resolver.text(tag.text.trim())));
+        sections.push(format!(
+            "**Returns:**\n\n{}",
+            resolver.text(tag.text.trim())
+        ));
     }
     if let Some(thrown) = entries(&["throws", "exception"], &|name| resolver.reference(name)) {
         sections.push(format!("**Throws:**\n\n{thrown}"));
@@ -220,9 +229,7 @@ impl Resolver<'_, '_> {
             return Some(href);
         }
         let file = self.found.file;
-        let place = |found: &Found<'_>| {
-            self.href(found.file.uri.as_str(), found.name.start)
-        };
+        let place = |found: &Found<'_>| self.href(found.file.uri.as_str(), found.name.start);
         // A member of the type around, or a name in scope there.
         if !target.contains('.')
             && let Some(owner) = self.snapshot.enclosing(file, self.found.node.start)

@@ -373,7 +373,9 @@ fn without_packages(text: &str) -> String {
                 && characters
                     .get(index + 1)
                     .is_some_and(|next| next.is_alphabetic())
-                && start.checked_sub(1).is_none_or(|before| characters[before] != '.');
+                && start
+                    .checked_sub(1)
+                    .is_none_or(|before| characters[before] != '.');
             if package {
                 // Skip the word and its dot, if a type follows somewhere in
                 // the dotted run.
@@ -382,9 +384,10 @@ fn without_packages(text: &str) -> String {
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
                     .collect();
-                if run.split('.').any(|part| {
-                    part.chars().next().is_some_and(char::is_uppercase)
-                }) {
+                if run
+                    .split('.')
+                    .any(|part| part.chars().next().is_some_and(char::is_uppercase))
+                {
                     index += 1;
                     continue;
                 }
@@ -458,7 +461,10 @@ fn where_clause(node: &Syn) -> String {
         .all("type_constraint")
         .filter_map(|constraint| {
             let name = constraint.first("identifier")?;
-            let bound = constraint.children.iter().find(|child| is_type_node(child))?;
+            let bound = constraint
+                .children
+                .iter()
+                .find(|child| is_type_node(child))?;
             Some(format!("{} : {}", name.text, type_text(bound)))
         })
         .collect();
@@ -524,7 +530,9 @@ fn function(
     } else {
         format!("{introduced} ")
     };
-    let owner = receiver.map(|receiver| format!("{receiver}.")).unwrap_or_default();
+    let owner = receiver
+        .map(|receiver| format!("{receiver}."))
+        .unwrap_or_default();
     let rest = format!(
         "fun {generic}{owner}{name_text}({parameters}){returns}{}",
         where_clause(node)
@@ -623,7 +631,9 @@ fn class_parameter(node: &Syn) -> String {
 }
 
 fn type_alias(node: &Syn) -> String {
-    let name = name_of(node).map(|name| name.text.clone()).unwrap_or_default();
+    let name = name_of(node)
+        .map(|name| name.text.clone())
+        .unwrap_or_default();
     let target = node
         .children
         .iter()
@@ -645,7 +655,11 @@ fn property(
     // `inline val` makes its accessors inline: the Kotlin LSP writes it there.
     let inline = modifiers.words.iter().any(|word| word == "inline");
     let words = modifier_text(&modifiers.words, &["inline"]);
-    let binding = if node.first("var").is_some() { "var" } else { "val" };
+    let binding = if node.first("var").is_some() {
+        "var"
+    } else {
+        "val"
+    };
     let declared = node.first("variable_declaration");
     let name = declared
         .and_then(|declared| declared.first("identifier"))
@@ -671,12 +685,20 @@ fn property(
     } else {
         format!("{introduced} ")
     };
-    let owner = receiver.map(|receiver| format!("{receiver}.")).unwrap_or_default();
-    let typed = written.map(|written| format!(": {written}")).unwrap_or_default();
+    let owner = receiver
+        .map(|receiver| format!("{receiver}."))
+        .unwrap_or_default();
+    let typed = written
+        .map(|written| format!(": {written}"))
+        .unwrap_or_default();
     let mut text = format!("{binding} {generic}{owner}{name}{typed}");
     // An accessor with annotations or modifiers is written under the
     // property: `inline get()`.
-    for accessor in node.children.iter().filter(|child| matches!(child.kind.as_str(), "getter" | "setter")) {
+    for accessor in node
+        .children
+        .iter()
+        .filter(|child| matches!(child.kind.as_str(), "getter" | "setter"))
+    {
         let own = modifiers_of(accessor, library);
         let mut accessor_words = modifier_text(&own.words, &[]);
         if accessor.kind == "getter" && inline && accessor_words.is_empty() {
@@ -690,8 +712,15 @@ fn property(
         for annotation in &own.annotations {
             text.push_str(&format!("\n    {annotation}"));
         }
-        let keyword = if accessor.kind == "getter" { "get()" } else { "set(value)" };
-        text.push_str(&format!("\n    {}", words_then(accessor_words, keyword.to_owned())));
+        let keyword = if accessor.kind == "getter" {
+            "get()"
+        } else {
+            "set(value)"
+        };
+        text.push_str(&format!(
+            "\n    {}",
+            words_then(accessor_words, keyword.to_owned())
+        ));
     }
     if inline && !node.children.iter().any(|child| child.kind == "getter") {
         text.push_str("\n    inline get()");
@@ -720,7 +749,18 @@ fn class(
         .into_iter()
         .filter(|word| modifiers.words.iter().any(|written| written == word))
         .collect();
-    let words = modifier_text(&modifiers.words, &["fun", "data", "enum", "annotation", "inner", "value", "companion"]);
+    let words = modifier_text(
+        &modifiers.words,
+        &[
+            "fun",
+            "data",
+            "enum",
+            "annotation",
+            "inner",
+            "value",
+            "companion",
+        ],
+    );
     // `data` and the like follow the visibility and modality, in the order
     // the source has them.
     let ordered_kind: Vec<&str> = modifiers
@@ -729,7 +769,9 @@ fn class(
         .map(String::as_str)
         .filter(|word| kind_words.contains(word))
         .collect();
-    let name = name_of(node).map(|name| name.text.clone()).unwrap_or_default();
+    let name = name_of(node)
+        .map(|name| name.text.clone())
+        .unwrap_or_default();
     let mut head = words;
     for word in ordered_kind {
         head = words_then(head, word.to_owned());
@@ -787,11 +829,13 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
     let is_class = snapshot
         .type_named(name, found.file)
         .is_some_and(|declared| declared.node.kind != "interface_declaration");
-    Some(if is_class && specifier.first("explicit_delegation").is_none() {
-        format!("{written}()")
-    } else {
-        written
-    })
+    Some(
+        if is_class && specifier.first("explicit_delegation").is_none() {
+            format!("{written}()")
+        } else {
+            written
+        },
+    )
 }
 
 /// One declaration of a file parsed on its own, with the comment and the
@@ -858,7 +902,8 @@ pub(super) fn anonymous_function_types(parameter: &str) -> String {
             {
                 index += 1;
             }
-            let follows = characters.get(index) == Some(&':') && characters.get(index + 1) == Some(&' ');
+            let follows =
+                characters.get(index) == Some(&':') && characters.get(index + 1) == Some(&' ');
             if follows {
                 index += 2;
                 continue;

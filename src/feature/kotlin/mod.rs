@@ -2,10 +2,11 @@
 //! answer of the reference server they were taken from, this follows it.
 
 pub mod completion;
+mod diagnostics;
 mod hover;
 mod kdoc;
 
-use super::semantic::{Found, Snapshot};
+use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
 use crate::parser::Syn;
 
@@ -176,6 +177,10 @@ impl LanguageFeatures for Kotlin {
     /// Whether a call without a receiver is made on an implicit one: a lambda's receiver, the type an extension extends, the class.
     fn has_implicit_receivers(&self) -> bool {
         true
+    }
+
+    fn semantic_problems(&self, snapshot: &Snapshot, file: &FileView) -> Vec<super::Problem> {
+        diagnostics::problems(snapshot, file)
     }
 
     /// Whether a property can extend a type from outside it (`val Circle.diameter`).
