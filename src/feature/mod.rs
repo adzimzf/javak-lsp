@@ -23,7 +23,7 @@ pub mod type_hierarchy;
 
 use crate::language::Language;
 use crate::parser::Syn;
-use semantic::{Found, Snapshot};
+use semantic::{FileView, Found, Snapshot};
 
 /// One parameter of a declaration, as the source writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +110,17 @@ pub trait LanguageFeatures: Send + Sync {
     /// Whether the type a declaration writes is read where it is written (`Node` in a file importing `org.demo.Node`), whatever file uses the declaration.
     fn anchors_written_types_at_declaration(&self) -> bool {
         false
+    }
+
+    /// What hover shows of a declaration when the language writes it its own
+    /// way: its header and its documentation. `None` where the Java-shaped
+    /// signature stands.
+    fn hover_parts(
+        &self,
+        _snapshot: &Snapshot,
+        _found: &Found<'_>,
+    ) -> Option<(String, Option<String>)> {
+        None
     }
 
     /// Whether an array's size is read as the field `length`.
@@ -236,6 +247,33 @@ pub trait LanguageFeatures: Send + Sync {
     fn invokes_function_typed_values(&self) -> bool {
         false
     }
+
+    /// What the compiler of the language reports of the calls in `file`, as
+    /// the server this language matches words and files it.
+    fn semantic_problems(&self, _snapshot: &Snapshot, _file: &FileView) -> Vec<Problem> {
+        Vec::new()
+    }
+
+    /// The type of a receiver as this language sees it where a member or an
+    /// extension is looked up: a Java array is Kotlin's `Array<T!>`.
+    fn receiver_type(&self, receiver: &semantic::Type) -> semantic::Type {
+        receiver.clone()
+    }
+
+    /// What hover shows of a Java library declaration a file of this
+    /// language uses, where the server this language matches words it
+    /// otherwise than jdtls does.
+    fn java_hover(&self, _snapshot: &Snapshot, _found: &Found) -> Option<String> {
+        None
+    }
+}
+
+/// A problem of the code the compiler reports.
+pub struct Problem {
+    pub at: crate::parser::Position,
+    pub end: crate::parser::Position,
+    pub code: &'static str,
+    pub message: String,
 }
 
 /// What a literal is, whatever the language calls it.

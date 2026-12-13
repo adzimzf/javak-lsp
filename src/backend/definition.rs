@@ -142,6 +142,23 @@ impl Backend {
             if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
                 return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
             }
+            // The implicit `it` of a lambda: where the lambda's body begins.
+            if let Some((start, end, known)) =
+                snapshot.implicit_parameter_at(&at.text_document.uri, cursor(at.position))
+            {
+                let places = if known {
+                    vec![Location {
+                        uri: at.text_document.uri.clone(),
+                        range: Range {
+                            start: lsp_position(start),
+                            end: lsp_position(end),
+                        },
+                    }]
+                } else {
+                    Vec::new()
+                };
+                return Ok(Some(GotoDefinitionResponse::Array(places)));
+            }
             return Ok(None);
         };
         let target = found.file.uri.clone();
@@ -312,6 +329,38 @@ impl Backend {
                 }
             }));
         };
+        // A Kotlin file reads a Java declaration as the Kotlin LSP writes it.
+        if hover.found.file.language == crate::language::Language::Java
+            && let Some(requesting) = snapshot.file(&at.text_document.uri)
+            && requesting.language != hover.found.file.language
+            && let Some(markup) = crate::feature::features(requesting.language)
+                .java_hover(&snapshot, &hover.found)
+        {
+            let range = snapshot
+                .identifier_in(&at.text_document.uri, cursor(at.position))
+                .map(name_range);
+            return Ok(Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: markup,
+                }),
+                range,
+            }));
+        }
+        if let Some(markup) = protocol(hover.found.file.language)
+            .hover_markup(&hover.signature, hover.documentation.as_deref())
+        {
+            let range = snapshot
+                .identifier_in(&at.text_document.uri, cursor(at.position))
+                .map(name_range);
+            return Ok(Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: markup,
+                }),
+                range,
+            }));
+        }
         let signature = MarkedString::LanguageString(LanguageString {
             language: protocol(hover.found.file.language).language_id().to_owned(),
             value: hover.signature,

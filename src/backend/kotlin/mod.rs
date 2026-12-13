@@ -3,13 +3,37 @@
 use super::LanguageProtocol;
 use super::diagnostics::reported;
 use crate::parser::Position;
-use tower_lsp::lsp_types::Diagnostic;
+use tower_lsp::lsp_types::{Diagnostic, NumberOrString};
 
 pub struct Kotlin;
 
 impl LanguageProtocol for Kotlin {
     fn language_id(&self) -> &'static str {
         "kotlin"
+    }
+
+    /// The KDoc, then the header in a fenced block, as Markdown.
+    fn hover_markup(&self, header: &str, documentation: Option<&str>) -> Option<String> {
+        let mut text = String::new();
+        if let Some(documentation) = documentation {
+            text.push_str(documentation);
+            text.push('\n');
+        }
+        text.push_str(&format!("````kotlin\n{header}\n````\n"));
+        Some(text)
+    }
+
+    /// The Kotlin LSP's parser says `Expecting ')'` of a missing token, and
+    /// files each syntax error under the code `SYNTAX`.
+    fn syntax_problem(&self, diagnostic: &mut Diagnostic) {
+        if let Some(token) = diagnostic
+            .message
+            .strip_prefix("missing `")
+            .and_then(|rest| rest.strip_suffix('`'))
+        {
+            diagnostic.message = format!("Expecting '{token}'");
+        }
+        diagnostic.code = Some(NumberOrString::String("SYNTAX".to_owned()));
     }
 
     /// The Kotlin LSP lists the declaration first, then the uses.

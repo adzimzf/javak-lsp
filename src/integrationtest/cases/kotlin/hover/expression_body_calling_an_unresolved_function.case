@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/** Asserts it. */
+fun has$0Outcome(x: Int) = assertThat(x)
+//= expected
+{"contents":{"kind":"markdown","value":"Asserts it.\n````kotlin\nfun hasOutcome(x: Int): assertThat\n````\n"},"range":{"end":{"character":14,"line":3},"start":{"character":4,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Asserts it.\n````kotlin\nfun hasOutcome(x: Int): assertThat\n````\n"},"range":{"end":{"character":14,"line":3},"start":{"character":4,"line":3}}}

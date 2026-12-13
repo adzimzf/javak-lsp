@@ -26,6 +26,13 @@ const MODIFIERS: &[&str] = &[
     "actual",
     "fun",
     "companion",
+    "infix",
+    "operator",
+    "suspend",
+    "tailrec",
+    "external",
+    "const",
+    "lateinit",
 ];
 
 impl SourceLayout for Kotlin {

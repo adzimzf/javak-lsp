@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(value: Any) {
+    val type = value.java$0Class
+}
+//= expected
+[{"range":{"end":{"character":39,"line":86},"start":{"character":30,"line":86}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/jvm/JvmClassMapping.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":39,"line":86},"start":{"character":30,"line":86}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/jvm/JvmClassMapping.kt"}]

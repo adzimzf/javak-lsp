@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(error: Throwable) {
+    val trace = error.stack$0Trace
+}
+//= expected
+[{"range":{"end":{"character":44,"line":856},"start":{"character":31,"line":856}},"uri":"<library>/java.base/java/lang/Throwable.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":44,"line":856},"start":{"character":31,"line":856}},"uri":"<library>/java.base/java/lang/Throwable.java"}]

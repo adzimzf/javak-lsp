@@ -1,0 +1,17 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/**
+ * Rules:
+ * - first rule goes on
+ *   to a second line.
+ * - second rule has code:
+ * ```kotlin
+ * val x = 1
+ * ```
+ */
+fun ru$0les() {}
+//= expected
+{"contents":{"kind":"markdown","value":"Rules:\n- first rule goes on\nto a second line.\n- second rule has code:\n```kotlin\nval x = 1\n```\n````kotlin\nfun rules()\n````\n"},"range":{"end":{"character":9,"line":11},"start":{"character":4,"line":11}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Rules:\n- first rule goes on\nto a second line.\n- second rule has code:\n```kotlin\nval x = 1\n```\n````kotlin\nfun rules()\n````\n"},"range":{"end":{"character":9,"line":11},"start":{"character":4,"line":11}}}

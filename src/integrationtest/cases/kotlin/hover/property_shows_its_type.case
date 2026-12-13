@@ -12,5 +12,7 @@ class Main {
         return circle.rad$0ius
     }
 }
-//= expected (pending)
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nval radius: Double\n````\n"},"range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}}}
+//= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nval radius: Double\n````\n"},"range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}}}

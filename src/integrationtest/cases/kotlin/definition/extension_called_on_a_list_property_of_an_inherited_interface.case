@@ -1,0 +1,18 @@
+//- /com/demo/Node.kt
+package com.demo
+
+interface Node {
+    val children: List<Node>
+    val failed: Boolean
+}
+//- /com/demo/Group.kt
+package com.demo
+
+class Group(override val children: List<Node>) : Node {
+    override val failed: Boolean
+        get() = children.a$0ll { it.failed }
+}
+//= expected
+[{"range":{"end":{"character":37,"line":1738},"start":{"character":34,"line":1738}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":37,"line":1738},"start":{"character":34,"line":1738}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt"}]

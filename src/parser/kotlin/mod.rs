@@ -2,6 +2,7 @@
 //! Kotlin tree lowered to the Java shape ([`lower`]); the outline and the
 //! declared names are read off the Kotlin tree itself ([`outline`]).
 
+mod errors;
 mod lower;
 mod outline;
 
@@ -28,9 +29,41 @@ pub static GRAMMAR: Grammar = Grammar {
     },
 };
 
+/// The file as the grammar parses it, not lowered to the Java shape: a
+/// nullable type keeps its `?`, a modifier its kind, a comment its place.
+pub fn raw_tree(text: &str) -> Option<Syn> {
+    GRAMMAR.snapshot(text)
+}
+
 impl Syntax for Kotlin {
     fn syntax_errors(&self, text: &str) -> Vec<Finding> {
-        GRAMMAR.syntax_errors(text)
+        let findings = GRAMMAR.syntax_errors(text);
+        // Where the parser could place nothing, the compiler's parser still
+        // says which call is left open.
+        if findings
+            .iter()
+            .any(|finding| finding.message.starts_with("unexpected"))
+        {
+            let open = errors::open_calls(text);
+            if !open.is_empty() {
+                return open;
+            }
+        }
+        // A call left open before a `->` is missing an argument, whatever the
+        // grammar makes of what follows.
+        if findings
+            .iter()
+            .any(|finding| finding.message.starts_with("missing"))
+        {
+            let open = errors::open_calls(text);
+            if open
+                .iter()
+                .any(|finding| finding.message == "Expecting an argument")
+            {
+                return open;
+            }
+        }
+        findings
     }
 
     fn package(&self, text: &str) -> Option<String> {
@@ -47,8 +80,14 @@ impl Syntax for Kotlin {
     }
 
     fn tree(&self, text: &str) -> Syn {
+        let text = annotation_hidden_from_constructor(text);
+        if text.len() >= LARGE_FILE
+            && let Some(tree) = chunked_tree(&text)
+        {
+            return tree;
+        }
         GRAMMAR
-            .snapshot(&annotation_hidden_from_constructor(text))
+            .snapshot(&text)
             .map_or_else(empty_tree, |tree| lower::lower(&tree))
     }
 
@@ -79,16 +118,20 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
     }
     let lines: Vec<&str> = text.split('\n').collect();
     let mut blank = Vec::new();
+    let mut joined: Vec<(usize, String)> = Vec::new();
     for (index, line) in lines.iter().enumerate().skip(1) {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let constructor = match words.as_slice() {
-            [first, ..] if first.starts_with("constructor") => true,
-            [modifier, second, ..] => {
-                matches!(*modifier, "internal" | "private" | "protected" | "public")
-                    && second.starts_with("constructor")
-            }
-            _ => false,
-        };
+        let constructor = words
+            .iter()
+            .position(|word| word.starts_with("constructor"))
+            .is_some_and(|at| {
+                words[..at].iter().all(|word| {
+                    matches!(
+                        *word,
+                        "internal" | "private" | "protected" | "public" | "actual" | "expect"
+                    )
+                })
+            });
         let above = lines[index - 1].trim();
         let annotation = above.starts_with('@')
             && above.len() > 1
@@ -105,6 +148,27 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
         if constructor && annotation && header_above {
             blank.push(index - 1);
         }
+        // The same for the comment of the constructor, written between the
+        // class's header and the constructor (`public expect class ByteArray`
+        // / `/** … */` / `public constructor(size: Int) {`).
+        if constructor
+            && above.ends_with("*/")
+            && let Some(start) = (0..index)
+                .rev()
+                .find(|above| lines[*above].trim_start().starts_with("/*"))
+            && start >= 1
+            && ["class ", "object ", "interface "].iter().any(|keyword| {
+                let written = lines[start - 1].trim_start();
+                written.contains(keyword) && !written.contains('{') && !written.contains('(')
+            })
+        {
+            // The constructor goes up onto the header, where the grammar
+            // reads it with the body that follows.
+            if let Some(at) = line.find("constructor") {
+                joined.push((start - 1, line[at..].to_owned()));
+                blank.extend(start..=index);
+            }
+        }
     }
     if blank.is_empty() {
         return std::borrow::Cow::Borrowed(text);
@@ -115,6 +179,8 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
         .map(|(index, line)| {
             if blank.contains(&index) {
                 " ".repeat(line.len())
+            } else if let Some((_, rest)) = joined.iter().find(|(header, _)| *header == index) {
+                format!("{} {rest}", line.trim_end())
             } else {
                 (*line).to_owned()
             }
@@ -162,5 +228,137 @@ mod tests {
         let mut methods = Vec::new();
         kinds(&tree, "method_declaration", &mut methods);
         assert_eq!(methods, vec!["fun find() {}"]);
+    }
+}
+
+/// A file this large (the stdlib's generated `_Arrays.kt` is 900 KB) is read
+/// in several pieces at once: the grammar takes seconds on it.
+const LARGE_FILE: usize = 200_000;
+
+/// The file read as pieces cut where a top-level declaration ends, each
+/// parsed on its own thread and put behind blank lines up to where it begins
+/// (so every position is the file's), the declarations of all of them side
+/// by side under one root. `None` where there is no place to cut.
+fn chunked_tree(text: &str) -> Option<Syn> {
+    let cuts = cut_points(
+        text,
+        std::thread::available_parallelism().map_or(2, |n| n.get().min(4)),
+    );
+    if cuts.is_empty() {
+        return None;
+    }
+    // Each piece begins at the declaration before the one it is cut at, so
+    // the grammar reads the first one it keeps as it reads it in the file.
+    let mut starts = vec![(0, 0)];
+    starts.extend(cuts);
+    let mut ends: Vec<usize> = starts[1..].iter().map(|(_, cut)| *cut).collect();
+    ends.push(text.len());
+    let pieces: Vec<Option<Syn>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = starts
+            .iter()
+            .zip(&ends)
+            .map(|(&(context, cut), &end)| {
+                scope.spawn(move || {
+                    let lines = text[..context].matches('\n').count();
+                    let piece = format!("{}{}", "\n".repeat(lines), &text[context..end]);
+                    let mut tree = GRAMMAR.snapshot(&piece).map(|tree| lower::lower(&tree))?;
+                    let first_line = text[..cut].matches('\n').count() as u32;
+                    tree.children.retain(|child| child.start.line >= first_line);
+                    Some(tree)
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().ok().flatten())
+            .collect()
+    });
+    let mut pieces = pieces.into_iter();
+    let mut root = pieces.next()??;
+    for piece in pieces {
+        let piece = piece?;
+        root.end = piece.end;
+        root.children.extend(piece.children);
+    }
+    root.text = text.to_owned();
+    Some(root)
+}
+
+/// Where, in `count` pieces of about the same size, the file may be cut: at
+/// a line that begins a KDoc comment after a blank line that follows a line
+/// holding only the `}` that closes the one before.
+fn cut_points(text: &str, count: usize) -> Vec<(usize, usize)> {
+    let mut cuts = Vec::new();
+    let mut want = text.len() / count.max(1);
+    let (mut previous, mut before) = ("", "");
+    let mut offset = 0;
+    let mut last_doc = 0;
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if offset >= want
+            && cuts.len() + 1 < count
+            && before == "}"
+            && previous.is_empty()
+            && bare.starts_with("/**")
+        {
+            cuts.push((last_doc, offset));
+            want = offset + text.len() / count;
+        }
+        if bare.starts_with("/**") && !(offset >= want && previous.is_empty() && before == "}") {
+            last_doc = offset;
+        }
+        before = previous;
+        previous = bare;
+        offset += line.len();
+    }
+    cuts
+}
+
+#[cfg(test)]
+mod chunk_tests {
+    use super::*;
+
+    fn generated(count: usize) -> String {
+        let mut text = String::from("package demo\n\nimport kotlin.jvm.*\n\n");
+        for index in 0..count {
+            text.push_str(&format!(
+                "/**\n * Does `{index}`.\n */\n@Suppress(\"X\")\npublic fun <T> Array<out T>.f{index}(block: (T) -> Boolean): Int {{\n    return 1\n}}\n\n"
+            ));
+        }
+        text
+    }
+
+    #[test]
+    fn a_file_read_in_pieces_is_the_tree_of_the_file_read_whole() {
+        let text = generated(60);
+        let whole = GRAMMAR
+            .snapshot(&text)
+            .map(|tree| lower::lower(&tree))
+            .expect("parses");
+        let pieces = chunked_tree(&text).expect("cut");
+        let kinds = |tree: &Syn| {
+            tree.children
+                .iter()
+                .map(|child| format!("{}@{}", child.kind, child.start.line))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let (a, b) = (kinds(&pieces), kinds(&whole));
+        let at = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+        assert!(
+            a == b,
+            "differ at {at}: {} | {}",
+            &a[at.saturating_sub(60)..(at + 60).min(a.len())],
+            &b[at.saturating_sub(60)..(at + 60).min(b.len())]
+        );
+        assert_eq!(
+            (pieces.start, pieces.end),
+            (whole.start, whole.end),
+            "root span"
+        );
+        assert_eq!(pieces.kind, whole.kind);
+        for (left, right) in pieces.children.iter().zip(&whole.children) {
+            assert_eq!(format!("{left:?}"), format!("{right:?}"));
+        }
     }
 }

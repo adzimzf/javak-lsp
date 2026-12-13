@@ -1,0 +1,20 @@
+//- /com/demo/Main.kt
+package com.demo
+
+open class Failure(message: String) : AssertionError(message)
+
+class Mismatch(message: String, val expected: Any?) : Failure(message)
+
+fun run(flag: Boolean): Int {
+    val error =
+        if (flag) {
+            Mismatch("a", 1)
+        } else {
+            Mismatch("b", 2)
+        }
+    return error.stack$0Trace.size
+}
+//= expected
+[{"range":{"end":{"character":44,"line":856},"start":{"character":31,"line":856}},"uri":"<library>/java.base/java/lang/Throwable.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":44,"line":856},"start":{"character":31,"line":856}},"uri":"<library>/java.base/java/lang/Throwable.java"}]

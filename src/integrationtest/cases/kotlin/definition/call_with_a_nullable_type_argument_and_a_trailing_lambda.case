@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> check(block: (T) -> Unit) {}
+
+fun run() = che$0ck<Any?> {
+    println(it)
+}
+//= expected
+[{"range":{"end":{"character":13,"line":2},"start":{"character":8,"line":2}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":13,"line":2},"start":{"character":8,"line":2}},"uri":"file:///com/demo/Main.kt"}]

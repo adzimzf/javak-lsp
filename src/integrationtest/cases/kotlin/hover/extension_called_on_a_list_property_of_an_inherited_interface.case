@@ -1,0 +1,18 @@
+//- /com/demo/Node.kt
+package com.demo
+
+interface Node {
+    val children: List<Node>
+    val failed: Boolean
+}
+//- /com/demo/Group.kt
+package com.demo
+
+class Group(override val children: List<Node>) : Node {
+    override val failed: Boolean
+        get() = children.a$0ll { it.failed }
+}
+//= expected
+{"contents":{"kind":"markdown","value":"Returns `true` if all elements match the given [predicate](<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt#1739,39).\n\nNote that if the collection contains no elements, the function returns `true`\nbecause there are no elements in it that _do not_ match the predicate.\nSee a more detailed explanation of this logic concept in [\"Vacuous truth\"](https://en.wikipedia.org/wiki/Vacuous_truth) article.\n\n\n````kotlin\ninline fun <T> Iterable<T>.all(predicate: (T) -> Boolean): Boolean\n````\n"},"range":{"end":{"character":28,"line":4},"start":{"character":25,"line":4}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Returns `true` if all elements match the given [predicate](<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt#1739,39).\n\nNote that if the collection contains no elements, the function returns `true`\nbecause there are no elements in it that _do not_ match the predicate.\nSee a more detailed explanation of this logic concept in [\"Vacuous truth\"](https://en.wikipedia.org/wiki/Vacuous_truth) article.\n\n\n````kotlin\ninline fun <T> Iterable<T>.all(predicate: (T) -> Boolean): Boolean\n````\n"},"range":{"end":{"character":28,"line":4},"start":{"character":25,"line":4}}}

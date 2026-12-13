@@ -57,6 +57,59 @@ impl Snapshot {
         })
     }
 
+    /// The implicit `it` of a Kotlin lambda the cursor is on: where the
+    /// lambda's body begins (the Kotlin LSP's place for the parameter it
+    /// declares itself), and whether the type of the parameter is known.
+    pub fn implicit_parameter_at(
+        &self,
+        uri: &Url,
+        at: Position,
+    ) -> Option<(Position, Position, bool)> {
+        let file = self.file(uri)?;
+        if !features(file.language).has_implicit_lambda_parameter() {
+            return None;
+        }
+        let name = identifier_at(&file.tree, at).filter(|name| name.text == "it")?;
+        if self.name_in_scope("it", file, name.start).is_some() {
+            return None;
+        }
+        let path = path_to(&file.tree, name.start);
+        let lambda = path.iter().rev().find(|node| {
+            node.kind == "lambda_literal" && node.first("lambda_parameters").is_none()
+        })?;
+        let open = lambda.children.iter().find(|child| child.kind == "{")?;
+        let first = lambda.children.iter().find(|child| {
+            child.start >= open.end
+                && !matches!(
+                    child.kind.as_str(),
+                    "{" | "comment" | "block_comment" | "line_comment"
+                )
+        })?;
+        let parameter = self.implicit_lambda_parameter(name, file);
+        let known = parameter.is_some_and(|parameter| {
+            // A type variable whose bound names nothing is no type.
+            let mut declarations: Vec<&Syn> = path.clone();
+            if let Some(call) = path
+                .iter()
+                .rev()
+                .find(|node| node.kind == "method_invocation")
+                .and_then(|call| self.invoked(call, file))
+            {
+                declarations.push(call.node);
+            }
+            !declarations.into_iter().any(|declaration| {
+                erased_bound(declaration, &parameter.name)
+                    .is_some_and(|bound| self.type_named(&bound.name, file).is_none())
+            })
+        });
+        Some((open.end, first.start, known))
+    }
+
+    /// The identifier at `at`, or the one that ends there.
+    pub fn identifier_in(&self, uri: &Url, at: Position) -> Option<&Syn> {
+        identifier_at(&self.file(uri)?.tree, at)
+    }
+
     pub fn declaration_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         let file = self.file(uri)?;
         // `break`, `continue` and a `{@link}` are not identifiers.
@@ -405,7 +458,9 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
         let inside = |part: &Syn| part.start <= at && at < part.end;
         match node.kind.as_str() {
             "if_expression" => {
-                let condition = node.child("condition")?;
+                let Some(condition) = node.child("condition") else {
+                    continue;
+                };
                 let in_consequence = condition.end <= at
                     && !node
                         .children
@@ -420,7 +475,9 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                     .child("operator")
                     .is_some_and(|operator| operator.text == "&&") =>
             {
-                let (left, right) = (node.child("left")?, node.child("right")?);
+                let (Some(left), Some(right)) = (node.child("left"), node.child("right")) else {
+                    continue;
+                };
                 if inside(right)
                     && let Some(written) = narrowed_by(left, &variable.text)
                 {
@@ -428,12 +485,29 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                 }
             }
             "when_entry" => {
-                let arrow = node.children.iter().find(|child| child.kind == "->")?;
-                let entry = node.child("condition")?;
+                // An entry whose body the parser could not place has its
+                // first arrow inside the error it makes.
+                let Some(arrow) = node
+                    .children
+                    .iter()
+                    .flat_map(|child| {
+                        let inner = (child.kind == "ERROR").then(|| child.children.iter());
+                        std::iter::once(child).chain(inner.into_iter().flatten())
+                    })
+                    .filter(|child| child.kind == "->")
+                    .min_by_key(|arrow| arrow.start)
+                else {
+                    continue;
+                };
+                let Some(entry) = node.child("condition") else {
+                    continue;
+                };
                 if at < arrow.end {
                     continue;
                 }
-                let when = path.get(index.checked_sub(1)?)?;
+                let Some(when) = index.checked_sub(1).and_then(|above| path.get(above)) else {
+                    continue;
+                };
                 let subject = when.first("when_subject").and_then(|subject| {
                     subject
                         .children

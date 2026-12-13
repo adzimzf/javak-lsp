@@ -447,6 +447,14 @@ impl Libraries {
         Url::from_file_path(self.extracted_path(&file.jar, &file.entry)?).ok()
     }
 
+    /// A library file already read that sits at `uri`.
+    pub fn loaded_at(&self, uri: &Url) -> Option<Arc<Loaded>> {
+        self.loaded
+            .iter()
+            .find(|entry| entry.value().uri == *uri)
+            .map(|entry| entry.value().clone())
+    }
+
     /// The library file a client opened at `uri` (where [`Self::uri_of`]
     /// puts it).
     pub fn file_at(&self, uri: &Url) -> Option<LibraryFile> {

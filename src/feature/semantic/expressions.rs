@@ -150,6 +150,20 @@ impl Snapshot {
                 let consequence = expression.child("consequence")?;
                 self.type_of_expression(consequence, from)
             }
+            // `if (flag) A() else B()` is what its branches are: the first
+            // that tells.
+            "if_expression" if features(from.language).has_smart_casts() => expression
+                .children
+                .iter()
+                .filter(|branch| {
+                    branch.field.as_deref() != Some("condition")
+                        && matches!(
+                            branch.kind.as_str(),
+                            "block" | "method_invocation" | "identifier" | "field_access"
+                        )
+                })
+                .filter_map(branch_value)
+                .find_map(|value| self.type_of_expression(value, from)),
             "array_access" => {
                 let array = expression.child("array")?;
                 let mut element = self.type_of_expression(array, from)?;
@@ -604,6 +618,19 @@ impl Snapshot {
             return None;
         }
         let callee = self.invoked(call, from)?;
+        // `check<Any?> { … }`: the type arguments written stand for the
+        // function's type parameters.
+        let mut bindings = callee.bindings.clone();
+        if let Some(written) = call.first("type_arguments") {
+            for (name, projection) in type_parameter_names(callee.node)
+                .into_iter()
+                .zip(written.all("type_projection"))
+            {
+                if let Some(inner) = projection.children.first() {
+                    bindings.insert(name, type_of_node(inner));
+                }
+            }
+        }
         let parameters = parameters_of(callee.node);
         let parameter = match position {
             Some(at) => parameters.get(at)?,
@@ -625,12 +652,12 @@ impl Snapshot {
             .iter()
             .take_while(|child| child.kind != "function_type_parameters")
             .find(is_type)
-            .map(|written| substituted(type_of_node(written), &callee.bindings));
+            .map(|written| substituted(type_of_node(written), &bindings));
         let parameters = types
             .children
             .iter()
             .filter(is_type)
-            .map(|child| substituted(type_of_node(child), &callee.bindings))
+            .map(|child| substituted(type_of_node(child), &bindings))
             .collect();
         Some((receiver, parameters))
     }
@@ -938,6 +965,14 @@ impl Snapshot {
     }
 
     pub fn of_type<'a>(&'a self, written: &Type, from: &'a FileView) -> Option<Found<'a>> {
+        // A platform type (`StackTraceElement!`) is the type it marks.
+        if let Some(name) = written.name.strip_suffix('!') {
+            let platform = Type {
+                name: name.to_owned(),
+                ..written.clone()
+            };
+            return self.of_type(&platform, from);
+        }
         let qualified = written
             .qualifier
             .as_ref()
@@ -1026,5 +1061,23 @@ impl Snapshot {
         let mut erased = self.anchored(bound, method.file, &[]);
         erased.dimensions = returned.dimensions;
         erased
+    }
+}
+
+/// What a branch of a Kotlin `if` evaluates to: its last statement.
+fn branch_value(branch: &Syn) -> Option<&Syn> {
+    if branch.kind != "block" {
+        return Some(branch);
+    }
+    let last = branch.children.iter().rev().find(|child| {
+        !matches!(
+            child.kind.as_str(),
+            "{" | "}" | "comment" | "block_comment" | "line_comment"
+        )
+    })?;
+    if last.kind == "expression_statement" {
+        last.children.first()
+    } else {
+        Some(last)
     }
 }

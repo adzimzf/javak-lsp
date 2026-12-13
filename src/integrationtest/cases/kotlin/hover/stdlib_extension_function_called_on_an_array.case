@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(bytes: ByteArray, other: ByteArray): Boolean {
+    return bytes.content$0Equals(other)
+}
+//= expected
+{"contents":{"kind":"markdown","value":"Checks if the two specified arrays are *structurally* equal to one another.\n\nTwo arrays are considered structurally equal if they have the same size, and elements at corresponding indices are equal.\n\nThe arrays are also considered structurally equal if both are `null`.\n\n**Params:**\n\n[`other`](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/generated/_ArraysJvm.kt#590,57) – the array to compare with this array.\n\n**Returns:**\n\n`true` if the two arrays are structurally equal, `false` otherwise.\n````kotlin\n@SinceKotlin\n@InlineOnly\ninline infix fun ByteArray?.contentEquals(other: ByteArray?): Boolean\n````\n"},"range":{"end":{"character":30,"line":3},"start":{"character":17,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Checks if the two specified arrays are *structurally* equal to one another.\n\nTwo arrays are considered structurally equal if they have the same size, and elements at corresponding indices are equal.\n\nThe arrays are also considered structurally equal if both are `null`.\n\n**Params:**\n\n[`other`](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/generated/_ArraysJvm.kt#590,57) – the array to compare with this array.\n\n**Returns:**\n\n`true` if the two arrays are structurally equal, `false` otherwise.\n````kotlin\n@SinceKotlin\n@InlineOnly\ninline infix fun ByteArray?.contentEquals(other: ByteArray?): Boolean\n````\n"},"range":{"end":{"character":30,"line":3},"start":{"character":17,"line":3}}}

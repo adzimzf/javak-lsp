@@ -20,6 +20,7 @@ use tower_lsp::Server;
 use tower_lsp::lsp_types::Url;
 
 use super::fixture::{Fixture, FixtureFile};
+use super::places::libraries_named;
 use crate::indexer::Indexer;
 use crate::indexer::library::Libraries;
 
@@ -898,96 +899,9 @@ fn mask(value: &Value, prefixes: &[(String, String)]) -> Value {
     }
 }
 
-/// `text` with every place in the JDK or a library in it — a whole `uri`,
-/// or a link inside hover markdown — named as [`library_place`] names it,
-/// so jdtls's `jdt://contents/…?=<project>/<JDK path>` and javak-lsp's
-/// extracted `file:///…/sources/…` compare equal, and neither holds a path
-/// of the machine that recorded it. A place below a masked directory (the
-/// fixture, its project) is the fixture's, not a library's, and is left.
-fn libraries_named(text: &str, prefixes: &[(String, String)]) -> String {
-    const STARTS: [&str; 3] = ["jdt://contents/", "file://", "jar://"];
-    // Where a URI ends inside markdown or a signature: a link's `)`, a
-    // quote, a space.
-    let ends = |c: char| c.is_whitespace() || matches!(c, ')' | ']' | '"' | '\'' | '`' | '<' | '>');
-    let mut named = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = STARTS.iter().filter_map(|scheme| rest.find(scheme)).min() {
-        named.push_str(&rest[..start]);
-        let uri = &rest[start..];
-        let length = uri.find(ends).unwrap_or(uri.len());
-        let (uri, after) = uri.split_at(length);
-        let ours = prefixes
-            .iter()
-            .any(|(from, _)| uri.starts_with(from.as_str()));
-        match library_place(uri).filter(|_| !ours) {
-            Some(place) => named.push_str(&place),
-            None => named.push_str(uri),
-        }
-        rest = after;
-    }
-    named.push_str(rest);
-    named
-}
-
 #[test]
 fn the_workspace_is_named_as_the_recorded_project() {
     assert_eq!(MEMORY_ROOT, format!("/{PROJECT_NAME}"));
-}
-
-#[test]
-fn a_library_place_is_named_the_same_for_both_servers() {
-    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
-    let jdtls = "jdt://contents/java.base/java.lang/String.java?=compat/%5C/usr%5C/lib%5C/jvm%5C/java-25%3Cjava.lang(String.class";
-    let javak = "file:///tmp/x/sources/src-1a2b/java.base/java/lang/String.java";
-    assert_eq!(
-        libraries_named(jdtls, &prefixes),
-        "<library>/java.base/java/lang/String.java"
-    );
-    assert_eq!(
-        libraries_named(javak, &prefixes),
-        "<library>/java.base/java/lang/String.java"
-    );
-    assert_eq!(
-        libraries_named(
-            &format!("see [String]({jdtls}) and [it]({javak})."),
-            &prefixes
-        ),
-        "see [String](<library>/java.base/java/lang/String.java) and [it](<library>/java.base/java/lang/String.java)."
-    );
-}
-
-#[test]
-fn a_jar_place_names_the_jar() {
-    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
-    let javak = "file:///tmp/x/sources/spring-web-5.3.39-sources-0123456789abcdef/org/springframework/web/Foo.java";
-    assert_eq!(
-        libraries_named(javak, &prefixes),
-        "<library>/spring-web-5.3.39.jar/org/springframework/web/Foo.java"
-    );
-}
-
-#[test]
-fn a_sources_jar_place_of_the_kotlin_lsp_names_the_jar_like_javak_lsp_does() {
-    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
-    let kotlin_lsp = "jar:///root/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.4.21/31672572c7a0ed30a6050ad8a607887719890381/kotlin-stdlib-2.4.21-sources.jar!/jvmMain/kotlin/String.kt";
-    let javak = "file:///tmp/x/sources/kotlin-stdlib-2.4.21-sources-0123456789abcdef/jvmMain/kotlin/String.kt";
-    let named = "<library>/kotlin-stdlib-2.4.21.jar/jvmMain/kotlin/String.kt";
-    assert_eq!(libraries_named(kotlin_lsp, &prefixes), named);
-    assert_eq!(libraries_named(javak, &prefixes), named);
-    assert_eq!(
-        libraries_named(
-            "jar:///root/.gradle/caches/modules-2/files-2.1/io.arrow-kt/arrow-core-jvm/1.2.4/280e89f3ac4588495a48469f3b77fab7b0e4aec0/arrow-core-jvm-1.2.4-sources.jar!/commonMain/arrow/core/Either.kt",
-            &prefixes
-        ),
-        "<library>/arrow-core-jvm-1.2.4.jar/commonMain/arrow/core/Either.kt"
-    );
-}
-
-#[test]
-fn a_class_file_in_a_binary_jar_is_not_named_as_a_source_place() {
-    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
-    let class = "jar:///root/.gradle/caches/9.8.1/generated-gradle-jars/gradle-api-9.8.1.jar!/org/gradle/declarative/dsl/schema/DataType.class";
-    assert_eq!(libraries_named(class, &prefixes), class);
 }
 
 #[test]
@@ -1295,78 +1209,6 @@ async fn read_frame(reader: &mut BufReader<Reader>) -> Option<Value> {
     serde_json::from_slice(&body).ok()
 }
 
-/// What a place in the JDK or a library is shown as: `<library>/`, then the
-/// module or jar and the file's path inside it
-/// (`<library>/java.base/java/lang/reflect/Array.java`). Each server has its
-/// own copy of those files, and jdtls points at a class file
-/// (`jdt://contents/java.base/java.lang.reflect/Array.class?…`) where
-/// javak-lsp points at the source it extracted
-/// (`file:///…/sources/src-…/java.base/java/lang/reflect/Array.java`), so
-/// the file is what the two can agree on, not the line.
-pub(super) fn library_place(uri: &str) -> Option<String> {
-    if let Some(contents) = uri.strip_prefix("jdt://contents/") {
-        let class = contents.split('?').next()?;
-        let (container, rest) = class.split_once('/')?;
-        let (package, file) = rest.rsplit_once('/')?;
-        // jdtls names the class file (`Array.class`) or, since 1.5x, the
-        // source file it would show (`Array.java`, the top-level class's
-        // file for a nested one).
-        // A Kotlin file is named with its own extension.
-        if let Some(name) = file.strip_suffix(".kt") {
-            return Some(format!(
-                "{LIBRARY}/{container}/{}/{name}.kt",
-                package.replace('.', "/")
-            ));
-        }
-        let name = file
-            .strip_suffix(".class")
-            .or_else(|| file.strip_suffix(".java"))?;
-        // A nested class's own class file (`Flags$StringJoiner.class`),
-        // named where its class file does not say which source file it
-        // comes from (compiled without `SourceFile`, as bcprov and xerces
-        // are): it is in its top-level class's file.
-        // Only a class file is named so; a class may begin its own name
-        // with `$` (gson's `$Gson$Types`).
-        let name = match (
-            file.ends_with(".class"),
-            name.get(1..).and_then(|rest| rest.find('$')),
-        ) {
-            (true, Some(at)) => &name[..at + 1],
-            _ => name,
-        };
-        return Some(format!(
-            "{LIBRARY}/{container}/{}/{name}.java",
-            package.replace('.', "/")
-        ));
-    }
-    // The Kotlin LSP points into the sources jar a library publishes
-    // (`jar:///…/kotlin-stdlib-2.4.21-sources.jar!/jvmMain/kotlin/String.kt`),
-    // where javak-lsp points at the same file extracted from it. The jar is
-    // named as javak-lsp names it (`kotlin-stdlib-2.4.21.jar`). A class file
-    // in a binary jar is no source file, and is left as it is.
-    if let Some(jar) = uri.strip_prefix("jar://") {
-        let (jar, inside) = jar.split_once("!/")?;
-        let name = jar.rsplit('/').next()?.strip_suffix("-sources.jar")?;
-        if inside.is_empty() || name.is_empty() {
-            return None;
-        }
-        return Some(format!("{LIBRARY}/{name}.jar/{inside}"));
-    }
-    let path = uri.strip_prefix("file://")?;
-    let (_, extracted) = path.split_once("/sources/")?;
-    let (folder, inside) = extracted.split_once('/')?;
-    // A jar's folder is `<name>-sources-<16 hex digits>`; jdtls names the
-    // jar (`spring-web-5.3.39.jar`) where the JDK has its module.
-    if let Some((name, hash)) = folder.rsplit_once("-sources-")
-        && !name.is_empty()
-        && hash.len() == 16
-        && hash.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Some(format!("{LIBRARY}/{name}.jar/{inside}"));
-    }
-    Some(format!("{LIBRARY}/{inside}"))
-}
-
 /// jdtls's JDKs: only `JAVA_HOME`'s, the one javak-lsp reads too, rather
 /// than every JDK it can find. jdtls looks for the installed JDKs at start
 /// and gives a Java 8 project the oldest that runs it (a JDK 21 beside
@@ -1405,8 +1247,6 @@ fn java_runtimes(started_with: Option<&Path>) -> Value {
     })
 }
 
-/// How [`library_place`] starts, so a place in a library is told apart.
-pub(super) const LIBRARY: &str = "<library>";
 
 /// `uri` with the symlinks of a `file:` path resolved: jdtls publishes
 /// diagnostics for `/private/var/folders/…` to a file opened as

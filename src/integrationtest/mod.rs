@@ -48,6 +48,7 @@ mod cases;
 mod compat;
 mod completion;
 mod fixture;
+mod places;
 mod request;
 mod server;
 mod toolchain;

@@ -1,3 +1,22 @@
 # Entries of kotlin-stdlib-2.2.20-sources.jar the harness keeps (see rebuild_kotlin_stdlib).
 commonMain/kotlin/Annotations.kt
 commonMain/kotlin/util/Result.kt
+jvmMain/kotlin/String.kt
+jvmMain/generated/_ArraysJvm.kt
+jvmMain/kotlin/jvm/JvmClassMapping.kt
+commonMain/kotlin/util/Standard.kt
+commonMain/kotlin/util/Tuples.kt
+commonMain/kotlin/Arrays.kt
+commonMain/generated/_Arrays.kt
+jvmMain/kotlin/text/StringsJVM.kt
+jvmMain/kotlin/Arrays.kt
+jvmMain/kotlin/Any.kt
+commonMain/generated/_Collections.kt
+commonMain/kotlin/Collections.kt
+jvmMain/kotlin/Collections.kt
+commonMain/kotlin/Iterator.kt
+commonMain/kotlin/collections/Sequence.kt
+commonMain/generated/_UArrays.kt
+jvmMain/kotlin/io/IOStreams.kt
+jvmMain/kotlin/TypeAliases.kt
+commonMain/kotlin/ExceptionsH.kt

@@ -87,6 +87,16 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
         }
     }
     findings.sort_by_key(|finding| finding.at);
+    // The Kotlin LSP analyses the files of the projects it imports, and
+    // reports nothing of what a call means in a file it does not.
+    let mut problems = Vec::new();
+    if !protocol(language).follows_jdtls()
+        && indexer.on_source_root(uri)
+        && let Some(file) = snapshot.file(uri)
+        && !file.library
+    {
+        problems = crate::feature::features(language).semantic_problems(&snapshot, file);
+    }
     if protocol(language).follows_jdtls() && !snapshot.file(uri).is_some_and(|file| file.library) {
         diagnostics.splice(0..0, not_on_classpath(indexer, uri, &text));
     }
@@ -96,6 +106,7 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
         if let Some(end) = end {
             diagnostic.range.end = lsp_position(end);
         }
+        protocol(language).syntax_problem(&mut diagnostic);
         diagnostic
     }));
     diagnostics.extend(
@@ -103,6 +114,17 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
             .into_iter()
             .map(|report| reported_by_compiler(report, tags)),
     );
+    diagnostics.extend(problems.into_iter().map(|problem| {
+        let mut diagnostic = reported(problem.at, problem.message);
+        diagnostic.range.end = lsp_position(problem.end);
+        diagnostic.code = Some(NumberOrString::String(problem.code.to_owned()));
+        diagnostic.source = Some("Kotlin".to_owned());
+        // As the Kotlin LSP files a problem of the analysis: with the
+        // related places and the tags it has none of.
+        diagnostic.related_information = Some(Vec::new());
+        diagnostic.tags = Some(Vec::new());
+        diagnostic
+    }));
     // Each with the number Eclipse files it under, as jdtls sends it.
     if protocol(language).follows_jdtls() {
         // Eclipse names the version a deprecation is since only from Java 9

@@ -38,8 +38,10 @@ use crate::feature::semantic::{Found, Snapshot, compiler};
 use crate::indexer::Indexer;
 use crate::language::Language;
 use crate::parser::{Finding, Fold, FoldKind, Kind, Outline, Position};
+use tower_lsp::lsp_types::Position as Position2;
 use dependencies::DependencySync;
 
+use completion_items::KOTLIN_APPLY;
 use convert::*;
 use definition::*;
 use diagnostics::*;
@@ -57,6 +59,12 @@ pub trait LanguageProtocol: Send + Sync {
     fn follows_jdtls(&self) -> bool {
         false
     }
+    /// What hover answers with the declaration's header and documentation, where the server this language matches writes them as Markdown. `None` where the code block of the header stands.
+    fn hover_markup(&self, _header: &str, _documentation: Option<&str>) -> Option<String> {
+        None
+    }
+    /// A syntax error as the server this language matches words it.
+    fn syntax_problem(&self, _diagnostic: &mut Diagnostic) {}
     /// Whether the references list the declaration before its uses.
     fn lists_declaration_first(&self) -> bool {
         false
@@ -123,6 +131,7 @@ pub fn backend_over(indexer: Arc<Indexer>, client: Client) -> Backend {
         work_done_progress: AtomicBool::new(false),
         completion_defaults: AtomicBool::new(false),
         completion_lists: Arc::default(),
+        kotlin_applies: std::sync::Mutex::default(),
     }
 }
 
@@ -149,6 +158,9 @@ pub struct Backend {
     completion_defaults: AtomicBool,
     /// The completion lists sent that way, the latest kept for resolve.
     completion_lists: Arc<completion_list::Lists>,
+    /// The latest Kotlin member list: where it was asked and what each item
+    /// writes there, for the command a client runs once one is chosen.
+    kotlin_applies: std::sync::Mutex<Option<(Url, Position2, Vec<String>)>>,
 }
 
 impl Backend {

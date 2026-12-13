@@ -1,9 +1,16 @@
 //! How Kotlin writes and offers things. Where the Kotlin cases record an
 //! answer of the reference server they were taken from, this follows it.
 
-use super::semantic::{Found, Snapshot};
+pub mod completion;
+mod diagnostics;
+mod hover;
+mod java_hover;
+mod kdoc;
+
+use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
 use crate::parser::Syn;
+use super::semantic::Type;
 
 pub struct Kotlin;
 
@@ -36,6 +43,15 @@ impl LanguageFeatures for Kotlin {
     fn parameter(&self, parameter: &Parameter) -> String {
         let spread = if parameter.spread { "vararg " } else { "" };
         format!("{spread}{}: {}", parameter.name, parameter.written)
+    }
+
+    /// The header and the KDoc, as the Kotlin LSP writes them.
+    fn hover_parts(
+        &self,
+        snapshot: &Snapshot,
+        found: &Found<'_>,
+    ) -> Option<(String, Option<String>)> {
+        hover::hover_parts(snapshot, found)
     }
 
     /// Members by name, nearest type first.
@@ -165,6 +181,18 @@ impl LanguageFeatures for Kotlin {
         true
     }
 
+    fn semantic_problems(&self, snapshot: &Snapshot, file: &FileView) -> Vec<super::Problem> {
+        diagnostics::problems(snapshot, file)
+    }
+
+    fn receiver_type(&self, receiver: &Type) -> Type {
+        platform_array(receiver)
+    }
+
+    fn java_hover(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {
+        java_hover::markup(snapshot, found)
+    }
+
     /// Whether a property can extend a type from outside it (`val Circle.diameter`).
     fn has_extension_properties(&self) -> bool {
         true
@@ -180,3 +208,46 @@ impl LanguageFeatures for Kotlin {
         true
     }
 }
+
+/// A Java array (`StackTraceElement[]`) as Kotlin sees it: `Array<StackTraceElement!>`
+/// (`IntArray` for a primitive one).
+pub(super) fn platform_array(receiver: &Type) -> Type {
+    if receiver.dimensions == 0 {
+        return receiver.clone();
+    }
+    let mut element = receiver.clone();
+    element.dimensions -= 1;
+    let primitive = match element.name.as_str() {
+        "int" => Some("IntArray"),
+        "long" => Some("LongArray"),
+        "short" => Some("ShortArray"),
+        "byte" => Some("ByteArray"),
+        "char" => Some("CharArray"),
+        "float" => Some("FloatArray"),
+        "double" => Some("DoubleArray"),
+        "boolean" => Some("BooleanArray"),
+        _ => None,
+    };
+    if element.dimensions == 0
+        && let Some(name) = primitive
+    {
+        return Type {
+            name: name.to_owned(),
+            ..Type::default()
+        };
+    }
+    let element = if element.dimensions > 0 {
+        platform_array(&element)
+    } else {
+        Type {
+            name: format!("{}!", element.name),
+            ..element
+        }
+    };
+    Type {
+        name: "Array".to_owned(),
+        arguments: vec![element],
+        ..Type::default()
+    }
+}
+

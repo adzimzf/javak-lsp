@@ -61,6 +61,10 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "function_declaration" => function(node),
         "block" => block(node),
         "call_expression" => call(node),
+        "infix_expression" => infix_call(node, context),
+        "object_literal" => object_literal(node),
+        "binary_expression" => generic_call_with_lambda(node)
+            .unwrap_or_else(|| renamed(node, "binary_expression", context)),
         "navigation_expression" => navigation(node),
         "return_expression" => {
             let mut lowered = renamed(node, "return_statement", context);
@@ -331,7 +335,13 @@ fn written_type(node: &Syn) -> Syn {
             "type_projection" => child
                 .children
                 .iter()
-                .find(|inner| !is_punctuation(inner) && inner.kind != "type_projection_modifiers")
+                .find(|inner| {
+                    !is_punctuation(inner)
+                        && !matches!(
+                            inner.kind.as_str(),
+                            "type_projection_modifiers" | "variance_modifier"
+                        )
+                })
                 .map_or_else(|| leaf(child, "wildcard"), written_type),
             _ => leaf(child, &child.kind),
         })
@@ -655,6 +665,119 @@ fn call(node: &Syn) -> Syn {
         }
     }
     lowered
+}
+
+/// `object : Base(1), Named { … }` as the anonymous class Java writes: the
+/// first supertype is its type, the class_body its members.
+fn object_literal(node: &Syn) -> Syn {
+    let mut lowered = leaf(node, "object_creation_expression");
+    let first = node
+        .first("delegation_specifiers")
+        .and_then(|specifiers| specifiers.first("delegation_specifier"));
+    if let Some(specifier) = first {
+        let inside = specifier.walk();
+        if let Some(written) = inside.iter().find(|inner| inner.kind == "user_type") {
+            lowered
+                .children
+                .push(with_field(written_type(written), "type"));
+        }
+        if let Some(arguments) = inside.iter().find(|inner| inner.kind == "value_arguments") {
+            lowered
+                .children
+                .push(with_field(argument_list(arguments), "arguments"));
+        }
+    }
+    if let Some(class_body) = node.first("class_body") {
+        lowered.children.push(body(class_body, "class_body"));
+    }
+    lowered
+}
+
+/// `receiver name argument`: the call `receiver.name(argument)`.
+fn infix_call(node: &Syn, context: Context) -> Syn {
+    let [receiver, name, argument] = node.children.as_slice() else {
+        return renamed(node, "infix_expression", context);
+    };
+    if name.kind != "identifier" {
+        return renamed(node, "infix_expression", context);
+    }
+    let mut arguments = spanning(
+        "argument_list",
+        Some("arguments"),
+        argument,
+        vec![lower_node(argument, Context::Block)],
+    );
+    arguments.text = argument.text.clone();
+    let mut lowered = leaf(node, "method_invocation");
+    lowered.children = vec![
+        with_field(lower_node(receiver, Context::Block), "object"),
+        with_field(leaf(name, "identifier"), "name"),
+        arguments,
+    ];
+    lowered
+}
+
+/// `check<Int> { … }`: the grammar reads a call with type arguments and
+/// nothing but a trailing lambda as `(check < Int) > { … }`; it is the call.
+fn generic_call_with_lambda(node: &Syn) -> Option<Syn> {
+    let (left, operator, right) = (
+        node.child("left")?,
+        node.child("operator")?,
+        node.child("right")?,
+    );
+    if operator.kind != ">" || right.kind != "lambda_literal" || left.kind != "binary_expression" {
+        return None;
+    }
+    let (callee, less, argument) = (
+        left.child("left")?,
+        left.child("operator")?,
+        left.child("right")?,
+    );
+    if callee.kind != "identifier" || less.kind != "<" || argument.kind != "identifier" {
+        return None;
+    }
+    let made = |kind: &str, start: Position, end: Position, children: Vec<Syn>| Syn {
+        kind: kind.to_owned(),
+        field: None,
+        text: String::new(),
+        start,
+        end,
+        children,
+    };
+    let user_type = made(
+        "user_type",
+        argument.start,
+        argument.end,
+        vec![argument.clone()],
+    );
+    let projection = made(
+        "type_projection",
+        argument.start,
+        argument.end,
+        vec![user_type],
+    );
+    let mut arguments = made(
+        "type_arguments",
+        less.start,
+        operator.end,
+        vec![less.clone(), projection, operator.clone()],
+    );
+    arguments.text = format!("<{}>", argument.text);
+    let mut lambda = made(
+        "annotated_lambda",
+        right.start,
+        right.end,
+        vec![right.clone()],
+    );
+    lambda.text = right.text.clone();
+    let mut invocation = made(
+        "call_expression",
+        node.start,
+        node.end,
+        vec![callee.clone(), arguments, lambda],
+    );
+    invocation.text = node.text.clone();
+    Some(call(&invocation))
 }
 
 /// The receiver, the dot and the name of `receiver.name`.

@@ -1,0 +1,184 @@
+//! What the Kotlin compiler reports of a call, worded as the Kotlin LSP
+//! words it: `Unresolved reference 'x' on receiver of type 'T'.`,
+//! `No value passed for parameter 'p'.`.
+
+use crate::feature::Problem;
+use crate::feature::semantic::{CallProblem, FileView, Snapshot};
+
+pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
+    snapshot
+        .call_problems(file)
+        .into_iter()
+        .filter_map(|reported| {
+            let (code, message) = match reported.problem {
+                CallProblem::UnresolvedOn { receiver } => {
+                    // `val children: List<Node>` is a receiver of type
+                    // `List<Node>`.
+                    let written = receiver.split_once(": ")?.1.trim();
+                    (
+                        "UNRESOLVED_REFERENCE",
+                        format!(
+                            "Unresolved reference '{}' on receiver of type '{written}'.",
+                            reported.name
+                        ),
+                    )
+                }
+                CallProblem::UnresolvedIt => (
+                    "UNRESOLVED_REFERENCE",
+                    "Unresolved reference 'it'.".to_owned(),
+                ),
+                CallProblem::MissingParameter { name } => (
+                    "NO_VALUE_FOR_PARAMETER",
+                    format!("No value passed for parameter '{name}'."),
+                ),
+            };
+            Some(Problem {
+                at: reported.at,
+                end: reported.end,
+                code,
+                message,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::feature::semantic::{FileView, Snapshot};
+    use crate::language::Language;
+    use crate::parser::syntax;
+    use std::sync::Arc;
+    use tower_lsp::lsp_types::Url;
+
+    fn problems_of(text: &str) -> Vec<(String, String, u32, u32)> {
+        let uri = Url::parse("file:///demo/Main.kt").expect("a url");
+        let tree = syntax(Language::Kotlin).tree(text);
+        let file = FileView {
+            uri: uri.clone(),
+            language: Language::Kotlin,
+            text: Arc::new(text.to_owned()),
+            tree: Arc::new(tree),
+            library: false,
+        };
+        let snapshot = Snapshot::new(vec![file.clone()]);
+        let view = snapshot.file(&uri).expect("the file");
+        problems(&snapshot, view)
+            .into_iter()
+            .map(|problem| {
+                (
+                    problem.code.to_owned(),
+                    problem.message,
+                    problem.at.line,
+                    problem.at.column,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_the_receivers_type() {
+        let found = problems_of(
+            "package demo\n\nclass Node\n\nclass Group(val children: Pile<Node>)
+
+class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "UNRESOLVED_REFERENCE".to_owned(),
+                    "Unresolved reference 'allMissing' on receiver of type 'Pile<Node>'."
+                        .to_owned(),
+                    9,
+                    19
+                ),
+                (
+                    "UNRESOLVED_REFERENCE".to_owned(),
+                    "Unresolved reference 'it'.".to_owned(),
+                    9,
+                    32
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_member_the_type_has_is_not_reported() {
+        let found = problems_of(
+            "package demo\n\nclass Box(val size: Int) {\n    fun open() {}\n}\n\nfun run(box: Box) {\n    box.open()\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_parameter_nothing_is_passed_for_is_reported_at_the_call() {
+        let found = problems_of(
+            "package demo\n\nfun two(first: Int, second: Int, third: Int = 3) = first + second + third\n\nfun run() {\n    two(1)\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "NO_VALUE_FOR_PARAMETER".to_owned(),
+                "No value passed for parameter 'second'.".to_owned(),
+                5,
+                4
+            )]
+        );
+    }
+
+    #[test]
+    fn a_default_a_vararg_or_a_name_leaves_nothing_missing() {
+        let found = problems_of(
+            "package demo\n\nfun many(first: Int, vararg rest: Int, last: Int = 0) = first\n\nfun named(first: Int, second: Int) = first\n\nfun run() {\n    many(1)\n    named(second = 2, first = 1)\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn an_overloaded_function_is_not_judged() {
+        let found = problems_of(
+            "package demo\n\nfun pick(first: Int) = first\n\nfun pick(first: Int, second: Int) = first\n\nfun run() {\n    pick(1)\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_member_an_anonymous_object_inherits_is_found() {
+        let text = "package demo\n\ninterface Node { val children: List<Node> }\n\nabstract class Compound : Node {\n    override val children: List<Node> = listOf()\n}\n\nfun make(): Node =\n    object : Compound() {\n        val failed: Boolean\n            get() = children.size > 0\n    }\n";
+        let uri = Url::parse("file:///demo/Main.kt").expect("a url");
+        let tree = syntax(Language::Kotlin).tree(text);
+        let file = FileView {
+            uri: uri.clone(),
+            language: Language::Kotlin,
+            text: Arc::new(text.to_owned()),
+            tree: Arc::new(tree),
+            library: false,
+        };
+        let snapshot = Snapshot::new(vec![file]);
+        let found = snapshot.definition_at(
+            &uri,
+            crate::parser::Position {
+                line: 11,
+                column: 24,
+            },
+        );
+        assert!(found.is_some(), "no definition");
+    }
+
+    #[test]
+    fn an_extension_written_in_the_file_is_not_unresolved() {
+        let found = problems_of(
+            "package demo\n\nclass Node\n\nclass Group(val children: Pile<Node>)\n\nclass Pile<T>\n\nprivate fun Group.shout() {}\n\nfun run(group: Group) {\n    group.shout()\n    group.children.shout()\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_class_with_a_secondary_constructor_or_a_vararg_is_not_judged() {
+        let found = problems_of(
+            "package demo\n\nclass Box(val first: Int, val second: Int) {\n    constructor(only: Int) : this(only, only)\n}\n\nannotation class Tag(val text: String, vararg val more: String)\n\nfun run() {\n    Box(1)\n    Tag(\"a\")\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+}

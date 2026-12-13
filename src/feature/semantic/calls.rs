@@ -218,6 +218,7 @@ impl Snapshot {
         // The types around the call, innermost first, then what `import
         // static` brings, then `Object`'s.
         let mut member = None;
+        let mut implicit: Vec<Type> = Vec::new();
         if !features(file.language).has_implicit_receivers() {
             for ancestor in path_to(&file.tree, name.start).iter().rev() {
                 if let Some(scope) = self.member_scope(file, ancestor)
@@ -247,6 +248,15 @@ impl Snapshot {
                     "method_declaration" => ancestor.child("receiver").map(type_of_node),
                     _ => None,
                 };
+                if let Some(receiver) = &receiver {
+                    implicit.push(receiver.clone());
+                } else if (is_type_declaration(ancestor) || is_anonymous_class(ancestor))
+                    && let Some(owner) = self
+                        .enclosing(file, ancestor.start)
+                        .filter(|owner| std::ptr::eq(owner.node, *ancestor))
+                {
+                    implicit.push(Type::named(&owner.name.text));
+                }
                 let found = match receiver {
                     Some(receiver) => self
                         .members_holder(&receiver, file, name.start)
@@ -265,6 +275,15 @@ impl Snapshot {
         }
         if member.is_some() || !features(file.language).has_top_level_functions() {
             return member;
+        }
+        // An extension of a receiver around the call (`isNotNull()` inside
+        // `fun Builder<T?>.check()`) comes before a plain function.
+        if features(file.language).has_implicit_receivers() {
+            for receiver in &implicit {
+                if let Some(extension) = self.extension(receiver, &name.text, arguments, file) {
+                    return Some(extension);
+                }
+            }
         }
         let candidates = self.functions_named(&name.text, file, None);
         if let Some(function) = self.chosen(candidates, arguments, file) {
@@ -555,10 +574,13 @@ impl Snapshot {
         if !features(from.language).has_top_level_functions() {
             return None;
         }
-        let family = self
-            .of_type(receiver, from)
-            .map(|owner| self.with_supertypes(&owner))
-            .unwrap_or_default();
+        let receiver = &features(from.language).receiver_type(receiver);
+        let family = self.builtin_family(receiver, from);
+        let mut simple = receiver.clone();
+        if let Some((_, last)) = receiver.name.rsplit_once('.') {
+            simple.name = last.to_owned();
+        }
+        let receiver = &simple;
         let anywhere = family.len() + 1;
         let mut receivers: Vec<String> = family
             .iter()
@@ -567,9 +589,13 @@ impl Snapshot {
         receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
         let mut ranked: Vec<(usize, Found<'a>)> = Vec::new();
         for candidate in self.functions_named(name, from, Some(&receivers)) {
-            let Some(written) = candidate.node.child("receiver").map(type_of_node) else {
+            let Some(mut written) = candidate.node.child("receiver").map(type_of_node) else {
                 continue;
             };
+            // `Assertion.Builder<T>` is the nested type `Builder`.
+            if let Some((_, simple)) = written.name.clone().rsplit_once('.') {
+                written.name = simple.to_owned();
+            }
             let introduced = type_parameter_names(candidate.node);
             let mut bindings = Bindings::new();
             let distance = if introduced.contains(&written.name) {
@@ -592,6 +618,12 @@ impl Snapshot {
                 }
                 at
             } else if family.is_empty() && written.name == receiver.name {
+                // The builtin's own type parameters: by position.
+                for (argument, actual) in written.arguments.iter().zip(&receiver.arguments) {
+                    if introduced.contains(&argument.name) {
+                        bindings.insert(argument.name.clone(), actual.clone());
+                    }
+                }
                 0
             } else {
                 continue;
@@ -625,6 +657,7 @@ impl Snapshot {
         if !features(from.language).has_extension_properties() {
             return None;
         }
+        let receiver = &features(from.language).receiver_type(receiver);
         let mut receivers: Vec<String> = self
             .of_type(receiver, from)
             .map(|owner| {
@@ -680,10 +713,17 @@ impl Snapshot {
                             .child("name")
                             .filter(|declared| declared.text == name)
                     });
-                let (Some(named), Some(rank)) = (
-                    named,
-                    receivers.iter().position(|known| *known == written.name),
-                ) else {
+                // `val <T : Any> T.javaClass` extends any type, after the
+                // types it names.
+                let rank = receivers
+                    .iter()
+                    .position(|known| *known == written.name)
+                    .or_else(|| {
+                        type_parameter_names(declaration)
+                            .contains(&written.name)
+                            .then_some(receivers.len())
+                    });
+                let (Some(named), Some(rank)) = (named, rank) else {
                     continue;
                 };
                 if best.as_ref().is_none_or(|(nearest, _)| rank < *nearest) {
@@ -700,6 +740,37 @@ impl Snapshot {
             }
         }
         best.map(|(_, found)| found)
+    }
+
+    /// The top-level function `name` of `package`, where `from` sees it:
+    /// one that extends a type of the workspace too.
+    pub fn top_level_function_in<'a>(
+        &'a self,
+        package: &str,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let own = self
+            .every_file()
+            .filter(|file| self.package(file).as_deref() == Some(package))
+            .find_map(|file| {
+                top_level_functions(file).find_map(|function| {
+                    let named = function.child("name").filter(|named| named.text == name)?;
+                    Some(Found {
+                        file,
+                        node: function,
+                        name: named,
+                        bindings: Bindings::new(),
+                    })
+                })
+            });
+        let extensions: &[String] = &[];
+        own.or_else(|| {
+            self.functions_named(name, from, None)
+                .into_iter()
+                .chain(self.functions_named(name, from, Some(extensions)))
+                .find(|function| self.package(function.file).as_deref() == Some(package))
+        })
     }
 
     /// The top-level functions called `name` the file at `from` sees: its
@@ -803,6 +874,7 @@ impl Snapshot {
         if !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
+        let receiver = &features(from.language).receiver_type(receiver);
         let mut receivers: Vec<String> = self
             .of_type(receiver, from)
             .map(|owner| {

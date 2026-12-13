@@ -29,6 +29,15 @@ impl Snapshot {
         java_level: &dyn Fn(&Url) -> Option<u32>,
     ) -> Option<HoverText<'_>> {
         let found = self.declaration_at(uri, at)?;
+        if let Some((signature, documentation)) =
+            features(found.file.language).hover_parts(self, &found)
+        {
+            return Some(HoverText {
+                found,
+                signature,
+                documentation,
+            });
+        }
         // A type of the workspace in a `java` package (one only the JDK may
         // declare) is none JDT's search finds, and jdtls shows nothing.
         if features(found.file.language).reserves_java_packages_for_jdk()
@@ -523,7 +532,7 @@ impl Snapshot {
         None
     }
 
-    pub(super) fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
+    pub(crate) fn javadoc_comment<'a>(&self, found: &Found<'a>) -> Option<&'a str> {
         if !features(found.file.language).has_javadoc() {
             return None;
         }

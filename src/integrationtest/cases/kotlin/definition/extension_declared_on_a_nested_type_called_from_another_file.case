@@ -1,0 +1,23 @@
+//- /com/demo/Assertion.kt
+package com.demo
+
+interface Assertion {
+    interface Builder<T>
+}
+//- /com/demo/Ext.kt
+package com.demo
+
+/**
+ * Asserts the outcome.
+ */
+infix fun <T> Assertion.Builder<T>.hasOutcome(outcome: Int): Assertion.Builder<T> = this
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> run(builder: Assertion.Builder<T>) {
+    builder hasOut$0come 1
+}
+//= expected
+[{"range":{"end":{"character":45,"line":5},"start":{"character":35,"line":5}},"uri":"file:///com/demo/Ext.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":45,"line":5},"start":{"character":35,"line":5}},"uri":"file:///com/demo/Ext.kt"}]

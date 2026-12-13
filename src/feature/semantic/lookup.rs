@@ -253,11 +253,23 @@ impl Snapshot {
         }
         let libraries = self.libraries.as_ref()?;
         let stem = std::path::Path::new(uri.path()).file_stem()?.to_str()?;
-        let file = libraries
+        let declared = libraries
             .declaring(stem)
             .into_iter()
-            .find(|file| libraries.uri_of(file).as_ref() == Some(uri))?;
-        self.library_file(&file)
+            .find(|file| libraries.uri_of(file).as_ref() == Some(uri));
+        if let Some(file) = declared {
+            return self.library_file(&file);
+        }
+        // A file that declares no type of its name (`JvmClassMapping.kt`)
+        // that was read before.
+        let loaded = libraries.loaded_at(uri)?;
+        Some(self.read.push_get(Box::new(FileView {
+            uri: loaded.uri.clone(),
+            language: loaded.language,
+            text: loaded.text.clone(),
+            tree: loaded.tree.clone(),
+            library: true,
+        })))
     }
 
     /// A library file, read now unless it already is.
@@ -737,6 +749,17 @@ impl Snapshot {
 
     /// Every member of this type and its supertypes called `name`,
     /// nearest first.
+    /// The members called `name` that `of` itself declares.
+    pub fn members_of_named<'a>(&'a self, of: &Found<'a>, name: &str, found: &mut Vec<Found<'a>>) {
+        self.members_where(of, Wanted::Named(name), found, &mut 0);
+        found.retain(|member| {
+            path_to(&of.file.tree, member.node.start)
+                .iter()
+                .any(|node| std::ptr::eq(*node, of.node))
+                && std::ptr::eq(member.file, of.file)
+        });
+    }
+
     pub(super) fn members_named<'a>(
         &'a self,
         of: &Found<'a>,
@@ -756,11 +779,18 @@ impl Snapshot {
         found: &mut Vec<Found<'a>>,
         depth: &mut usize,
     ) {
+        // How far up the supertypes go, not how many types were visited: a
+        // class with two dozen interfaces (konsist's `KoFileDeclarationCore`)
+        // has its members in the thirteenth.
         if *depth > 8 {
             return;
         }
         *depth += 1;
         for (member, identifier) in self.members_named_by(of.node, wanted) {
+            // A type met by two paths (a diamond) is read once.
+            if found.iter().any(|known| std::ptr::eq(known.node, member)) {
+                continue;
+            }
             found.push(Found {
                 file: of.file,
                 node: member,
@@ -771,6 +801,7 @@ impl Snapshot {
         for supertype in self.supertypes(of) {
             self.members_where(&supertype, wanted, found, depth);
         }
+        *depth -= 1;
     }
 
     /// The overload a call picks: the one with as many parameters as the
