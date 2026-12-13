@@ -1,0 +1,14 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> check(subject: T, block: (T) -> Unit) {}
+
+fun run() {
+    check(1) {
+        println(i$0t)
+    }
+}
+//= expected
+null
+//= kotlinlsp
+null

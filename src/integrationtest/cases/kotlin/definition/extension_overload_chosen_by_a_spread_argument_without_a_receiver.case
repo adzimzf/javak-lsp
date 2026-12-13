@@ -1,0 +1,13 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> listOfAll(first: T, vararg rest: T): List<T> = listOf(first, *rest)
+
+fun <T : CharSequence> List<T>.withPrefix(prefix: String, vararg prefixes: String): List<T> =
+    wi$0thPrefix(listOfAll(prefix, *prefixes))
+
+fun <T : CharSequence> List<T>.withPrefix(prefixes: Collection<String>): List<T> = this
+//= expected
+[{"range":{"end":{"character":41,"line":7},"start":{"character":31,"line":7}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":41,"line":7},"start":{"character":31,"line":7}},"uri":"file:///com/demo/Main.kt"}]

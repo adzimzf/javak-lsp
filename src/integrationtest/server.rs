@@ -984,6 +984,16 @@ fn a_sources_jar_place_of_the_kotlin_lsp_names_the_jar_like_javak_lsp_does() {
 }
 
 #[test]
+fn a_place_in_the_jdk_sources_of_the_kotlin_lsp_names_the_module_like_javak_lsp_does() {
+    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
+    let kotlin_lsp = "jar:///usr/lib/jvm/java-25-openjdk-amd64/lib/src.zip!/java.base/java/lang/Throwable.java";
+    let javak = "file:///tmp/x/sources/src-0123456789abcdef/java.base/java/lang/Throwable.java";
+    let named = "<library>/java.base/java/lang/Throwable.java";
+    assert_eq!(libraries_named(kotlin_lsp, &prefixes), named);
+    assert_eq!(libraries_named(javak, &prefixes), named);
+}
+
+#[test]
 fn a_class_file_in_a_binary_jar_is_not_named_as_a_source_place() {
     let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
     let class = "jar:///root/.gradle/caches/9.8.1/generated-gradle-jars/gradle-api-9.8.1.jar!/org/gradle/declarative/dsl/schema/DataType.class";
@@ -1346,6 +1356,12 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
     // in a binary jar is no source file, and is left as it is.
     if let Some(jar) = uri.strip_prefix("jar://") {
         let (jar, inside) = jar.split_once("!/")?;
+        // The JDK's own sources (`<jdk>/lib/src.zip!/java.base/java/lang/
+        // Throwable.java`) are named as javak-lsp's copy of them is: by
+        // module, not by where the JDK is installed.
+        if jar.ends_with("/lib/src.zip") && !inside.is_empty() {
+            return Some(format!("{LIBRARY}/{inside}"));
+        }
         let name = jar.rsplit('/').next()?.strip_suffix("-sources.jar")?;
         if inside.is_empty() || name.is_empty() {
             return None;

@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+val path: Str$0ing
+    get() = ""
+//= expected
+[{"range":{"end":{"character":26,"line":15},"start":{"character":20,"line":15}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/String.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":26,"line":15},"start":{"character":20,"line":15}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/String.kt"}]

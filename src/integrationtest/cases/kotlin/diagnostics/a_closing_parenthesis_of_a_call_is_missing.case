@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun add(left: Int, right: Int): Int = left + right
+
+fun r$0un(): Int {
+    return add(1, 2
+}
+//= expected
+[{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":19,"line":5},"start":{"character":19,"line":5}},"severity":1}]
+//= kotlinlsp
+[{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":19,"line":5},"start":{"character":19,"line":5}},"severity":1}]

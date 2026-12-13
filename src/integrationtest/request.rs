@@ -178,7 +178,9 @@ impl Kind {
             Settles::Immediately => true,
             Settles::WhenAnswered => has_content(answer),
         };
-        let answer = if matches!(self, Self::Diagnostics) && session.is_child() {
+        let answer = if matches!(self, Self::Diagnostics)
+            && reads_what_was_pushed(session.is_child(), session.pulls_diagnostics())
+        {
             // Another server may only push them: what it last published.
             session
                 .pushed_diagnostics(&fixture.cursor.path, |answer| {
@@ -433,6 +435,16 @@ pub(super) enum Settles {
     WhenAnswered,
 }
 
+/// Whether a server's diagnostics are the last ones it published: one that
+/// runs in another process and does not answer `textDocument/diagnostic`
+/// (jdtls). The Kotlin LSP is another process too, but it answers the pull,
+/// and publishes none for a file it was not asked about: read as pushed,
+/// its diagnostics would always be `[]`. The benchmark asks each server the
+/// same way (`pulls_diagnostics`).
+fn reads_what_was_pushed(is_child: bool, pulls: bool) -> bool {
+    is_child && !pulls
+}
+
 /// `Renamed` for `Circle`, `renamed` for `area`: a rename keeps the case
 /// convention of what it renames.
 fn new_name(old_name: &str) -> &'static str {
@@ -595,6 +607,17 @@ mod tests {
         assert!(!same_locations(k, &[1, 2, 3], &[1, 2, 4]));
         assert!(!same_locations(k, &[1, 1, 2], &[1, 2, 2]));
         assert!(!same_locations(k, &[1, 1, 2], &[1, 2]));
+    }
+
+    #[test]
+    fn only_a_child_that_does_not_pull_diagnostics_is_read_as_pushed() {
+        // jdtls: another process, no `diagnosticProvider`.
+        assert!(reads_what_was_pushed(true, false));
+        // The Kotlin LSP: another process that answers the pull.
+        assert!(!reads_what_was_pushed(true, true));
+        // This crate's server, in the test's own process.
+        assert!(!reads_what_was_pushed(false, true));
+        assert!(!reads_what_was_pushed(false, false));
     }
 
     #[test]

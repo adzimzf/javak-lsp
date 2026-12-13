@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+@Supp$0ress("UNCHECKED_CAST")
+fun run() {}
+//= expected
+{"contents":{"kind":"markdown","value":"Suppresses the given compilation warnings in the annotated element.\n\n**Properties:**\n\n[`names`](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Annotations.kt#133,45) – Names of the compiler diagnostics to suppress.\n````kotlin\n@Target\n@Retention\nannotation class Suppress(vararg val names: String)\n````\n"},"range":{"end":{"character":9,"line":2},"start":{"character":1,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Suppresses the given compilation warnings in the annotated element.\n\n**Properties:**\n\n[`names`](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/Annotations.kt#133,45) – Names of the compiler diagnostics to suppress.\n````kotlin\n@Target\n@Retention\nannotation class Suppress(vararg val names: String)\n````\n"},"range":{"end":{"character":9,"line":2},"start":{"character":1,"line":2}}}

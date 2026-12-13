@@ -1,0 +1,17 @@
+//- /com/demo/Main.kt
+package com.demo
+
+import org.missing.Task
+
+fun <T : Task> check(subject: T, block: (T) -> Unit) {}
+
+fun <T : Task> run(task: T) =
+    check(task) {
+        if (i$0t.hashCode() == 1) {
+            println(it)
+        }
+    }
+//= expected
+[]
+//= kotlinlsp
+[]

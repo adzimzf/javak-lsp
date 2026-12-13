@@ -336,6 +336,7 @@ fn compare_repo(
             recording
         }
     };
+    assert_reference_ready(reference_name, &jdtls_recording);
 
     let project = work.path().join("javak");
     prepare::copy_project(&pristine, &project);
@@ -442,6 +443,20 @@ fn number(variable: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
+/// A reference server that never said it had read the project answers
+/// `[]`, `null` or a hover full of `@ERROR` to everything, and those are not
+/// its answers about the code: counted, each would be a javak-lsp
+/// disagreement that is not one. The project is listed as not compared (the
+/// run's other projects go on) and the run is asked again.
+fn assert_reference_ready(name: &str, recording: &record::Recording) {
+    assert!(
+        recording.ready,
+        "{name} was not ready after {:.0}s, so its answers are not a reference and none was \
+         compared; its log is in the project's output directory",
+        recording.import_seconds
+    );
+}
+
 /// The Kotlin LSP answers `[]`/`null` for everything outside the open file
 /// when its Gradle build fails to load or configure, and that would be
 /// recorded as its truth. Its own log (named on the `Log file:` line it
@@ -475,5 +490,34 @@ fn assert_kotlin_lsp_imported(stderr_log: &Path) {
         ),
         (false, Some(error)) => eprintln!("  kotlin-lsp: imported with an error: {error}"),
         (false, None) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recording(ready: bool) -> record::Recording {
+        record::Recording {
+            server: "kotlin-lsp".to_owned(),
+            repo: "konsist".to_owned(),
+            commit: String::new(),
+            jdk: String::new(),
+            ready,
+            import_seconds: 910.3,
+            answer_seconds: 117.9,
+            answers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_reference_that_was_ready_is_compared() {
+        assert_reference_ready("kotlin-lsp", &recording(true));
+    }
+
+    #[test]
+    #[should_panic(expected = "kotlin-lsp was not ready after 910s")]
+    fn a_reference_that_never_was_ready_is_not_compared() {
+        assert_reference_ready("kotlin-lsp", &recording(false));
     }
 }

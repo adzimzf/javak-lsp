@@ -1,0 +1,19 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+interface Builder<T> {
+    /**
+     * Evaluates a block of assertions on the current subject.
+     */
+    infix fun and(assertions: Builder<T>.() -> Unit): Builder<T>
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> Builder<T?>.isNotNull(): Builder<T> = TODO()
+
+fun <T> Builder<T?>.withNotNull(block: Builder<T>.() -> Unit): Builder<T> = isNotNull().an$0d(block)
+//= expected
+{"contents":{"kind":"markdown","value":"Evaluates a block of assertions on the current subject.\n````kotlin\ninfix fun and(assertions: Builder<T>.() -> Unit): Builder<T>\n````\n"},"range":{"end":{"character":91,"line":4},"start":{"character":88,"line":4}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Evaluates a block of assertions on the current subject.\n````kotlin\ninfix fun and(assertions: Builder<T>.() -> Unit): Builder<T>\n````\n"},"range":{"end":{"character":91,"line":4},"start":{"character":88,"line":4}}}

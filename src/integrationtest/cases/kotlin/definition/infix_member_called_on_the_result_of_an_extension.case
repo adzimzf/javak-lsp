@@ -1,0 +1,19 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+interface Builder<T> {
+    /**
+     * Evaluates a block of assertions on the current subject.
+     */
+    infix fun and(assertions: Builder<T>.() -> Unit): Builder<T>
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T> Builder<T?>.isNotNull(): Builder<T> = TODO()
+
+fun <T> Builder<T?>.withNotNull(block: Builder<T>.() -> Unit): Builder<T> = isNotNull().an$0d(block)
+//= expected
+[{"range":{"end":{"character":17,"line":6},"start":{"character":14,"line":6}},"uri":"file:///com/demo/Builder.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":17,"line":6},"start":{"character":14,"line":6}},"uri":"file:///com/demo/Builder.kt"}]

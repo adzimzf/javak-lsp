@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+val path: Str$0ing
+    get() = ""
+//= expected
+{"contents":{"kind":"markdown","value":"The `String` class represents character strings. All string literals in Kotlin programs, such as `\"abc\"`, are\nimplemented as instances of this class.\n````kotlin\nclass String : Comparable<String>, CharSequence\n````\n"},"range":{"end":{"character":16,"line":2},"start":{"character":10,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"The `String` class represents character strings. All string literals in Kotlin programs, such as `\"abc\"`, are\nimplemented as instances of this class.\n````kotlin\nclass String : Comparable<String>, CharSequence\n````\n"},"range":{"end":{"character":16,"line":2},"start":{"character":10,"line":2}}}
