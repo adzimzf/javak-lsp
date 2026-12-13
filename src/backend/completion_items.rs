@@ -404,11 +404,19 @@ impl Backend {
                 items,
             })));
         }
-        if let Some(items) = crate::feature::kotlin::completion::member_items(
-            &snapshot,
-            file,
-            cursor(at.position),
-        ) {
+        if let Some(items) =
+            crate::feature::kotlin::completion::member_items(&snapshot, file, cursor(at.position))
+        {
+            if let Ok(mut applies) = self.kotlin_applies.lock() {
+                *applies = Some((
+                    at.text_document.uri.clone(),
+                    at.position,
+                    items
+                        .iter()
+                        .map(crate::feature::kotlin::completion::insert_text)
+                        .collect(),
+                ));
+            }
             return Ok(Some(CompletionResponse::List(CompletionList {
                 is_incomplete: true,
                 items: kotlin_completion_items(items, at.position),
@@ -483,7 +491,7 @@ fn kotlin_completion_items(
             })),
             command: Some(tower_lsp::lsp_types::Command {
                 title: "Apply Completion".to_owned(),
-                command: "jetbrains.kotlin.completion.apply".to_owned(),
+                command: KOTLIN_APPLY.to_owned(),
                 arguments: Some(vec![serde_json::json!(index)]),
             }),
             data: Some(serde_json::json!({
@@ -498,4 +506,34 @@ fn kotlin_completion_items(
             ..CompletionItem::default()
         })
         .collect()
+}
+
+/// What the Kotlin LSP's command `jetbrains.kotlin.completion.apply` does:
+/// writes the item chosen, at the cursor the list was asked at.
+pub(super) const KOTLIN_APPLY: &str = "jetbrains.kotlin.completion.apply";
+
+impl Backend {
+    pub(super) async fn apply_kotlin_completion(&self, arguments: &[serde_json::Value]) {
+        let Some(key) = arguments.first().and_then(serde_json::Value::as_u64) else {
+            return;
+        };
+        let chosen = self.kotlin_applies.lock().ok().and_then(|applies| {
+            let (uri, at, texts) = applies.as_ref()?;
+            Some((uri.clone(), *at, texts.get(key as usize)?.clone()))
+        });
+        let Some((uri, at, text)) = chosen else {
+            return;
+        };
+        let edit = TextEdit {
+            range: Range { start: at, end: at },
+            new_text: text,
+        };
+        let _ = self
+            .client
+            .apply_edit(WorkspaceEdit {
+                changes: Some(std::collections::HashMap::from([(uri, vec![edit])])),
+                ..WorkspaceEdit::default()
+            })
+            .await;
+    }
 }

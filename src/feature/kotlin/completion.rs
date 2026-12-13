@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use tower_lsp::lsp_types::Url;
 
 use super::hover::{
-    Declaration, Snippet, anonymous_function_types, is_type_node, modifiers_with, parameter_list_with, type_text,
+    Declaration, Snippet, anonymous_function_types, is_type_node, modifiers_with,
+    parameter_list_with, type_text,
 };
 use super::kdoc;
 use crate::feature::completion::member_site;
@@ -63,10 +64,9 @@ fn match_tier(label: &str, prefix: &str) -> Option<u8> {
         return None;
     }
     let first = wanted.chars().next()?;
-    let on_a_hump = label
-        .chars()
-        .enumerate()
-        .any(|(index, letter)| index > 0 && letter.is_uppercase() && letter.to_lowercase().next() == Some(first));
+    let on_a_hump = label.chars().enumerate().any(|(index, letter)| {
+        index > 0 && letter.is_uppercase() && letter.to_lowercase().next() == Some(first)
+    });
     Some(if on_a_hump { 1 } else { 2 })
 }
 
@@ -170,9 +170,23 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             if indexed {
                 let mut bracketed = item.clone();
                 bracketed.label = "[]".to_owned();
-                push_function(&mut entries, 1, class_index, &site.prefix, bracketed, &declaration);
+                push_function(
+                    &mut entries,
+                    1,
+                    class_index,
+                    &site.prefix,
+                    bracketed,
+                    &declaration,
+                );
             }
-            push_function(&mut entries, 1, class_index, &site.prefix, item, &declaration);
+            push_function(
+                &mut entries,
+                1,
+                class_index,
+                &site.prefix,
+                item,
+                &declaration,
+            );
         }
     }
     // An array's `clone()`, which the sources do not write.
@@ -205,12 +219,18 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         let library = found.file.library;
         let words = modifiers_with(declaration.node, &[], library).words;
-        if words.iter().any(|word| word == "private" || word == "internal")
+        if words
+            .iter()
+            .any(|word| word == "private" || word == "internal")
             && (library || found.file.uri != probe_file.uri)
         {
             continue;
         }
-        if declaration.leading_annotations().iter().any(|annotation| annotation.text.contains("HIDDEN")) {
+        if declaration
+            .leading_annotations()
+            .iter()
+            .any(|annotation| annotation.text.contains("HIDDEN"))
+        {
             continue;
         }
         if !receiver_bound_holds(&declaration, &family) {
@@ -220,7 +240,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let Some(mut item) = render(world, &found, &declaration, &bindings, true) else {
             continue;
         };
-            let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
+        let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
         let rank = rank * 2 + usize::from(nullable);
         let package = crate::feature::semantic::package_of(world, found.file).unwrap_or_default();
         let receiver = receiver_text(&declaration).unwrap_or_default();
@@ -397,7 +417,10 @@ fn lambda_variant(
         }
     }
     let (last, _) = *listed.last()?;
-    if listed[..listed.len() - 1].iter().any(|(_, defaulted)| !defaulted) {
+    if listed[..listed.len() - 1]
+        .iter()
+        .any(|(_, defaulted)| !defaulted)
+    {
         return None;
     }
     let written = last.children.iter().find(|child| is_type_node(child))?;
@@ -407,7 +430,11 @@ fn lambda_variant(
             .into_iter()
             .next()
             .is_some_and(|first| first.kind == "function_type")
-        || (written.kind == "nullable_type" && written.walk().into_iter().any(|inner| inner.kind == "function_type"))
+        || (written.kind == "nullable_type"
+            && written
+                .walk()
+                .into_iter()
+                .any(|inner| inner.kind == "function_type"))
         || written.kind == "parenthesized_type";
     if !is_function {
         return None;
@@ -454,7 +481,9 @@ fn render(
                         .first("function_body")
                         .is_some_and(|body| body.first("=").is_some());
                     if expression {
-                        snapshot.type_of_declaration(found).map(|inferred| inferred.written())
+                        snapshot
+                            .type_of_declaration(found)
+                            .map(|inferred| inferred.written())
                     } else {
                         None
                     }
@@ -554,6 +583,19 @@ fn substitute(text: &str, bindings: &Bindings) -> String {
 
 /// The KDoc of the declaration whose name is at `at` of the file at `uri`,
 /// as Markdown.
+/// What choosing an item writes at the cursor: the name of a property, a
+/// call of a function (its lambda between braces where the item is the
+/// brace variant).
+pub fn insert_text(item: &Item) -> String {
+    match item.kind {
+        Some(Kind::Property | Kind::Operator) | None => item.label.clone(),
+        Some(Kind::Method | Kind::Function) if item.detail.starts_with(" {") => {
+            format!("{} {{  }}", item.label)
+        }
+        Some(Kind::Method | Kind::Function) => format!("{}()", item.label),
+    }
+}
+
 pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<String> {
     let file = snapshot
         .file(uri)
@@ -563,7 +605,13 @@ pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<Str
     let snippet = Snippet::of(&lines, found.node)?;
     let declaration = snippet.declaration(at)?;
     let comment = declaration.comment()?;
-    Some(kdoc::markdown(snapshot, &found, &declaration, &comment.text)).filter(|text| !text.is_empty())
+    Some(kdoc::markdown(
+        snapshot,
+        &found,
+        &declaration,
+        &comment.text,
+    ))
+    .filter(|text| !text.is_empty())
 }
 
 /// The declaration of the lowered tree whose name starts at `at`.

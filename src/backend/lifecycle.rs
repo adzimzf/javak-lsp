@@ -155,6 +155,7 @@ impl Backend {
                         .iter()
                         .copied()
                         .chain(completion_defaults.then_some(completion_list::ON_DID_SELECT))
+                        .chain([KOTLIN_APPLY])
                         .map(str::to_owned)
                         .collect(),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -233,6 +234,10 @@ impl Backend {
         // A completion item was chosen: jdtls learns from it, there is
         // nothing here to learn.
         if params.command == completion_list::ON_DID_SELECT {
+            return Ok(None);
+        }
+        if params.command == KOTLIN_APPLY {
+            self.apply_kotlin_completion(&params.arguments).await;
             return Ok(None);
         }
         match self.debug.execute(&params.command, &params.arguments).await {
