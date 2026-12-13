@@ -12,6 +12,17 @@ impl LanguageProtocol for Kotlin {
         "kotlin"
     }
 
+    /// The KDoc, then the header in a fenced block, as Markdown.
+    fn hover_markup(&self, header: &str, documentation: Option<&str>) -> Option<String> {
+        let mut text = String::new();
+        if let Some(documentation) = documentation {
+            text.push_str(documentation);
+            text.push('\n');
+        }
+        text.push_str(&format!("````kotlin\n{header}\n````\n"));
+        Some(text)
+    }
+
     /// The Kotlin LSP's parser says `Expecting ')'` of a missing token, and
     /// files each syntax error under the code `SYNTAX`.
     fn syntax_problem(&self, diagnostic: &mut Diagnostic) {

@@ -1,6 +1,9 @@
 //! How Kotlin writes and offers things. Where the Kotlin cases record an
 //! answer of the reference server they were taken from, this follows it.
 
+mod hover;
+mod kdoc;
+
 use super::semantic::{Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
 use crate::parser::Syn;
@@ -36,6 +39,15 @@ impl LanguageFeatures for Kotlin {
     fn parameter(&self, parameter: &Parameter) -> String {
         let spread = if parameter.spread { "vararg " } else { "" };
         format!("{spread}{}: {}", parameter.name, parameter.written)
+    }
+
+    /// The header and the KDoc, as the Kotlin LSP writes them.
+    fn hover_parts(
+        &self,
+        snapshot: &Snapshot,
+        found: &Found<'_>,
+    ) -> Option<(String, Option<String>)> {
+        hover::hover_parts(snapshot, found)
     }
 
     /// Members by name, nearest type first.

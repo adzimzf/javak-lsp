@@ -28,6 +28,12 @@ pub static GRAMMAR: Grammar = Grammar {
     },
 };
 
+/// The file as the grammar parses it, not lowered to the Java shape: a
+/// nullable type keeps its `?`, a modifier its kind, a comment its place.
+pub fn raw_tree(text: &str) -> Option<Syn> {
+    GRAMMAR.snapshot(text)
+}
+
 impl Syntax for Kotlin {
     fn syntax_errors(&self, text: &str) -> Vec<Finding> {
         GRAMMAR.syntax_errors(text)
@@ -164,3 +170,4 @@ mod tests {
         assert_eq!(methods, vec!["fun find() {}"]);
     }
 }
+

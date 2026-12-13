@@ -702,6 +702,21 @@ impl Snapshot {
         best.map(|(_, found)| found)
     }
 
+    /// The top-level function `name` of `package`, where `from` sees it:
+    /// one that extends a type of the workspace too.
+    pub fn top_level_function_in<'a>(
+        &'a self,
+        package: &str,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let extensions: &[String] = &[];
+        self.functions_named(name, from, None)
+            .into_iter()
+            .chain(self.functions_named(name, from, Some(extensions)))
+            .find(|function| self.package(function.file).as_deref() == Some(package))
+    }
+
     /// The top-level functions called `name` the file at `from` sees: its
     /// own, then those of its package, of what it imports and of its
     /// language's default imports, in the workspace and in its libraries.

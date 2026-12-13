@@ -57,6 +57,11 @@ impl Snapshot {
         })
     }
 
+    /// The identifier at `at`, or the one that ends there.
+    pub fn identifier_in(&self, uri: &Url, at: Position) -> Option<&Syn> {
+        identifier_at(&self.file(uri)?.tree, at)
+    }
+
     pub fn declaration_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         let file = self.file(uri)?;
         // `break`, `continue` and a `{@link}` are not identifiers.

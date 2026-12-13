@@ -112,6 +112,17 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// What hover shows of a declaration when the language writes it its own
+    /// way: its header and its documentation. `None` where the Java-shaped
+    /// signature stands.
+    fn hover_parts(
+        &self,
+        _snapshot: &Snapshot,
+        _found: &Found<'_>,
+    ) -> Option<(String, Option<String>)> {
+        None
+    }
+
     /// Whether an array's size is read as the field `length`.
     fn has_array_length_field(&self) -> bool {
         false

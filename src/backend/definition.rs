@@ -312,6 +312,20 @@ impl Backend {
                 }
             }));
         };
+        if let Some(markup) = protocol(hover.found.file.language)
+            .hover_markup(&hover.signature, hover.documentation.as_deref())
+        {
+            let range = snapshot
+                .identifier_in(&at.text_document.uri, cursor(at.position))
+                .map(name_range);
+            return Ok(Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: markup,
+                }),
+                range,
+            }));
+        }
         let signature = MarkedString::LanguageString(LanguageString {
             language: protocol(hover.found.file.language).language_id().to_owned(),
             value: hover.signature,

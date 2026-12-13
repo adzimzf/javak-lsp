@@ -57,6 +57,10 @@ pub trait LanguageProtocol: Send + Sync {
     fn follows_jdtls(&self) -> bool {
         false
     }
+    /// What hover answers with the declaration's header and documentation, where the server this language matches writes them as Markdown. `None` where the code block of the header stands.
+    fn hover_markup(&self, _header: &str, _documentation: Option<&str>) -> Option<String> {
+        None
+    }
     /// A syntax error as the server this language matches words it.
     fn syntax_problem(&self, _diagnostic: &mut Diagnostic) {}
     /// Whether the references list the declaration before its uses.
