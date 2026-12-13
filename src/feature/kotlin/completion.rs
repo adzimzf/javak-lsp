@@ -55,20 +55,39 @@ fn match_tier(label: &str, prefix: &str) -> Option<u8> {
     if lowered.starts_with(&wanted) {
         return Some(0);
     }
-    let mut remaining = wanted.chars().peekable();
-    for letter in lowered.chars() {
-        if remaining.peek() == Some(&letter) {
-            remaining.next();
+    let letters: Vec<char> = label.chars().collect();
+    let pattern: Vec<char> = wanted.chars().collect();
+    if humps_match(&letters, 0, &pattern) {
+        return Some(1);
+    }
+    lowered.contains(&wanted).then_some(2)
+}
+
+/// Whether `pattern` is the start of a hump of `label` (a capital) followed
+/// by letters that go on in it or begin a later hump.
+fn humps_match(label: &[char], from: usize, pattern: &[char]) -> bool {
+    let Some((first, rest)) = pattern.split_first() else {
+        return true;
+    };
+    (from..label.len()).any(|at| {
+        let begins_hump = at == 0 || label[at].is_uppercase();
+        if !begins_hump || label[at].to_lowercase().next() != Some(*first) {
+            return false;
         }
-    }
-    if remaining.peek().is_some() {
-        return None;
-    }
-    let first = wanted.chars().next()?;
-    let on_a_hump = label.chars().enumerate().any(|(index, letter)| {
-        index > 0 && letter.is_uppercase() && letter.to_lowercase().next() == Some(first)
-    });
-    Some(if on_a_hump { 1 } else { 2 })
+        // How many of the letters that follow go on in this hump.
+        let run = rest
+            .iter()
+            .enumerate()
+            .take_while(|(offset, letter)| {
+                label.get(at + 1 + offset).is_some_and(|next| {
+                    !next.is_uppercase() && next.to_lowercase().next() == Some(**letter)
+                })
+            })
+            .count();
+        (0..=run)
+            .rev()
+            .any(|taken| humps_match(label, at + 1 + taken, &rest[taken..]))
+    })
 }
 
 /// The ordering key of an item: what the Kotlin LSP files it under.
@@ -480,7 +499,7 @@ fn render(
                     if expression {
                         snapshot
                             .type_of_declaration(found)
-                            .map(|inferred| inferred.written())
+                            .map(|inferred| kotlin_written(&inferred))
                     } else {
                         None
                     }
@@ -513,7 +532,7 @@ fn render(
                 .or_else(|| {
                     snapshot
                         .type_of_declaration(found)
-                        .map(|inferred| inferred.written())
+                        .map(|inferred| kotlin_written(&inferred))
                 })
                 .unwrap_or_default();
             Some(Item {
@@ -550,9 +569,28 @@ fn render(
     }
 }
 
+/// A type as Kotlin writes it: a star projection is `*`, not Java's `?`.
+fn kotlin_written(written: &Type) -> String {
+    let mut starred = written.clone();
+    star_projections(&mut starred);
+    starred.written()
+}
+
+fn star_projections(written: &mut Type) {
+    if written.name == "?" && written.wildcard.is_none() {
+        "*".clone_into(&mut written.name);
+    }
+    for argument in &mut written.arguments {
+        star_projections(argument);
+    }
+}
+
 /// `text` with each type parameter bound in `bindings` written as what it
 /// stands for.
 fn substitute(text: &str, bindings: &Bindings) -> String {
+    // A projection of the stdlib's own variance annotations is not shown.
+    let text = text.replace("@UnsafeVariance ", "");
+    let text = text.as_str();
     if bindings.is_empty() {
         return text.to_owned();
     }
@@ -560,7 +598,7 @@ fn substitute(text: &str, bindings: &Bindings) -> String {
     let mut word = String::new();
     let flush = |word: &mut String, result: &mut String| {
         if let Some(bound) = bindings.get(word.as_str()) {
-            result.push_str(&bound.written());
+            result.push_str(&kotlin_written(bound));
         } else {
             result.push_str(word);
         }
