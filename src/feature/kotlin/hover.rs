@@ -132,8 +132,40 @@ pub(super) fn hover_parts(
     let documentation = declaration
         .comment()
         .map(|comment| kdoc::markdown(snapshot, found, &declaration, &comment.text))
-        .filter(|text| !text.is_empty());
+        .filter(|text| !text.is_empty())
+        .or_else(|| inherited_documentation(snapshot, found, &declaration));
     Some((header, documentation))
+}
+
+/// The KDoc of what an `override` without one of its own overrides: the
+/// first of the supertypes' members of that name that has one.
+fn inherited_documentation(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+) -> Option<String> {
+    if !matches!(
+        declaration.node.kind.as_str(),
+        "function_declaration" | "property_declaration"
+    ) || !modifiers_with(declaration.node, &[], found.file.library)
+        .words
+        .iter()
+        .any(|word| word == "override")
+    {
+        return None;
+    }
+    let owner = snapshot.enclosing(found.file, found.node.start)?;
+    let family = snapshot.with_supertypes(&owner);
+    for above in family.iter().skip(1) {
+        let mut same = Vec::new();
+        snapshot.members_of_named(above, &found.name.text, &mut same);
+        for member in same {
+            if let Some((_, Some(documentation))) = hover_parts(snapshot, &member) {
+                return Some(documentation);
+            }
+        }
+    }
+    None
 }
 
 /// What the Kotlin LSP writes of a declaration.
@@ -241,6 +273,31 @@ fn annotation_name(annotation: &Syn) -> Option<String> {
         .rfind(|child| child.kind == "identifier")?;
     // `@file:JvmName` and the like name no declaration.
     Some(name.text.clone())
+}
+
+/// An `override` is open where nothing says `final` and the class around
+/// it can be inherited from: the Kotlin LSP writes the `open`.
+fn open_by_override(modifiers: &mut Modifiers, declaration: &Declaration<'_>) {
+    let has = |word: &str| modifiers.words.iter().any(|written| written == word);
+    if !has("override") || has("final") || has("open") || has("abstract") {
+        return;
+    }
+    let inherited_from = declaration
+        .parents
+        .iter()
+        .rev()
+        .find(|node| node.kind == "class_declaration")
+        .and_then(|class| class.first("modifiers"))
+        .is_some_and(|written| {
+            let mut words = Vec::new();
+            leaf_words(written, &mut words);
+            words
+                .iter()
+                .any(|word| word == "open" || word == "abstract")
+        });
+    if inherited_from {
+        modifiers.words.push("open".to_owned());
+    }
 }
 
 /// The visibility, modality and the other modifiers, in the order the Kotlin
@@ -482,7 +539,8 @@ fn function(
     library: bool,
 ) -> String {
     let node = declaration.node;
-    let modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    open_by_override(&mut modifiers, declaration);
     let words = modifier_text(&modifiers.words, &[]);
     let parameters = node
         .first("function_value_parameters")
@@ -512,9 +570,20 @@ fn function(
                 .first("function_body")
                 .is_some_and(|body| body.first("=").is_some());
             if expression_body {
+                // A call nothing resolves has the callee's name for its
+                // type, as the Kotlin LSP writes an error type.
                 snapshot
                     .type_of_declaration(found)
                     .map(|inferred| inferred.written())
+                    .or_else(|| {
+                        let call = node
+                            .first("function_body")?
+                            .children
+                            .iter()
+                            .find(|child| child.kind == "call_expression")?;
+                        let callee = call.children.first()?;
+                        (callee.kind == "identifier").then(|| callee.text.clone())
+                    })
             } else {
                 None
             }
@@ -651,7 +720,8 @@ fn property(
     library: bool,
 ) -> String {
     let node = declaration.node;
-    let modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    open_by_override(&mut modifiers, declaration);
     // `inline val` makes its accessors inline: the Kotlin LSP writes it there.
     let inline = modifiers.words.iter().any(|word| word == "inline");
     let words = modifier_text(&modifiers.words, &["inline"]);
@@ -706,7 +776,10 @@ fn property(
         } else if inline && accessor.kind == "getter" {
             accessor_words = format!("inline {accessor_words}");
         }
-        if own.annotations.is_empty() && accessor_words.is_empty() {
+        // The getter of an open property is open: the Kotlin LSP lists it.
+        let open_getter =
+            accessor.kind == "getter" && modifiers.words.iter().any(|word| word == "open");
+        if own.annotations.is_empty() && accessor_words.is_empty() && !open_getter {
             continue;
         }
         for annotation in &own.annotations {

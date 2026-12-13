@@ -21,12 +21,34 @@ fn body_lines(comment: &str) -> Vec<String> {
         .unwrap_or(comment)
         .strip_suffix("*/")
         .unwrap_or(comment);
+    let mut previous_blank = true;
+    let mut code = false;
     inner
         .lines()
         .map(|line| {
             let trimmed = line.trim_start();
             let without = trimmed.strip_prefix('*').unwrap_or(trimmed);
-            without.strip_prefix(' ').unwrap_or(without).to_owned()
+            let indent = without.len() - without.trim_start().len();
+            // A line that goes on from the one above loses a small indent
+            // and keeps a large one whole; after a blank line the space
+            // after the star is all that goes.
+            if without.trim().is_empty() {
+                code = false;
+            } else if previous_blank {
+                code = indent >= 4;
+            }
+            let text = if previous_blank
+                || code
+                || (trimmed.starts_with('*') && without.trim().is_empty())
+            {
+                without.strip_prefix(' ').unwrap_or(without)
+            } else if indent <= 3 {
+                without.trim_start()
+            } else {
+                without
+            };
+            previous_blank = without.trim().is_empty();
+            text.to_owned()
         })
         .collect()
 }
@@ -82,9 +104,13 @@ pub(super) fn markdown(
             resolver.text(tag.text.trim())
         ));
     }
-    let entries = |names: &[&str], resolve: &dyn Fn(&str) -> Option<String>| -> Option<String> {
+    let entries = |names: &[&str],
+                   keep: &dyn Fn(&str) -> bool,
+                   resolve: &dyn Fn(&str) -> Option<String>|
+     -> Option<String> {
         let listed: Vec<String> = with(names)
             .into_iter()
+            .filter(|tag| keep(tag.text.split_whitespace().next().unwrap_or_default()))
             .map(|tag| {
                 let trimmed = tag.text.trim_start();
                 let (target, rest) = trimmed
@@ -104,10 +130,19 @@ pub(super) fn markdown(
             .collect();
         (!listed.is_empty()).then(|| listed.join("\n\n"))
     };
-    if let Some(params) = entries(&["param"], &|name| resolver.parameter(name)) {
+    // A `@param` of a type parameter is listed apart from the values.
+    let is_type_parameter = |name: &str| resolver.type_parameter(name);
+    if let Some(params) = entries(&["param"], &|name| !is_type_parameter(name), &|name| {
+        resolver.parameter(name)
+    }) {
         sections.push(format!("**Params:**\n\n{params}"));
     }
-    if let Some(properties) = entries(&["property"], &|name| resolver.property(name)) {
+    if let Some(params) = entries(&["param"], &|name| is_type_parameter(name), &|name| {
+        resolver.parameter(name)
+    }) {
+        sections.push(format!("**Type parameters:**\n\n{params}"));
+    }
+    if let Some(properties) = entries(&["property"], &|_| true, &|name| resolver.property(name)) {
         sections.push(format!("**Properties:**\n\n{properties}"));
     }
     for tag in with(&["return"]) {
@@ -116,10 +151,12 @@ pub(super) fn markdown(
             resolver.text(tag.text.trim())
         ));
     }
-    if let Some(thrown) = entries(&["throws", "exception"], &|name| resolver.reference(name)) {
+    if let Some(thrown) = entries(&["throws", "exception"], &|_| true, &|name| {
+        resolver.reference(name)
+    }) {
         sections.push(format!("**Throws:**\n\n{thrown}"));
     }
-    if let Some(seen) = entries(&["see"], &|name| resolver.reference(name)) {
+    if let Some(seen) = entries(&["see"], &|_| true, &|name| resolver.reference(name)) {
         sections.push(format!("**See Also:**\n\n{seen}"));
     }
     // The Kotlin LSP says nothing of a `@sample`; it leaves a blank line
@@ -127,6 +164,8 @@ pub(super) fn markdown(
     if !with(&["sample"]).is_empty() && sections.is_empty() {
         sections.push(String::new());
     }
+    // A blank line left above the closing `*/` is kept.
+    let ends_blank = lines.len() >= 2 && lines[lines.len() - 2].trim().is_empty();
     let mut text = description;
     for section in sections {
         if text.is_empty() && section.is_empty() {
@@ -138,6 +177,9 @@ pub(super) fn markdown(
             }
             text.push_str(&section);
         }
+    }
+    if ends_blank && !text.is_empty() {
+        text.push('\n');
     }
     text
 }
@@ -192,6 +234,49 @@ impl Resolver<'_, '_> {
         Some(self.href(self.found.file.uri.as_str(), self.shifted(identifier.start)))
     }
 
+    /// Where a declaration is, as the Kotlin LSP links it: a library
+    /// declaration in the platform's sources (`jvmMain`) is linked where
+    /// the common sources declare it (`commonMain`), when they do.
+    fn expected_place(&self, found: &Found<'_>) -> String {
+        let own = self.href(found.file.uri.as_str(), found.name.start);
+        let uri = found.file.uri.as_str();
+        if !found.file.library || !uri.contains("/jvmMain/") {
+            return own;
+        }
+        let Ok(common) =
+            tower_lsp::lsp_types::Url::parse(&uri.replace("/jvmMain/", "/commonMain/"))
+        else {
+            return own;
+        };
+        let Some(file) = self.snapshot.read_library_at(&common) else {
+            return own;
+        };
+        let wanted = &found.name.text;
+        let kind = &found.node.kind;
+        file.tree
+            .walk()
+            .into_iter()
+            .find(|node| {
+                &node.kind == kind && node.child("name").is_some_and(|name| &name.text == wanted)
+            })
+            .and_then(|node| node.child("name"))
+            .map_or(own, |name| self.href(common.as_str(), name.start))
+    }
+
+    /// Whether `name` is a type parameter of the declaration.
+    fn type_parameter(&self, name: &str) -> bool {
+        self.declaration
+            .node
+            .first("type_parameters")
+            .is_some_and(|parameters| {
+                parameters.all("type_parameter").any(|candidate| {
+                    candidate
+                        .first("identifier")
+                        .is_some_and(|identifier| identifier.text == name)
+                })
+            })
+    }
+
     /// A place of the declaration's own tree, in the file.
     fn shifted(&self, at: Position) -> Position {
         Position {
@@ -229,35 +314,52 @@ impl Resolver<'_, '_> {
             return Some(href);
         }
         let file = self.found.file;
-        let place = |found: &Found<'_>| self.href(found.file.uri.as_str(), found.name.start);
+        // A Java declaration is named, not linked to.
+        let place = |found: &Found<'_>| {
+            if found.file.language == crate::language::Language::Java {
+                return None;
+            }
+            Some(self.expected_place(found))
+        };
         // A member of the type around, or a name in scope there.
         if !target.contains('.')
             && let Some(owner) = self.snapshot.enclosing(file, self.found.node.start)
             && let Some(member) = self.snapshot.member(&owner, target, None)
         {
-            return Some(place(&member));
+            return place(&member);
         }
         if let Some(declared) = self.snapshot.type_named(target, file) {
-            return Some(place(&declared));
+            return place(&declared);
+        }
+        if !target.contains('.')
+            && let Some(package) = self.snapshot.package(file)
+            && let Some(function) = self.snapshot.top_level_function_in(&package, target, file)
+        {
+            return place(&function);
         }
         if !target.contains('.')
             && let Some(named) = self
                 .snapshot
                 .name_in_scope(target, file, self.found.node.start)
         {
-            return Some(place(&named));
+            return place(&named);
         }
         // `Type.member`, `package.function`.
         let (qualifier, last) = target.rsplit_once('.')?;
-        if let Some(owner) = self.snapshot.type_named(qualifier, file)
-            && let Some(member) = self.snapshot.member(&owner, last, None)
-        {
-            return Some(place(&member));
+        if let Some(owner) = self.snapshot.type_named(qualifier, file) {
+            // What every type has from `Any`.
+            let inherited = self.snapshot.member(&owner, last, None).or_else(|| {
+                let any = self.snapshot.type_named("Any", file)?;
+                self.snapshot.member(&any, last, None)
+            });
+            if let Some(member) = inherited {
+                return place(&member);
+            }
         }
         let package = qualifier;
         self.snapshot
             .top_level_function_in(package, last, file)
-            .map(|function| place(&function))
+            .and_then(|function| place(&function))
     }
 
     /// `text` with each `[reference]` a link, or code where it names nothing.

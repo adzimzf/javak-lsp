@@ -749,6 +749,17 @@ impl Snapshot {
 
     /// Every member of this type and its supertypes called `name`,
     /// nearest first.
+    /// The members called `name` that `of` itself declares.
+    pub fn members_of_named<'a>(&'a self, of: &Found<'a>, name: &str, found: &mut Vec<Found<'a>>) {
+        self.members_where(of, Wanted::Named(name), found, &mut 0);
+        found.retain(|member| {
+            path_to(&of.file.tree, member.node.start)
+                .iter()
+                .any(|node| std::ptr::eq(*node, of.node))
+                && std::ptr::eq(member.file, of.file)
+        });
+    }
+
     pub(super) fn members_named<'a>(
         &'a self,
         of: &Found<'a>,
