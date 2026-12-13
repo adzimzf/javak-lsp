@@ -57,6 +57,8 @@ pub trait LanguageProtocol: Send + Sync {
     fn follows_jdtls(&self) -> bool {
         false
     }
+    /// A syntax error as the server this language matches words it.
+    fn syntax_problem(&self, _diagnostic: &mut Diagnostic) {}
     /// Whether the references list the declaration before its uses.
     fn lists_declaration_first(&self) -> bool {
         false

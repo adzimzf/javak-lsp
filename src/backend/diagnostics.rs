@@ -96,6 +96,7 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
         if let Some(end) = end {
             diagnostic.range.end = lsp_position(end);
         }
+        protocol(language).syntax_problem(&mut diagnostic);
         diagnostic
     }));
     diagnostics.extend(
