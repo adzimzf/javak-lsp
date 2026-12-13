@@ -319,7 +319,7 @@ impl Resolver<'_, '_> {
                     };
                     match self.reference(&target) {
                         Some(href) => result.push_str(&format!("[{shown}]({href})")),
-                        None => result.push_str(&format!("`{shown}`")),
+                        None => result.push_str(shown.trim_matches('`')),
                     }
                     index = consumed;
                     continue;

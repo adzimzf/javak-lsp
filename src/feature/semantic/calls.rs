@@ -736,11 +736,27 @@ impl Snapshot {
         name: &str,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
+        let own = self
+            .every_file()
+            .filter(|file| self.package(file).as_deref() == Some(package))
+            .find_map(|file| {
+                top_level_functions(file).find_map(|function| {
+                    let named = function.child("name").filter(|named| named.text == name)?;
+                    Some(Found {
+                        file,
+                        node: function,
+                        name: named,
+                        bindings: Bindings::new(),
+                    })
+                })
+            });
         let extensions: &[String] = &[];
-        self.functions_named(name, from, None)
-            .into_iter()
-            .chain(self.functions_named(name, from, Some(extensions)))
-            .find(|function| self.package(function.file).as_deref() == Some(package))
+        own.or_else(|| {
+            self.functions_named(name, from, None)
+                .into_iter()
+                .chain(self.functions_named(name, from, Some(extensions)))
+                .find(|function| self.package(function.file).as_deref() == Some(package))
+        })
     }
 
     /// The top-level functions called `name` the file at `from` sees: its
