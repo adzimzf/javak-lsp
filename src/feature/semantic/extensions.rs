@@ -16,6 +16,15 @@ pub struct ExtensionCandidate<'a> {
 }
 
 impl Snapshot {
+    /// The type of `receiver` and what it extends. `Array` of a Kotlin file
+    /// is the language's own, never `java.lang.reflect.Array`.
+    pub fn builtin_family<'a>(&'a self, receiver: &Type, from: &'a FileView) -> Vec<Found<'a>> {
+        self.of_type(receiver, from)
+            .filter(|owner| receiver.name != "Array" || owner.file.language == from.language)
+            .map(|owner| self.with_supertypes(&owner))
+            .unwrap_or_default()
+    }
+
     /// The extensions of the types in `receiver`'s family (itself, then
     /// what it extends), of `Any` and of a type parameter, that the file
     /// at `from` sees. Nothing is said of whether a member hides one.
@@ -27,10 +36,7 @@ impl Snapshot {
         if !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
-        let family = self
-            .of_type(receiver, from)
-            .map(|owner| self.with_supertypes(&owner))
-            .unwrap_or_default();
+        let family = self.builtin_family(receiver, from);
         let mut names: Vec<String> = family
             .iter()
             .map(|member| member.name.text.clone())
@@ -51,18 +57,28 @@ impl Snapshot {
         }
         if let Some(libraries) = &self.libraries {
             let keys = names.iter().map(String::as_str).chain(["Any", "*"]);
+            let mut wanted = Vec::new();
             for key in keys {
                 for (_, candidates) in libraries.functions_starting(&extension_key(key, "")) {
                     for candidate in candidates {
-                        if !packages.contains(&candidate.package) {
-                            continue;
-                        }
-                        if let Some(file) = self.library_file(&candidate)
-                            && !files.iter().any(|known| known.uri == file.uri)
-                        {
-                            files.push(file);
+                        if packages.contains(&candidate.package) && !wanted.contains(&candidate) {
+                            wanted.push(candidate);
                         }
                     }
+                }
+            }
+            // The files are read side by side: one of them (`_Arrays.kt`)
+            // takes longer to parse than all the others together.
+            std::thread::scope(|scope| {
+                for candidate in &wanted {
+                    scope.spawn(move || libraries.load(candidate));
+                }
+            });
+            for candidate in wanted {
+                if let Some(file) = self.library_file(&candidate)
+                    && !files.iter().any(|known| known.uri == file.uri)
+                {
+                    files.push(file);
                 }
             }
         }
@@ -126,6 +142,12 @@ impl Snapshot {
                     }
                     at
                 } else if family.is_empty() && simple == receiver.name {
+                    // The builtin's own type parameters: by position.
+                    for (argument, actual) in written.arguments.iter().zip(&receiver.arguments) {
+                        if introduced.contains(&argument.name) {
+                            bindings.insert(argument.name.clone(), actual.clone());
+                        }
+                    }
                     0
                 } else {
                     continue;

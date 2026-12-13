@@ -335,7 +335,13 @@ fn written_type(node: &Syn) -> Syn {
             "type_projection" => child
                 .children
                 .iter()
-                .find(|inner| !is_punctuation(inner) && inner.kind != "type_projection_modifiers")
+                .find(|inner| {
+                    !is_punctuation(inner)
+                        && !matches!(
+                            inner.kind.as_str(),
+                            "type_projection_modifiers" | "variance_modifier"
+                        )
+                })
                 .map_or_else(|| leaf(child, "wildcard"), written_type),
             _ => leaf(child, &child.kind),
         })

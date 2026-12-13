@@ -15,6 +15,7 @@ use super::hover::{
 };
 use super::kdoc;
 use crate::feature::completion::member_site;
+use crate::feature::semantic::Type;
 use crate::feature::semantic::{
     Bindings, ExtensionCandidate, FileView, Found, Snapshot, members_of,
 };
@@ -105,15 +106,55 @@ impl<'a> Sources<'a> {
 
 /// The items after the `.` at `at` of a value, in the order to list them;
 /// none when the cursor is not after one.
+/// A Java array (`StackTraceElement[]`) as Kotlin sees it: `Array<StackTraceElement!>`
+/// (`IntArray` for a primitive one).
+fn platform_array(receiver: &Type) -> Type {
+    if receiver.dimensions == 0 {
+        return receiver.clone();
+    }
+    let mut element = receiver.clone();
+    element.dimensions -= 1;
+    let primitive = match element.name.as_str() {
+        "int" => Some("IntArray"),
+        "long" => Some("LongArray"),
+        "short" => Some("ShortArray"),
+        "byte" => Some("ByteArray"),
+        "char" => Some("CharArray"),
+        "float" => Some("FloatArray"),
+        "double" => Some("DoubleArray"),
+        "boolean" => Some("BooleanArray"),
+        _ => None,
+    };
+    if element.dimensions == 0
+        && let Some(name) = primitive
+    {
+        return Type {
+            name: name.to_owned(),
+            ..Type::default()
+        };
+    }
+    let element = if element.dimensions > 0 {
+        platform_array(&element)
+    } else {
+        Type {
+            name: format!("{}!", element.name),
+            ..element
+        }
+    };
+    Type {
+        name: "Array".to_owned(),
+        arguments: vec![element],
+        ..Type::default()
+    }
+}
+
 pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec<Item>> {
     let site = member_site(snapshot, file, at);
     let site = site?;
     let world = &site.world;
+    let receiver = platform_array(&site.receiver);
     let probe_file = world.file(&file.uri)?;
-    let mut family: Vec<Found<'_>> = world
-        .of_type(&site.receiver, probe_file)
-        .map(|owner| world.with_supertypes(&owner))
-        .unwrap_or_default();
+    let mut family: Vec<Found<'_>> = world.builtin_family(&receiver, probe_file);
     if !family.iter().any(|class| class.name.text == "Any")
         && let Some(any) = world.type_named("Any", probe_file)
     {
@@ -193,7 +234,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     if let Some(head) = family.first()
         && head.name.text.ends_with("Array")
     {
-        let written = site.receiver.written();
+        let written = receiver.written();
         let item = Item {
             label: "clone".to_owned(),
             detail: "()".to_owned(),
@@ -204,7 +245,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         push(&mut entries, 1, family.len(), &site.prefix, item, 0, 0);
     }
-    let candidates = world.extension_candidates(&site.receiver, probe_file);
+    let candidates = world.extension_candidates(&receiver, probe_file);
     for candidate in candidates {
         let ExtensionCandidate {
             found,
@@ -226,11 +267,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         {
             continue;
         }
-        if declaration
-            .leading_annotations()
-            .iter()
-            .any(|annotation| annotation.text.contains("HIDDEN"))
-        {
+        if declaration.leading_annotations().iter().any(|annotation| {
+            annotation.text.contains("HIDDEN") || annotation.text.contains("hiddenSince")
+        }) {
             continue;
         }
         if !receiver_bound_holds(&declaration, &family) {

@@ -66,8 +66,14 @@ impl Syntax for Kotlin {
     }
 
     fn tree(&self, text: &str) -> Syn {
+        let text = annotation_hidden_from_constructor(text);
+        if text.len() >= LARGE_FILE
+            && let Some(tree) = chunked_tree(&text)
+        {
+            return tree;
+        }
         GRAMMAR
-            .snapshot(&annotation_hidden_from_constructor(text))
+            .snapshot(&text)
             .map_or_else(empty_tree, |tree| lower::lower(&tree))
     }
 
@@ -208,5 +214,137 @@ mod tests {
         let mut methods = Vec::new();
         kinds(&tree, "method_declaration", &mut methods);
         assert_eq!(methods, vec!["fun find() {}"]);
+    }
+}
+
+/// A file this large (the stdlib's generated `_Arrays.kt` is 900 KB) is read
+/// in several pieces at once: the grammar takes seconds on it.
+const LARGE_FILE: usize = 200_000;
+
+/// The file read as pieces cut where a top-level declaration ends, each
+/// parsed on its own thread and put behind blank lines up to where it begins
+/// (so every position is the file's), the declarations of all of them side
+/// by side under one root. `None` where there is no place to cut.
+fn chunked_tree(text: &str) -> Option<Syn> {
+    let cuts = cut_points(
+        text,
+        std::thread::available_parallelism().map_or(2, |n| n.get().min(4)),
+    );
+    if cuts.is_empty() {
+        return None;
+    }
+    // Each piece begins at the declaration before the one it is cut at, so
+    // the grammar reads the first one it keeps as it reads it in the file.
+    let mut starts = vec![(0, 0)];
+    starts.extend(cuts);
+    let mut ends: Vec<usize> = starts[1..].iter().map(|(_, cut)| *cut).collect();
+    ends.push(text.len());
+    let pieces: Vec<Option<Syn>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = starts
+            .iter()
+            .zip(&ends)
+            .map(|(&(context, cut), &end)| {
+                scope.spawn(move || {
+                    let lines = text[..context].matches('\n').count();
+                    let piece = format!("{}{}", "\n".repeat(lines), &text[context..end]);
+                    let mut tree = GRAMMAR.snapshot(&piece).map(|tree| lower::lower(&tree))?;
+                    let first_line = text[..cut].matches('\n').count() as u32;
+                    tree.children.retain(|child| child.start.line >= first_line);
+                    Some(tree)
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().ok().flatten())
+            .collect()
+    });
+    let mut pieces = pieces.into_iter();
+    let mut root = pieces.next()??;
+    for piece in pieces {
+        let piece = piece?;
+        root.end = piece.end;
+        root.children.extend(piece.children);
+    }
+    root.text = text.to_owned();
+    Some(root)
+}
+
+/// Where, in `count` pieces of about the same size, the file may be cut: at
+/// a line that begins a KDoc comment after a blank line that follows a line
+/// holding only the `}` that closes the one before.
+fn cut_points(text: &str, count: usize) -> Vec<(usize, usize)> {
+    let mut cuts = Vec::new();
+    let mut want = text.len() / count.max(1);
+    let (mut previous, mut before) = ("", "");
+    let mut offset = 0;
+    let mut last_doc = 0;
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if offset >= want
+            && cuts.len() + 1 < count
+            && before == "}"
+            && previous.is_empty()
+            && bare.starts_with("/**")
+        {
+            cuts.push((last_doc, offset));
+            want = offset + text.len() / count;
+        }
+        if bare.starts_with("/**") && !(offset >= want && previous.is_empty() && before == "}") {
+            last_doc = offset;
+        }
+        before = previous;
+        previous = bare;
+        offset += line.len();
+    }
+    cuts
+}
+
+#[cfg(test)]
+mod chunk_tests {
+    use super::*;
+
+    fn generated(count: usize) -> String {
+        let mut text = String::from("package demo\n\nimport kotlin.jvm.*\n\n");
+        for index in 0..count {
+            text.push_str(&format!(
+                "/**\n * Does `{index}`.\n */\n@Suppress(\"X\")\npublic fun <T> Array<out T>.f{index}(block: (T) -> Boolean): Int {{\n    return 1\n}}\n\n"
+            ));
+        }
+        text
+    }
+
+    #[test]
+    fn a_file_read_in_pieces_is_the_tree_of_the_file_read_whole() {
+        let text = generated(60);
+        let whole = GRAMMAR
+            .snapshot(&text)
+            .map(|tree| lower::lower(&tree))
+            .expect("parses");
+        let pieces = chunked_tree(&text).expect("cut");
+        let kinds = |tree: &Syn| {
+            tree.children
+                .iter()
+                .map(|child| format!("{}@{}", child.kind, child.start.line))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let (a, b) = (kinds(&pieces), kinds(&whole));
+        let at = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+        assert!(
+            a == b,
+            "differ at {at}: {} | {}",
+            &a[at.saturating_sub(60)..(at + 60).min(a.len())],
+            &b[at.saturating_sub(60)..(at + 60).min(b.len())]
+        );
+        assert_eq!(
+            (pieces.start, pieces.end),
+            (whole.start, whole.end),
+            "root span"
+        );
+        assert_eq!(pieces.kind, whole.kind);
+        for (left, right) in pieces.children.iter().zip(&whole.children) {
+            assert_eq!(format!("{left:?}"), format!("{right:?}"));
+        }
     }
 }
