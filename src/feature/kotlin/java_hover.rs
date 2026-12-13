@@ -127,7 +127,10 @@ fn link_of(
         Some((class, member)) => (class, Some(member)),
         None => (reference, None),
     };
-    let member = member.map(|member| member.split('(').next().unwrap_or(member).trim());
+    // `Type##anchor` names a place inside the type's documentation.
+    let member = member
+        .filter(|member| !member.starts_with('#'))
+        .map(|member| member.split('(').next().unwrap_or(member).trim());
     let class = class.trim();
     let class_found = if class.is_empty() {
         scope?.clone()
@@ -385,12 +388,44 @@ fn javadoc(comment: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
         .iter()
         .position(|line| line.trim_start().starts_with('@'));
     let (description, tags) = lines.split_at(first_tag.unwrap_or(lines.len()));
-    let mut text = inline(&description.join("\n"), link);
-    if tags.is_empty() {
+    let mut description = description.join("\n");
+    // `{@return X}` is the description "Returns X." and a `@return X` tag.
+    let mut returned = None;
+    if let Some(at) = description.find("{@return ") {
+        let mut depth = 0;
+        let mut end = None;
+        for (index, character) in description[at..].char_indices() {
+            match character {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(at + index);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(end) = end {
+            let inner = description[at + "{@return ".len()..end].to_owned();
+            description = format!(
+                "{}Returns {}.{}",
+                &description[..at],
+                inner.replace('\n', " "),
+                &description[end + 1..]
+            );
+            returned = Some(inner);
+        }
+    }
+    let ends_blank = description.ends_with('\n') || description.is_empty();
+    let mut text = inline(&description, link);
+    if tags.is_empty() && returned.is_none() {
         return text;
     }
-    text.push_str("\n \n\n");
+    text.push_str(if ends_blank { "\n \n\n" } else { "\n\n" });
     let mut entries: Vec<(String, String)> = Vec::new();
+    entries.extend(returned.map(|inner| ("return".to_owned(), inner)));
     for line in tags {
         let trimmed = line.trim_start();
         if let Some(tag) = trimmed.strip_prefix('@') {
@@ -467,13 +502,20 @@ fn inline(text: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
                     None => (content, None),
                 };
                 let display = label.map_or_else(
-                    || reference.trim_start_matches('#').replace('#', "."),
+                    || format!("`{}`", reference.trim_start_matches('#').replace('#', ".")),
                     str::to_owned,
                 );
                 out.push_str(&spacing);
                 match link(reference) {
-                    Some(target) => out.push_str(&format!("[`{display}`]({target})")),
-                    None => out.push_str(&format!("`{display}`")),
+                    Some(target) => out.push_str(&format!("[{display}]({target})")),
+                    None if label.is_some() => out.push_str(&display),
+                    None => out.push_str(&display),
+                }
+                // A line that ends with a link goes on after a space.
+                if let Some(following) = after[end + 1..].strip_prefix('\n') {
+                    out.push(' ');
+                    rest = following;
+                    continue;
                 }
             }
             _ => out.push_str(&rest[at..at + 2 + end + 1]),
