@@ -574,10 +574,8 @@ impl Snapshot {
         if !features(from.language).has_top_level_functions() {
             return None;
         }
-        let family = self
-            .of_type(receiver, from)
-            .map(|owner| self.with_supertypes(&owner))
-            .unwrap_or_default();
+        let receiver = &features(from.language).receiver_type(receiver);
+        let family = self.builtin_family(receiver, from);
         let mut simple = receiver.clone();
         if let Some((_, last)) = receiver.name.rsplit_once('.') {
             simple.name = last.to_owned();
@@ -620,6 +618,12 @@ impl Snapshot {
                 }
                 at
             } else if family.is_empty() && written.name == receiver.name {
+                // The builtin's own type parameters: by position.
+                for (argument, actual) in written.arguments.iter().zip(&receiver.arguments) {
+                    if introduced.contains(&argument.name) {
+                        bindings.insert(argument.name.clone(), actual.clone());
+                    }
+                }
                 0
             } else {
                 continue;
@@ -653,6 +657,7 @@ impl Snapshot {
         if !features(from.language).has_extension_properties() {
             return None;
         }
+        let receiver = &features(from.language).receiver_type(receiver);
         let mut receivers: Vec<String> = self
             .of_type(receiver, from)
             .map(|owner| {
@@ -869,6 +874,7 @@ impl Snapshot {
         if !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
+        let receiver = &features(from.language).receiver_type(receiver);
         let mut receivers: Vec<String> = self
             .of_type(receiver, from)
             .map(|owner| {

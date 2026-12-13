@@ -254,6 +254,12 @@ pub trait LanguageFeatures: Send + Sync {
         Vec::new()
     }
 
+    /// The type of a receiver as this language sees it where a member or an
+    /// extension is looked up: a Java array is Kotlin's `Array<T!>`.
+    fn receiver_type(&self, receiver: &semantic::Type) -> semantic::Type {
+        receiver.clone()
+    }
+
     /// What hover shows of a Java library declaration a file of this
     /// language uses, where the server this language matches words it
     /// otherwise than jdtls does.

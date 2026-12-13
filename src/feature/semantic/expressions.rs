@@ -965,6 +965,14 @@ impl Snapshot {
     }
 
     pub fn of_type<'a>(&'a self, written: &Type, from: &'a FileView) -> Option<Found<'a>> {
+        // A platform type (`StackTraceElement!`) is the type it marks.
+        if let Some(name) = written.name.strip_suffix('!') {
+            let platform = Type {
+                name: name.to_owned(),
+                ..written.clone()
+            };
+            return self.of_type(&platform, from);
+        }
         let qualified = written
             .qualifier
             .as_ref()
