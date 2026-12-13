@@ -5,8 +5,32 @@
 //! both directions from the JDT Java model; here the answers come from the
 //! file's tree: its package, its type declarations and their spans.
 
+mod java;
+mod kotlin;
+
 use crate::language::Language;
 use crate::parser::{Position, Syn, syntax};
+
+/// What a language says about where a JVM entry point is.
+trait EntryPoints {
+    /// Whether a declaration outside any type is a `main` function, which the
+    /// file's facade class holds.
+    fn top_level_main(&self, node: &Syn) -> bool;
+    /// The class the declarations outside any type compile into.
+    fn facade_name(&self, file_name: &str, tree: &Syn) -> Option<String>;
+    /// The `main` methods the member of a type's body holds.
+    fn mains_in<'t>(&self, declaration: &'t Syn, member: &'t Syn) -> Vec<&'t Syn>;
+}
+
+fn entry_points(language: Language) -> &'static dyn EntryPoints {
+    match language {
+        Language::Java => &java::Java,
+        Language::Kotlin => &kotlin::Kotlin,
+    }
+}
+
+#[cfg(test)]
+use kotlin::kotlin_facade_name;
 
 /// Declarations that compile to a class of their own.
 const TYPE_DECLARATIONS: &[&str] = &[
@@ -50,15 +74,10 @@ pub(crate) fn breakpoint_class(
     if let Some(declaration) = outermost {
         return Some(qualify(package.as_deref(), type_name(declaration)?));
     }
-    match language {
-        // Top-level functions and properties live in the file facade.
-        Language::Kotlin => Some(qualify(
-            package.as_deref(),
-            &kotlin_facade_name(file_name, tree),
-        )),
-        // Imports, blank lines between types: no code to stop on.
-        Language::Java => None,
-    }
+    // Top-level functions and properties live in the file facade; where none
+    // do (Java: imports, blank lines between types) there is no code to stop on.
+    let facade = entry_points(language).facade_name(file_name, tree)?;
+    Some(qualify(package.as_deref(), &facade))
 }
 
 /// A `main` method the `java` launcher can start, and where its name is.
@@ -102,8 +121,10 @@ pub(crate) fn main_methods(
     let package = syntax(language).package(text);
     let mut found: Vec<(String, &Syn)> = Vec::new();
     for node in &tree.children {
-        if language == Language::Kotlin && is_kotlin_main(node, false) {
-            found.push((kotlin_facade_name(file_name, tree), node));
+        if entry_points(language).top_level_main(node)
+            && let Some(facade) = entry_points(language).facade_name(file_name, tree)
+        {
+            found.push((facade, node));
         }
         if is_type_declaration(node) {
             collect_main_methods(language, node, None, &mut found);
@@ -139,124 +160,13 @@ fn collect_main_methods<'t>(
         return;
     };
     for member in &body.children {
-        match language {
-            Language::Java if is_java_main(member) => found.push((binary.clone(), member)),
-            Language::Kotlin if is_kotlin_object(declaration) && is_kotlin_main(member, true) => {
-                found.push((binary.clone(), member));
-            }
-            // A companion's `@JvmStatic main` is also a static method of the
-            // class that holds the companion.
-            Language::Kotlin if member.kind == "companion_object" => {
-                let mains = member
-                    .first("class_body")
-                    .into_iter()
-                    .flat_map(|body| body.children.iter())
-                    .filter(|node| is_kotlin_main(node, true));
-                for main in mains {
-                    found.push((binary.clone(), main));
-                }
-            }
-            _ => {}
+        for main in entry_points(language).mains_in(declaration, member) {
+            found.push((binary.clone(), main));
         }
         if is_type_declaration(member) {
             collect_main_methods(language, member, Some(&binary), found);
         }
     }
-}
-
-/// `public static void main(String[] args)` or `(String... args)`.
-fn is_java_main(member: &Syn) -> bool {
-    if member.kind != "method_declaration"
-        || member.child("name").is_none_or(|name| name.text != "main")
-    {
-        return false;
-    }
-    let is_static = member.first("modifiers").is_some_and(|modifiers| {
-        modifiers
-            .children
-            .iter()
-            .any(|modifier| modifier.kind == "static")
-    });
-    let returns_void = member
-        .child("type")
-        .is_some_and(|returned| returned.kind == "void_type");
-    let parameters: Vec<&Syn> = member
-        .child("parameters")
-        .map(|list| {
-            list.children
-                .iter()
-                .filter(|node| node.kind == "formal_parameter" || node.kind == "spread_parameter")
-                .collect()
-        })
-        .unwrap_or_default();
-    let takes_strings = match parameters.as_slice() {
-        [parameter] if parameter.kind == "spread_parameter" => parameter
-            .first("type_identifier")
-            .is_some_and(|name| is_string(&name.text)),
-        [parameter] => parameter.child("type").is_some_and(|written| {
-            written.kind == "array_type"
-                && written
-                    .child("element")
-                    .is_some_and(|element| is_string(&element.text))
-                && written
-                    .child("dimensions")
-                    .is_some_and(|dimensions| dimensions.text.matches('[').count() == 1)
-        }),
-        _ => false,
-    };
-    is_static && returns_void && takes_strings
-}
-
-fn is_string(name: &str) -> bool {
-    name == "String" || name == "java.lang.String"
-}
-
-/// Kotlin `fun main()` / `fun main(args: Array<String>)`; inside an object
-/// only with `@JvmStatic`.
-fn is_kotlin_main(member: &Syn, needs_jvm_static: bool) -> bool {
-    if member.kind != "method_declaration"
-        || member.child("name").is_none_or(|name| name.text != "main")
-    {
-        return false;
-    }
-    if needs_jvm_static {
-        let annotated = member.first("modifiers").is_some_and(|modifiers| {
-            modifiers
-                .walk()
-                .iter()
-                .any(|node| node.kind == "type_identifier" && node.text == "JvmStatic")
-        });
-        if !annotated {
-            return false;
-        }
-    }
-    let parameters: Vec<&Syn> = member
-        .child("parameters")
-        .map(|list| {
-            list.children
-                .iter()
-                .filter(|node| node.kind == "formal_parameter")
-                .collect()
-        })
-        .unwrap_or_default();
-    match parameters.as_slice() {
-        [] => !needs_jvm_static,
-        [parameter] => {
-            let written = parameter
-                .child("type")
-                .map_or("", |written| written.text.as_str());
-            let compact: String = written.chars().filter(|c| !c.is_whitespace()).collect();
-            let is_vararg = parameter.text.trim_start().starts_with("vararg");
-            compact == "Array<String>"
-                || compact == "Array<outString>"
-                || (is_vararg && compact == "String")
-        }
-        _ => false,
-    }
-}
-
-fn is_kotlin_object(declaration: &Syn) -> bool {
-    declaration.first("object").is_some()
 }
 
 fn is_type_declaration(node: &Syn) -> bool {
@@ -272,48 +182,6 @@ fn qualify(package: Option<&str>, name: &str) -> String {
         Some(package) if !package.is_empty() => format!("{package}.{name}"),
         _ => name.to_owned(),
     }
-}
-
-/// The class Kotlin compiles a file's top-level declarations into:
-/// `@file:JvmName("Name")`'s, else the file name's stem capitalized with
-/// `Kt` after it (`main.kt` → `MainKt`).
-pub(crate) fn kotlin_facade_name(file_name: &str, tree: &Syn) -> String {
-    let jvm_name = tree
-        .children
-        .iter()
-        .filter(|node| node.kind == "file_annotation")
-        .filter(|node| node.text.contains("JvmName"))
-        .find_map(|node| {
-            node.walk()
-                .into_iter()
-                .find(|inner| inner.kind == "string_content")
-        })
-        .map(|content| content.text.clone());
-    if let Some(name) = jvm_name {
-        return name;
-    }
-    let stem = file_name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(file_name)
-        .trim_end_matches(".kts")
-        .trim_end_matches(".kt");
-    let identifier: String = stem
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let mut characters = identifier.chars();
-    let capitalized = match characters.next() {
-        Some(first) => first.to_uppercase().chain(characters).collect(),
-        None => String::new(),
-    };
-    format!("{capitalized}Kt")
 }
 
 /// What JDI reports a class's source as: `com/example/Main.kt`, the

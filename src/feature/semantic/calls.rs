@@ -1,0 +1,895 @@
+//! What a call, a creation or a name in scope means: the scopes around it, imports, extension functions and properties.
+
+use super::*;
+
+impl Snapshot {
+    /// The type the cursor's own class is, as a declaration.
+    pub fn enclosing<'a>(&'a self, file: &'a FileView, at: Position) -> Option<Found<'a>> {
+        let path = path_to(&file.tree, at);
+        let innermost = path
+            .iter()
+            .rev()
+            .find(|node| is_type_declaration(node) || is_anonymous_class(node))?;
+        if is_anonymous_class(innermost) {
+            return Some(Found {
+                file,
+                node: innermost,
+                name: innermost.child("type")?,
+                bindings: Bindings::new(),
+            });
+        }
+        self.declared(file, innermost)
+    }
+
+    /// What `name` is where the cursor is: the nearest local, parameter or
+    /// pattern variable declared before it, else a field of the class or
+    /// of a class above it, else a type.
+    pub fn name_in_scope<'a>(
+        &'a self,
+        name: &str,
+        file: &'a FileView,
+        at: Position,
+    ) -> Option<Found<'a>> {
+        let path = path_to(&file.tree, at);
+        for ancestor in path.iter().rev() {
+            for (declaration, identifier) in locals_of(ancestor) {
+                let before_the_cursor = identifier.start <= at;
+                if identifier.text == name && before_the_cursor {
+                    return Some(Found {
+                        file,
+                        node: declaration,
+                        name: identifier,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
+        }
+        for ancestor in path.iter().rev() {
+            let parameters = ancestor
+                .child("type_parameters")
+                .map(|parameters| parameters.all("type_parameter").collect::<Vec<_>>())
+                .unwrap_or_default();
+            for parameter in parameters {
+                let named = parameter.first("type_identifier");
+                if let Some(named) = named.filter(|named| named.text == name) {
+                    return Some(Found {
+                        file,
+                        node: parameter,
+                        name: named,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
+        }
+        for ancestor in path.iter().rev() {
+            let Some(of) = self.member_scope(file, ancestor) else {
+                continue;
+            };
+            // A constructor is called by `new` or `this(…)`, never named:
+            // the class's own name there is the class.
+            let member = self
+                .member(&of, name, None)
+                .filter(|member| !is_constructor(member.node));
+            if let Some(member) = member {
+                return Some(member);
+            }
+        }
+        if let Some(found) = self.statically_imported(name, file) {
+            return Some(found);
+        }
+        self.type_named(name, file)
+    }
+
+    /// What declares the members a name inside `node` may mean: a type,
+    /// an anonymous class, an enum constant's own body.
+    pub(super) fn member_scope<'a>(
+        &'a self,
+        file: &'a FileView,
+        node: &'a Syn,
+    ) -> Option<Found<'a>> {
+        let declares_members = (node.kind == "enum_constant" && node.child("body").is_some())
+            || matches!(
+                node.kind.as_str(),
+                "class_declaration"
+                    | "record_declaration"
+                    | "interface_declaration"
+                    | "enum_declaration"
+            );
+        let name = if is_anonymous_class(node) {
+            node.child("type")?
+        } else if declares_members {
+            node.child("name")?
+        } else {
+            return None;
+        };
+        Some(Found {
+            file,
+            node,
+            name,
+            bindings: Bindings::new(),
+        })
+    }
+
+    /// The member of a type a Kotlin file imports by name
+    /// (`import com.google.protobuf.Internal.getDefaultInstance`).
+    pub(super) fn imported_member<'a>(
+        &'a self,
+        name: &str,
+        call: Option<(&Syn, &FileView)>,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        imports(from)
+            .into_iter()
+            .filter(|import| !import.wildcard && !import.is_static && import.visible_name() == name)
+            .find_map(|import| {
+                let owner = self
+                    .type_named(import.qualifier(), from)
+                    .filter(|owner| is_type_declaration(owner.node))?;
+                self.member(&owner, import.last_segment(), call)
+            })
+    }
+
+    /// A member a `import static` names, by the type it is imported from.
+    pub(super) fn statically_imported<'a>(
+        &'a self,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        imports(from)
+            .into_iter()
+            .filter(|import| import.is_static)
+            .find_map(|import| {
+                let (owner, member) = if import.wildcard {
+                    (import.name.clone(), name.to_owned())
+                } else {
+                    (
+                        import.qualifier().to_owned(),
+                        import.last_segment().to_owned(),
+                    )
+                };
+                if member != name {
+                    return None;
+                }
+                let declaration = self.type_named(&owner, from)?;
+                self.member(&declaration, name, None)
+            })
+    }
+
+    /// What a call calls. With a receiver, a member of its type or, where
+    /// the language has them, an extension of it (`list.first()`); without
+    /// one, a member of the class around it, else a top-level function
+    /// (`println(…)`), else — where the language calls a class to create
+    /// one — that class's constructor.
+    pub fn invoked<'a>(&'a self, call: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
+        let name = call.child("name")?;
+        let arguments = call.child("arguments");
+        let passed = arguments.map(|at| (at, file));
+        if let Some(object) = call.child("object") {
+            let Some(receiver) = self.type_of_expression(object, file) else {
+                // `Circle.Companion.unit()`, `Registry.INSTANCE.register()`:
+                // Java calls a Kotlin companion's or object's function through
+                // the field it is compiled to.
+                if interop::reads_singleton_fields(file.language)
+                    && let Some(singleton) = self.kotlin_singleton(object, file)
+                {
+                    return self.member(&singleton, &name.text, passed);
+                }
+                // `ShapesKt.unitCircle()`: a Kotlin top-level function,
+                // through the class its file is compiled to.
+                if interop::calls_through_facade_classes(file.language)
+                    && let Some(function) =
+                        self.facade_function(object, &name.text, arguments, file)
+                {
+                    return Some(function);
+                }
+                // `org.jsoup.parser.Tag.valueOf(…)`: a type named in full.
+                let written: String = object.text.split_whitespace().collect();
+                let owner = self.dotted_type(object, file).filter(|found| {
+                    is_type_declaration(found.node)
+                        && self.qualified_type_name(found.file, found.node) == written
+                })?;
+                return self.member(&owner, &name.text, passed);
+            };
+            let owner = self.members_holder(&receiver, file, object.start);
+            let member = owner
+                .as_ref()
+                .and_then(|owner| self.member(owner, &name.text, passed));
+            // What every enum has from `Enum`, every class from `Object`.
+            let inherited = || {
+                if !features(file.language).finds_object_members_implicitly()
+                    || receiver.dimensions > 0
+                {
+                    return None;
+                }
+                let owner = owner.as_ref()?;
+                let from_enum = (owner.node.kind == "enum_declaration")
+                    .then(|| self.type_named("java.lang.Enum", file))
+                    .flatten()
+                    .and_then(|declaration| self.member(&declaration, &name.text, passed));
+                from_enum.or_else(|| {
+                    let object = self.type_named("java.lang.Object", file)?;
+                    self.member(&object, &name.text, passed)
+                })
+            };
+            return member
+                .or_else(inherited)
+                .or_else(|| self.extension(&receiver, &name.text, arguments, file));
+        }
+        // The types around the call, innermost first, then what `import
+        // static` brings, then `Object`'s.
+        let mut member = None;
+        if !features(file.language).has_implicit_receivers() {
+            for ancestor in path_to(&file.tree, name.start).iter().rev() {
+                if let Some(scope) = self.member_scope(file, ancestor)
+                    && let Some(found) = self
+                        .member(&scope, &name.text, passed)
+                        .filter(|found| !is_constructor(found.node))
+                {
+                    member = Some(found);
+                    break;
+                }
+            }
+            member = member
+                .or_else(|| self.statically_imported(&name.text, file))
+                .or_else(|| {
+                    let object = self.type_named("java.lang.Object", file)?;
+                    self.member(&object, &name.text, passed)
+                });
+        } else {
+            // The receivers around the call, innermost first: a lambda
+            // written `Builder.() -> Unit`, the type an extension extends,
+            // the class.
+            for ancestor in path_to(&file.tree, name.start).iter().rev() {
+                let receiver = match ancestor.kind.as_str() {
+                    "lambda_literal" => self
+                        .lambda_function(ancestor, file)
+                        .and_then(|(receiver, _)| receiver),
+                    "method_declaration" => ancestor.child("receiver").map(type_of_node),
+                    _ => None,
+                };
+                let found = match receiver {
+                    Some(receiver) => self
+                        .members_holder(&receiver, file, name.start)
+                        .and_then(|owner| self.member(&owner, &name.text, passed)),
+                    None if is_type_declaration(ancestor) || is_anonymous_class(ancestor) => self
+                        .enclosing(file, ancestor.start)
+                        .filter(|owner| std::ptr::eq(owner.node, *ancestor))
+                        .and_then(|owner| self.member(&owner, &name.text, passed)),
+                    None => None,
+                };
+                if found.is_some() {
+                    member = found;
+                    break;
+                }
+            }
+        }
+        if member.is_some() || !features(file.language).has_top_level_functions() {
+            return member;
+        }
+        let candidates = self.functions_named(&name.text, file, None);
+        if let Some(function) = self.chosen(candidates, arguments, file) {
+            return Some(function);
+        }
+        // `import org.demo.Util.make`: a member of a class or object, named
+        // by its import.
+        if let Some(imported) = self.imported_member(&name.text, passed, file) {
+            return Some(imported);
+        }
+        let class = self.type_named(&name.text, file)?;
+        let constructor = self.member(&class, &class.name.text, passed);
+        constructor.or(Some(class))
+    }
+
+    /// The Kotlin singleton a Java expression reads through the static
+    /// field it is compiled to: `Circle.Companion` (or the companion's own
+    /// name) is the class's companion object, `Registry.INSTANCE` the
+    /// `object Registry` itself.
+    pub(super) fn kotlin_singleton<'a>(
+        &'a self,
+        access: &Syn,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if access.kind != "field_access" {
+            return None;
+        }
+        let field = access.child("field")?;
+        let written: String = access.child("object")?.text.split_whitespace().collect();
+        let owner = self.type_named(&written, from).filter(|owner| {
+            interop::is_singleton_field_owner(from.language, owner.file.language)
+                && is_type_declaration(owner.node)
+        })?;
+        if field.text == "INSTANCE" && owner.node.first("object").is_some() {
+            return Some(owner);
+        }
+        let body = owner.node.child("body")?;
+        body.children
+            .iter()
+            .filter(|child| child.kind == "companion_object")
+            .find_map(|companion| {
+                let named = companion
+                    .first("identifier")
+                    .or_else(|| companion.first("type_identifier"));
+                let name = named.map_or("Companion", |named| named.text.as_str());
+                (name == field.text).then(|| Found {
+                    file: owner.file,
+                    node: companion,
+                    name: named
+                        .or_else(|| companion.first("companion"))
+                        .unwrap_or(companion),
+                    bindings: Bindings::new(),
+                })
+            })
+    }
+
+    /// The getter a Kotlin property read of a Java class means: `radius`
+    /// of `getRadius()`. (`isEmpty` reads `isEmpty()` by its own name.)
+    pub(super) fn java_getter<'a>(
+        &'a self,
+        owner: &Found<'a>,
+        property: &str,
+        from: &FileView,
+    ) -> Option<Found<'a>> {
+        // The getter is a Java method: of the owner, or of a supertype of a
+        // Kotlin class or of a type variable's bound.
+        if !interop::reads_getters_as_properties(from.language) {
+            return None;
+        }
+        let mut characters = property.chars();
+        let first = characters.next().filter(|first| first.is_lowercase())?;
+        let getter = format!("get{}{}", first.to_uppercase(), characters.as_str());
+        let mut found = Vec::new();
+        self.members_named(owner, &getter, &mut found, &mut 0);
+        found.into_iter().find(|candidate| {
+            interop::reads_getter_as_property(from.language, candidate.file.language)
+                && candidate.node.kind == "method_declaration"
+                && parameters_of(candidate.node).is_empty()
+        })
+    }
+
+    /// The Kotlin top-level function `name` a Java call through a file's
+    /// class (`ShapesKt`, or `com.demo.ShapesKt` in full) means.
+    pub(super) fn facade_function<'a>(
+        &'a self,
+        object: &Syn,
+        name: &str,
+        arguments: Option<&Syn>,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if !matches!(
+            object.kind.as_str(),
+            "identifier" | "field_access" | "scoped_identifier"
+        ) {
+            return None;
+        }
+        let written: String = object.text.split_whitespace().collect();
+        let (package, class) = match written.rsplit_once('.') {
+            Some((package, class)) => (vec![package.to_owned()], class.to_owned()),
+            None => (self.packages_seen(from, Some(&written)), written),
+        };
+        let mut candidates = Vec::new();
+        for file in self
+            .every_file()
+            .filter(|file| interop::has_facade_class(file.language))
+        {
+            if !package.contains(&self.package(file).unwrap_or_default())
+                || facade_class_name(file).as_deref() != Some(class.as_str())
+            {
+                continue;
+            }
+            for function in
+                top_level_functions(file).filter(|function| function.child("receiver").is_none())
+            {
+                if let Some(named) = function.child("name").filter(|named| named.text == name) {
+                    candidates.push(Found {
+                        file,
+                        node: function,
+                        name: named,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
+        }
+        self.chosen(candidates, arguments, from)
+    }
+
+    /// Whether a field access is `length` of an array.
+    pub fn is_array_length(&self, access: &Syn, file: &FileView) -> bool {
+        access.kind == "field_access"
+            && access
+                .child("field")
+                .is_some_and(|field| field.text == "length")
+            && access
+                .child("object")
+                .and_then(|object| self.type_of_expression(object, file))
+                .is_some_and(|written| written.dimensions > 0)
+    }
+
+    /// The cursor on the `length` of an array: the field access.
+    pub fn array_length_at(&self, uri: &Url, at: Position) -> bool {
+        let Some(file) = self.file(uri) else {
+            return false;
+        };
+        let Some(name) = identifier_at(&file.tree, at).filter(|name| name.text == "length") else {
+            return false;
+        };
+        let path = path_to(&file.tree, name.start);
+        path.iter().rev().nth(1).is_some_and(|access| {
+            access
+                .child("field")
+                .is_some_and(|field| field.start == name.start)
+                && self.is_array_length(access, file)
+        })
+    }
+
+    /// Where jdtls finds an array's `length` read: the name of each method,
+    /// constructor or field of the workspace that reads one.
+    pub fn array_length_readers(&self) -> Vec<(&Url, &Syn)> {
+        let mut readers = Vec::new();
+        for file in self
+            .files
+            .iter()
+            .filter(|file| !file.library && features(file.language).has_array_length_field())
+        {
+            if !file.text.contains(".length") {
+                continue;
+            }
+            for access in file.tree.walk() {
+                if !self.is_array_length(access, file) {
+                    continue;
+                }
+                let path = path_to(&file.tree, access.start);
+                let member = path.iter().rev().find_map(|node| match node.kind.as_str() {
+                    "method_declaration"
+                    | "constructor_declaration"
+                    | "compact_constructor_declaration" => node.child("name"),
+                    "variable_declarator"
+                        if path.iter().any(|outer| outer.kind == "field_declaration")
+                            && !path.iter().any(|inner| is_callable(inner)) =>
+                    {
+                        node.child("name")
+                    }
+                    _ => None,
+                });
+                if let Some(member) = member
+                    && !readers.iter().any(|(uri, named): &(&Url, &Syn)| {
+                        **uri == file.uri && named.start == member.start
+                    })
+                {
+                    readers.push((&file.uri, member));
+                }
+            }
+        }
+        readers
+    }
+
+    /// The constructor `new Circle(…)` calls, else — for a class that
+    /// declares none — the class itself, standing for its default one.
+    pub fn created<'a>(&'a self, creation: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
+        let created = creation.child("type")?;
+        // `new Token.Character()` is Token's `Character`, not java.lang's.
+        let declaration = self.of_type(&type_of_node(created), file)?;
+        let arguments = creation.child("arguments").map(|at| (at, file));
+        let constructor = self.member(&declaration, &declaration.name.text, arguments);
+        // A record's canonical constructor, which it does not write, is not
+        // one of fewer parameters it does.
+        if declaration.node.kind == "record_declaration"
+            && let Some(written) = &constructor
+            && written.node.kind == "constructor_declaration"
+        {
+            let given = creation.child("arguments").map_or(0, |arguments| {
+                arguments
+                    .children
+                    .iter()
+                    .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+                    .count()
+            });
+            if given != parameters_of(written.node).len()
+                && given == components_of(declaration.node).len()
+            {
+                return Some(declaration);
+            }
+        }
+        constructor.or(Some(declaration))
+    }
+
+    /// The constructor `super(…)` or `this(…)` calls, else the class it
+    /// would be in.
+    pub fn chained<'a>(&'a self, invocation: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
+        let enclosing = self.enclosing(file, invocation.start)?;
+        let declaration = if invocation.child("constructor")?.kind == "super" {
+            self.supertype_of(&enclosing)?
+        } else {
+            enclosing
+        };
+        let arguments = invocation.child("arguments").map(|at| (at, file));
+        let constructor = self.member(&declaration, &declaration.name.text, arguments);
+        constructor.or(Some(declaration))
+    }
+
+    /// The one of several declarations a call's arguments pick, else the
+    /// first.
+    pub(super) fn chosen<'a>(
+        &'a self,
+        candidates: Vec<Found<'a>>,
+        arguments: Option<&Syn>,
+        from: &FileView,
+    ) -> Option<Found<'a>> {
+        let mut candidates = candidates;
+        // A Kotlin `expect` declaration stands for the platform's `actual`.
+        candidates.sort_by_key(|candidate| is_expected(candidate.node));
+        if candidates.len() > 1
+            && let Some(chosen) = self.overload(&candidates, arguments, from)
+        {
+            return Some(chosen);
+        }
+        // Where the overloads cannot be told apart, one that takes as many
+        // arguments as are given, else the first.
+        if let Some(arguments) = arguments {
+            let given = arguments
+                .children
+                .iter()
+                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+                .count();
+            if let Some(at) = candidates
+                .iter()
+                .position(|candidate| parameters_of(candidate.node).len() == given)
+            {
+                return Some(candidates.swap_remove(at));
+            }
+        }
+        candidates.into_iter().next()
+    }
+
+    /// The extension called `name` a value of type `receiver` has: one
+    /// declared on its type before one declared on a supertype, and that
+    /// before one declared on any type (`fun <T> T.also(…)`). Its type
+    /// parameters are bound by the receiver: `first` of a `List<String>`
+    /// returns a `String`.
+    pub(super) fn extension<'a>(
+        &'a self,
+        receiver: &Type,
+        name: &str,
+        arguments: Option<&Syn>,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if !features(from.language).has_top_level_functions() {
+            return None;
+        }
+        let family = self
+            .of_type(receiver, from)
+            .map(|owner| self.with_supertypes(&owner))
+            .unwrap_or_default();
+        let anywhere = family.len() + 1;
+        let mut receivers: Vec<String> = family
+            .iter()
+            .map(|member| member.name.text.clone())
+            .collect();
+        receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
+        let mut ranked: Vec<(usize, Found<'a>)> = Vec::new();
+        for candidate in self.functions_named(name, from, Some(&receivers)) {
+            let Some(written) = candidate.node.child("receiver").map(type_of_node) else {
+                continue;
+            };
+            let introduced = type_parameter_names(candidate.node);
+            let mut bindings = Bindings::new();
+            let distance = if introduced.contains(&written.name) {
+                bindings.insert(written.name.clone(), receiver.clone());
+                anywhere
+            } else if written.name == "Any" {
+                anywhere
+            } else if let Some(at) = family
+                .iter()
+                .position(|member| member.name.text == written.name)
+            {
+                let declared = type_parameter_names(family[at].node);
+                for (index, argument) in written.arguments.iter().enumerate() {
+                    let bound = declared
+                        .get(index)
+                        .and_then(|parameter| family[at].bindings.get(parameter));
+                    if let Some(bound) = bound.filter(|_| introduced.contains(&argument.name)) {
+                        bindings.insert(argument.name.clone(), bound.clone());
+                    }
+                }
+                at
+            } else if family.is_empty() && written.name == receiver.name {
+                0
+            } else {
+                continue;
+            };
+            ranked.push((
+                distance,
+                Found {
+                    bindings,
+                    ..candidate
+                },
+            ));
+        }
+        let nearest = ranked.iter().map(|(distance, _)| *distance).min()?;
+        let candidates = ranked
+            .into_iter()
+            .filter(|(distance, _)| *distance == nearest)
+            .map(|(_, found)| found)
+            .collect();
+        self.chosen(candidates, arguments, from)
+    }
+
+    /// The Kotlin extension property `name` a value of type `receiver`
+    /// has, where the file at `from` sees it (`val Circle.diameter`): one
+    /// declared on its type or the nearest of its supertypes.
+    pub(super) fn extension_property<'a>(
+        &'a self,
+        receiver: &Type,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if !features(from.language).has_extension_properties() {
+            return None;
+        }
+        let mut receivers: Vec<String> = self
+            .of_type(receiver, from)
+            .map(|owner| {
+                self.with_supertypes(&owner)
+                    .iter()
+                    .map(|member| member.name.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !receivers.contains(&receiver.name) {
+            receivers.insert(0, receiver.name.clone());
+        }
+        receivers.push("Any".to_owned());
+        let packages = self.packages_seen(from, Some(name));
+        let mut best: Option<(usize, Found<'a>)> = None;
+        // The libraries' files declaring an extension of one of those types
+        // by that name, read now.
+        let mut library_files: Vec<&'a FileView> = Vec::new();
+        if let Some(libraries) = &self.libraries {
+            for receiver in receivers.iter().map(String::as_str).chain(["*"]) {
+                for candidate in libraries.declaring_function(&extension_key(receiver, name)) {
+                    if packages.contains(&candidate.package)
+                        && let Some(file) = self.library_file(&candidate)
+                    {
+                        library_files.push(file);
+                    }
+                }
+            }
+        }
+        for file in std::iter::once(from)
+            .chain(self.every_file())
+            .chain(library_files)
+        {
+            let seen = std::ptr::eq(file, from)
+                || (features(file.language).has_extension_properties()
+                    && packages.contains(&self.package(file).unwrap_or_default()));
+            if !seen || (!std::ptr::eq(file, from) && file.uri == from.uri) {
+                continue;
+            }
+            for declaration in file
+                .tree
+                .children
+                .iter()
+                .filter(|node| node.kind == "field_declaration")
+            {
+                let Some(written) = declaration.child("receiver").map(type_of_node) else {
+                    continue;
+                };
+                let named = declaration
+                    .all("variable_declarator")
+                    .find_map(|declarator| {
+                        declarator
+                            .child("name")
+                            .filter(|declared| declared.text == name)
+                    });
+                let (Some(named), Some(rank)) = (
+                    named,
+                    receivers.iter().position(|known| *known == written.name),
+                ) else {
+                    continue;
+                };
+                if best.as_ref().is_none_or(|(nearest, _)| rank < *nearest) {
+                    best = Some((
+                        rank,
+                        Found {
+                            file,
+                            node: declaration,
+                            name: named,
+                            bindings: Bindings::new(),
+                        },
+                    ));
+                }
+            }
+        }
+        best.map(|(_, found)| found)
+    }
+
+    /// The top-level functions called `name` the file at `from` sees: its
+    /// own, then those of its package, of what it imports and of its
+    /// language's default imports, in the workspace and in its libraries.
+    /// With `receivers`, the extensions of those types (`*` for one
+    /// declared on its own type parameter), else the functions that extend
+    /// nothing.
+    pub(super) fn functions_named<'a>(
+        &'a self,
+        name: &str,
+        from: &'a FileView,
+        receivers: Option<&[String]>,
+    ) -> Vec<Found<'a>> {
+        let extensions = receivers.is_some();
+        let packages = self.packages_seen(from, Some(name));
+        let mut found = Vec::new();
+        let mut read: Vec<&Url> = Vec::new();
+        let mut collect = |file: &'a FileView, found: &mut Vec<Found<'a>>| {
+            if read.contains(&&file.uri) {
+                return;
+            }
+            read.push(&file.uri);
+            for function in top_level_functions(file) {
+                if function.child("receiver").is_some() != extensions {
+                    continue;
+                }
+                if let Some(named) = function.child("name").filter(|named| named.text == name) {
+                    found.push(Found {
+                        file,
+                        node: function,
+                        name: named,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
+        };
+        collect(from, &mut found);
+        for file in self.every_file() {
+            let package = self.package(file).unwrap_or_default();
+            if file.language == from.language && packages.contains(&package) {
+                collect(file, &mut found);
+            }
+        }
+        if let Some(libraries) = &self.libraries {
+            let candidates: Vec<LibraryFile> = match receivers {
+                Some(receivers) => receivers
+                    .iter()
+                    .flat_map(|receiver| {
+                        libraries.declaring_function(&extension_key(receiver, name))
+                    })
+                    .collect(),
+                None => libraries.declaring_function(name),
+            };
+            for package in &packages {
+                let wanted: Vec<LibraryFile> = candidates
+                    .iter()
+                    .filter(|candidate| candidate.package == *package)
+                    .cloned()
+                    .collect();
+                for candidate in wanted {
+                    if let Some(file) = self.library_file(&candidate) {
+                        collect(file, &mut found);
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+impl Snapshot {
+    /// The packages whose top-level declarations the file at `from` sees
+    /// without qualifying them: its own, those it imports on demand, its
+    /// language's default imports and, for `name`, the package an import
+    /// of that name imports it from. Every import counts when no name is
+    /// asked for.
+    pub(super) fn packages_seen(&self, from: &FileView, name: Option<&str>) -> Vec<String> {
+        let mut packages = vec![self.package(from).unwrap_or_default()];
+        for import in imports(from) {
+            let names_it = name.is_none_or(|name| import.last_segment() == name);
+            if import.wildcard {
+                packages.push(import.name.clone());
+            } else if names_it {
+                packages.push(import.qualifier().to_owned());
+            }
+        }
+        packages.extend(
+            features(from.language)
+                .implicit_packages()
+                .iter()
+                .map(|package| (*package).to_owned()),
+        );
+        packages
+    }
+
+    /// The names of the extensions starting with `prefix` a value of type
+    /// `receiver` has, where the file at `from` sees them: `first`, `map`
+    /// of a `List`.
+    pub fn extension_names(&self, receiver: &Type, prefix: &str, from: &FileView) -> Vec<String> {
+        if !features(from.language).has_top_level_functions() {
+            return Vec::new();
+        }
+        let mut receivers: Vec<String> = self
+            .of_type(receiver, from)
+            .map(|owner| {
+                self.with_supertypes(&owner)
+                    .iter()
+                    .map(|member| member.name.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
+        let packages = self.packages_seen(from, None);
+        let mut names: Vec<String> = Vec::new();
+        for file in self.every_file() {
+            let seen =
+                file.uri == from.uri || packages.contains(&self.package(file).unwrap_or_default());
+            if !seen || file.library {
+                continue;
+            }
+            for function in top_level_functions(file) {
+                let (Some(written), Some(named)) =
+                    (function.child("receiver"), function.child("name"))
+                else {
+                    continue;
+                };
+                let written = type_of_node(written);
+                let key = if type_parameter_names(function).contains(&written.name) {
+                    "*".to_owned()
+                } else {
+                    written.name
+                };
+                if receivers.contains(&key)
+                    && named.text.starts_with(prefix)
+                    && !names.contains(&named.text)
+                {
+                    names.push(named.text.clone());
+                }
+            }
+        }
+        if let Some(libraries) = &self.libraries {
+            for receiver in &receivers {
+                for (key, files) in libraries.functions_starting(&extension_key(receiver, prefix)) {
+                    let name = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
+                    let seen = files.iter().any(|file| packages.contains(&file.package));
+                    if seen && !names.iter().any(|known| known == name) {
+                        names.push(name.to_owned());
+                    }
+                }
+            }
+        }
+        names
+    }
+
+    /// The names of the top-level functions starting with `prefix` the
+    /// file at `from` sees in its libraries: `println` of `prin`. Nothing
+    /// is offered before a name is begun.
+    pub fn function_names(&self, prefix: &str, from: &FileView) -> Vec<String> {
+        let libraries = self.libraries.as_ref();
+        if prefix.is_empty() || !features(from.language).has_top_level_functions() {
+            return Vec::new();
+        }
+        let packages = self.packages_seen(from, None);
+        let mut names: Vec<String> = Vec::new();
+        for file in self.every_file().filter(|file| !file.library) {
+            if !packages.contains(&self.package(file).unwrap_or_default()) {
+                continue;
+            }
+            for function in
+                top_level_functions(file).filter(|function| function.child("receiver").is_none())
+            {
+                if let Some(named) = function
+                    .child("name")
+                    .filter(|named| named.text.starts_with(prefix))
+                    && !names.contains(&named.text)
+                {
+                    names.push(named.text.clone());
+                }
+            }
+        }
+        for (key, files) in libraries
+            .map(|libraries| libraries.functions_starting(prefix))
+            .unwrap_or_default()
+        {
+            let seen = files.iter().any(|file| packages.contains(&file.package));
+            if !key.contains('.') && seen && !names.contains(&key) {
+                names.push(key);
+            }
+        }
+        names
+    }
+}
