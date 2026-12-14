@@ -116,8 +116,9 @@ pub(super) fn java_major(version: &str) -> Option<u32> {
     }
 }
 
-/// One line of the init script's output: a dependency, a project and its
-/// source directories, or the trailing `{"incompleteSources":true}` marker.
+/// One line of the init script's output: a dependency, one that could not
+/// be resolved, a project and its source directories, or the trailing
+/// `{"incompleteSources":true}` marker.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum GradleOutputLine {
@@ -132,6 +133,11 @@ enum GradleOutputLine {
     },
     Decompiler {
         decompiler: PathBuf,
+    },
+    /// A dependency the project declares that Gradle could not resolve.
+    Unresolved {
+        unresolved: String,
+        reason: Option<String>,
     },
     Module {
         #[allow(dead_code)]
@@ -213,6 +219,9 @@ pub(crate) fn parse_output(text: &str) -> Resolved {
             }
             Ok(GradleOutputLine::Decompiler { decompiler }) => {
                 resolved.decompiler = Some(decompiler);
+            }
+            Ok(GradleOutputLine::Unresolved { unresolved, reason }) => {
+                resolved.problems.add(unresolved, reason);
             }
             Ok(GradleOutputLine::Module { reported, .. }) => {
                 resolved.modules.push(reported);
