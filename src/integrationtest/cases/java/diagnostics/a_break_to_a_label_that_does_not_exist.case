@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        for (int i = 0; i < 3; i++) {
+            break missing;
+        }
+    }
+}
+//= expected
+[{"code":"536871086","message":"The label missing is missing","range":{"end":{"character":26,"line":5},"start":{"character":12,"line":5}},"severity":1,"source":"Java"}]

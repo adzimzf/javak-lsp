@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    public public void run() {}
+}
+//= expected
+[{"code":"67109221","message":"Duplicate modifier for the method run in type Main","range":{"end":{"character":28,"line":3},"start":{"character":23,"line":3}},"severity":1,"source":"Java"}]

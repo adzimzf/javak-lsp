@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        int count = 0;
+        (count + 1)++;
+    }
+}
+//= expected
+[{"code":"1610612942","message":"Invalid argument to operation ++/--","range":{"end":{"character":19,"line":5},"start":{"character":8,"line":5}},"severity":1,"source":"Java"}]

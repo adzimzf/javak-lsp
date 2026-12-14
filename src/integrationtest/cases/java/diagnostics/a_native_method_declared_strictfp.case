@@ -1,0 +1,9 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    native strictfp void run();
+}
+//= expected
+[{"code":"67109231","message":"The native method run cannot also be declared strictfp","range":{"end":{"character":30,"line":3},"start":{"character":25,"line":3}},"severity":1,"source":"Java"}]

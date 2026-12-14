@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        if (true) {
+//= expected
+[{"code":"1610612976","message":"Syntax error, insert \"}\" to complete ClassBody","range":{"end":{"character":12,"line":2},"start":{"character":11,"line":2}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \"}\" to complete Statement","range":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \"else Statement\" to complete BlockStatements","range":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \"}\" to complete MethodBody","range":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}},"severity":1,"source":"Java"}]

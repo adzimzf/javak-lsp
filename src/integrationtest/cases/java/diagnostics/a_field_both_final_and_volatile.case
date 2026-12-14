@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    final volatile int count = 1;
+}
+//= expected
+[{"code":"33554777","message":"The field count can be either final or volatile, not both","range":{"end":{"character":28,"line":3},"start":{"character":23,"line":3}},"severity":1,"source":"Java"}]

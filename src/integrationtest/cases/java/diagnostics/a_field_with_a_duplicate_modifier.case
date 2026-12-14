@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static static int count;
+}
+//= expected
+[{"code":"33554773","message":"Duplicate modifier for the field count","range":{"end":{"character":27,"line":3},"start":{"character":22,"line":3}},"severity":1,"source":"Java"}]

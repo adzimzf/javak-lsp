@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    public private class Inner {}
+}
+//= expected
+[{"code":"16777526","message":"The member type Inner can only set one of public / protected / private","range":{"end":{"character":30,"line":3},"start":{"character":25,"line":3}},"severity":1,"source":"Java"}]

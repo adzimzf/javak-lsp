@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    {
+        return;
+    }
+}
+//= expected
+[{"code":"536871074","message":"Cannot return from within an initializer","range":{"end":{"character":15,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"},{"code":"536871075","message":"Initializer does not complete normally","range":{"end":{"character":27,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

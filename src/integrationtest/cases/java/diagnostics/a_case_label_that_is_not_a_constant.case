@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int pick(int value, int other) {
+        switch (value) {
+            case other:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+}
+//= expected
+[{"code":"536871065","message":"case expressions must be constant expressions","range":{"end":{"character":22,"line":5},"start":{"character":17,"line":5}},"severity":1,"source":"Java"}]

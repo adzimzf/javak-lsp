@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static {
+        throw new RuntimeException();
+    }
+}
+//= expected
+[{"code":"536871075","message":"Initializer does not complete normally","range":{"end":{"character":56,"line":3},"start":{"character":11,"line":3}},"severity":1,"source":"Java"}]
