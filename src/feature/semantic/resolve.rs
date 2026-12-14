@@ -180,14 +180,42 @@ impl Snapshot {
         if ancestors
             .iter()
             .any(|node| super::type_parameter_names(node).contains(&name.text))
-            || !self.type_is_missing(&name.text, file)
         {
             return None;
+        }
+        if !self.type_is_missing(&name.text, file) {
+            return self.not_an_annotation(file, name);
         }
         Some(error(
             annotation.start,
             name.end,
             format!("{} cannot be resolved to a type", name.text),
+        ))
+    }
+
+    /// `@Plain` where `Plain` is a class, an interface, an enum or a
+    /// record the file sees: said on the name.
+    fn not_an_annotation(&self, file: &FileView, name: &Syn) -> Option<Report> {
+        if !self.type_is_in_scope(&name.text, file) {
+            return None;
+        }
+        let found = self.type_named(&name.text, file)?;
+        // A Kotlin `annotation class` is a class declaration in its tree.
+        if found.file.language != file.language
+            || !matches!(
+                found.node.kind.as_str(),
+                "class_declaration"
+                    | "interface_declaration"
+                    | "enum_declaration"
+                    | "record_declaration"
+            )
+        {
+            return None;
+        }
+        Some(error(
+            name.start,
+            name.end,
+            format!("{} is not an annotation type", name.text),
         ))
     }
 

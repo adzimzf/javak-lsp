@@ -157,6 +157,7 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
     ),
     ("Incompatible conditional operand types ", 16_777_232),
     ("Incompatible operand types ", 16_777_231),
+    ("*is not an annotation type", 16_777_250),
     ("The operator ", 536_871_072),
     (
         "Cannot reduce the visibility of the inherited method from ",
