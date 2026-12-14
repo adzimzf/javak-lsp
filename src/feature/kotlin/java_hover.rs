@@ -65,6 +65,70 @@ fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> 
     Some(format!("From class: [`{name}`]({link})"))
 }
 
+/// The documentation of a Java method a Kotlin completion lists: the class
+/// it is from, linked, then its Java header.
+pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
+    if found.node.kind != "method_declaration" {
+        return None;
+    }
+    let owner = snapshot.owner_of(found)?;
+    let home = snapshot
+        .libraries()
+        .and_then(|libraries| libraries.jdk_home())
+        .map(|home| home.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // A class of the workspace is linked where it is written.
+    let origin = from_class(snapshot, &home, &owner).or_else(|| {
+        let name = qualified_name(snapshot, &owner)?;
+        let json = format!(
+            "[\"{}\",{},{}]",
+            owner.file.uri, owner.name.start.line, owner.name.start.column
+        );
+        Some(format!(
+            "From class: [`{name}`](command:jetbrains.navigateToLocation?{})",
+            encode(&json)
+        ))
+    })?;
+    Some(format!(
+        "{origin}\n```java\n{}\n```",
+        method_header(found.node)?
+    ))
+}
+
+/// A Java method as a Kotlin completion lists it: its name, its parameters
+/// (`(path: String!)`), what it returns (`Boolean`) in Kotlin's platform
+/// types, and the modifiers it is written with.
+pub(super) fn kotlin_view(node: &Syn) -> Option<(&Syn, String, String, Vec<String>)> {
+    let name = node.child("name")?;
+    let mut parameters = Vec::new();
+    for parameter in &node.child("parameters")?.children {
+        match parameter.kind.as_str() {
+            "formal_parameter" => parameters.push(format!(
+                "{}: {}",
+                parameter.child("name")?.text,
+                kotlin_type(&parameter.child("type")?.text)
+            )),
+            // `String... rest` is `vararg rest: String!`.
+            "spread_parameter" => {
+                let (written, named) = parameter.text.rsplit_once("...")?;
+                let written = written
+                    .split_whitespace()
+                    .filter(|word| !word.starts_with('@') && *word != "final")
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                parameters.push(format!("vararg {}: {}", named.trim(), kotlin_type(&written)));
+            }
+            _ => {}
+        }
+    }
+    Some((
+        name,
+        format!("({})", parameters.join(", ")),
+        kotlin_type(&node.child("type")?.text),
+        modifier_words(node),
+    ))
+}
+
 /// The type a type is declared in, none for a top-level one.
 fn outer_of<'a>(snapshot: &'a Snapshot, class: &Found<'a>) -> Option<Found<'a>> {
     snapshot

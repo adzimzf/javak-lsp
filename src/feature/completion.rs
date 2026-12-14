@@ -727,6 +727,9 @@ pub struct MemberSite {
     pub receiver: Type,
     /// What is typed of the name already.
     pub prefix: String,
+    /// The receiver names a type (`Checks.`), not a value: `receiver` is
+    /// that type, and its static members are what is completed.
+    pub names_type: bool,
 }
 
 /// The value whose members are being completed at `at`, if a value's are.
@@ -744,23 +747,30 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         tree: Arc::new(tree),
         library: file.library,
     });
-    let receiver = {
+    let (receiver, names_type) = {
         let probe_file = world.file(&file.uri)?;
         let name = probe_node(&probe_file.tree)?;
         let path = path_to(&probe_file.tree, name.start);
         let receiver = receiver_of(&path, name)?;
         if names_a_type(&world, probe_file, receiver) {
-            return None;
+            let named = Type {
+                name: receiver.text.trim().to_owned(),
+                ..Type::default()
+            };
+            (named, true)
+        } else {
+            // What the language knows of the value here, a smart cast
+            // included, before what it was declared as.
+            let typed = world
+                .type_of_expression(receiver, probe_file)
+                .or_else(|| type_of_receiver(&world, probe_file, receiver))?;
+            (typed, false)
         }
-        // What the language knows of the value here, a smart cast included,
-        // before what it was declared as.
-        world
-            .type_of_expression(receiver, probe_file)
-            .or_else(|| type_of_receiver(&world, probe_file, receiver))?
     };
     Some(MemberSite {
         world,
         receiver,
         prefix,
+        names_type,
     })
 }

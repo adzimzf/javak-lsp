@@ -13,7 +13,9 @@ use super::hover::{
     Declaration, Snippet, anonymous_function_types, is_type_node, modifiers_with,
     parameter_list_with, type_text,
 };
+use super::java_hover;
 use super::kdoc;
+use crate::feature::features;
 use crate::feature::completion::member_site;
 use crate::feature::semantic::Type;
 use crate::feature::semantic::{
@@ -129,6 +131,9 @@ impl<'a> Sources<'a> {
 pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec<Item>> {
     let site = member_site(snapshot, file, at);
     let site = site?;
+    if site.names_type {
+        return static_items(&site, file);
+    }
     let world = &site.world;
     let receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
@@ -654,11 +659,62 @@ fn substitute(text: &str, bindings: &Bindings) -> String {
 
 /// The KDoc of the declaration whose name is at `at` of the file at `uri`,
 /// as Markdown.
+/// The static methods of a Java class named before the `.` (`Checks.i`),
+/// as the Kotlin LSP lists them: each whose name matches what is typed,
+/// the best matches first and otherwise as the class declares them, with
+/// Kotlin's platform types and no kind. `None` where the type is not one
+/// of the other language's.
+fn static_items(
+    site: &crate::feature::completion::MemberSite,
+    file: &FileView,
+) -> Option<Vec<Item>> {
+    let world = &site.world;
+    let probe_file = world.file(&file.uri)?;
+    let owner = world.type_named(&site.receiver.name, probe_file)?;
+    if owner.file.language == probe_file.language {
+        return None;
+    }
+    let same_package = world.package(owner.file) == world.package(probe_file);
+    let body = owner.node.child("body")?;
+    let mut listed: Vec<(u8, Item)> = Vec::new();
+    for member in &body.children {
+        if member.kind != "method_declaration" {
+            continue;
+        }
+        let Some((name, detail, description, words)) = java_hover::kotlin_view(member) else {
+            continue;
+        };
+        let has = |word: &str| words.iter().any(|written| written == word);
+        if !has("static") || has("private") || has("protected") || !has("public") && !same_package {
+            continue;
+        }
+        let Some(tier) = match_tier(&name.text, &site.prefix) else {
+            continue;
+        };
+        listed.push((
+            tier,
+            Item {
+                label: name.text.clone(),
+                detail,
+                description,
+                kind: None,
+                declaration: Some((owner.file.uri.clone(), name.start)),
+                documented: false,
+            },
+        ));
+    }
+    // Stable: the class's own order within a tier.
+    listed.sort_by_key(|(tier, _)| *tier);
+    Some(listed.into_iter().map(|(_, item)| item).collect())
+}
+
 /// What choosing an item writes at the cursor: the name of a property, a
 /// call of a function (its lambda between braces where the item is the
-/// brace variant).
+/// brace variant). An item with no kind and a parameter list is a Java
+/// method, called as any function is.
 pub fn insert_text(item: &Item) -> String {
     match item.kind {
+        None if item.detail.starts_with('(') => format!("{}()", item.label),
         Some(Kind::Property | Kind::Operator) | None => item.label.clone(),
         Some(Kind::Method | Kind::Function) if item.detail.starts_with(" {") => {
             format!("{} {{  }}", item.label)
@@ -672,6 +728,10 @@ pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<Str
         .file(uri)
         .or_else(|| snapshot.read_library_at(uri))?;
     let found = declaration_named_at(snapshot, file, at)?;
+    // A Java method listed for a Kotlin file: where it is from, its header.
+    if !features(file.language).has_top_level_functions() {
+        return java_hover::completion_markup(snapshot, &found);
+    }
     let lines: Vec<&str> = file.text.lines().collect();
     let snippet = Snippet::of(&lines, found.node)?;
     let declaration = snippet.declaration(at)?;
