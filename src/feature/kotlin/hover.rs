@@ -984,13 +984,32 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
         .walk()
         .into_iter()
         .find(|node| node.kind == "user_type")?;
-    let written = type_text(user_type);
+    // `@RemoveInVersion("0.19.0") Castable` is written
+    // `@RemoveInVersion Castable`: an annotation without its arguments.
+    let (annotations, written) = match user_type.first("type_modifiers") {
+        Some(modifiers) => {
+            let named: Vec<String> = modifiers
+                .all("annotation")
+                .filter_map(|annotation| {
+                    let user_type = annotation
+                        .walk()
+                        .into_iter()
+                        .find(|node| node.kind == "user_type")?;
+                    Some(format!("@{}", type_text(user_type)))
+                })
+                .collect();
+            let rest = user_type.text.get(modifiers.text.len()..)?;
+            (format!("{} ", named.join(" ")), normalized(rest))
+        }
+        None => (String::new(), type_text(user_type)),
+    };
+    // A constructor called in an annotation is not the supertype's.
     let called = specifier
-        .walk()
-        .into_iter()
+        .children
+        .iter()
         .any(|node| node.kind == "constructor_invocation");
     if called {
-        return Some(format!("{written}()"));
+        return Some(format!("{annotations}{written}()"));
     }
     // A class is written with its constructor call; an interface without.
     let name = written.split('<').next().unwrap_or(&written);
@@ -999,9 +1018,9 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
         .is_some_and(|declared| declared.node.kind != "interface_declaration");
     Some(
         if is_class && specifier.first("explicit_delegation").is_none() {
-            format!("{written}()")
+            format!("{annotations}{written}()")
         } else {
-            written
+            format!("{annotations}{written}")
         },
     )
 }
