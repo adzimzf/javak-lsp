@@ -8,7 +8,7 @@ class Status(val code: Int) {
 fun r$0un(status: Status): Int {
     return status.valueMissing()
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'valueMissing' on receiver of type 'Status'.","range":{"end":{"character":30,"line":7},"start":{"character":18,"line":7}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'valueMissing' on receiver of type 'Status'.","range":{"end":{"character":30,"line":7},"start":{"character":18,"line":7}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
