@@ -11,7 +11,7 @@ package com.demo
 
 val <T : Provider> List<T>.types: List<Declaration>
     get() = map { it.ty$0pe }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Provider.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Provider.kt"}]

@@ -4,7 +4,7 @@ package com.demo
 fun <T : Comparable<T>> sa$0me(value: T, other: T): Boolean {
     return value.compareToMissing(other) == 0
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'compareToMissing' on receiver of type 'Comparable<T (of fun <T : Comparable<T>> same)>'.","range":{"end":{"character":33,"line":3},"start":{"character":17,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'compareToMissing' on receiver of type 'Comparable<T (of fun <T : Comparable<T>> same)>'.","range":{"end":{"character":33,"line":3},"start":{"character":17,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
