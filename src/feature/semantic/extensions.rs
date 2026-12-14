@@ -25,18 +25,39 @@ impl Snapshot {
             .unwrap_or_default()
     }
 
+    /// [`Self::builtin_family`] of a value written at `at`: where its type
+    /// is a type parameter in scope there (`T` of `<T : Comparable<T>>`),
+    /// the families of its bounds, whose members and extensions it has.
+    pub fn family_at<'a>(
+        &'a self,
+        receiver: &Type,
+        from: &'a FileView,
+        at: Position,
+    ) -> Vec<Found<'a>> {
+        let family = self.builtin_family(receiver, from);
+        if !family.is_empty() {
+            return family;
+        }
+        self.members_holder(receiver, from, at)
+            .filter(|holder| holder.node.kind == "type_parameter")
+            .map(|variable| self.with_supertypes(&variable).into_iter().skip(1).collect())
+            .unwrap_or_default()
+    }
+
     /// The extensions of the types in `receiver`'s family (itself, then
     /// what it extends), of `Any` and of a type parameter, that the file
-    /// at `from` sees. Nothing is said of whether a member hides one.
+    /// at `from` sees, for a value written at `at`. Nothing is said of
+    /// whether a member hides one.
     pub fn extension_candidates<'a>(
         &'a self,
         receiver: &Type,
         from: &'a FileView,
+        at: Position,
     ) -> Vec<ExtensionCandidate<'a>> {
         if !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
-        let family = self.builtin_family(receiver, from);
+        let family = self.family_at(receiver, from, at);
         let mut names: Vec<String> = family
             .iter()
             .map(|member| member.name.text.clone())

@@ -10,6 +10,18 @@ pub enum CallProblem {
     /// `receiver.name(…)` where `name` is declared nowhere. `receiver` is
     /// the header of what the call is on, `val children: List<Node>`.
     UnresolvedOn { receiver: String },
+    /// `value.name(…)` where `value` is of a type parameter of `function`
+    /// and `name` is declared nowhere: `bound` is the one bound the
+    /// parameter has (`Comparable<T>`), `parameters` each type parameter
+    /// of the function with its bound, as written.
+    UnresolvedOnBound {
+        bound: String,
+        function: String,
+        parameters: Vec<(String, Option<String>)>,
+    },
+    /// `name(…)` with no receiver, where `name` is declared nowhere and
+    /// nothing around the call lends it an implicit receiver.
+    Unresolved,
     /// An implicit `it` in the lambda of a call that is unresolved.
     UnresolvedIt,
     /// A parameter the call passes nothing for.
@@ -91,6 +103,19 @@ impl<'a> Words<'a> {
             .borrow_mut()
             .insert(name.to_owned(), found.clone());
         found
+    }
+
+    /// Whether the Kotlin standard library is read from its sources and no
+    /// dependency is still being resolved: else a call of a function a
+    /// library declares (`println`) would look declared nowhere.
+    fn reads_kotlin_stdlib(&self) -> bool {
+        let Some(libraries) = &self.libraries else {
+            return false;
+        };
+        !libraries.is_resolving()
+            && libraries.declaring("String").iter().any(|file| {
+                file.package == "kotlin" && file.language == crate::language::Language::Kotlin
+            })
     }
 
     /// Whether a library declares a function or a type called `name`.
@@ -222,19 +247,35 @@ impl Snapshot {
                         .is_some_and(|named| named.text == name.text)
                 })
                 .count() as u32;
-            if call.child("object").is_none()
-                || written != here
+            if call.child("object").is_none() {
+                if written == here
+                    && name.text.starts_with(char::is_lowercase)
+                    && !words.in_libraries(&name.text)
+                    && without_implicit_receivers(call, file)
+                    && words.reads_kotlin_stdlib()
+                    && self.invoked(call, file).is_none()
+                {
+                    reported.push(ReportedCall {
+                        at: name.start,
+                        end: name.end,
+                        name: name.text.clone(),
+                        problem: CallProblem::Unresolved,
+                    });
+                }
+                continue;
+            }
+            if written != here
                 || words.in_libraries(&name.text)
                 || self.invoked(call, file).is_some()
             {
                 continue;
             }
-            if let Some(receiver) = self.unresolved_on(call, file) {
+            if let Some(problem) = self.unresolved_on(call, file) {
                 reported.push(ReportedCall {
                     at: name.start,
                     end: name.end,
                     name: name.text.clone(),
-                    problem: CallProblem::UnresolvedOn { receiver },
+                    problem,
                 });
                 for lambda in call.all("annotated_lambda") {
                     for node in lambda.walk() {
@@ -253,7 +294,7 @@ impl Snapshot {
     /// The header of the receiver of `call` when `name` is nowhere: not a
     /// member of the receiver or of anything it extends, not an extension,
     /// not a function, property or type of the workspace or the libraries.
-    fn unresolved_on(&self, call: &Syn, file: &FileView) -> Option<String> {
+    fn unresolved_on(&self, call: &Syn, file: &FileView) -> Option<CallProblem> {
         let object = call.child("object")?;
         let at = match object.kind.as_str() {
             "identifier" => object,
@@ -264,7 +305,15 @@ impl Snapshot {
         if receiver.dimensions > 0 || receiver.wildcard.is_some() {
             return None;
         }
-        let owner = self.members_holder(&receiver, file, object.start)?;
+        let holder = self.members_holder(&receiver, file, object.start)?;
+        // A value of a type parameter has the members of its bound.
+        let variable = (holder.node.kind == "type_parameter")
+            .then(|| self.bounded_variable(&holder))
+            .flatten();
+        let owner = match &variable {
+            Some((bound, _)) => bound.clone(),
+            None => holder,
+        };
         if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
             return None;
         }
@@ -285,7 +334,70 @@ impl Snapshot {
         let plain = !declared.contains(['?', '!', '(', '&'])
             && !declared.contains(" = ")
             && squeezed(&declaration.node.text).contains(&squeezed(&written));
-        (plain && base == named).then(|| header.lines().next().unwrap_or_default().to_owned())
+        if !(plain && base == named) {
+            return None;
+        }
+        Some(match variable {
+            Some((_, problem)) => problem,
+            None => CallProblem::UnresolvedOn {
+                receiver: header.lines().next().unwrap_or_default().to_owned(),
+            },
+        })
+    }
+
+    /// The declaration of the one bound of a function's type parameter
+    /// (`Comparable` of `<T : Comparable<T>>`), and how the call on a value
+    /// of it is reported. Only where every type parameter of the function
+    /// is a plain name with at most one bound written in `<…>`, the
+    /// function has no receiver, and the bound is a plain type: a nullable,
+    /// qualified or function type, a `where` clause, `reified` or a
+    /// variance is not judged.
+    fn bounded_variable<'a>(&'a self, variable: &Found<'a>) -> Option<(Found<'a>, CallProblem)> {
+        let path = path_to(&variable.file.tree, variable.node.start);
+        let function = path.iter().rev().find(|node| {
+            node.child("type_parameters").is_some_and(|parameters| {
+                parameters
+                    .children
+                    .iter()
+                    .any(|parameter| std::ptr::eq(parameter, variable.node))
+            })
+        })?;
+        if function.kind != "method_declaration"
+            || function.child("receiver").is_some()
+            || function.first("type_constraints").is_some()
+        {
+            return None;
+        }
+        let squeezed = |node: &Syn| -> Option<String> {
+            let text: String = node.text.split_whitespace().collect::<Vec<_>>().join("");
+            (!text.contains(['?', '.', '(', '@', '*'])).then(|| text.replace(',', ", "))
+        };
+        let mut parameters = Vec::new();
+        for parameter in function.child("type_parameters")?.all("type_parameter") {
+            if parameter
+                .children
+                .iter()
+                .any(|child| !matches!(child.kind.as_str(), "type_identifier" | ":" | "type_bound"))
+                || parameter.all("type_bound").count() > 1
+            {
+                return None;
+            }
+            let name = parameter.first("type_identifier")?.text.clone();
+            let bound = match parameter.first("type_bound") {
+                Some(bound) => Some(squeezed(bound)?),
+                None => None,
+            };
+            parameters.push((name, bound));
+        }
+        let bound = variable.node.first("type_bound")?;
+        let written = bound.children.first()?;
+        let declaration = self.of_type(&type_of_node(written), variable.file)?;
+        let problem = CallProblem::UnresolvedOnBound {
+            bound: squeezed(bound)?,
+            function: function.child("name")?.text.clone(),
+            parameters,
+        };
+        Some((declaration, problem))
     }
 
     /// Whether every supertype a type of the family names is read.
@@ -360,6 +472,53 @@ fn supertype_names(list: &Syn, names: &mut Vec<String>) {
     }
 }
 
+/// Whether a call without a receiver has nothing around it that could be
+/// its receiver: it is in no type (members of the type and of what it
+/// extends, a companion), no lambda (one may have a receiver), no function
+/// or property with a receiver or context parameters, and not in a script
+/// (whose calls go to the script's receiver).
+fn without_implicit_receivers(call: &Syn, file: &FileView) -> bool {
+    if file.uri.path().ends_with(".kts") {
+        return false;
+    }
+    // `import kotlinx.coroutines.*` brings functions of a library whose
+    // sources may not be read (`runBlocking`) without naming them.
+    let star_import = file.text.lines().any(|line| {
+        let line = line.trim();
+        line.starts_with("import ")
+            && line
+                .split_whitespace()
+                .nth(1)
+                .is_some_and(|name| name.ends_with(".*"))
+    });
+    if star_import {
+        return false;
+    }
+    path_to(&file.tree, call.start)
+        .into_iter()
+        .take_while(|node| !std::ptr::eq(*node, call))
+        .all(|node| {
+            !is_type_declaration(node)
+                && !is_anonymous_class(node)
+                && !matches!(node.kind.as_str(), "lambda_literal" | "companion_object")
+                && node.child("receiver").is_none()
+                && !(node.kind == "method_declaration" && has_context_parameters(&node.text))
+        })
+}
+
+/// Whether a function written `text` has `context(…)` in front of its
+/// `fun`: what it lists are receivers of its body. Where no `fun` is found
+/// it is taken to have them.
+fn has_context_parameters(text: &str) -> bool {
+    let keyword = text.match_indices("fun").map(|(at, _)| at).find(|at| {
+        let before = text[..*at].chars().next_back();
+        let after = text[at + 3..].chars().next();
+        before.is_none_or(char::is_whitespace)
+            && after.is_some_and(|after| after.is_whitespace() || after == '<')
+    });
+    keyword.is_none_or(|at| text[..at].contains("context"))
+}
+
 /// Every `it` the lambda reads, outside the lambdas inside it.
 fn implicit_parameter_uses(lambda: &Syn) -> Vec<ReportedCall> {
     let mut found = Vec::new();
@@ -380,4 +539,17 @@ fn implicit_parameter_uses(lambda: &Syn) -> Vec<ReportedCall> {
     }
     found.sort_by_key(|reported| reported.at);
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_context_parameters;
+
+    #[test]
+    fn context_parameters_are_read_in_front_of_fun_only() {
+        assert!(has_context_parameters("context(Logger)\nfun run() {}"));
+        assert!(!has_context_parameters("fun run() { val context = 1 }"));
+        assert!(!has_context_parameters("private fun <T> run() {}"));
+        assert!(has_context_parameters("val x = 1"));
+    }
 }

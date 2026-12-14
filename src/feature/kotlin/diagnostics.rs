@@ -23,6 +23,22 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                         ),
                     )
                 }
+                CallProblem::UnresolvedOnBound {
+                    bound,
+                    function,
+                    parameters,
+                } => (
+                    "UNRESOLVED_REFERENCE",
+                    format!(
+                        "Unresolved reference '{}' on receiver of type '{}'.",
+                        reported.name,
+                        bound_of_type_parameter(&bound, &function, &parameters)
+                    ),
+                ),
+                CallProblem::Unresolved => (
+                    "UNRESOLVED_REFERENCE",
+                    format!("Unresolved reference '{}'.", reported.name),
+                ),
                 CallProblem::UnresolvedIt => (
                     "UNRESOLVED_REFERENCE",
                     "Unresolved reference 'it'.".to_owned(),
@@ -40,6 +56,44 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
             })
         })
         .collect()
+}
+
+/// A type parameter's bound as the Kotlin compiler writes it in a message:
+/// each type parameter in it followed by the function it is of,
+/// `Comparable<T (of fun <T : Comparable<T>> same)>`.
+fn bound_of_type_parameter(
+    bound: &str,
+    function: &str,
+    parameters: &[(String, Option<String>)],
+) -> String {
+    let listed: Vec<String> = parameters
+        .iter()
+        .map(|(name, bound)| match bound {
+            Some(bound) => format!("{name} : {bound}"),
+            None => name.clone(),
+        })
+        .collect();
+    let owner = format!("fun <{}> {function}", listed.join(", "));
+    let mut written = String::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, written: &mut String| {
+        if parameters.iter().any(|(name, _)| name == word) {
+            written.push_str(&format!("{word} (of {owner})"));
+        } else {
+            written.push_str(word);
+        }
+        word.clear();
+    };
+    for character in bound.chars() {
+        if character.is_alphanumeric() || character == '_' {
+            word.push(character);
+        } else {
+            flush(&mut word, &mut written);
+            written.push(character);
+        }
+    }
+    flush(&mut word, &mut written);
+    written
 }
 
 #[cfg(test)]
@@ -101,6 +155,24 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_type_parameter_in_a_bound_names_its_function() {
+        assert_eq!(
+            bound_of_type_parameter(
+                "Comparable<T>",
+                "same",
+                &[("T".to_owned(), Some("Comparable<T>".to_owned()))]
+            ),
+            "Comparable<T (of fun <T : Comparable<T>> same)>"
+        );
+    }
+
+    #[test]
+    fn a_call_without_a_receiver_is_not_judged_without_the_standard_library() {
+        let found = problems_of("package demo\n\nfun run() {\n    missing(1)\n}\n");
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]

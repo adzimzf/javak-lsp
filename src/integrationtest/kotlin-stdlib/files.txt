@@ -27,3 +27,9 @@ jvmMain/kotlin/text/CharJVM.kt
 commonMain/generated/_Strings.kt
 commonMain/kotlin/Char.kt
 jvmMain/kotlin/Char.kt
+commonMain/kotlin/Any.kt
+commonMain/kotlin/Comparable.kt
+jvmMain/kotlin/Comparable.kt
+commonMain/generated/_Ranges.kt
+commonMain/kotlin/ranges/Range.kt
+commonMain/kotlin/ranges/Ranges.kt

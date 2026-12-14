@@ -1,6 +1,7 @@
 //! What a call, a creation or a name in scope means: the scopes around it, imports, extension functions and properties.
 
 use super::*;
+use super::lookup::passed_arguments;
 
 impl Snapshot {
     /// The type the cursor's own class is, as a declaration.
@@ -248,7 +249,10 @@ impl Snapshot {
                     "lambda_literal" => self
                         .lambda_function(ancestor, file)
                         .and_then(|(receiver, _)| receiver),
-                    "method_declaration" => ancestor.child("receiver").map(type_of_node),
+                    // An extension property's getter is on its receiver too.
+                    "method_declaration" | "field_declaration" => {
+                        ancestor.child("receiver").map(type_of_node)
+                    }
                     _ => None,
                 };
                 if let Some(receiver) = &receiver {
@@ -547,11 +551,7 @@ impl Snapshot {
         // Where the overloads cannot be told apart, one that takes as many
         // arguments as are given, else the first.
         if let Some(arguments) = arguments {
-            let given = arguments
-                .children
-                .iter()
-                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
-                .count();
+            let given = passed_arguments(arguments, &from.tree).len();
             if let Some(at) = candidates
                 .iter()
                 .position(|candidate| parameters_of(candidate.node).len() == given)

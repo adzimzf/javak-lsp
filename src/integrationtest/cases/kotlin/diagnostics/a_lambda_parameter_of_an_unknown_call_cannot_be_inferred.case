@@ -1,0 +1,9 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun r$0un(names: Collection<String>, other: String): Boolean =
+    names.anyMissing { name -> name == other }
+//= expected (pending)
+[{"code":"CANNOT_INFER_VALUE_PARAMETER_TYPE","message":"Cannot infer type for value parameter 'name'. Specify it explicitly.","range":{"end":{"character":27,"line":3},"start":{"character":23,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'anyMissing' on receiver of type 'Collection<String>'.","range":{"end":{"character":20,"line":3},"start":{"character":10,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"CANNOT_INFER_VALUE_PARAMETER_TYPE","message":"Cannot infer type for value parameter 'name'. Specify it explicitly.","range":{"end":{"character":27,"line":3},"start":{"character":23,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'anyMissing' on receiver of type 'Collection<String>'.","range":{"end":{"character":20,"line":3},"start":{"character":10,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

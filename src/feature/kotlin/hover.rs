@@ -133,8 +133,39 @@ pub(super) fn hover_parts(
         .comment()
         .map(|comment| kdoc::markdown(snapshot, found, &declaration, &comment.text))
         .filter(|text| !text.is_empty())
-        .or_else(|| inherited_documentation(snapshot, found, &declaration));
+        .or_else(|| inherited_documentation(snapshot, found, &declaration))
+        .or_else(|| parameter_documentation(snapshot, found, &declaration));
     Some((header, documentation))
+}
+
+/// What the KDoc of a function says of one of its parameters (`@param`).
+fn parameter_documentation(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+) -> Option<String> {
+    if declaration.node.kind != "parameter" {
+        return None;
+    }
+    let at = declaration
+        .parents
+        .iter()
+        .rposition(|parent| parent.kind == "function_declaration")?;
+    // Only a parameter of the function itself, not of a lambda inside it.
+    if declaration.parents[at + 1..]
+        .iter()
+        .any(|parent| parent.kind != "function_value_parameters")
+    {
+        return None;
+    }
+    let function = Declaration {
+        node: declaration.parents[at],
+        line_shift: declaration.line_shift,
+        parents: declaration.parents[..at].to_vec(),
+    };
+    let comment = function.comment()?;
+    let name = name_of(declaration.node)?;
+    kdoc::parameter_text(snapshot, found, &function, &comment.text, &name.text)
 }
 
 /// The KDoc of what an `override` without one of its own overrides: the
@@ -458,6 +489,67 @@ fn without_packages(text: &str) -> String {
     result
 }
 
+/// `Builder<T>` as the Kotlin LSP writes it where `Builder` is nested:
+/// `Assertion.Builder<T>`, with the types it is nested in, however the
+/// source imports it.
+fn with_outer_types(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+    text: &str,
+) -> String {
+    // The type parameters in scope name no type.
+    let mut introduced: Vec<&str> = Vec::new();
+    for node in declaration.parents.iter().copied().chain([declaration.node]) {
+        if let Some(parameters) = node.first("type_parameters") {
+            introduced.extend(
+                parameters
+                    .all("type_parameter")
+                    .filter_map(|parameter| parameter.first("identifier"))
+                    .map(|name| name.text.as_str()),
+            );
+        }
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let mut result = String::new();
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        if !(character.is_alphabetic() || character == '_') {
+            result.push(character);
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < characters.len()
+            && (characters[index].is_alphanumeric() || characters[index] == '_')
+        {
+            index += 1;
+        }
+        let word: String = characters[start..index].iter().collect();
+        let first_of_run = start
+            .checked_sub(1)
+            .is_none_or(|before| characters[before] != '.');
+        if first_of_run
+            && word.starts_with(char::is_uppercase)
+            && !introduced.contains(&word.as_str())
+            && let Some(type_found) = snapshot.type_named(&word, found.file)
+        {
+            let qualified = snapshot.qualified_type_name(type_found.file, type_found.node);
+            let own_package = snapshot.package(type_found.file).unwrap_or_default();
+            let inside = qualified
+                .strip_prefix(&format!("{own_package}."))
+                .unwrap_or(&qualified);
+            if inside.contains('.') && inside.ends_with(&format!(".{word}")) {
+                result.push_str(inside);
+                continue;
+            }
+        }
+        result.push_str(&word);
+    }
+    result
+}
+
 fn type_parameters(node: &Syn) -> String {
     let Some(parameters) = node.first("type_parameters") else {
         return String::new();
@@ -542,10 +634,12 @@ fn function(
     let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
     open_by_override(&mut modifiers, declaration);
     let words = modifier_text(&modifiers.words, &[]);
-    let parameters = node
-        .first("function_value_parameters")
-        .map(parameter_list)
-        .unwrap_or_default();
+    let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
+    let parameters = nested(
+        node.first("function_value_parameters")
+            .map(parameter_list)
+            .unwrap_or_default(),
+    );
     // The receiver is the type written before the name.
     let name = node.child("name");
     let receiver = node
@@ -553,7 +647,7 @@ fn function(
         .iter()
         .take_while(|child| Some(*child as *const Syn) != name.map(|name| name as *const Syn))
         .find(|child| is_type_node(child))
-        .map(type_text);
+        .map(|receiver| nested(type_text(receiver)));
     let name_text = name.map(|name| name.text.clone()).unwrap_or_default();
     let after_parameters = node
         .children
@@ -562,7 +656,7 @@ fn function(
     let returned = after_parameters
         .skip(1)
         .find(|child| is_type_node(child))
-        .map(type_text);
+        .map(|returned| nested(type_text(returned)));
     let returned = match returned {
         Some(written) => Some(written),
         None => {
@@ -735,9 +829,10 @@ fn property(
         .and_then(|declared| declared.first("identifier"))
         .map(|name| name.text.clone())
         .unwrap_or_default();
+    let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
     let written = declared
         .and_then(|declared| declared.children.iter().find(|child| is_type_node(child)))
-        .map(type_text)
+        .map(|written| nested(type_text(written)))
         .or_else(|| {
             snapshot
                 .type_of_declaration(found)
@@ -748,7 +843,7 @@ fn property(
         .iter()
         .take_while(|child| child.kind != "variable_declaration")
         .find(|child| is_type_node(child))
-        .map(type_text);
+        .map(|receiver| nested(type_text(receiver)));
     let introduced = type_parameters(node);
     let generic = if introduced.is_empty() {
         String::new()
@@ -889,13 +984,32 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
         .walk()
         .into_iter()
         .find(|node| node.kind == "user_type")?;
-    let written = type_text(user_type);
+    // `@RemoveInVersion("0.19.0") Castable` is written
+    // `@RemoveInVersion Castable`: an annotation without its arguments.
+    let (annotations, written) = match user_type.first("type_modifiers") {
+        Some(modifiers) => {
+            let named: Vec<String> = modifiers
+                .all("annotation")
+                .filter_map(|annotation| {
+                    let user_type = annotation
+                        .walk()
+                        .into_iter()
+                        .find(|node| node.kind == "user_type")?;
+                    Some(format!("@{}", type_text(user_type)))
+                })
+                .collect();
+            let rest = user_type.text.get(modifiers.text.len()..)?;
+            (format!("{} ", named.join(" ")), normalized(rest))
+        }
+        None => (String::new(), type_text(user_type)),
+    };
+    // A constructor called in an annotation is not the supertype's.
     let called = specifier
-        .walk()
-        .into_iter()
+        .children
+        .iter()
         .any(|node| node.kind == "constructor_invocation");
     if called {
-        return Some(format!("{written}()"));
+        return Some(format!("{annotations}{written}()"));
     }
     // A class is written with its constructor call; an interface without.
     let name = written.split('<').next().unwrap_or(&written);
@@ -904,9 +1018,9 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
         .is_some_and(|declared| declared.node.kind != "interface_declaration");
     Some(
         if is_class && specifier.first("explicit_delegation").is_none() {
-            format!("{written}()")
+            format!("{annotations}{written}()")
         } else {
-            written
+            format!("{annotations}{written}")
         },
     )
 }
