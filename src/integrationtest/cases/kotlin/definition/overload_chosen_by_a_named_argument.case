@@ -1,0 +1,24 @@
+//- /com/demo/Check.kt
+package com.demo
+
+interface Check {
+    fun pass(description: String? = null)
+}
+
+interface AtomicCheck : Check {
+    fun pass(actual: Any?, description: String? = null)
+}
+
+fun <T> check(subject: T, block: AtomicCheck.(T) -> Unit) {}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(path: String) {
+    check(path) {
+        pa$0ss(actual = it)
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":12,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Check.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":12,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Check.kt"}]
