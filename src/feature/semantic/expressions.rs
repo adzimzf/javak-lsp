@@ -680,6 +680,10 @@ impl Snapshot {
                 "method_declaration" => {
                     return ancestor.child("receiver").map(type_of_node);
                 }
+                // `val List<T>.types get() = …`: the getter's `this`.
+                "field_declaration" if ancestor.child("receiver").is_some() => {
+                    return ancestor.child("receiver").map(type_of_node);
+                }
                 _ => {}
             }
         }

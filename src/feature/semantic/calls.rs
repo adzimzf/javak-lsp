@@ -249,7 +249,10 @@ impl Snapshot {
                     "lambda_literal" => self
                         .lambda_function(ancestor, file)
                         .and_then(|(receiver, _)| receiver),
-                    "method_declaration" => ancestor.child("receiver").map(type_of_node),
+                    // An extension property's getter is on its receiver too.
+                    "method_declaration" | "field_declaration" => {
+                        ancestor.child("receiver").map(type_of_node)
+                    }
                     _ => None,
                 };
                 if let Some(receiver) = &receiver {
