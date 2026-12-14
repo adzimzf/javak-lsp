@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<T extends String> {}
+//= expected
+[{"code":"16777753","message":"The type parameter T should not be bounded by the final type String. Final types cannot be further extended","range":{"end":{"character":27,"line":2},"start":{"character":21,"line":2}},"severity":2,"source":"Java"}]

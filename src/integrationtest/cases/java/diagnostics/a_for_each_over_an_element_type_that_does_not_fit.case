@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.List;
+
+class Main {
+    void run(List<String> texts) {
+        for (Integer number : texts) {
+        }
+    }
+}
+//= expected
+[{"code":"16777796","message":"Type mismatch: cannot convert from element type String to Integer","range":{"end":{"character":35,"line":6},"start":{"character":30,"line":6}},"severity":1,"source":"Java"}]

@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@interface Named {
+    String value();
+}
+
+class Main {
+    static String name = "a";
+
+    @Named(name)
+    void run() {}
+}
+//= expected
+[{"code":"536871525","message":"The value for annotation attribute Named.value must be a constant expression","range":{"end":{"character":15,"line":9},"start":{"character":11,"line":9}},"severity":1,"source":"Java"}]

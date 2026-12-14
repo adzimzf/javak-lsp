@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Plain {}
+
+class Main<T extends Runnable & Plain> {}
+//= expected
+[{"code":"16777745","message":"The type Plain is not an interface; it cannot be specified as a bounded parameter","range":{"end":{"character":37,"line":4},"start":{"character":32,"line":4}},"severity":1,"source":"Java"}]
