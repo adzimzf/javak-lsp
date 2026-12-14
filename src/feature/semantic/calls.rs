@@ -1,6 +1,7 @@
 //! What a call, a creation or a name in scope means: the scopes around it, imports, extension functions and properties.
 
 use super::*;
+use super::lookup::passed_arguments;
 
 impl Snapshot {
     /// The type the cursor's own class is, as a declaration.
@@ -547,11 +548,7 @@ impl Snapshot {
         // Where the overloads cannot be told apart, one that takes as many
         // arguments as are given, else the first.
         if let Some(arguments) = arguments {
-            let given = arguments
-                .children
-                .iter()
-                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
-                .count();
+            let given = passed_arguments(arguments, &from.tree).len();
             if let Some(at) = candidates
                 .iter()
                 .position(|candidate| parameters_of(candidate.node).len() == given)
