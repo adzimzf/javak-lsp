@@ -48,7 +48,23 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
     ("Recursive constructor invocation ", 134_217_865),
     ("Duplicate parameter ", 536_870_968),
     ("Cannot create a generic array of ", 16_777_751),
+    (
+        "*is available due to some intermediate constructor invocation",
+        536_870_940,
+    ),
     ("No enclosing instance of type ", 16_777_237),
+    ("No enclosing instance of the type ", 16_777_238),
+    (
+        "Illegal enclosing instance specification for type ",
+        16_777_239,
+    ),
+    (
+        "Cannot define static initializer in inner type ",
+        536_870_936,
+    ),
+    ("The member interface ", 536_870_938),
+    ("The member annotation ", 536_870_942),
+    ("The member enum ", 536_870_944),
     (
         "This static method cannot hide the instance method from ",
         67_109_271,

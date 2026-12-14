@@ -600,6 +600,7 @@ impl Snapshot {
         let mut reports = Vec::new();
         each_with_ancestors(&file.tree, &mut Vec::new(), &mut |node, ancestors| {
             self.modern_rules(file, node, ancestors, &mut reports);
+            self.enclosing_rules(file, node, ancestors, &mut reports);
             match node.kind.as_str() {
                 "method_invocation" => {
                     reports.extend(self.call_rules(file, node, ancestors));
