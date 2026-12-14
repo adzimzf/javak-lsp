@@ -3,8 +3,10 @@ name: integration
 # Runs every integration case (src/integrationtest/cases) and reports the
 # success rate of java, kotlin and interop. A pull request fails when a
 # language scores below the baseline, and the score is commented on the pull
-# request (one comment, updated on every run); the baseline lives on the
-# `integration-baseline` branch and is raised whenever a push to main beats it.
+# request (one comment, updated on every run). The baseline lives on the
+# `integration-baseline` branch. When a push to main beats it, the run opens a
+# pull request into that branch from `integration-baseline-update` (or updates
+# the open one), so a maintainer reviews every raise before it gates anything.
 on:
   pull_request:
   push:
@@ -12,8 +14,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # the baseline branch is pushed from main only
-  pull-requests: write # the score comment on pull requests
+  contents: write # the baseline update branch is pushed from main only
+  pull-requests: write # the score comment, and the baseline pull request
 
 concurrency:
   group: integration-${{ github.ref }}
@@ -75,21 +77,64 @@ jobs:
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
           fi
 
-      - name: Raise the baseline
+      - name: Open a pull request that raises the baseline
+        # Needs "Allow GitHub Actions to create and approve pull requests"
+        # (Settings > Actions > General) for the pull request itself.
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: integration-baseline
+          HEAD: integration-baseline-update
         run: |
           if [ -f baseline.json ] && cmp -s baseline.json new-baseline.json; then
             echo "baseline unchanged"; exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --depth=1 origin integration-baseline 2>/dev/null || true
-          if git rev-parse FETCH_HEAD >/dev/null 2>&1 && git ls-remote --exit-code --heads origin integration-baseline >/dev/null; then
-            git checkout -B integration-baseline FETCH_HEAD
-          else
-            git checkout --orphan integration-baseline && git rm -rf . >/dev/null
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          short=$(git rev-parse --short "$GITHUB_SHA")
+          overall=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["overall"]["percent"])' new-baseline.json)
+          # A worktree of its own: the checkout of main stays as it is.
+          work=$(mktemp -d)
+
+          if ! git ls-remote --exit-code --heads origin "$BASE" >/dev/null; then
+            # The first baseline has nothing to be reviewed against: it starts the branch.
+            git worktree add --detach "$work"
+            git -C "$work" checkout --orphan "$BASE"
+            git -C "$work" rm -rf --quiet .
+            cp new-baseline.json "$work/baseline.json"
+            git -C "$work" add baseline.json
+            git -C "$work" commit -m "integration baseline: $short"
+            git -C "$work" push origin "$BASE"
+            exit 0
           fi
-          cp new-baseline.json baseline.json
-          git add baseline.json
-          git commit -m "integration baseline: $(git rev-parse --short ${{ github.sha }})"
-          git push origin integration-baseline
+
+          # Always one commit on top of the baseline branch: a later run that
+          # beats it again replaces the pull request's content.
+          git fetch --depth=1 origin "$BASE"
+          git worktree add -B "$HEAD" "$work" FETCH_HEAD
+          cp new-baseline.json "$work/baseline.json"
+          git -C "$work" add baseline.json
+          git -C "$work" commit -m "Raise the integration baseline to ${overall}% ($short)"
+          git -C "$work" push --force origin "$HEAD"
+
+          title="Raise the integration baseline to ${overall}%"
+          {
+            echo "Main at $GITHUB_SHA beats the integration baseline."
+            echo "Merging this pull request raises the gate every pull request into main is held to."
+            echo
+            cat report.md
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > pr-body.md
+
+          owner=${GITHUB_REPOSITORY%%/*}
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=$BASE&head=$owner:$HEAD" --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="$title" -F body=@pr-body.md >/dev/null
+            echo "updated pull request #$number"
+          else
+            number=$(gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" \
+                       -f base="$BASE" -f head="$HEAD" -f title="$title" -F body=@pr-body.md --jq .number)
+            echo "opened pull request #$number"
+          fi
+          echo "Baseline pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number" >> "$GITHUB_STEP_SUMMARY"
