@@ -97,7 +97,8 @@ struct Key {
     rank: usize,
     tier: u8,
     label: String,
-    length: usize,
+    /// Of overloads of one name: fewer parameters first, then the shorter.
+    length: (usize, usize),
     lambda: u8,
 }
 
@@ -131,7 +132,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let world = &site.world;
     let receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
-    let mut family: Vec<Found<'_>> = world.builtin_family(&receiver, probe_file);
+    let mut family: Vec<Found<'_>> = world.family_at(&receiver, probe_file, at);
+    // A value of a type parameter lists what its bound declares after its
+    // extensions; what `Any` declares stays with the members.
+    let bound_group = if world.builtin_family(&receiver, probe_file).is_empty() {
+        3
+    } else {
+        1
+    };
     if !family.iter().any(|class| class.name.text == "Any")
         && let Some(any) = world.type_named("Any", probe_file)
     {
@@ -166,7 +174,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             };
             if property {
-                push(&mut entries, 0, class_index * 2, &site.prefix, item, 0, 0);
+                push(&mut entries, 0, class_index * 2, &site.prefix, item, (0, 0), 0);
                 continue;
             }
             let parameter_count = declaration
@@ -182,6 +190,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             }
             member_names.push((item.label.clone(), parameter_count));
+            let group = if class.name.text == "Any" {
+                1
+            } else {
+                bound_group
+            };
             let operator = item.kind == Some(Kind::Operator);
             let label = item.label.clone();
             let indexed = operator && matches!(label.as_str(), "get" | "set");
@@ -190,7 +203,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 bracketed.label = "[]".to_owned();
                 push_function(
                     &mut entries,
-                    1,
+                    group,
                     class_index,
                     &site.prefix,
                     bracketed,
@@ -199,7 +212,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             push_function(
                 &mut entries,
-                1,
+                group,
                 class_index,
                 &site.prefix,
                 item,
@@ -220,9 +233,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             declaration: None,
             documented: false,
         };
-        push(&mut entries, 1, family.len(), &site.prefix, item, 0, 0);
+        push(&mut entries, 1, family.len(), &site.prefix, item, (0, 0), 0);
     }
-    let candidates = world.extension_candidates(&receiver, probe_file);
+    let candidates = world.extension_candidates(&receiver, probe_file, at);
     for candidate in candidates {
         let ExtensionCandidate {
             found,
@@ -263,7 +276,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
-            push(&mut entries, 0, rank * 2 + 1, &site.prefix, item, 0, 0);
+            push(&mut entries, 0, rank * 2 + 1, &site.prefix, item, (0, 0), 0);
             continue;
         }
         // A member of the same name and arity hides the extension.
@@ -275,7 +288,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             continue;
         }
         let variant = lambda_variant(&declaration, &item, &bindings, suffix.as_str());
-        let length = item.detail.len();
+        let length = (count, item.detail.len());
         if let Some(variant) = variant {
             push(&mut entries, 2, rank, &site.prefix, variant, length, 0);
         }
@@ -311,7 +324,7 @@ fn push(
     rank: usize,
     prefix: &str,
     item: Item,
-    length: usize,
+    length: (usize, usize),
     lambda: u8,
 ) {
     let Some(tier) = match_tier(&item.label, prefix) else {
@@ -343,9 +356,13 @@ fn push_function(
     rank: usize,
     prefix: &str,
     item: Item,
-    _declaration: &Declaration<'_>,
+    declaration: &Declaration<'_>,
 ) {
-    let length = item.detail.len();
+    let parameters = declaration
+        .node
+        .first("function_value_parameters")
+        .map_or(0, |parameters| parameters.all("parameter").count());
+    let length = (parameters, item.detail.len());
     push(entries, group, rank, prefix, item, length, 1);
 }
 

@@ -10,6 +10,15 @@ pub enum CallProblem {
     /// `receiver.name(…)` where `name` is declared nowhere. `receiver` is
     /// the header of what the call is on, `val children: List<Node>`.
     UnresolvedOn { receiver: String },
+    /// `value.name(…)` where `value` is of a type parameter of `function`
+    /// and `name` is declared nowhere: `bound` is the one bound the
+    /// parameter has (`Comparable<T>`), `parameters` each type parameter
+    /// of the function with its bound, as written.
+    UnresolvedOnBound {
+        bound: String,
+        function: String,
+        parameters: Vec<(String, Option<String>)>,
+    },
     /// `name(…)` with no receiver, where `name` is declared nowhere and
     /// nothing around the call lends it an implicit receiver.
     Unresolved,
@@ -261,12 +270,12 @@ impl Snapshot {
             {
                 continue;
             }
-            if let Some(receiver) = self.unresolved_on(call, file) {
+            if let Some(problem) = self.unresolved_on(call, file) {
                 reported.push(ReportedCall {
                     at: name.start,
                     end: name.end,
                     name: name.text.clone(),
-                    problem: CallProblem::UnresolvedOn { receiver },
+                    problem,
                 });
                 for lambda in call.all("annotated_lambda") {
                     for node in lambda.walk() {
@@ -285,7 +294,7 @@ impl Snapshot {
     /// The header of the receiver of `call` when `name` is nowhere: not a
     /// member of the receiver or of anything it extends, not an extension,
     /// not a function, property or type of the workspace or the libraries.
-    fn unresolved_on(&self, call: &Syn, file: &FileView) -> Option<String> {
+    fn unresolved_on(&self, call: &Syn, file: &FileView) -> Option<CallProblem> {
         let object = call.child("object")?;
         let at = match object.kind.as_str() {
             "identifier" => object,
@@ -296,7 +305,15 @@ impl Snapshot {
         if receiver.dimensions > 0 || receiver.wildcard.is_some() {
             return None;
         }
-        let owner = self.members_holder(&receiver, file, object.start)?;
+        let holder = self.members_holder(&receiver, file, object.start)?;
+        // A value of a type parameter has the members of its bound.
+        let variable = (holder.node.kind == "type_parameter")
+            .then(|| self.bounded_variable(&holder))
+            .flatten();
+        let owner = match &variable {
+            Some((bound, _)) => bound.clone(),
+            None => holder,
+        };
         if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
             return None;
         }
@@ -317,7 +334,70 @@ impl Snapshot {
         let plain = !declared.contains(['?', '!', '(', '&'])
             && !declared.contains(" = ")
             && squeezed(&declaration.node.text).contains(&squeezed(&written));
-        (plain && base == named).then(|| header.lines().next().unwrap_or_default().to_owned())
+        if !(plain && base == named) {
+            return None;
+        }
+        Some(match variable {
+            Some((_, problem)) => problem,
+            None => CallProblem::UnresolvedOn {
+                receiver: header.lines().next().unwrap_or_default().to_owned(),
+            },
+        })
+    }
+
+    /// The declaration of the one bound of a function's type parameter
+    /// (`Comparable` of `<T : Comparable<T>>`), and how the call on a value
+    /// of it is reported. Only where every type parameter of the function
+    /// is a plain name with at most one bound written in `<…>`, the
+    /// function has no receiver, and the bound is a plain type: a nullable,
+    /// qualified or function type, a `where` clause, `reified` or a
+    /// variance is not judged.
+    fn bounded_variable<'a>(&'a self, variable: &Found<'a>) -> Option<(Found<'a>, CallProblem)> {
+        let path = path_to(&variable.file.tree, variable.node.start);
+        let function = path.iter().rev().find(|node| {
+            node.child("type_parameters").is_some_and(|parameters| {
+                parameters
+                    .children
+                    .iter()
+                    .any(|parameter| std::ptr::eq(parameter, variable.node))
+            })
+        })?;
+        if function.kind != "method_declaration"
+            || function.child("receiver").is_some()
+            || function.first("type_constraints").is_some()
+        {
+            return None;
+        }
+        let squeezed = |node: &Syn| -> Option<String> {
+            let text: String = node.text.split_whitespace().collect::<Vec<_>>().join("");
+            (!text.contains(['?', '.', '(', '@', '*'])).then(|| text.replace(',', ", "))
+        };
+        let mut parameters = Vec::new();
+        for parameter in function.child("type_parameters")?.all("type_parameter") {
+            if parameter
+                .children
+                .iter()
+                .any(|child| !matches!(child.kind.as_str(), "type_identifier" | ":" | "type_bound"))
+                || parameter.all("type_bound").count() > 1
+            {
+                return None;
+            }
+            let name = parameter.first("type_identifier")?.text.clone();
+            let bound = match parameter.first("type_bound") {
+                Some(bound) => Some(squeezed(bound)?),
+                None => None,
+            };
+            parameters.push((name, bound));
+        }
+        let bound = variable.node.first("type_bound")?;
+        let written = bound.children.first()?;
+        let declaration = self.of_type(&type_of_node(written), variable.file)?;
+        let problem = CallProblem::UnresolvedOnBound {
+            bound: squeezed(bound)?,
+            function: function.child("name")?.text.clone(),
+            parameters,
+        };
+        Some((declaration, problem))
     }
 
     /// Whether every supertype a type of the family names is read.
