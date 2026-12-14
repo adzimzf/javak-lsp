@@ -1,0 +1,7 @@
+//- /src/main/java/module-info.java
+module com.demo {
+}
+//- /src/main/java/Main.java
+$0public class Main {}
+//= expected
+[{"code":"8390068","message":"Must declare a named package because this compilation unit is associated to the named module 'com.demo'","range":{"end":{"character":1,"line":0},"start":{"character":0,"line":0}},"severity":1,"source":"Java"}]
