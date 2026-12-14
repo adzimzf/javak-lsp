@@ -286,9 +286,8 @@ fn qualified_this(access: &Syn, ancestors: &[&Syn]) -> Option<Report> {
                     format!("No enclosing instance of the type {name} is accessible in scope"),
                 ));
             }
-            if member_name(path).is_none() {
-                return None;
-            }
+            // A local or anonymous type on the way: named otherwise.
+            member_name(path)?;
             static_crossed |= is_static_type(path);
             continue;
         }
