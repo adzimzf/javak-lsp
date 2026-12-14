@@ -1,0 +1,24 @@
+//- /com/demo/Check.kt
+package com.demo
+
+interface Check {
+    fun pass()
+}
+
+interface Builder<T> {
+    fun assert(description: String, block: Check.(T) -> Unit): Builder<T> =
+        assert(description, null, block)
+
+    fun assert(description: String, expected: Any?, block: Check.(T) -> Unit): Builder<T>
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T : Comparable<T>> Builder<T>.isGreaterThan(expected: T): Builder<T> =
+    ass$0ert("is greater than %s", expected) {
+        if (it > expected) pass()
+    }
+//= expected (pending)
+[{"range":{"end":{"character":14,"line":10},"start":{"character":8,"line":10}},"uri":"file:///com/demo/Check.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":14,"line":10},"start":{"character":8,"line":10}},"uri":"file:///com/demo/Check.kt"}]
