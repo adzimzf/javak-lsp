@@ -222,3 +222,5 @@ shows up as a difference, so the benchmark stops before it starts. jdtls
 1.63 needs Java 25. The `jdtls compat` workflow runs the same on
 every pull request and keeps one comment on it up to date with the result;
 the variables it reads are listed in `src/integrationtest/benchmark/mod.rs`.
+
+<!-- dummy change to test CI; do not merge -->
