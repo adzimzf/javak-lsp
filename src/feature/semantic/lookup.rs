@@ -843,6 +843,32 @@ impl Snapshot {
         from: &FileView,
     ) -> Option<Found<'a>> {
         let passed = passed_arguments(arguments?, &from.tree);
+        // `pass(actual = it)` is only an overload with a parameter `actual`.
+        let named: Vec<&str> = passed
+            .iter()
+            .filter(|argument| argument.kind == "named_argument")
+            .filter_map(|argument| Some(argument.child("key")?.text.as_str()))
+            .collect();
+        let naming: Vec<Found<'a>>;
+        let candidates = if named.is_empty() {
+            candidates
+        } else {
+            naming = candidates
+                .iter()
+                .filter(|candidate| {
+                    let parameters = parameters_of(candidate.node);
+                    named.iter().all(|name| {
+                        parameters.iter().any(|parameter| {
+                            parameter
+                                .child("name")
+                                .is_some_and(|written| written.text == *name)
+                        })
+                    })
+                })
+                .cloned()
+                .collect();
+            if naming.is_empty() { candidates } else { &naming }
+        };
         let mut same_count: Vec<&Found<'a>> = candidates
             .iter()
             .filter(|candidate| parameters_of(candidate.node).len() == passed.len())
