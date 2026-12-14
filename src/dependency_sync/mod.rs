@@ -22,7 +22,10 @@ pub(crate) mod decompile;
 pub(crate) mod gradle;
 pub(crate) mod maven;
 pub(crate) mod platform;
+pub(crate) mod problems;
 pub(crate) mod stubs;
+
+pub(crate) use problems::SyncProblems;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -34,7 +37,7 @@ use sha2::{Digest, Sha256};
 
 /// Bumped whenever the way dependencies are resolved changes, so manifests
 /// written by an older javak-lsp are re-synced instead of trusted.
-pub(crate) const MANIFEST_FORMAT: u32 = 3;
+pub(crate) const MANIFEST_FORMAT: u32 = 4;
 
 /// A build-tool run that takes longer than this is killed; the sync counts
 /// as failed and is retried only after the build files change.
@@ -406,6 +409,8 @@ pub(crate) struct Resolved {
     /// Where each project keeps its sources, as Gradle says; Maven's
     /// modules are read from their `pom.xml` instead.
     pub(crate) modules: Vec<ReportedModule>,
+    /// What could not be resolved; everything in `dependencies` still is.
+    pub(crate) problems: SyncProblems,
 }
 
 /// One project of a build and the directories its sources are compiled
@@ -446,6 +451,10 @@ pub(crate) struct DependencyManifest {
     /// less one: what the wait before the next retry doubles with.
     #[serde(default)]
     pub(crate) sources_retries: u32,
+    /// The dependencies the build tool could not resolve: the client is
+    /// told about them, and they are asked for again with the retries.
+    #[serde(default)]
+    pub(crate) problems: SyncProblems,
 }
 
 // `covers_whole_classpath` serves a scan of the shared Gradle cache, which
@@ -581,13 +590,18 @@ pub(crate) fn sync_fingerprint(root: &Path, options: SyncOptions) -> Option<Stri
 pub(crate) enum SyncOutcome {
     /// The workspace has no Gradle/Maven build.
     NoBuildTool,
-    /// The saved manifest already matches the build files.
-    UpToDate,
-    /// The build tool ran; a new manifest is saved.
+    /// The saved manifest already matches the build files. `problems` is
+    /// the notification for what it could not resolve, if anything.
+    UpToDate { problems: Option<String> },
+    /// The build tool ran; a new manifest is saved. `problems` is the
+    /// notification for what it could not resolve: `None` when everything
+    /// resolved, and when a retry found the same problems as before (the
+    /// client was told already).
     Synced {
         dependencies: usize,
         sources: usize,
         decompiled: usize,
+        problems: Option<String>,
     },
     /// The build tool failed or couldn't be started; the message says why.
     Failed(String),
@@ -854,7 +868,9 @@ pub(crate) fn sync(root: &Path, force: bool, options: SyncOptions) -> SyncOutcom
         return SyncOutcome::NoBuildTool;
     };
     if !force && manifest_matches(root, &fingerprint) {
-        return SyncOutcome::UpToDate;
+        let problems = load_manifest(root)
+            .and_then(|manifest| manifest.problems.message(&manifest.build_tool));
+        return SyncOutcome::UpToDate { problems };
     }
     let work_dir = dependencies_cache_dir();
     if let Err(error) = std::fs::create_dir_all(&work_dir) {
@@ -895,11 +911,25 @@ pub(crate) fn sync(root: &Path, force: bool, options: SyncOptions) -> SyncOutcom
         decompile::remember_decompiler(resolved_decompiler);
     }
     let previous = load_manifest(root).filter(|previous| previous.fingerprint == fingerprint);
-    let sources_retries = match previous {
-        Some(previous) if resolved.incomplete_sources && previous.incomplete_sources => {
+    // A dependency that didn't resolve may be a network failure as well as
+    // a wrong coordinate: ask again with the sources retries.
+    let incomplete = resolved.incomplete_sources || !resolved.problems.is_empty();
+    let sources_retries = match &previous {
+        Some(previous) if incomplete && previous.incomplete_sources => {
             previous.sources_retries.saturating_add(1)
         }
         _ => 0,
+    };
+    // Asked for (`force`), the client is told again; an automatic retry
+    // only tells what changed.
+    let problems = if !force
+        && previous
+            .as_ref()
+            .is_some_and(|previous| previous.problems == resolved.problems)
+    {
+        None
+    } else {
+        resolved.problems.message(tool.name())
     };
     let mut dependencies = resolved.dependencies;
     if options.decompile.is_on() {
@@ -914,10 +944,11 @@ pub(crate) fn sync(root: &Path, force: bool, options: SyncOptions) -> SyncOutcom
         fingerprint,
         build_tool: tool.name().to_owned(),
         dependencies,
-        incomplete_sources: resolved.incomplete_sources,
+        incomplete_sources: incomplete,
         saved_at: unix_now(),
         modules: resolved.modules,
         sources_retries,
+        problems: resolved.problems,
     };
     if let Err(error) = save_manifest(root, &manifest) {
         return SyncOutcome::Failed(format!("cannot save the dependency manifest: {error}"));
@@ -930,6 +961,7 @@ pub(crate) fn sync(root: &Path, force: bool, options: SyncOptions) -> SyncOutcom
             .iter()
             .filter(|dependency| dependency.decompiled.is_some())
             .count(),
+        problems,
     }
 }
 

@@ -1,12 +1,18 @@
 //! Maven: `maven-dependency-plugin`'s `sources` goal downloads every
 //! dependency's sources jar into the local repository; `list` reports each
 //! resolved file's absolute path.
+//!
+//! One dependency Maven can't resolve fails its whole module before `list`
+//! runs. Maven still downloads every other artifact first, so a second,
+//! collection-only run (`tree`) names what the module depends on and the
+//! jars are taken from the local repository; only what isn't there is
+//! reported as unresolved, as IntelliJ's import does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::{
-    BuildToolFailure, Resolved, ResolvedDependency, RunFailure, launch, probe_tool,
+    BuildToolFailure, Resolved, ResolvedDependency, RunFailure, SyncProblems, launch, probe_tool,
     run_build_tool_raw,
 };
 
@@ -21,6 +27,10 @@ pub(super) const DEPENDENCY_PLUGIN: &str = "org.apache.maven.plugins:maven-depen
 /// 3.0.5 and newer (checked on 3.0.5, 3.5.4 and 3.6.0).
 pub(super) const FALLBACK_DEPENDENCY_PLUGIN: &str =
     "org.apache.maven.plugins:maven-dependency-plugin:3.1.2";
+
+/// Reports the local repository's path in the run that recovers from a
+/// failed module ([`recover_from_local_repository`]).
+const HELP_PLUGIN: &str = "org.apache.maven.plugins:maven-help-plugin:3.5.1";
 
 /// The oldest Maven [`FALLBACK_DEPENDENCY_PLUGIN`] declares it needs, used
 /// when Maven's own message doesn't say.
@@ -44,28 +54,231 @@ pub(crate) fn resolve(
         SiblingModules::FromRepository,
         &mut plugin,
     )?;
-    let ModulesResolved::Some { .. } = &first else {
-        return finish(output_file, first);
-    };
-    // A module depending on a sibling's SNAPSHOT that was never installed
-    // can't resolve from the local repository. Run again with the `compile`
-    // phase in the session, which lets Maven's reactor serve each sibling
-    // from its own build output instead.
-    let first_output = std::fs::read_to_string(output_file).unwrap_or_default();
-    let _ = std::fs::remove_file(output_file);
-    match run_dependency_goals(
-        root,
-        launcher,
-        output_file,
-        SiblingModules::FromReactor,
-        &mut plugin,
-    ) {
-        Ok(ModulesResolved::All) => finish(output_file, ModulesResolved::All),
-        _ => {
-            let _ = std::fs::write(output_file, first_output);
-            finish(output_file, first)
+    let modules = match first {
+        ModulesResolved::All => ModulesResolved::All,
+        first @ ModulesResolved::Some { .. } => {
+            // A module depending on a sibling's SNAPSHOT that was never
+            // installed can't resolve from the local repository. Run again
+            // with the `compile` phase in the session, which lets Maven's
+            // reactor serve each sibling from its own build output instead.
+            let first_output = std::fs::read_to_string(output_file).unwrap_or_default();
+            let _ = std::fs::remove_file(output_file);
+            match run_dependency_goals(
+                root,
+                launcher,
+                output_file,
+                SiblingModules::FromReactor,
+                &mut plugin,
+            ) {
+                Ok(ModulesResolved::All) => ModulesResolved::All,
+                _ => {
+                    let _ = std::fs::write(output_file, first_output);
+                    first
+                }
+            }
         }
+    };
+    let listed = parse_output(&std::fs::read_to_string(output_file).unwrap_or_default());
+    let recovered = match &modules {
+        ModulesResolved::All => Recovered::default(),
+        ModulesResolved::Some { .. } => {
+            let (repository, tree) = run_tree(root, launcher, output_file, plugin);
+            recover_from_local_repository(&tree, &repository, &listed)
+        }
+    };
+    resolved_from(listed, modules, recovered)
+}
+
+/// Runs `help:evaluate` (the local repository) and `dependency:tree` (what
+/// each module depends on, collected without downloading, so a missing
+/// artifact is only a warning). They run on their own: in the same run as
+/// `list`, Maven would resolve the module first and fail it again.
+/// Returns the local repository, `~/.m2/repository` when Maven didn't say,
+/// and the tree text (empty when the run failed outright).
+fn run_tree(root: &Path, launcher: &Path, output_file: &Path, plugin: &str) -> (PathBuf, String) {
+    let tree_file = output_file.with_extension("tree");
+    let repository_file = output_file.with_extension("repository");
+    let _ = std::fs::remove_file(&tree_file);
+    let _ = std::fs::remove_file(&repository_file);
+    let mut command = launch(launcher);
+    command
+        .current_dir(root)
+        .args(tree_arguments(plugin, &tree_file, &repository_file));
+    if let Err(failure) = run_build_tool_raw(
+        command,
+        &format!("`{} dependency:tree`", launcher.display()),
+    ) {
+        log::info!(
+            "dependency sync: `dependency:tree` failed too, using what it wrote: {}",
+            failure.output().lines().last().unwrap_or_default()
+        );
     }
+    let tree = std::fs::read_to_string(&tree_file).unwrap_or_default();
+    let repository = std::fs::read_to_string(&repository_file)
+        .ok()
+        .map(|text| PathBuf::from(text.trim()))
+        .filter(|path| path.is_absolute())
+        .or_else(|| crate::util::home_dir().map(|home| home.join(".m2").join("repository")))
+        .unwrap_or_default();
+    let _ = std::fs::remove_file(&tree_file);
+    let _ = std::fs::remove_file(&repository_file);
+    (repository, tree)
+}
+
+pub(crate) fn tree_arguments(plugin: &str, tree_file: &Path, repository_file: &Path) -> Vec<String> {
+    vec![
+        "--batch-mode".to_owned(),
+        "--quiet".to_owned(),
+        "--fail-at-end".to_owned(),
+        format!("{HELP_PLUGIN}:evaluate"),
+        "-Dexpression=settings.localRepository".to_owned(),
+        // Every module writes the same value to the same file.
+        format!("-Doutput={}", repository_file.display()),
+        format!("{plugin}:tree"),
+        format!("-DoutputFile={}", tree_file.display()),
+        "-DappendOutput=true".to_owned(),
+    ]
+}
+
+/// What the local repository holds of a failed module's dependencies.
+#[derive(Debug, Default)]
+pub(crate) struct Recovered {
+    /// Dependencies `list` didn't report whose jar is in the local
+    /// repository (with the sources jar when that is there too).
+    pub(crate) dependencies: Vec<ResolvedDependency>,
+    /// `group:artifact:version` of those whose jar is not.
+    pub(crate) unresolved: Vec<String>,
+}
+
+/// Matches `dependency:tree`'s artifacts against the local `repository`:
+/// each one `listed` doesn't hold already is found by its repository path
+/// (`group/as/dirs/artifact/version/artifact-version[-classifier].jar`).
+/// A module of the build itself (the first line of each module's tree) is
+/// source, not a library, and never counts as unresolved.
+pub(crate) fn recover_from_local_repository(
+    tree: &str,
+    repository: &Path,
+    listed: &[ResolvedDependency],
+) -> Recovered {
+    let artifacts = parse_tree(tree);
+    let modules: HashSet<String> = artifacts
+        .iter()
+        .filter(|artifact| artifact.module)
+        .map(|artifact| artifact.coordinate())
+        .collect();
+    let mut seen: HashSet<String> = listed
+        .iter()
+        .map(|dependency| dependency.coordinate.clone())
+        .collect();
+    let mut recovered = Recovered::default();
+    for artifact in artifacts.iter().filter(|artifact| !artifact.module) {
+        let coordinate = artifact.coordinate();
+        if modules.contains(&coordinate) || !seen.insert(coordinate.clone()) {
+            continue;
+        }
+        let Some(extension) = artifact.extension() else {
+            continue;
+        };
+        let directory = artifact
+            .group
+            .split('.')
+            .fold(repository.to_path_buf(), |path, part| path.join(part))
+            .join(&artifact.artifact)
+            .join(&artifact.version);
+        let base = format!("{}-{}", artifact.artifact, artifact.version);
+        let jar = match artifact.classifier() {
+            Some(classifier) => directory.join(format!("{base}-{classifier}.{extension}")),
+            None => directory.join(format!("{base}.{extension}")),
+        };
+        if !jar.is_file() {
+            recovered.unresolved.push(coordinate);
+            continue;
+        }
+        let sources = directory.join(format!("{base}-sources.jar"));
+        recovered.dependencies.push(ResolvedDependency {
+            coordinate,
+            jar: Some(jar),
+            sources: sources.is_file().then_some(sources),
+            decompiled: None,
+        });
+    }
+    recovered
+}
+
+/// One artifact line of `dependency:tree`'s text output.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TreeArtifact {
+    group: String,
+    artifact: String,
+    kind: String,
+    classifier: Option<String>,
+    version: String,
+    /// The module the tree is for, not one of its dependencies.
+    module: bool,
+}
+
+impl TreeArtifact {
+    fn coordinate(&self) -> String {
+        format!("{}:{}:{}", self.group, self.artifact, self.version)
+    }
+
+    /// The file extension of the artifact's type, `None` for one that
+    /// holds no classes (`pom`, `war`, `zip`, …).
+    fn extension(&self) -> Option<&'static str> {
+        matches!(
+            self.kind.as_str(),
+            "jar" | "test-jar" | "bundle" | "maven-plugin" | "ejb" | "ejb-client"
+        )
+        .then_some("jar")
+    }
+
+    /// The classifier, including the one a type implies.
+    fn classifier(&self) -> Option<&str> {
+        self.classifier.as_deref().or(match self.kind.as_str() {
+            "test-jar" => Some("tests"),
+            "ejb-client" => Some("client"),
+            _ => None,
+        })
+    }
+}
+
+/// Parse `dependency:tree`'s text output: per module, the module's line
+/// (`group:artifact:packaging:version`), then one indented
+/// `+- group:artifact:type[:classifier]:version:scope` line per dependency,
+/// optionally followed by ` (optional)` or a note in parentheses.
+pub(crate) fn parse_tree(text: &str) -> Vec<TreeArtifact> {
+    text.lines()
+        .filter_map(|line| {
+            let module = line.starts_with(|c: char| c.is_ascii_alphanumeric());
+            let line = line.trim_start_matches(['|', '+', '\\', '-', ' ']);
+            let line = line.split(" (").next().unwrap_or(line).trim();
+            let fields: Vec<&str> = line.split(':').collect();
+            let (group, artifact, kind, classifier, version) = match fields.as_slice() {
+                [group, artifact, kind, version] if module => (group, artifact, kind, None, version),
+                [group, artifact, kind, version, _scope] if !module => {
+                    (group, artifact, kind, None, version)
+                }
+                [group, artifact, kind, classifier, version, _scope] if !module => {
+                    (group, artifact, kind, Some(classifier), version)
+                }
+                _ => return None,
+            };
+            if [group, artifact, kind, version]
+                .iter()
+                .any(|field| field.is_empty() || field.contains(' '))
+            {
+                return None;
+            }
+            Some(TreeArtifact {
+                group: (*group).to_owned(),
+                artifact: (*artifact).to_owned(),
+                kind: (*kind).to_owned(),
+                classifier: classifier.map(|classifier| (*classifier).to_owned()),
+                version: (*version).to_owned(),
+                module,
+            })
+        })
+        .collect()
 }
 
 /// Where a reactor module's dependency on a sibling module is resolved from.
@@ -251,11 +464,6 @@ fn unreachable_repository(output: &str) -> Option<String> {
     ))
 }
 
-fn finish(output_file: &Path, modules: ModulesResolved) -> Result<Resolved, BuildToolFailure> {
-    let text = std::fs::read_to_string(output_file).unwrap_or_default();
-    resolved_from(parse_output(&text), modules)
-}
-
 /// Whether every module of the build resolved its dependencies.
 pub(crate) enum ModulesResolved {
     All,
@@ -266,25 +474,39 @@ pub(crate) enum ModulesResolved {
     },
 }
 
-/// The sync result for the dependencies Maven listed. A partial list is
-/// kept — the libraries of the modules that resolved are still the right
-/// ones — and marked incomplete so a later sync tries again; an empty list
-/// from a failed run is the failure itself.
+/// The sync result for the dependencies Maven listed and those `recovered`
+/// from the local repository for the modules that failed. A partial result
+/// is kept — every library that resolved is still the right one — with what
+/// didn't resolve in its `problems`, and marked incomplete so a later sync
+/// tries again; a failed run that left nothing at all is the failure itself.
 pub(crate) fn resolved_from(
-    dependencies: Vec<ResolvedDependency>,
+    mut dependencies: Vec<ResolvedDependency>,
     modules: ModulesResolved,
+    recovered: Recovered,
 ) -> Result<Resolved, BuildToolFailure> {
+    let mut problems = SyncProblems::default();
     let incomplete = match modules {
         ModulesResolved::All => false,
-        ModulesResolved::Some { failure } if dependencies.is_empty() => {
+        ModulesResolved::Some { failure }
+            if dependencies.is_empty() && recovered.dependencies.is_empty() =>
+        {
             return Err(BuildToolFailure::Failed(failure));
         }
         ModulesResolved::Some { failure } => {
             log::warn!(
                 "dependency sync: some Maven modules could not resolve; using the {} \
-                 dependencies of the others: {failure}",
-                dependencies.len()
+                 dependencies listed and the {} found in the local repository, without {:?}: \
+                 {failure}",
+                dependencies.len(),
+                recovered.dependencies.len(),
+                recovered.unresolved
             );
+            dependencies.extend(recovered.dependencies);
+            dependencies.sort_by(|a, b| a.coordinate.cmp(&b.coordinate));
+            for coordinate in recovered.unresolved {
+                problems.add(coordinate, None);
+            }
+            problems.reason = Some(failure);
             true
         }
     };
@@ -296,6 +518,7 @@ pub(crate) fn resolved_from(
         incomplete_sources: incomplete,
         decompiler: None,
         modules: Vec::new(),
+        problems,
     })
 }
 

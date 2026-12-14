@@ -227,14 +227,28 @@ impl DependencySync {
         })
         .await
         .unwrap_or_else(|error| SyncOutcome::Failed(error.to_string()));
-        let resolved = matches!(outcome, SyncOutcome::UpToDate | SyncOutcome::Synced { .. });
+        let resolved = matches!(
+            outcome,
+            SyncOutcome::UpToDate { .. } | SyncOutcome::Synced { .. }
+        );
         match outcome {
-            SyncOutcome::NoBuildTool | SyncOutcome::UpToDate => {}
+            SyncOutcome::NoBuildTool => {}
+            SyncOutcome::UpToDate { problems } => {
+                if let Some(problems) = problems {
+                    client.show_message(MessageType::ERROR, problems).await;
+                }
+            }
             SyncOutcome::Synced {
                 dependencies,
                 sources,
                 decompiled,
+                problems,
             } => {
+                // Told before indexing, which takes a while: the libraries
+                // that resolved are indexed all the same.
+                if let Some(problems) = problems {
+                    client.show_message(MessageType::ERROR, problems).await;
+                }
                 let indexed = self
                     .index(
                         Some(root.to_path_buf()),
@@ -623,6 +637,7 @@ mod tests {
             saved_at: 0,
             modules: Vec::new(),
             sources_retries: 0,
+            problems: Default::default(),
         };
         let (jars, stdlib) = manifest_sources(Some(&manifest));
         assert_eq!(jars, vec![directory.path().join("greeter-sources.jar")]);

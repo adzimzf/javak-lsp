@@ -278,6 +278,7 @@ fn maven_failure_in_one_module_keeps_the_other_modules_dependencies() {
         maven::ModulesResolved::Some {
             failure: failure.to_owned(),
         },
+        maven::Recovered::default(),
     )
     .expect("the modules that resolved still count");
     let coordinates: Vec<&str> = resolved
@@ -294,19 +295,27 @@ fn maven_failure_in_one_module_keeps_the_other_modules_dependencies() {
         "a partial result is retried later"
     );
 
+    assert_eq!(resolved.problems.reason.as_deref(), Some(failure));
     let nothing_listed = maven::resolved_from(
         Vec::new(),
         maven::ModulesResolved::Some {
             failure: failure.to_owned(),
         },
+        maven::Recovered::default(),
     );
     match nothing_listed {
         Err(BuildToolFailure::Failed(message)) => assert_eq!(message, failure),
         other => panic!("a failed run that listed nothing is a failure: {other:?}"),
     }
 
-    let complete = maven::resolved_from(Vec::new(), maven::ModulesResolved::All).unwrap();
+    let complete = maven::resolved_from(
+        Vec::new(),
+        maven::ModulesResolved::All,
+        maven::Recovered::default(),
+    )
+    .unwrap();
     assert!(!complete.incomplete_sources);
+    assert!(complete.problems.is_empty());
 }
 
 #[test]
@@ -339,6 +348,7 @@ fn incomplete_manifest_is_retried_only_after_the_back_off() {
         saved_at: 1_000,
         modules: Vec::new(),
         sources_retries: 0,
+        problems: Default::default(),
     };
     assert!(!manifest.is_due_for_retry(1_000 + 60));
     assert!(manifest.is_due_for_retry(1_000 + INCOMPLETE_RETRY_AFTER.as_secs()));
@@ -361,6 +371,7 @@ fn every_retry_that_fails_again_doubles_the_back_off() {
         saved_at: 1_000,
         modules: Vec::new(),
         sources_retries,
+        problems: Default::default(),
     };
     assert!(manifest(0).is_due_for_retry(1_000 + first));
     assert!(!manifest(1).is_due_for_retry(1_000 + first));
@@ -512,6 +523,7 @@ fn decompiled_sources_stand_in_for_missing_sources() {
         saved_at: 0,
         modules: Vec::new(),
         sources_retries: 0,
+        problems: Default::default(),
     };
     assert_eq!(
         manifest.sources_jars_by_artifact(),
@@ -564,6 +576,7 @@ fn manifest_of(build_tool: &str, jar: Option<PathBuf>) -> DependencyManifest {
         saved_at: 0,
         modules: Vec::new(),
         sources_retries: 0,
+        problems: Default::default(),
     }
 }
 
@@ -1020,4 +1033,269 @@ fn maven_2_failing_with_only_build_error_is_reported_as_too_old() {
         message,
         "Maven 2.2.1 is too old: javak-lsp's dependency sync requires at least Maven 3.0. Upgrade Maven (for a wrapper, raise distributionUrl in .mvn/wrapper/maven-wrapper.properties)."
     );
+}
+
+// ── a dependency that can't be resolved ──────────────────────────────────────
+
+/// `group/as/dirs/artifact/version/<file>` under `repository`, created empty.
+fn repository_file(repository: &Path, group: &str, artifact: &str, version: &str, file: &str) {
+    let relative = format!("{}/{artifact}/{version}/{file}", group.replace('.', "/"));
+    write(repository, &relative, "");
+}
+
+const TREE: &str = concat!(
+    "com.example:app:jar:1.0\n",
+    "+- org.apache.commons:commons-lang3:jar:3.14.0:compile\n",
+    "+- com.example:core:jar:1.0:compile\n",
+    "|  \\- com.google.guava:guava:jar:33.0-jre:compile (optional)\n",
+    "+- org.example:native:jar:linux-x86_64:1.2:runtime\n",
+    "+- org.example:fixtures:test-jar:2.0:test\n",
+    "+- org.example:bom:pom:3.0:import\n",
+    "\\- does.not:exist:jar:9.9:compile\n",
+    "com.example:core:jar:1.0\n",
+    "\\- junit:junit:jar:4.13.2:test\n",
+);
+
+#[test]
+fn maven_tree_lines_become_artifacts() {
+    let artifacts = maven::parse_tree(TREE);
+    let coordinates: Vec<String> = artifacts
+        .iter()
+        .map(|artifact| format!("{artifact:?}"))
+        .collect();
+    assert_eq!(artifacts.len(), 10, "{coordinates:#?}");
+    assert_eq!(
+        maven::parse_tree("[INFO] Scanning for projects...\n\n"),
+        Vec::new()
+    );
+}
+
+#[test]
+fn maven_failed_module_takes_what_the_local_repository_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let repository = dir.path();
+    repository_file(repository, "org.apache.commons", "commons-lang3", "3.14.0", "commons-lang3-3.14.0.jar");
+    repository_file(repository, "com.google.guava", "guava", "33.0-jre", "guava-33.0-jre.jar");
+    repository_file(repository, "com.google.guava", "guava", "33.0-jre", "guava-33.0-jre-sources.jar");
+    repository_file(repository, "org.example", "native", "1.2", "native-1.2-linux-x86_64.jar");
+    repository_file(repository, "org.example", "fixtures", "2.0", "fixtures-2.0-tests.jar");
+    // junit came from a module whose `list` worked.
+    let listed = vec![ResolvedDependency {
+        coordinate: "junit:junit:4.13.2".to_owned(),
+        jar: Some(PathBuf::from("/listed/junit-4.13.2.jar")),
+        sources: None,
+        decompiled: None,
+    }];
+    let recovered = maven::recover_from_local_repository(TREE, repository, &listed);
+    let found: Vec<(&str, bool)> = recovered
+        .dependencies
+        .iter()
+        .map(|dependency| {
+            assert!(dependency.jar.as_ref().is_some_and(|jar| jar.is_file()));
+            (dependency.coordinate.as_str(), dependency.sources.is_some())
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("org.apache.commons:commons-lang3:3.14.0", false),
+            ("com.google.guava:guava:33.0-jre", true),
+            ("org.example:native:1.2", false),
+            ("org.example:fixtures:2.0", false),
+        ]
+    );
+    // The build's own module `core` is source, the `pom` holds no classes,
+    // junit was listed already: only the missing jar is unresolved.
+    assert_eq!(recovered.unresolved, ["does.not:exist:9.9"]);
+
+    let resolved = maven::resolved_from(
+        listed,
+        maven::ModulesResolved::Some {
+            failure: "Maven failed: Could not find artifact does.not:exist:jar:9.9".to_owned(),
+        },
+        recovered,
+    )
+    .expect("what resolved is kept");
+    assert_eq!(resolved.dependencies.len(), 5);
+    assert!(resolved.incomplete_sources);
+    assert_eq!(resolved.problems.unresolved, ["does.not:exist:9.9"]);
+}
+
+/// A fake `mvn`: the dependency goals fail the only module (as Maven does
+/// for one missing artifact, after downloading the others) and write
+/// nothing; the recovery run writes the tree and the local repository.
+#[cfg(unix)]
+#[test]
+fn maven_one_missing_dependency_keeps_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let repository = dir.path().join("m2");
+    repository_file(&repository, "org.apache.commons", "commons-lang3", "3.14.0", "commons-lang3-3.14.0.jar");
+    repository_file(&repository, "org.apache.commons", "commons-lang3", "3.14.0", "commons-lang3-3.14.0-sources.jar");
+    let calls = dir.path().join("calls.txt");
+    write(
+        dir.path(),
+        "mvn",
+        &format!(
+            r#"echo "$@" >> {calls}
+case "$*" in
+  *dependency-plugin:3.8.1:tree*)
+    for argument in "$@"; do case "$argument" in
+      -DoutputFile=*) tree="${{argument#-DoutputFile=}}";;
+      -Doutput=*) repository="${{argument#-Doutput=}}";;
+    esac; done
+    printf '{repository}' > "$repository"
+    printf 't:t:jar:1\n+- org.apache.commons:commons-lang3:jar:3.14.0:compile\n\\- does.not:exist:jar:9.9:compile\n' >> "$tree"
+    exit 0;;
+esac
+echo "[ERROR] Failed to execute goal on project t: Could not resolve dependencies for project t:t:jar:1: Could not find artifact does.not:exist:jar:9.9 in central (https://repo.maven.apache.org/maven2) -> [Help 1]"
+exit 1
+"#,
+            calls = calls.display(),
+            repository = repository.display()
+        ),
+    );
+    std::fs::set_permissions(
+        dir.path().join("mvn"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let output = dir.path().join("out.txt");
+    let resolved = maven::resolve(dir.path(), &dir.path().join("mvn"), &output)
+        .expect("one missing dependency must not fail the others");
+    assert_eq!(resolved.dependencies.len(), 1, "{resolved:?}");
+    let lang = &resolved.dependencies[0];
+    assert_eq!(lang.coordinate, "org.apache.commons:commons-lang3:3.14.0");
+    assert!(lang.jar.is_some() && lang.sources.is_some());
+    assert_eq!(resolved.problems.unresolved, ["does.not:exist:9.9"]);
+    let message = resolved.problems.message("maven").unwrap();
+    assert!(
+        message.starts_with(
+            "javak-lsp: Maven could not resolve 1 dependency: does.not:exist:9.9. \
+             The other libraries are indexed."
+        ),
+        "{message}"
+    );
+    let calls = std::fs::read_to_string(calls).unwrap();
+    assert!(
+        calls.contains("maven-help-plugin:3.5.1:evaluate -Dexpression=settings.localRepository"),
+        "{calls}"
+    );
+    assert!(!output.with_extension("tree").exists());
+    assert!(!output.with_extension("repository").exists());
+}
+
+#[test]
+fn gradle_unresolved_lines_are_problems_not_dependencies() {
+    let parsed = gradle::parse_output(concat!(
+        "{\"coordinate\":\"org.apache.commons:commons-text:1.12.0\",\"jar\":\"/c/text.jar\",\"sources\":null}\n",
+        "{\"unresolved\":\"org.apache.commons:commons-lang3:314.0\",\"reason\":\"Could not find org.apache.commons:commons-lang3:314.0.\"}\n",
+        "{\"unresolved\":\"does.not:exist:9.9\",\"reason\":\"Could not find does.not:exist:9.9.\"}\n",
+        "{\"module\":\":\",\"dir\":\"/p\",\"java\":[],\"kotlin\":[]}\n",
+    ));
+    assert_eq!(parsed.dependencies.len(), 1);
+    assert_eq!(parsed.modules.len(), 1);
+    assert_eq!(
+        parsed.problems.unresolved,
+        ["org.apache.commons:commons-lang3:314.0", "does.not:exist:9.9"]
+    );
+    assert_eq!(
+        parsed.problems.message("gradle").as_deref(),
+        Some(
+            "javak-lsp: Gradle could not resolve 2 dependencies: \
+             org.apache.commons:commons-lang3:314.0, does.not:exist:9.9. \
+             The other libraries are indexed.\n\
+             Could not find org.apache.commons:commons-lang3:314.0."
+        )
+    );
+}
+
+#[test]
+fn problems_message_names_a_few_and_counts_the_rest() {
+    let mut problems = SyncProblems::default();
+    assert_eq!(problems.message("maven"), None);
+    for index in 0..8 {
+        problems.add(format!("g:a{index}:1"), None);
+    }
+    problems.add("g:a0:1".to_owned(), None);
+    assert_eq!(
+        problems.message("maven").as_deref(),
+        Some(
+            "javak-lsp: Maven could not resolve 8 dependencies: \
+             g:a0:1, g:a1:1, g:a2:1, g:a3:1, g:a4:1 and 3 more. The other libraries are indexed."
+        )
+    );
+    let only_reason = SyncProblems {
+        unresolved: Vec::new(),
+        reason: Some("Maven failed: boom".to_owned()),
+    };
+    assert_eq!(
+        only_reason.message("maven").as_deref(),
+        Some(
+            "javak-lsp: Maven could not resolve the dependencies of some modules; \
+             the libraries it resolved are indexed.\nMaven failed: boom"
+        )
+    );
+}
+
+/// A fake `gradlew` that resolves one library and not another: the sync
+/// succeeds, says so once, says it again on a later start, and a retry
+/// that finds the same problem doesn't repeat it.
+#[cfg(unix)]
+#[test]
+fn sync_with_an_unresolved_dependency_indexes_the_rest_and_says_so_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle", "");
+    write(root, "build.gradle", "");
+    write(
+        root,
+        "gradlew",
+        r#"for argument in "$@"; do case "$argument" in -DjavakLsp.output=*) out="${argument#-DjavakLsp.output=}";; esac; done
+printf '{"coordinate":"g:found:1","jar":"/c/found-1.jar","sources":null}\n{"unresolved":"g:missing:1","reason":"Could not find g:missing:1."}\n' > "$out"
+"#,
+    );
+    std::fs::set_permissions(
+        root.join("gradlew"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let options = SyncOptions::default();
+    let problems = |outcome: SyncOutcome| match outcome {
+        SyncOutcome::Synced {
+            dependencies,
+            problems,
+            ..
+        } => {
+            assert_eq!(dependencies, 1);
+            problems
+        }
+        SyncOutcome::UpToDate { problems } => problems,
+        other => panic!("the sync must succeed: {other:?}"),
+    };
+    let first = problems(sync(root, false, options));
+    assert!(
+        first
+            .as_deref()
+            .is_some_and(|message| message.contains("g:missing:1")),
+        "{first:?}"
+    );
+    let manifest = load_manifest(root).unwrap();
+    assert!(manifest.incomplete_sources, "an unresolved one is retried");
+    assert_eq!(manifest.problems.unresolved, ["g:missing:1"]);
+
+    // A new start of the server: the manifest is current, still told.
+    assert!(matches!(
+        sync(root, false, options),
+        SyncOutcome::UpToDate { problems: Some(_) }
+    ));
+
+    // The retry is due and finds the same problem: not told again.
+    let mut due = manifest;
+    due.saved_at = 0;
+    save_manifest(root, &due).unwrap();
+    assert_eq!(problems(sync(root, false, options)), None);
+    // Asked for: told again.
+    assert!(problems(sync(root, true, options)).is_some());
+
+    let _ = std::fs::remove_file(manifest_path(root));
 }
