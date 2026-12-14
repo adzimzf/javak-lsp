@@ -133,8 +133,39 @@ pub(super) fn hover_parts(
         .comment()
         .map(|comment| kdoc::markdown(snapshot, found, &declaration, &comment.text))
         .filter(|text| !text.is_empty())
-        .or_else(|| inherited_documentation(snapshot, found, &declaration));
+        .or_else(|| inherited_documentation(snapshot, found, &declaration))
+        .or_else(|| parameter_documentation(snapshot, found, &declaration));
     Some((header, documentation))
+}
+
+/// What the KDoc of a function says of one of its parameters (`@param`).
+fn parameter_documentation(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+) -> Option<String> {
+    if declaration.node.kind != "parameter" {
+        return None;
+    }
+    let at = declaration
+        .parents
+        .iter()
+        .rposition(|parent| parent.kind == "function_declaration")?;
+    // Only a parameter of the function itself, not of a lambda inside it.
+    if declaration.parents[at + 1..]
+        .iter()
+        .any(|parent| parent.kind != "function_value_parameters")
+    {
+        return None;
+    }
+    let function = Declaration {
+        node: declaration.parents[at],
+        line_shift: declaration.line_shift,
+        parents: declaration.parents[..at].to_vec(),
+    };
+    let comment = function.comment()?;
+    let name = name_of(declaration.node)?;
+    kdoc::parameter_text(snapshot, found, &function, &comment.text, &name.text)
 }
 
 /// The KDoc of what an `override` without one of its own overrides: the
