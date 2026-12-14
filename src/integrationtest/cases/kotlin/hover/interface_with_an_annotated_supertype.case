@@ -1,0 +1,24 @@
+//- /com/demo/Types.kt
+package com.demo
+
+annotation class RemoveInVersion(val version: String)
+
+interface Named
+
+interface Castable
+
+/**
+ * Represents a type declaration.
+ */
+interface TypeDeclaration :
+    Named,
+    @RemoveInVersion("0.19.0")
+    Castable
+//- /com/demo/Main.kt
+package com.demo
+
+fun describe(type: TypeDecl$0aration): String = type.toString()
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Represents a type declaration.\n````kotlin\ninterface TypeDeclaration : Named, @RemoveInVersion Castable\n````\n"},"range":{"end":{"character":34,"line":2},"start":{"character":19,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Represents a type declaration.\n````kotlin\ninterface TypeDeclaration : Named, @RemoveInVersion Castable\n````\n"},"range":{"end":{"character":34,"line":2},"start":{"character":19,"line":2}}}
