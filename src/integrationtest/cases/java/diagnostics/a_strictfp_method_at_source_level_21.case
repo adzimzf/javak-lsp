@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    strictfp double half(double value) {
+        return value / 2;
+    }
+}
+//= expected
+[{"code":"1610613477","message":"Floating-point expressions are always strictly evaluated from source level 17. Keyword 'strictfp' is not required.","range":{"end":{"character":12,"line":3},"start":{"character":4,"line":3}},"severity":2,"source":"Java"}]
