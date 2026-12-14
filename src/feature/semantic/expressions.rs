@@ -93,6 +93,7 @@ impl Snapshot {
                         .or_else(|| self.java_getter(&owner, &field.text, from))
                         .or_else(|| {
                             let receiver = self.type_of_expression(object, from)?;
+                            let receiver = self.extension_receiver(&receiver, from, object.start);
                             self.extension_property(&receiver, &field.text, from)
                         })?,
                 };
@@ -962,6 +963,33 @@ impl Snapshot {
                 .flatten()
                 .filter(|found| found.node.kind == "type_parameter")
         })
+    }
+
+    /// The type whose extensions a value of type `receiver`, written at
+    /// `at`, has: the receiver itself, or where it is a type variable in
+    /// scope (`T` of `<T : CharSequence>`) the erasure of its bound.
+    pub(super) fn extension_receiver(
+        &self,
+        receiver: &Type,
+        from: &FileView,
+        at: Position,
+    ) -> Type {
+        if self.of_type(receiver, from).is_some() {
+            return receiver.clone();
+        }
+        let bound = self
+            .members_holder(receiver, from, at)
+            .and_then(|variable| {
+                let bound = erased_bound_of(variable.node)?;
+                Some(self.anchored(bound, variable.file, &[]))
+            });
+        match bound {
+            Some(mut bound) => {
+                bound.dimensions = receiver.dimensions;
+                bound
+            }
+            None => receiver.clone(),
+        }
     }
 
     pub fn of_type<'a>(&'a self, written: &Type, from: &'a FileView) -> Option<Found<'a>> {

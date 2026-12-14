@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(regex: Regex) {
+    regex.pat$0tern
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"The pattern string of this regular expression.\n````kotlin\nval pattern: String\n    get()\n````\n"},"range":{"end":{"character":17,"line":3},"start":{"character":10,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"The pattern string of this regular expression.\n````kotlin\nval pattern: String\n    get()\n````\n"},"range":{"end":{"character":17,"line":3},"start":{"character":10,"line":3}}}

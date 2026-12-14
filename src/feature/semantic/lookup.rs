@@ -452,7 +452,12 @@ impl Snapshot {
             let name = import.last_segment();
             return self
                 .type_in_package(name, Some(import.qualifier()), prefer)
-                .or_else(|| self.type_qualified_without_fallback(import.qualifier(), name, from));
+                .or_else(|| self.type_qualified_without_fallback(import.qualifier(), name, from))
+                .or_else(|| {
+                    from.library
+                        .then(|| self.type_in_relocated_package(name, import.qualifier(), prefer))
+                        .flatten()
+                });
         }
         let package = self.package(from);
         let own = package.as_deref().unwrap_or("");
@@ -573,6 +578,29 @@ impl Snapshot {
             .into_iter()
             .find(|node| node.child("name").is_some_and(|named| named.text == name))?;
         self.declared(outer.file, nested)
+    }
+
+    /// A library type `name` in a package that a build moved below another
+    /// one: kotlin-compiler-embeddable's sources write `com.intellij.psi`,
+    /// its classes are `org.jetbrains.kotlin.com.intellij.psi`. What an
+    /// import of `package` names there, where no type has that package.
+    fn type_in_relocated_package<'a>(
+        &'a self,
+        name: &str,
+        package: &str,
+        prefer: Language,
+    ) -> Option<Found<'a>> {
+        let moved = format!(".{package}");
+        let mut candidates = self.libraries.as_ref()?.declaring(name);
+        candidates.retain(|candidate| candidate.package.ends_with(&moved));
+        self.library_files(candidates, None, prefer)
+            .find_map(|file| {
+                let declaration = file.tree.children.iter().find(|node| {
+                    is_type_declaration(node)
+                        && node.child("name").is_some_and(|named| named.text == name)
+                })?;
+                self.declared(file, declaration)
+            })
     }
 
     /// The type called `name` declared in `package` (`""` for the unnamed

@@ -95,8 +95,34 @@ def javakLspArtifacts = { configuration ->
     }
 }
 
+// A configuration may only be resolved while its own project is locked. With
+// `org.gradle.parallel=true` the root task does not hold the other projects'
+// locks, so resolving them there throws IllegalResolutionException (and the
+// lenient fallbacks above would silently return nothing). Each project
+// therefore resolves its own classpaths in a task of its own, which Gradle
+// runs under that project's lock; the root task only collects the results.
+def javakLspResolved = new java.util.concurrent.ConcurrentHashMap<String, List>()
+
+allprojects { project ->
+    project.tasks.register("javakLspProjectArtifacts") { task ->
+        task.doLast {
+            def found = []
+            project.configurations.findAll { it.canBeResolved && javakLspIsClasspath(it.name) }.each { configuration ->
+                javakLspArtifacts(configuration).each { artifact ->
+                    def id = artifact.id.componentIdentifier
+                    if (id instanceof ModuleComponentIdentifier) {
+                        found << [id: id, jar: artifact.file.absolutePath]
+                    }
+                }
+            }
+            javakLspResolved.put(project.path, found)
+        }
+    }
+}
+
 rootProject {
     tasks.register("javakLspDependencies") { task ->
+        task.dependsOn(rootProject.allprojects.collect { it.tasks.named("javakLspProjectArtifacts") })
         task.doLast {
             def outputPath = System.getProperty("javakLsp.output")
             if (outputPath == null) {
@@ -104,15 +130,11 @@ rootProject {
             }
             def byCoordinate = new LinkedHashMap<String, Map>()
             rootProject.allprojects.each { project ->
-                project.configurations.findAll { it.canBeResolved && javakLspIsClasspath(it.name) }.each { configuration ->
-                    javakLspArtifacts(configuration).each { artifact ->
-                        def id = artifact.id.componentIdentifier
-                        if (id instanceof ModuleComponentIdentifier) {
-                            def coordinate = "${id.group}:${id.module}:${id.version}".toString()
-                            if (!byCoordinate.containsKey(coordinate)) {
-                                byCoordinate[coordinate] = [id: id, jar: artifact.file.absolutePath]
-                            }
-                        }
+                (javakLspResolved.get(project.path) ?: []).each { entry ->
+                    def id = entry.id
+                    def coordinate = "${id.group}:${id.module}:${id.version}".toString()
+                    if (!byCoordinate.containsKey(coordinate)) {
+                        byCoordinate[coordinate] = entry
                     }
                 }
             }

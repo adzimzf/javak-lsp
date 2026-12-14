@@ -318,9 +318,35 @@ impl Snapshot {
                             .filter(|member| !is_private_java_field(member, file))
                             .or_else(|| self.java_getter(&owner, &name.text, file))
                     })
-                    .or_else(|| self.extension_property(receiver.as_ref()?, &name.text, file));
+                    .or_else(|| {
+                        let receiver =
+                            self.extension_receiver(receiver.as_ref()?, file, object.start);
+                        self.extension_property(&receiver, &name.text, file)
+                    });
+                // `Char::isLowerCase`: a member or an extension of the type
+                // the reference names.
+                let referenced = || {
+                    let is_reference = parent
+                        .children
+                        .iter()
+                        .any(|child| child.kind == "." && child.text == "::");
+                    if !is_reference || !is_identifier(object) {
+                        return None;
+                    }
+                    let owner = self
+                        .type_named(&object.text, file)
+                        .filter(|found| is_type_declaration(found.node))?;
+                    self.member(&owner, &name.text, None)
+                        .or_else(|| {
+                            self.extension(&Type::named(&object.text), &name.text, None, file)
+                        })
+                        .or_else(|| {
+                            self.extension_property(&Type::named(&object.text), &name.text, file)
+                        })
+                };
                 // `org.demo.Shape.ORIGIN`: a type named in full.
                 member
+                    .or_else(referenced)
                     .or_else(|| self.dotted_type(parent, file))
                     .or_else(|| {
                         let means = self.name_in_scope(&name.text, file, name.start)?;
