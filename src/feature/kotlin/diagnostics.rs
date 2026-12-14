@@ -23,6 +23,10 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                         ),
                     )
                 }
+                CallProblem::Unresolved => (
+                    "UNRESOLVED_REFERENCE",
+                    format!("Unresolved reference '{}'.", reported.name),
+                ),
                 CallProblem::UnresolvedIt => (
                     "UNRESOLVED_REFERENCE",
                     "Unresolved reference 'it'.".to_owned(),
@@ -101,6 +105,12 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_call_without_a_receiver_is_not_judged_without_the_standard_library() {
+        let found = problems_of("package demo\n\nfun run() {\n    missing(1)\n}\n");
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
