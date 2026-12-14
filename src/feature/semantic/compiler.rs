@@ -212,6 +212,10 @@ const MODERN_PROBLEMS: &[(&str, u32)] = &[
         16_779_081,
     ),
     (
+        "An anonymous class cannot subclass the final class ",
+        16_777_245,
+    ),
+    (
         "A case label guard cannot have a constant expression",
         2_099_068,
     ),

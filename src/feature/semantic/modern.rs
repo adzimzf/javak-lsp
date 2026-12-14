@@ -620,18 +620,31 @@ impl Snapshot {
         let Some(written) = creation.child("type") else {
             return;
         };
-        if let Some(above) = self.of_type(&type_of_node(written), file)
-            && modifiers_say(above.node, "sealed")
+        let Some(above) = self.of_type(&type_of_node(written), file) else {
+            return;
+        };
+        let message = if modifiers_say(above.node, "sealed") {
+            "An anonymous class cannot subclass a sealed type"
+        } else if above.node.kind == "class_declaration"
+            && modifiers_say(above.node, "final")
+            // A member class is named with its outer one: only a top-level
+            // class is named by its own name alone.
+            && above
+                .file
+                .tree
+                .children
+                .iter()
+                .any(|top| std::ptr::eq(top, above.node))
         {
-            reports.push(error(
-                written.start,
-                written.end,
-                format!(
-                    "An anonymous class cannot subclass a sealed type {}",
-                    above.name.text
-                ),
-            ));
-        }
+            "An anonymous class cannot subclass the final class"
+        } else {
+            return;
+        };
+        reports.push(error(
+            written.start,
+            written.end,
+            format!("{message} {}", above.name.text),
+        ));
     }
 }
 
