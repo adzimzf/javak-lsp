@@ -18,7 +18,7 @@ fun <T : Comparable<T>> Builder<T>.isGreaterThan(expected: T): Builder<T> =
     ass$0ert("is greater than %s", expected) {
         if (it > expected) pass()
     }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":14,"line":10},"start":{"character":8,"line":10}},"uri":"file:///com/demo/Check.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":14,"line":10},"start":{"character":8,"line":10}},"uri":"file:///com/demo/Check.kt"}]

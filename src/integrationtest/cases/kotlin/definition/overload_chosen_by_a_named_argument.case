@@ -18,7 +18,7 @@ fun run(path: String) {
         pa$0ss(actual = it)
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":12,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Check.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":12,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Check.kt"}]

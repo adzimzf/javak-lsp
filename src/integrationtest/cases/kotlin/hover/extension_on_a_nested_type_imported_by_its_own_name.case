@@ -13,7 +13,7 @@ import com.demo.api.Assertion.Builder
  * Asserts the outcome.
  */
 infix fun <T> Builder<T>.hasOut$0come(outcome: Int): Builder<T> = this
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Asserts the outcome.\n````kotlin\ninfix fun <T> Assertion.Builder<T>.hasOutcome(outcome: Int): Assertion.Builder<T>\n````\n"},"range":{"end":{"character":35,"line":7},"start":{"character":25,"line":7}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Asserts the outcome.\n````kotlin\ninfix fun <T> Assertion.Builder<T>.hasOutcome(outcome: Int): Assertion.Builder<T>\n````\n"},"range":{"end":{"character":35,"line":7},"start":{"character":25,"line":7}}}
