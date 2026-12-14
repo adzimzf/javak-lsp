@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int run(int value) {
+        return switch (value) {
+            case 1 -> {
+            }
+            default -> 0;
+        };
+    }
+}
+//= expected
+[{"code":"536872615","message":"A switch labeled block in a switch expression must yield a value or throw an an exception","range":{"end":{"character":13,"line":6},"start":{"character":11,"line":6}},"severity":1,"source":"Java"}]

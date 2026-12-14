@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        var values[] = new int[1];
+    }
+}
+//= expected
+[{"code":"1073743325","message":"'var' is not allowed as an element type of an array","range":{"end":{"character":11,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

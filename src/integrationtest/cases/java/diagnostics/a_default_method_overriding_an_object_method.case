@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Main {
+    default String toString() {
+        return "";
+    }
+}
+//= expected
+[{"code":"67109915","message":"A default method cannot override a method from java.lang.Object ","range":{"end":{"character":29,"line":3},"start":{"character":19,"line":3}},"severity":1,"source":"Java"}]

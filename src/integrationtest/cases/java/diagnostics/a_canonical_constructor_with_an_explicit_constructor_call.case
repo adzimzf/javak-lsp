@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    Main(int count) {
+        super();
+        this.count = count;
+    }
+}
+//= expected
+[{"code":"16778964","message":"The body of a canonical constructor must not contain an explicit constructor call","range":{"end":{"character":16,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

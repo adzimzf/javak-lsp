@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@FunctionalInterface
+sealed interface Main permits Impl {
+    void run();
+}
+
+final class Impl implements Main {
+    public void run() {}
+}
+//= expected
+[{"code":"16779084","message":"A functional interface may not be declared sealed","range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    public int count() throws Exception {
+        return count;
+    }
+}
+//= expected
+[{"code":"16778950","message":"Throws clause not allowed for explicitly declared accessor method","range":{"end":{"character":39,"line":3},"start":{"character":15,"line":3}},"severity":1,"source":"Java"}]

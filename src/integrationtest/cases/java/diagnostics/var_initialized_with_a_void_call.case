@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void stop() {}
+
+    void run() {
+        var value = stop();
+    }
+}
+//= expected
+[{"code":"16778721","message":"Variable initializer is 'void' -- cannot infer variable type","range":{"end":{"character":17,"line":6},"start":{"character":12,"line":6}},"severity":1,"source":"Java"}]

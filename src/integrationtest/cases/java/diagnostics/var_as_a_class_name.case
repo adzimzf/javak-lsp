@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class var {}
+//= expected
+[{"code":"1073743333","message":"'var' is not a valid type name","range":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}},"severity":1,"source":"Java"}]
