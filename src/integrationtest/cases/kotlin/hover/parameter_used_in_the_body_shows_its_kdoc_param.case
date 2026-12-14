@@ -8,7 +8,7 @@ package com.demo
  * @return A list containing declarations with the specified type.
  */
 fun <T> List<T>.withType(predicate: (T) -> Boolean): List<T> = filter { pred$0icate(it) }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"The predicate function to determine if a declaration type satisfies a condition.\n````kotlin\npredicate: (T) -> Boolean\n````\n"},"range":{"end":{"character":81,"line":8},"start":{"character":72,"line":8}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"The predicate function to determine if a declaration type satisfies a condition.\n````kotlin\npredicate: (T) -> Boolean\n````\n"},"range":{"end":{"character":81,"line":8},"start":{"character":72,"line":8}}}

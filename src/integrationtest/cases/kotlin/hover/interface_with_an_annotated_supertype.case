@@ -18,7 +18,7 @@ interface TypeDeclaration :
 package com.demo
 
 fun describe(type: TypeDecl$0aration): String = type.toString()
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Represents a type declaration.\n````kotlin\ninterface TypeDeclaration : Named, @RemoveInVersion Castable\n````\n"},"range":{"end":{"character":34,"line":2},"start":{"character":19,"line":2}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Represents a type declaration.\n````kotlin\ninterface TypeDeclaration : Named, @RemoveInVersion Castable\n````\n"},"range":{"end":{"character":34,"line":2},"start":{"character":19,"line":2}}}
