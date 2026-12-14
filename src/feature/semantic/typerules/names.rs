@@ -83,6 +83,20 @@ impl Snapshot {
             return Vec::new();
         };
         if parent.kind == "scoped_type_identifier" {
+            let outermost = ancestors
+                .len()
+                .checked_sub(2)
+                .and_then(|at| ancestors.get(at))
+                .is_none_or(|above| above.kind != "scoped_type_identifier");
+            if outermost
+                && parent
+                    .children
+                    .last()
+                    .is_some_and(|last| std::ptr::eq(last, name))
+                && let Some(report) = self.invisible_member_type(file, parent)
+            {
+                return vec![report];
+            }
             return self.qualified_type_rules(file, parent, name, ancestors);
         }
         let head_of_generic = parent.kind == "generic_type"
@@ -131,6 +145,13 @@ impl Snapshot {
         if in_scope_variable || name.text == "var" {
             return Vec::new();
         }
+        if self.is_ambiguous(&name.text, file) {
+            return vec![error(
+                name.start,
+                name.end,
+                format!("The type {} is ambiguous", name.text),
+            )];
+        }
         // A type of another package only through an import.
         let declaration = self
             .type_named(&name.text, file)
@@ -138,6 +159,16 @@ impl Snapshot {
         let Some(declaration) = declaration else {
             if !self.type_is_missing(&name.text, file) {
                 return Vec::new();
+            }
+            if self.binary_named(&name.text, file) {
+                return vec![error(
+                    name.start,
+                    name.end,
+                    format!(
+                        "The nested type {} cannot be referenced using its binary name",
+                        name.text
+                    ),
+                )];
             }
             return vec![error(
                 name.start,
@@ -163,6 +194,103 @@ impl Snapshot {
                 declared.join(",")
             ),
         )]
+    }
+
+    /// `Outer$Inner`, where `Outer` is a type the file sees and `Inner` a
+    /// type declared in it: Java names a nested type with a `.`.
+    fn binary_named(&self, name: &str, file: &FileView) -> bool {
+        let Some((head, _)) = name.split_once('$') else {
+            return false;
+        };
+        if head.is_empty() || name.ends_with('$') || name.contains("$$") {
+            return false;
+        }
+        let head_seen = self
+            .type_named(head, file)
+            .is_some_and(|found| self.visible_by_simple_name(&found, file));
+        head_seen
+            && self
+                .type_named(&name.replace('$', "."), file)
+                .is_some_and(|found| Some(found.name.text.as_str()) == name.rsplit('$').next())
+    }
+
+    /// Whether a simple name is a type that two packages a file imports on
+    /// demand both declare (`java.lang` among them): the name then is none
+    /// of them. Asked only where the name is not the file's own, imported
+    /// by name or of the file's package, as those come first.
+    fn is_ambiguous(&self, name: &str, file: &FileView) -> bool {
+        let on_demand: Vec<String> = imports(file)
+            .into_iter()
+            .filter(|import| import.wildcard && !import.is_static)
+            .map(|import| import.name)
+            .collect();
+        if on_demand.is_empty() {
+            return false;
+        }
+        let Some(found) = self.type_named(name, file) else {
+            return false;
+        };
+        let public_top_level = |found: &Found<'_>| {
+            found.file.language == file.language
+                && modifiers_say(found.node, "public")
+                && found
+                    .file
+                    .tree
+                    .children
+                    .iter()
+                    .any(|node| std::ptr::eq(node, found.node))
+        };
+        if found.file.uri == file.uri || !public_top_level(&found) {
+            return false;
+        }
+        let package = self.package(found.file).unwrap_or_default();
+        let own = self.package(file).unwrap_or_default();
+        let implicit = crate::feature::features(file.language).implicit_packages();
+        let mut packages: Vec<&str> = on_demand.iter().map(String::as_str).collect();
+        packages.extend(implicit.iter().copied());
+        if package == own
+            || !packages.contains(&package.as_str())
+            || imports(file)
+                .iter()
+                .any(|import| !import.wildcard && import.visible_name() == name)
+        {
+            return false;
+        }
+        packages.sort_unstable();
+        packages.dedup();
+        packages
+            .into_iter()
+            .filter(|other| *other != package)
+            .any(|other| {
+                self.type_named(&format!("{other}.{name}"), file)
+                    .is_some_and(|other_found| {
+                        other_found.name.text == name
+                            && public_top_level(&other_found)
+                            && self.package(other_found.file).as_deref() == Some(other)
+                    })
+            })
+    }
+
+    /// `Box.Secret` where `Secret` is a private member type of a class of
+    /// another file: over the whole name.
+    pub(super) fn invisible_member_type(&self, file: &FileView, scoped: &Syn) -> Option<Report> {
+        if !scoped.text.starts_with(char::is_uppercase) {
+            return None;
+        }
+        let written = collapse(&scoped.text);
+        let found = self.type_named(&written, file)?;
+        if found.file.uri == file.uri
+            || found.file.language != file.language
+            || !modifiers_say(found.node, "private")
+            || Some(found.name.text.as_str()) != written.rsplit('.').next()
+        {
+            return None;
+        }
+        Some(error(
+            scoped.start,
+            scoped.end,
+            format!("The type {written} is not visible"),
+        ))
     }
 
     /// A type written with its package (`java.util.List l`): a raw type

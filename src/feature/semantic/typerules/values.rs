@@ -265,6 +265,31 @@ impl Snapshot {
         )]
     }
 
+    /// `a == b` between two classes neither of which is the other's
+    /// subtype: no value can be both.
+    fn equality_rules(&self, file: &FileView, expression: &Syn) -> Vec<Report> {
+        let (Some(left), Some(right)) = (expression.child("left"), expression.child("right"))
+        else {
+            return Vec::new();
+        };
+        let (Some(left), Some(right)) = (self.certain(left, file), self.certain(right, file))
+        else {
+            return Vec::new();
+        };
+        if !self.unrelated(file, &left, &right) {
+            return Vec::new();
+        }
+        vec![error(
+            expression.start,
+            expression.end,
+            format!(
+                "Incompatible operand types {} and {}",
+                shown(&left),
+                shown(&right)
+            ),
+        )]
+    }
+
     pub(super) fn operator_rules(&self, file: &FileView, expression: &Syn) -> Vec<Report> {
         let Some(operator) = expression
             .child("operator")
@@ -272,6 +297,9 @@ impl Snapshot {
         else {
             return Vec::new();
         };
+        if matches!(operator.as_str(), "==" | "!=") {
+            return self.equality_rules(file, expression);
+        }
         if !matches!(operator.as_str(), "&&" | "||") {
             return Vec::new();
         }

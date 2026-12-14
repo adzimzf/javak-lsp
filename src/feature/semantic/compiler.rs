@@ -48,7 +48,23 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
     ("Recursive constructor invocation ", 134_217_865),
     ("Duplicate parameter ", 536_870_968),
     ("Cannot create a generic array of ", 16_777_751),
+    (
+        "*is available due to some intermediate constructor invocation",
+        536_870_940,
+    ),
     ("No enclosing instance of type ", 16_777_237),
+    ("No enclosing instance of the type ", 16_777_238),
+    (
+        "Illegal enclosing instance specification for type ",
+        16_777_239,
+    ),
+    (
+        "Cannot define static initializer in inner type ",
+        536_870_936,
+    ),
+    ("The member interface ", 536_870_938),
+    ("The member annotation ", 536_870_942),
+    ("The member enum ", 536_870_944),
     (
         "This static method cannot hide the instance method from ",
         67_109_271,
@@ -156,6 +172,9 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
         603_979_977,
     ),
     ("Incompatible conditional operand types ", 16_777_232),
+    ("Incompatible operand types ", 16_777_231),
+    ("*is not an annotation type", 16_777_250),
+    ("*cannot be referenced using its binary name", 16_777_222),
     ("The operator ", 536_871_072),
     (
         "Cannot reduce the visibility of the inherited method from ",
@@ -208,6 +227,10 @@ const MODERN_PROBLEMS: &[(&str, u32)] = &[
     (
         "An anonymous class cannot subclass a sealed type ",
         16_779_081,
+    ),
+    (
+        "An anonymous class cannot subclass the final class ",
+        16_777_245,
     ),
     (
         "A case label guard cannot have a constant expression",
@@ -307,6 +330,10 @@ fn rule_problem_id(message: &str) -> Option<u32> {
         } else {
             134_217_858
         })
+    } else if message.starts_with("The type ") && message.ends_with(" is not visible") {
+        Some(16_777_219)
+    } else if message.starts_with("The type ") && message.ends_with(" is ambiguous") {
+        Some(16_777_220)
     } else if message.starts_with("The type ") && message.ends_with(" is deprecated") {
         Some(16_777_221)
     } else if message.starts_with("The type ") && message.contains(" is deprecated since version ")

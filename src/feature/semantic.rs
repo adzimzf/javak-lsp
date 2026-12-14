@@ -6,6 +6,7 @@ mod calls;
 mod checks;
 mod declarations;
 mod definition;
+mod enclosing;
 mod expressions;
 mod extensions;
 mod hover;
