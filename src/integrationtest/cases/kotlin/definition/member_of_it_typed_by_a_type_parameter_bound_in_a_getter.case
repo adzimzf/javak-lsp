@@ -1,0 +1,17 @@
+//- /com/demo/Provider.kt
+package com.demo
+
+class Declaration
+
+interface Provider {
+    val type: Declaration
+}
+//- /com/demo/Ext.kt
+package com.demo
+
+val <T : Provider> List<T>.types: List<Declaration>
+    get() = map { it.ty$0pe }
+//= expected (pending)
+[{"range":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Provider.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}},"uri":"file:///com/demo/Provider.kt"}]
