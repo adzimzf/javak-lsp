@@ -51,6 +51,14 @@ pub(super) fn open_calls(text: &str) -> Vec<Finding> {
                 }
             }
             Kind::Close('}') => {
+                // `fail(` then `}`: the argument is what is missing, at the
+                // brace, as for a `,` or `->` there.
+                if open.last() == Some(&'(')
+                    && matches!(before, Some(Kind::Open('(')) | Some(Kind::Comma))
+                {
+                    report("Expecting an argument", token.start, &mut findings);
+                    open.pop();
+                }
                 while open.last() == Some(&'(') {
                     open.pop();
                     report("Expecting ')'", previous_end, &mut findings);
@@ -375,6 +383,15 @@ mod tests {
                 (3, 14, "Expecting an argument".to_owned()),
                 (5, 9, "Expecting ')'".to_owned())
             ]
+        );
+    }
+
+    #[test]
+    fn a_brace_where_an_argument_is_wanted() {
+        let text = "fun f(v: Int) {\n    when {\n        else -> fail(\n    }\n}\n";
+        assert_eq!(
+            messages(text),
+            vec![(3, 4, "Expecting an argument".to_owned())]
         );
     }
 
