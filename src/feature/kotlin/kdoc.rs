@@ -359,10 +359,14 @@ impl Resolver<'_, '_> {
             }
             Some(self.expected_place(found))
         };
-        // A member of the type around, or a name in scope there.
+        // A member of the type around, or of `Any` every type extends (an
+        // interface names no `Any` above it), or a name in scope there.
         if !target.contains('.')
             && let Some(owner) = self.snapshot.enclosing(file, self.found.node.start)
-            && let Some(member) = self.snapshot.member(&owner, target, None)
+            && let Some(member) = self.snapshot.member(&owner, target, None).or_else(|| {
+                let any = self.snapshot.type_named("Any", file)?;
+                self.snapshot.member(&any, target, None)
+            })
         {
             return place(&member);
         }
