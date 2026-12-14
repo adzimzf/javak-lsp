@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Outer.java
+$0package com.demo;
+
+class Outer {
+    class Inner {}
+
+    Inner make(String text) {
+        return text.new Inner();
+    }
+}
+//= expected
+[{"code":"16777218","message":"String.Inner cannot be resolved to a type","range":{"end":{"character":29,"line":6},"start":{"character":24,"line":6}},"severity":1,"source":"Java"}]

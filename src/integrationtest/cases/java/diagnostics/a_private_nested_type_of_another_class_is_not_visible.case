@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Box.java
+package com.demo;
+
+class Box {
+    private static class Secret {}
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Box.Secret secret;
+}
+//= expected
+[{"code":"16777219","message":"The type Box.Secret is not visible","range":{"end":{"character":14,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

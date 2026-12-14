@@ -1,0 +1,11 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Outer.java
+$0package com.demo;
+
+class Outer {
+    class Inner {
+        @interface Marker {}
+    }
+}
+//= expected
+[{"code":"536870942","message":"The member annotation Marker can only be defined inside a top-level class or interface or in a static context","range":{"end":{"character":25,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"}]

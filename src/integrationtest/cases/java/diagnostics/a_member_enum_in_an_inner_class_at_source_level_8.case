@@ -1,0 +1,11 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Outer.java
+$0package com.demo;
+
+class Outer {
+    class Inner {
+        enum Color { RED }
+    }
+}
+//= expected
+[{"code":"536870944","message":"The member enum Color must be defined inside a static member type","range":{"end":{"character":18,"line":4},"start":{"character":13,"line":4}},"severity":1,"source":"Java"}]

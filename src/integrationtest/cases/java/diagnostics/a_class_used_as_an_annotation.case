@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Plain {}
+
+@Plain
+class Main {}
+//= expected
+[{"code":"16777250","message":"Plain is not an annotation type","range":{"end":{"character":6,"line":4},"start":{"character":1,"line":4}},"severity":1,"source":"Java"}]

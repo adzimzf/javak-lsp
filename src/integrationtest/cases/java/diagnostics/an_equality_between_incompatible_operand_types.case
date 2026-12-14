@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    boolean same(String text, Integer number) {
+        return text == number;
+    }
+}
+//= expected
+[{"code":"16777231","message":"Incompatible operand types String and Integer","range":{"end":{"character":29,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

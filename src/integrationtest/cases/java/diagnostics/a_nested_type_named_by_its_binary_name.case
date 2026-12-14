@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Outer.java
+package com.demo;
+
+class Outer {
+    static class Inner {}
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Outer$Inner inner;
+}
+//= expected
+[{"code":"16777222","message":"The nested type Outer$Inner cannot be referenced using its binary name","range":{"end":{"character":15,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,19 @@
+//- /src/main/java/com/one/Item.java
+package com.one;
+
+public class Item {}
+//- /src/main/java/com/two/Item.java
+package com.two;
+
+public class Item {}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import com.one.*;
+import com.two.*;
+
+class Main {
+    Item item;
+}
+//= expected
+[{"code":"16777220","message":"The type Item is ambiguous","range":{"end":{"character":8,"line":6},"start":{"character":4,"line":6}},"severity":1,"source":"Java"}]

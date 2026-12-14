@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Outer.java
+$0package com.demo;
+
+class Outer {
+    int count;
+
+    static class Nested {
+        int read() {
+            return Outer.this.count;
+        }
+    }
+}
+//= expected
+[{"code":"16777238","message":"No enclosing instance of the type Outer is accessible in scope","range":{"end":{"character":29,"line":7},"start":{"character":19,"line":7}},"severity":1,"source":"Java"}]

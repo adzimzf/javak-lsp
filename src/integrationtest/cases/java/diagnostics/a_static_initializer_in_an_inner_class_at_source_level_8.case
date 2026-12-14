@@ -1,0 +1,12 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Outer.java
+$0package com.demo;
+
+class Outer {
+    class Inner {
+        static {
+        }
+    }
+}
+//= expected
+[{"code":"536870936","message":"Cannot define static initializer in inner type Outer.Inner","range":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]
