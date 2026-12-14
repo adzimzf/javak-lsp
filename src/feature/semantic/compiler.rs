@@ -156,6 +156,7 @@ const RULE_PROBLEMS: &[(&str, u32)] = &[
         603_979_977,
     ),
     ("Incompatible conditional operand types ", 16_777_232),
+    ("Incompatible operand types ", 16_777_231),
     ("The operator ", 536_871_072),
     (
         "Cannot reduce the visibility of the inherited method from ",
