@@ -45,6 +45,10 @@ pub trait SourceLayout: Send + Sync {
     fn library_functions(&self, _text: &str) -> Vec<String> {
         Vec::new()
     }
+    /// The top-level type aliases a source file of a library declares.
+    fn library_type_aliases(&self, _text: &str) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The source layout of a language.
