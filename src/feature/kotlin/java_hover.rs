@@ -27,7 +27,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
         | "enum_declaration"
         | "record_declaration"
         | "annotation_type_declaration" => (
-            class_header(found.node)?,
+            class_header(found.node, &found.name.text)?,
             class_kotlin(found.node)?,
             match outer_of(snapshot, found) {
                 Some(owner) => from_class(snapshot, &home, &owner)?,
@@ -70,21 +70,43 @@ fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> 
     Some(format!("From class: [`{name}`]({link})"))
 }
 
-/// The documentation of a Java method a Kotlin completion lists: the class
-/// it is from, linked, then its Java header.
+/// The documentation of a Java member a Kotlin completion lists: for a
+/// method or a field the class it is from, linked, then its Java header; for
+/// a nested class the package it is in, then its header.
 pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
-    if found.node.kind != "method_declaration" {
-        return None;
-    }
-    let owner = snapshot.owner_of(found)?;
+    let (origin, header) = match found.node.kind.as_str() {
+        "method_declaration" => (
+            owner_origin(snapshot, &snapshot.owner_of(found)?)?,
+            method_header(found.node)?,
+        ),
+        "field_declaration" => (
+            owner_origin(snapshot, &snapshot.owner_of(found)?)?,
+            field_header(found.node, found.name)?,
+        ),
+        kind if is_type_declaration(kind) => {
+            let mut names = outer_names(snapshot, found);
+            names.push(found.name.text.clone());
+            (
+                format!("From package: `{}`", snapshot.package(found.file)?),
+                class_header(found.node, &names.join("."))?,
+            )
+        }
+        _ => return None,
+    };
+    Some(format!("{origin}\n```java\n{header}\n```"))
+}
+
+/// `From class: [`com.demo.Checks`](…)`: the class a member is from, linked
+/// to where it is written.
+fn owner_origin(snapshot: &Snapshot, owner: &Found) -> Option<String> {
     let home = snapshot
         .libraries()
         .and_then(|libraries| libraries.jdk_home())
         .map(|home| home.to_string_lossy().into_owned())
         .unwrap_or_default();
     // A class of the workspace is linked where it is written.
-    let origin = from_class(snapshot, &home, &owner).or_else(|| {
-        let name = qualified_name(snapshot, &owner)?;
+    from_class(snapshot, &home, owner).or_else(|| {
+        let name = qualified_name(snapshot, owner)?;
         let json = format!(
             "[\"{}\",{},{}]",
             owner.file.uri, owner.name.start.line, owner.name.start.column
@@ -93,11 +115,51 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
             "From class: [`{name}`](command:jetbrains.navigateToLocation?{})",
             encode(&json)
         ))
+    })
+}
+
+pub(super) fn is_type_declaration(kind: &str) -> bool {
+    matches!(
+        kind,
+        "class_declaration"
+            | "interface_declaration"
+            | "enum_declaration"
+            | "record_declaration"
+            | "annotation_type_declaration"
+    )
+}
+
+/// A Java field as a Kotlin completion lists it: each name it declares with
+/// its type in Kotlin's platform types (`String!`).
+pub(super) fn kotlin_fields(node: &Syn) -> Option<Vec<(&Syn, String)>> {
+    let description = kotlin_type(&node.child("type")?.text);
+    Some(
+        node.all("variable_declarator")
+            .filter_map(|declarator| declarator.child("name"))
+            .map(|name| (name, description.clone()))
+            .collect(),
+    )
+}
+
+/// The modifiers a Java declaration is written with.
+pub(super) fn modifiers_of(node: &Syn) -> Vec<String> {
+    modifier_words(node)
+}
+
+/// `public static final int LIMIT = 3` for the field `name` of `node`.
+fn field_header(node: &Syn, name: &Syn) -> Option<String> {
+    let mut words = modifier_words(node);
+    words.push(collapsed(&node.child("type")?.text));
+    let declarator = node.all("variable_declarator").find(|declarator| {
+        declarator
+            .child("name")
+            .is_some_and(|written| written.start == name.start)
     })?;
-    Some(format!(
-        "{origin}\n```java\n{}\n```",
-        method_header(found.node)?
-    ))
+    let mut header = format!("{} {}", words.join(" "), name.text);
+    if let Some(value) = declarator.child("value") {
+        header.push_str(&format!(" = {}", collapsed(&value.text)));
+    }
+    Some(header)
 }
 
 /// A Java method as a Kotlin completion lists it: its name, its parameters
@@ -141,14 +203,21 @@ fn outer_of<'a>(snapshot: &'a Snapshot, class: &Found<'a>) -> Option<Found<'a>> 
         .filter(|owner| !std::ptr::eq(owner.node, class.node))
 }
 
-fn qualified_name(snapshot: &Snapshot, class: &Found) -> Option<String> {
-    let mut names = vec![class.name.text.clone()];
+/// The names of the types `class` is nested in, outermost first.
+fn outer_names(snapshot: &Snapshot, class: &Found) -> Vec<String> {
+    let mut names = Vec::new();
     let mut current = class.clone();
     while let Some(outer) = outer_of(snapshot, &current) {
         names.push(outer.name.text.clone());
         current = outer;
     }
     names.reverse();
+    names
+}
+
+pub(super) fn qualified_name(snapshot: &Snapshot, class: &Found) -> Option<String> {
+    let mut names = outer_names(snapshot, class);
+    names.push(class.name.text.clone());
     let package = snapshot.package(class.file)?;
     Some(format!("{package}.{}", names.join(".")))
 }
@@ -258,7 +327,9 @@ fn method_header(node: &Syn) -> Option<String> {
     ))
 }
 
-fn class_header(node: &Syn) -> Option<String> {
+/// The header of a type, `name` as it is written there (`Checks.Options`
+/// for a nested one in a completion).
+fn class_header(node: &Syn, name: &str) -> Option<String> {
     let mut words = modifier_words(node);
     words.push(
         match node.kind.as_str() {
@@ -270,8 +341,7 @@ fn class_header(node: &Syn) -> Option<String> {
         }
         .to_owned(),
     );
-    let name = node.child("name")?;
-    let mut head = format!("{} {}", words.join(" "), name.text);
+    let mut head = format!("{} {name}", words.join(" "));
     if let Some(parameters) = node.first("type_parameters") {
         head.push_str(&collapsed(&parameters.text));
     }
