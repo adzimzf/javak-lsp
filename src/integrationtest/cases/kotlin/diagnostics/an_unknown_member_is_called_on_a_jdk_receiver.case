@@ -4,7 +4,7 @@ package com.demo
 fun r$0un(file: java.io.File): String {
     return file.getAbsoluteMissing()
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'getAbsoluteMissing' on receiver of type 'File'.","range":{"end":{"character":34,"line":3},"start":{"character":16,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'getAbsoluteMissing' on receiver of type 'File'.","range":{"end":{"character":34,"line":3},"start":{"character":16,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
