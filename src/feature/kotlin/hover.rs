@@ -209,7 +209,7 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
         "class_declaration" | "object_declaration" | "companion_object" => {
             Some(class(snapshot, found, declaration, library))
         }
-        "class_parameter" => Some(class_parameter(node)),
+        "class_parameter" => Some(class_parameter(node, false)),
         "parameter" => Some(parameter(node, &[])),
         "type_parameter" => Some(type_parameter(node)),
         "enum_entry" => Some(name_of(node)?.text.clone()),
@@ -328,6 +328,14 @@ fn open_by_override(modifiers: &mut Modifiers, declaration: &Declaration<'_>) {
         });
     if inherited_from {
         modifiers.words.push("open".to_owned());
+    }
+}
+
+/// A library is read through its class files, which do not say whether a
+/// member overrides one: the Kotlin LSP writes no `override` there.
+fn forget_override_of_library(modifiers: &mut Modifiers, library: bool) {
+    if library {
+        modifiers.words.retain(|word| word != "override");
     }
 }
 
@@ -633,6 +641,7 @@ fn function(
     let node = declaration.node;
     let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
     open_by_override(&mut modifiers, declaration);
+    forget_override_of_library(&mut modifiers, library);
     let words = modifier_text(&modifiers.words, &[]);
     let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
     let parameters = nested(
@@ -759,17 +768,25 @@ fn parameter(node: &Syn, modifiers: &[String]) -> String {
     format!("{head}: {written}")
 }
 
-/// `val description: String? = ...` of a primary constructor.
-fn class_parameter(node: &Syn) -> String {
+/// `val description: String? = ...` of a primary constructor. A library is
+/// read through its class files, which keep the constructor's parameters and
+/// not the properties they declare: the Kotlin LSP writes `description:
+/// String?` there, without the `val` and the modifiers of the property.
+/// `bare` says so; an annotation class is the exception, its parameters are
+/// its members in the class file and keep their `val`.
+fn class_parameter(node: &Syn, bare: bool) -> String {
     let mut words = Vec::new();
-    if let Some(modifiers) = node.first("modifiers") {
+    if let Some(modifiers) = node.first("modifiers")
+        && !bare
+    {
         let mut annotations = Vec::new();
         collect_modifiers(modifiers, false, &mut annotations, &mut words);
     }
     let binding = node
         .first("val")
         .map(|_| "val")
-        .or_else(|| node.first("var").map(|_| "var"));
+        .or_else(|| node.first("var").map(|_| "var"))
+        .filter(|_| !bare);
     let name = node
         .first("identifier")
         .map(|name| name.text.clone())
@@ -816,6 +833,7 @@ fn property(
     let node = declaration.node;
     let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
     open_by_override(&mut modifiers, declaration);
+    forget_override_of_library(&mut modifiers, library);
     // `inline val` makes its accessors inline: the Kotlin LSP writes it there.
     let inline = modifiers.words.iter().any(|word| word == "inline");
     let words = modifier_text(&modifiers.words, &["inline"]);
@@ -874,7 +892,18 @@ fn property(
         // The getter of an open property is open: the Kotlin LSP lists it.
         let open_getter =
             accessor.kind == "getter" && modifiers.words.iter().any(|word| word == "open");
-        if own.annotations.is_empty() && accessor_words.is_empty() && !open_getter {
+        // A library's class files tell a property with an accessor of its
+        // own from one with the default: the Kotlin LSP lists the first.
+        let written_in_library = library
+            && accessor
+                .children
+                .iter()
+                .any(|child| child.kind == "function_body");
+        if own.annotations.is_empty()
+            && accessor_words.is_empty()
+            && !open_getter
+            && !written_in_library
+        {
             continue;
         }
         for annotation in &own.annotations {
@@ -948,6 +977,7 @@ fn class(
     let mut text = words_then(head, name);
     text.push_str(&type_parameters(node));
     if let Some(constructor) = node.first("primary_constructor") {
+        let bare = library && !modifiers.words.iter().any(|word| word == "annotation");
         let own = modifiers_of(constructor, library);
         let visibility = modifier_text(&own.words, &[]);
         let parameters: Vec<String> = constructor
@@ -955,12 +985,17 @@ fn class(
             .map(|parameters| {
                 parameters
                     .all("class_parameter")
-                    .map(class_parameter)
+                    .map(|parameter| class_parameter(parameter, bare))
                     .collect()
             })
             .unwrap_or_default();
-        if !visibility.is_empty() {
-            text.push_str(&format!(" {visibility} constructor"));
+        // `@PublishedApi internal constructor(…)`: the annotations of the
+        // constructor are written in front of its keyword.
+        if !visibility.is_empty() || !own.annotations.is_empty() {
+            let written = own.annotations.iter().cloned().chain(
+                (!visibility.is_empty()).then_some(visibility),
+            );
+            text.push_str(&format!(" {} constructor", written.collect::<Vec<_>>().join(" ")));
         }
         if !parameters.is_empty() {
             text.push_str(&format!("({})", parameters.join(", ")));
@@ -1102,4 +1137,43 @@ pub(super) fn anonymous_function_types(parameter: &str) -> String {
         index += 1;
     }
     format!("{name}: {result}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parameters(library: bool) -> Vec<String> {
+        let tree = raw_tree("data class Left<out A>(val value: A, private var n: Int = 1)\n").unwrap();
+        tree.walk()
+            .into_iter()
+            .filter(|node| node.kind == "class_parameter")
+            .map(|node| class_parameter(node, library))
+            .collect()
+    }
+
+    #[test]
+    fn a_constructor_property_of_a_library_is_written_as_a_parameter() {
+        assert_eq!(parameters(true), vec!["value: A", "n: Int = ..."]);
+    }
+
+    #[test]
+    fn a_constructor_property_of_a_project_keeps_its_binding() {
+        assert_eq!(
+            parameters(false),
+            vec!["val value: A", "private var n: Int = ..."]
+        );
+    }
+
+    #[test]
+    fn a_library_member_is_written_without_override() {
+        let mut modifiers = Modifiers {
+            annotations: Vec::new(),
+            words: vec!["override".to_owned(), "inline".to_owned()],
+        };
+        forget_override_of_library(&mut modifiers, false);
+        assert_eq!(modifiers.words.len(), 2);
+        forget_override_of_library(&mut modifiers, true);
+        assert_eq!(modifiers.words, vec!["inline"]);
+    }
 }
