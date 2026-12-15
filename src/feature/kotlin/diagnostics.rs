@@ -43,6 +43,13 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     "UNRESOLVED_REFERENCE",
                     "Unresolved reference 'it'.".to_owned(),
                 ),
+                CallProblem::CannotInferParameter => (
+                    "CANNOT_INFER_VALUE_PARAMETER_TYPE",
+                    format!(
+                        "Cannot infer type for value parameter '{}'. Specify it explicitly.",
+                        reported.name
+                    ),
+                ),
                 CallProblem::MissingParameter { name } => (
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
@@ -252,5 +259,40 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             "package demo\n\nclass Box(val first: Int, val second: Int) {\n    constructor(only: Int) : this(only, only)\n}\n\nannotation class Tag(val text: String, vararg val more: String)\n\nfun run() {\n    Box(1)\n    Tag(\"a\")\n}\n",
         );
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    const BOX: &str = "class Box(val size: Int) {\n    fun open(block: (Int) -> Boolean) {}\n}\n\n";
+
+    #[test]
+    fn a_lambda_parameter_of_an_unresolved_call_cannot_be_inferred() {
+        let found = problems_of(&format!(
+            "{BOX}fun run(box: Box) {{\n    box.missing {{ size -> size > 1 }}\n}}\n"
+        ));
+        assert!(
+            found.iter().any(|(code, message, line, column)| {
+                code == "CANNOT_INFER_VALUE_PARAMETER_TYPE"
+                    && message
+                        == "Cannot infer type for value parameter 'size'. Specify it explicitly."
+                    && (*line, *column) == (5, 18)
+            }),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_written_type_or_a_resolved_call_leaves_the_parameter_alone() {
+        let typed = problems_of(&format!(
+            "{BOX}fun run(box: Box) {{\n    box.missing {{ size: Int -> size > 1 }}\n}}\n"
+        ));
+        assert!(
+            typed
+                .iter()
+                .all(|(code, ..)| code != "CANNOT_INFER_VALUE_PARAMETER_TYPE"),
+            "{typed:?}"
+        );
+        let resolved = problems_of(&format!(
+            "{BOX}fun run(box: Box) {{\n    box.open {{ size -> size > 1 }}\n}}\n"
+        ));
+        assert!(resolved.is_empty(), "{resolved:?}");
     }
 }

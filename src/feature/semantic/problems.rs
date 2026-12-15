@@ -24,6 +24,9 @@ pub enum CallProblem {
     Unresolved,
     /// An implicit `it` in the lambda of a call that is unresolved.
     UnresolvedIt,
+    /// A parameter, written without a type, of a lambda passed to a call
+    /// that is unresolved: nothing says what it is.
+    CannotInferParameter,
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
 }
@@ -277,6 +280,7 @@ impl Snapshot {
                     name: name.text.clone(),
                     problem,
                 });
+                reported.extend(untyped_lambda_parameters(call));
                 for lambda in call.all("annotated_lambda") {
                     for node in lambda.walk() {
                         if node.kind == "lambda_literal"
@@ -520,6 +524,40 @@ fn has_context_parameters(text: &str) -> bool {
 }
 
 /// Every `it` the lambda reads, outside the lambdas inside it.
+/// The parameters written without a type in the lambdas passed straight to
+/// `call` (its trailing lambda or a lambda among its arguments). A lambda
+/// nested deeper belongs to a call of its own, and a destructured parameter
+/// `(a, b)` is not judged.
+fn untyped_lambda_parameters(call: &Syn) -> Vec<ReportedCall> {
+    let passed = call.all("annotated_lambda").chain(call.child("arguments"));
+    let mut found = Vec::new();
+    for holder in passed {
+        for lambda in holder
+            .children
+            .iter()
+            .filter(|child| child.kind == "lambda_literal")
+        {
+            let Some(parameters) = lambda.first("lambda_parameters") else {
+                continue;
+            };
+            for parameter in parameters.all("variable_declaration") {
+                let [name] = parameter.children.as_slice() else {
+                    continue;
+                };
+                if name.kind == "identifier" {
+                    found.push(ReportedCall {
+                        at: name.start,
+                        end: name.end,
+                        name: name.text.clone(),
+                        problem: CallProblem::CannotInferParameter,
+                    });
+                }
+            }
+        }
+    }
+    found
+}
+
 fn implicit_parameter_uses(lambda: &Syn) -> Vec<ReportedCall> {
     let mut found = Vec::new();
     let mut pending: Vec<&Syn> = lambda.children.iter().collect();
