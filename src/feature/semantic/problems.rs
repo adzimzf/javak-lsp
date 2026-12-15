@@ -273,7 +273,7 @@ impl Snapshot {
             {
                 continue;
             }
-            if let Some(problem) = self.unresolved_on(call, file) {
+            if let Some(problem) = self.unresolved_on(call, file, &words) {
                 reported.push(ReportedCall {
                     at: name.start,
                     end: name.end,
@@ -298,7 +298,7 @@ impl Snapshot {
     /// The header of the receiver of `call` when `name` is nowhere: not a
     /// member of the receiver or of anything it extends, not an extension,
     /// not a function, property or type of the workspace or the libraries.
-    fn unresolved_on(&self, call: &Syn, file: &FileView) -> Option<CallProblem> {
+    fn unresolved_on(&self, call: &Syn, file: &FileView, words: &Words<'_>) -> Option<CallProblem> {
         let object = call.child("object")?;
         let at = match object.kind.as_str() {
             "identifier" => object,
@@ -321,20 +321,54 @@ impl Snapshot {
         if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
             return None;
         }
+        // A class of the other language (a Java class read from Kotlin) has
+        // the members it declares, but the receiver also has what this
+        // language adds to it: the extensions of the standard library, and
+        // the members the language gives the classes it maps (`String`,
+        // `Iterator`). Neither is judged unless the standard library is
+        // read, nor for a family that holds a mapped class.
+        if owner.file.language != file.language
+            && (!words.reads_kotlin_stdlib()
+                || matches!(
+                    call.child("name")?.text.as_str(),
+                    "toString"
+                        | "hashCode"
+                        | "equals"
+                        | "getClass"
+                        | "notify"
+                        | "notifyAll"
+                        | "wait"
+                        | "clone"
+                        | "finalize"
+                )
+                || self.with_supertypes(&owner).iter().any(|member| {
+                    crate::interop::is_mapped_java_class(
+                        &self.package(member.file).unwrap_or_default(),
+                        &member.name.text,
+                    )
+                }))
+        {
+            return None;
+        }
         let declaration = self.declaration_at(&file.uri, at.start)?;
-        let header = self.hover_at(&file.uri, at.start)?.signature;
-        let declared = header
-            .lines()
-            .next()?
-            .split_once(&format!("{}: ", at.text))?
-            .1
-            .trim();
+        let hovered = self.hover_at(&file.uri, at.start)?.signature;
+        let mut header = hovered.lines().next()?.to_owned();
+        let squeezed = |text: &str| text.split_whitespace().collect::<String>();
+        // Hover shortens a type the declaration writes in full
+        // (`io.File` of `java.io.File`): the message names what is written.
+        if !squeezed(&declaration.node.text).contains(&squeezed(&header)) {
+            let (_, written) = declaration
+                .node
+                .text
+                .split_once(&format!("{}: ", at.text))?;
+            header = format!("{}: {}", at.text, written.trim());
+        }
+        let declared = header.split_once(&format!("{}: ", at.text))?.1.trim();
         let base = declared.split('<').next()?.rsplit('.').next()?;
         let named = receiver.name.rsplit('.').next()?;
         // Only a type the declaration writes is the one the receiver has: a
         // type it is inferred as may be another of the same name.
         let written = format!("{}: {declared}", at.text);
-        let squeezed = |text: &str| text.split_whitespace().collect::<String>();
         let plain = !declared.contains(['?', '!', '(', '&'])
             && !declared.contains(" = ")
             && squeezed(&declaration.node.text).contains(&squeezed(&written));
@@ -343,9 +377,7 @@ impl Snapshot {
         }
         Some(match variable {
             Some((_, problem)) => problem,
-            None => CallProblem::UnresolvedOn {
-                receiver: header.lines().next().unwrap_or_default().to_owned(),
-            },
+            None => CallProblem::UnresolvedOn { receiver: header },
         })
     }
 
@@ -581,7 +613,90 @@ fn implicit_parameter_uses(lambda: &Syn) -> Vec<ReportedCall> {
 
 #[cfg(test)]
 mod tests {
-    use super::has_context_parameters;
+    use super::*;
+    use crate::indexer::Indexer;
+    use crate::indexer::library::Libraries;
+    use crate::language::Language;
+    use std::io::Write;
+
+    /// What a Kotlin file's calls report, with `sources` (path, text) read as
+    /// the libraries' sources.
+    fn reported(sources: &[(&str, &str)], text: &str) -> Vec<(String, u32, u32)> {
+        let directory = tempfile::tempdir().unwrap();
+        let jar = directory.path().join("sources.zip");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        for (path, source) in sources {
+            writer
+                .start_file(*path, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(source.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+        let mut indexer = Indexer::new();
+        indexer.libraries = Arc::new(Libraries::extracting_into(directory.path().join("out")));
+        indexer.libraries.replace(&[jar]);
+        let uri = Url::parse("file:///demo/Main.kt").unwrap();
+        indexer.open(uri.clone(), text.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        snapshot
+            .call_problems(file)
+            .into_iter()
+            .map(|call| (call.name, call.at.line, call.at.column))
+            .collect()
+    }
+
+    const KOTLIN: (&str, &str) = (
+        "kotlin/String.kt",
+        "package kotlin\n\npublic class String\n",
+    );
+    const FILE: (&str, &str) = (
+        "java.base/java/io/File.java",
+        "package java.io;\n\npublic class File {\n    public String getName() { return \"\"; }\n}\n",
+    );
+    const NUMBER: (&str, &str) = (
+        "java.base/java/lang/Number.java",
+        "package java.lang;\n\npublic abstract class Number {\n    public abstract int intValue();\n}\n",
+    );
+    const READ_TEXT: (&str, &str) = (
+        "kotlin/io/Files.kt",
+        "package kotlin.io\n\nfun java.io.File.readText(): String = \"\"\n",
+    );
+    const RUN: &str =
+        "package demo\n\nfun run(file: java.io.File) {\n    file.getNameMissing()\n}\n";
+
+    #[test]
+    fn an_unknown_member_on_a_java_class_is_reported() {
+        let found = reported(&[KOTLIN, FILE], RUN);
+        assert_eq!(found, vec![("getNameMissing".to_owned(), 3, 9)]);
+    }
+
+    #[test]
+    fn a_member_an_extension_or_a_getter_of_a_java_class_is_not_reported() {
+        let text = "package demo\n\nfun run(file: java.io.File) {\n    file.getName()\n    file.readText()\n    file.toString()\n}\n";
+        let found = reported(&[KOTLIN, FILE, READ_TEXT], text);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_java_class_is_not_judged_before_the_standard_library_is_read() {
+        let found = reported(&[FILE], RUN);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_java_class_kotlin_maps_is_not_judged() {
+        let text =
+            "package demo\n\nfun run(number: java.lang.Number) {\n    number.toIntMissing()\n}\n";
+        let found = reported(&[KOTLIN, NUMBER], text);
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_call_of_a_java_class_the_sources_lack_is_not_judged() {
+        let found = reported(&[KOTLIN], RUN);
+        assert!(found.is_empty(), "{found:?}");
+    }
 
     #[test]
     fn context_parameters_are_read_in_front_of_fun_only() {
