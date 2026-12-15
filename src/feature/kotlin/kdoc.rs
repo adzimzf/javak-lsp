@@ -3,7 +3,7 @@
 //! it names, as `file:///…#line,column` (both counted from 1).
 
 use super::hover::Declaration;
-use crate::feature::semantic::{Found, Snapshot, is_type_declaration};
+use crate::feature::semantic::{Found, Snapshot};
 use crate::parser::{Position, Syn};
 
 /// One block tag: `@param name text`.
@@ -301,45 +301,6 @@ impl Resolver<'_, '_> {
             .map_or(own, |name| self.href(common.as_str(), name.start))
     }
 
-    /// Whether `found`, or the type it is a member of, is one the Kotlin
-    /// compiler takes from its own builtins on the JVM (`Any`, `Comparable`,
-    /// `Collection`): the standard library declares it in a file marked
-    /// `@file:kotlin.internal.JvmBuiltin`, its own or, for an `expect`
-    /// declaration of the common sources, the platform's (`jvmMain`) one.
-    fn is_jvm_builtin(&self, found: &Found<'_>) -> bool {
-        const MARK: &str = "@file:kotlin.internal.JvmBuiltin";
-        if !found.file.library {
-            return false;
-        }
-        let owner = if is_type_declaration(found.node) {
-            Some(found.clone())
-        } else {
-            self.snapshot.owner_of(found)
-        };
-        let Some(owner) = owner else {
-            return false;
-        };
-        if owner.file.text.contains(MARK) {
-            return true;
-        }
-        let uri = owner.file.uri.as_str();
-        if !uri.contains("/commonMain/") {
-            return false;
-        }
-        let Ok(platform) = tower_lsp::lsp_types::Url::parse(&uri.replace("/commonMain/", "/jvmMain/"))
-        else {
-            return false;
-        };
-        let wanted = &owner.name.text;
-        self.snapshot.read_library_at(&platform).is_some_and(|file| {
-            file.text.contains(MARK)
-                && file.tree.walk().into_iter().any(|node| {
-                    is_type_declaration(node)
-                        && node.child("name").is_some_and(|name| &name.text == wanted)
-                })
-        })
-    }
-
     /// Whether `name` is a type parameter of the declaration.
     fn type_parameter(&self, name: &str) -> bool {
         self.declaration
@@ -391,11 +352,13 @@ impl Resolver<'_, '_> {
             return Some(href);
         }
         let file = self.found.file;
-        // A Java declaration is named, not linked to; so is a builtin of
-        // the JVM seen from the workspace, which reads it compiled.
+        // A Java declaration is named, not linked to; so is any library
+        // declaration in the KDoc of the workspace's own code (the Kotlin
+        // LSP leaves `[Either]`, `[Comparable.compareTo]` plain there). A
+        // library declaration's own KDoc links as usual.
         let place = |found: &Found<'_>| {
             if found.file.language == crate::language::Language::Java
-                || (!file.library && self.is_jvm_builtin(found))
+                || (!file.library && found.file.library)
             {
                 return None;
             }
