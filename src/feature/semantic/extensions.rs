@@ -15,7 +15,30 @@ pub struct ExtensionCandidate<'a> {
     pub property: bool,
 }
 
+/// A type alias of a library: its type parameters and the type it stands
+/// for as written (`["T"]`, `java.util.Comparator<T>`).
+pub struct TypeAlias {
+    pub parameters: Vec<String>,
+    pub target: String,
+}
+
 impl Snapshot {
+    /// The library type alias called `name` that the file at `from` sees
+    /// (`Comparator` of the Kotlin stdlib in a file of `kotlin.collections`).
+    pub fn type_alias(&self, name: &str, from: &FileView) -> Option<TypeAlias> {
+        let declaring = self.libraries.as_ref()?.declaring_alias(name);
+        if declaring.is_empty() {
+            return None;
+        }
+        let packages = self.packages_seen(from, Some(name));
+        declaring
+            .into_iter()
+            .filter(|candidate| packages.contains(&candidate.package))
+            .find_map(|candidate| {
+                let file = self.library_file(&candidate)?;
+                file.text.lines().find_map(|line| alias_on(line, name))
+            })
+    }
     /// The type of `receiver` and what it extends. `Array` of a Kotlin file
     /// is the language's own, never `java.lang.reflect.Array`.
     pub fn builtin_family<'a>(&'a self, receiver: &Type, from: &'a FileView) -> Vec<Found<'a>> {
@@ -187,4 +210,37 @@ impl Snapshot {
         }
         found
     }
+}
+
+/// The alias `name` declared on `line`
+/// (`public actual typealias Comparator<T> = java.util.Comparator<T>`).
+fn alias_on(line: &str, name: &str) -> Option<TypeAlias> {
+    if line.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let (_, declared) = line.split_once("typealias ")?;
+    let (head, target) = declared.split_once('=')?;
+    let head = head.trim();
+    let (written_name, parameters) = match head.split_once('<') {
+        Some((written_name, parameters)) => (
+            written_name.trim(),
+            parameters
+                .trim_end_matches('>')
+                .split(',')
+                .map(|parameter| {
+                    let parameter = parameter.trim();
+                    let parameter = parameter
+                        .strip_prefix("in ")
+                        .or_else(|| parameter.strip_prefix("out "))
+                        .unwrap_or(parameter);
+                    parameter.split(':').next().unwrap_or(parameter).trim().to_owned()
+                })
+                .collect(),
+        ),
+        None => (head, Vec::new()),
+    };
+    (written_name == name).then(|| TypeAlias {
+        parameters,
+        target: target.trim().to_owned(),
+    })
 }

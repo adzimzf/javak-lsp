@@ -88,6 +88,32 @@ impl SourceLayout for Kotlin {
             .unwrap_or_default()
     }
 
+    /// Every `typealias` written at the start of a line
+    /// (`public actual typealias Comparator<T> = java.util.Comparator<T>`).
+    fn library_type_aliases(&self, text: &str) -> Vec<String> {
+        let mut aliases = Vec::new();
+        for line in text.lines() {
+            if line.starts_with(char::is_whitespace) {
+                continue;
+            }
+            let mut words = line.split_whitespace();
+            let keyword = words.find(|word| !MODIFIERS.contains(word) && !word.starts_with('@'));
+            if keyword != Some("typealias") {
+                continue;
+            }
+            let name: String = words
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take_while(|character| character.is_alphanumeric() || *character == '_')
+                .collect();
+            if !name.is_empty() && !aliases.contains(&name) {
+                aliases.push(name);
+            }
+        }
+        aliases
+    }
+
     /// Every `fun` written at the start of a line; an extension by its
     /// receiver type and name, so a lookup reads only the files extending
     /// the types it has: `fun <T> Iterable<T>.first(): T` declares

@@ -730,6 +730,9 @@ pub struct MemberSite {
     /// The receiver names a type (`Checks.`), not a value: `receiver` is
     /// that type, and its static members are what is completed.
     pub names_type: bool,
+    /// The type the place the value stands in wants, where it says
+    /// (`Boolean` of `fun run(): Boolean = names.i`).
+    pub expected: Option<Type>,
 }
 
 /// The value whose members are being completed at `at`, if a value's are.
@@ -747,7 +750,7 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         tree: Arc::new(tree),
         library: file.library,
     });
-    let (receiver, names_type) = {
+    let (receiver, names_type, expected) = {
         let probe_file = world.file(&file.uri)?;
         let name = probe_node(&probe_file.tree)?;
         let path = path_to(&probe_file.tree, name.start);
@@ -757,14 +760,26 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
                 name: receiver.text.trim().to_owned(),
                 ..Type::default()
             };
-            (named, true)
+            (named, true, None)
         } else {
             // What the language knows of the value here, a smart cast
             // included, before what it was declared as.
             let typed = world
                 .type_of_expression(receiver, probe_file)
                 .or_else(|| type_of_receiver(&world, probe_file, receiver))?;
-            (typed, false)
+            // What the whole `value.name` is wanted as; none inside a longer
+            // chain (`value.name.more`), which is wanted as something else.
+            let expected = path
+                .iter()
+                .rposition(|node| std::ptr::eq(*node, name))
+                .and_then(|at| at.checked_sub(1))
+                .filter(|at| {
+                    at.checked_sub(1).and_then(|parent| path.get(parent)).is_none_or(|parent| {
+                        !matches!(parent.kind.as_str(), "field_access" | "method_invocation")
+                    })
+                })
+                .and_then(|at| world.expected_type_of(path[at], probe_file));
+            (typed, false, expected)
         }
     };
     Some(MemberSite {
@@ -772,5 +787,6 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         receiver,
         prefix,
         names_type,
+        expected,
     })
 }

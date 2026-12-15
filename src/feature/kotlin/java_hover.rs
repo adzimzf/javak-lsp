@@ -55,7 +55,12 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
 }
 
 fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> {
-    let name = qualified_name(snapshot, owner)?;
+    let mut name = qualified_name(snapshot, owner)?;
+    // A generic class with its type parameters: `java.util.Collection<E>`.
+    let parameters = crate::feature::semantic::type_parameter_names(owner.node);
+    if !parameters.is_empty() {
+        name.push_str(&format!("<{}>", parameters.join(", ")));
+    }
     let link = place(
         home,
         owner.file,

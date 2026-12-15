@@ -93,3 +93,65 @@ pub fn accessor_names(
         _ => None,
     }
 }
+
+/// The Java class a Kotlin collection interface stands for on the JVM,
+/// whose members a Kotlin value of it has beside its own
+/// (`spliterator()` of a `Collection<String>`), and whether the Kotlin
+/// type is the mutable one, which also has the Java members that change it.
+pub fn mapped_java_collection(package: &str, name: &str) -> Option<(&'static str, bool)> {
+    if package != "kotlin.collections" {
+        return None;
+    }
+    let (java, mutable) = match name {
+        "Iterable" => ("java.lang.Iterable", false),
+        "MutableIterable" => ("java.lang.Iterable", true),
+        "Collection" => ("java.util.Collection", false),
+        "MutableCollection" => ("java.util.Collection", true),
+        "List" => ("java.util.List", false),
+        "MutableList" => ("java.util.List", true),
+        "Set" => ("java.util.Set", false),
+        "MutableSet" => ("java.util.Set", true),
+        "Map" => ("java.util.Map", false),
+        "MutableMap" => ("java.util.Map", true),
+        "Iterator" => ("java.util.Iterator", false),
+        "MutableIterator" => ("java.util.Iterator", true),
+        "ListIterator" => ("java.util.ListIterator", false),
+        "MutableListIterator" => ("java.util.ListIterator", true),
+        _ => return None,
+    };
+    Some((java, mutable))
+}
+
+/// Whether a member of a mapped Java collection class
+/// ([`mapped_java_collection`]) is hidden from Kotlin: `toArray`, one
+/// Kotlin reads as a property of the collection (`size()` is `size`,
+/// `entrySet()` is `entries`), a member that changes the collection on a
+/// read-only Kotlin type.
+pub fn hides_mapped_java_member(name: &str, mutable: bool) -> bool {
+    const PROPERTIES: &[&str] = &["size", "keySet", "values", "entrySet"];
+    const CHANGING: &[&str] = &[
+        "add",
+        "addAll",
+        "addFirst",
+        "addLast",
+        "clear",
+        "compute",
+        "computeIfAbsent",
+        "computeIfPresent",
+        "merge",
+        "put",
+        "putAll",
+        "putIfAbsent",
+        "remove",
+        "removeAll",
+        "removeFirst",
+        "removeIf",
+        "removeLast",
+        "replace",
+        "replaceAll",
+        "retainAll",
+        "set",
+        "sort",
+    ];
+    name == "toArray" || PROPERTIES.contains(&name) || (!mutable && CHANGING.contains(&name))
+}

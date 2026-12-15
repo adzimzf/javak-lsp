@@ -73,6 +73,8 @@ struct Listing {
     types: HashMap<String, Vec<LibraryFile>>,
     /// Name of a top-level function (Kotlin) → the files declaring one.
     functions: HashMap<String, Vec<LibraryFile>>,
+    /// Name of a top-level type alias (Kotlin) → the files declaring one.
+    aliases: HashMap<String, Vec<LibraryFile>>,
 }
 
 pub struct Libraries {
@@ -173,6 +175,7 @@ impl Libraries {
             .types
             .values_mut()
             .chain(listing.functions.values_mut())
+            .chain(listing.aliases.values_mut())
         {
             files.sort_by_key(|file| file.rank);
         }
@@ -518,6 +521,16 @@ impl Libraries {
             .unwrap_or_default()
     }
 
+    /// The library files that declare a type alias called `name`, best
+    /// first.
+    pub fn declaring_alias(&self, name: &str) -> Vec<LibraryFile> {
+        self.by_name
+            .read()
+            .ok()
+            .and_then(|indexed| indexed.aliases.get(name).cloned())
+            .unwrap_or_default()
+    }
+
     /// The simple names of the types whose name starts with `prefix`,
     /// whatever their case, sorted.
     pub fn types_starting(&self, prefix: &str) -> Vec<String> {
@@ -812,6 +825,9 @@ fn list_jar(jar: &Path, listing: &mut Listing) -> Result<(), String> {
                 .entry(declared)
                 .or_default()
                 .push(file.clone());
+        }
+        for declared in layout.library_type_aliases(&text) {
+            listing.aliases.entry(declared).or_default().push(file.clone());
         }
         for declared in layout.library_functions(&text) {
             let files = listing.functions.entry(declared).or_default();
