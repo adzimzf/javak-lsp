@@ -776,11 +776,9 @@ fn render(
     }
 }
 
-/// The KDoc of the declaration whose name is at `at` of the file at `uri`,
-/// as Markdown.
-/// The static methods of a Java class named before the `.` (`Checks.i`),
-/// as the Kotlin LSP lists them: each whose name matches what is typed,
-/// the best matches first and otherwise as the class declares them, with
+/// The static methods, fields and nested types of a Java class named
+/// before the `.` (`Checks.i`), as the Kotlin LSP lists them: each whose
+/// name matches what is typed, the best matches first and otherwise as the class declares them, with
 /// Kotlin's platform types and no kind. `None` where the type is not one
 /// of the other language's.
 fn static_items(
@@ -795,32 +793,70 @@ fn static_items(
     }
     let same_package = world.package(owner.file) == world.package(probe_file);
     let body = owner.node.child("body")?;
+    // Members of an interface are public and static without saying so.
+    let in_interface = owner.node.kind == "interface_declaration";
     let mut listed: Vec<(u8, Item)> = Vec::new();
     for member in &body.children {
-        if member.kind != "method_declaration" {
-            continue;
-        }
-        let Some((name, detail, description, words)) = java_hover::kotlin_view(member) else {
-            continue;
+        let entries: Vec<(&Syn, String, String, Vec<String>)> = match member.kind.as_str() {
+            "method_declaration" => {
+                let Some((name, detail, description, words)) = java_hover::kotlin_view(member)
+                else {
+                    continue;
+                };
+                vec![(name, detail, description, words)]
+            }
+            "field_declaration" => {
+                let Some(names) = java_hover::kotlin_fields(member) else {
+                    continue;
+                };
+                let words = java_hover::modifiers_of(member);
+                names
+                    .into_iter()
+                    .map(|(name, type_)| (name, String::new(), type_, words.clone()))
+                    .collect()
+            }
+            kind if java_hover::is_type_declaration(kind) => {
+                let Some(name) = member.child("name") else {
+                    continue;
+                };
+                // `Options (com.demo.Checks)`: where the type is nested.
+                let detail = format!(
+                    " ({})",
+                    java_hover::qualified_name(world, &owner).unwrap_or_default()
+                );
+                let mut words = java_hover::modifiers_of(member);
+                // An enum, interface, record or annotation is static by
+                // what it is.
+                if kind != "class_declaration" {
+                    words.push("static".to_owned());
+                }
+                vec![(name, detail, String::new(), words)]
+            }
+            _ => continue,
         };
-        let has = |word: &str| words.iter().any(|written| written == word);
-        if !has("static") || has("private") || has("protected") || !has("public") && !same_package {
-            continue;
+        let is_method = member.kind == "method_declaration";
+        for (name, detail, description, words) in entries {
+            let has = |word: &str| words.iter().any(|written| written == word);
+            let is_static = has("static") || in_interface && !is_method;
+            let public = has("public") || in_interface;
+            if !is_static || has("private") || has("protected") || !public && !same_package {
+                continue;
+            }
+            let Some(tier) = match_tier(&name.text, &site.prefix) else {
+                continue;
+            };
+            listed.push((
+                tier,
+                Item {
+                    label: name.text.clone(),
+                    detail,
+                    description,
+                    kind: None,
+                    declaration: Some((owner.file.uri.clone(), name.start)),
+                    documented: false,
+                },
+            ));
         }
-        let Some(tier) = match_tier(&name.text, &site.prefix) else {
-            continue;
-        };
-        listed.push((
-            tier,
-            Item {
-                label: name.text.clone(),
-                detail,
-                description,
-                kind: None,
-                declaration: Some((owner.file.uri.clone(), name.start)),
-                documented: false,
-            },
-        ));
     }
     // Stable: the class's own order within a tier.
     listed.sort_by_key(|(tier, _)| *tier);
@@ -842,6 +878,8 @@ pub fn insert_text(item: &Item) -> String {
     }
 }
 
+/// The KDoc of the declaration whose name is at `at` of the file at `uri`,
+/// as Markdown.
 pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<String> {
     let file = snapshot
         .file(uri)
@@ -881,6 +919,7 @@ fn declaration_named_at<'a>(
                 "field_declaration" => child
                     .all("variable_declarator")
                     .find_map(|declarator| declarator.child("name")),
+                kind if java_hover::is_type_declaration(kind) => child.child("name"),
                 _ => None,
             };
             if let Some(name) = name.filter(|name| name.start == at) {
