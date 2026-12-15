@@ -195,3 +195,4 @@ jdk.jfr/jdk/jfr/internal/AnnotationConstruct.java
 jdk.jfr/jdk/jfr/internal/OldObjectSample.java
 jdk.jfr/jdk/jfr/internal/Options.java
 java.base/java/lang/StackTraceElement.java
+java.base/java/io/File.java

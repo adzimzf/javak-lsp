@@ -122,6 +122,37 @@ pub fn mapped_java_collection(package: &str, name: &str) -> Option<(&'static str
     Some((java, mutable))
 }
 
+/// Whether Kotlin maps the Java class `package.name` to a type of its own,
+/// whose members are not the Java class's: a Kotlin value of it has what
+/// the Kotlin type declares (`String.plus`, `Number.toInt`, `Iterator.next`),
+/// which the Java sources do not show.
+pub fn is_mapped_java_class(package: &str, name: &str) -> bool {
+    match package {
+        "java.lang" => matches!(
+            name,
+            "String"
+                | "CharSequence"
+                | "Number"
+                | "Byte"
+                | "Short"
+                | "Integer"
+                | "Long"
+                | "Float"
+                | "Double"
+                | "Boolean"
+                | "Character"
+                | "Enum"
+                | "Throwable"
+                | "Iterable"
+        ),
+        "java.util" => matches!(
+            name,
+            "Collection" | "List" | "Set" | "Map" | "Iterator" | "ListIterator" | "Entry"
+        ),
+        _ => false,
+    }
+}
+
 /// Whether a member of a mapped Java collection class
 /// ([`mapped_java_collection`]) is hidden from Kotlin: `toArray`, one
 /// Kotlin reads as a property of the collection (`size()` is `size`,

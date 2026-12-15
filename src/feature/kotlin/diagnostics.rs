@@ -14,7 +14,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 CallProblem::UnresolvedOn { receiver } => {
                     // `val children: List<Node>` is a receiver of type
                     // `List<Node>`.
-                    let written = receiver.split_once(": ")?.1.trim();
+                    let written = without_packages(receiver.split_once(": ")?.1.trim());
                     (
                         "UNRESOLVED_REFERENCE",
                         format!(
@@ -63,6 +63,27 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
             })
         })
         .collect()
+}
+
+/// A type as the Kotlin compiler words it in a message: `java.io.File` is
+/// `File`, `Map<kotlin.String, java.util.List<Int>>` is `Map<String, List<Int>>`.
+/// A package is the lowercase segments in front of a type's name.
+fn without_packages(written: &str) -> String {
+    let mut text = String::new();
+    let mut word = String::new();
+    for character in written.chars() {
+        if character.is_alphanumeric() || character == '_' {
+            word.push(character);
+            continue;
+        }
+        if !(character == '.' && word.starts_with(char::is_lowercase)) {
+            text.push_str(&word);
+            text.push(character);
+        }
+        word.clear();
+    }
+    text.push_str(&word);
+    text
 }
 
 /// A type parameter's bound as the Kotlin compiler writes it in a message:
@@ -162,6 +183,16 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_package_is_left_out_of_a_type_in_a_message() {
+        assert_eq!(without_packages("java.io.File"), "File");
+        assert_eq!(
+            without_packages("Map<kotlin.String, java.util.List<Int>>"),
+            "Map<String, List<Int>>"
+        );
+        assert_eq!(without_packages("Map.Entry<K, V>"), "Map.Entry<K, V>");
     }
 
     #[test]
