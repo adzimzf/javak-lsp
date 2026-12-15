@@ -1,0 +1,10 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun r$0un(names: Map<String, Int>): Int {
+    return names.entries.iterator().asSequenceMissing().count()
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'asSequenceMissing' on receiver of type 'Iterator<Map.Entry<String, Int>>'.","range":{"end":{"character":53,"line":3},"start":{"character":36,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'asSequenceMissing' on receiver of type 'Iterator<Map.Entry<String, Int>>'.","range":{"end":{"character":53,"line":3},"start":{"character":36,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
