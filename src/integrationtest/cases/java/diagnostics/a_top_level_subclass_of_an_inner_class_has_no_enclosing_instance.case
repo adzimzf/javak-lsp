@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Outer {
+    class Inner {}
+}
+
+class Main extends Outer.Inner {}
+//= expected
+[{"code":"536870940","message":"No enclosing instance of type Outer is available due to some intermediate constructor invocation","range":{"end":{"character":10,"line":6},"start":{"character":6,"line":6}},"severity":1,"source":"Java"}]

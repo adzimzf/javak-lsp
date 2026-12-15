@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Outer.java
+$0package com.demo;
+
+class Outer {
+    static class Nested {}
+
+    Nested make(Outer outer) {
+        return outer.new Nested();
+    }
+}
+//= expected
+[{"code":"16777239","message":"Illegal enclosing instance specification for type Outer.Nested","range":{"end":{"character":20,"line":6},"start":{"character":15,"line":6}},"severity":1,"source":"Java"}]

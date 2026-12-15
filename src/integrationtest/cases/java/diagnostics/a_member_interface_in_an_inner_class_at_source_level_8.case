@@ -1,0 +1,11 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Outer.java
+$0package com.demo;
+
+class Outer {
+    class Inner {
+        interface Callback {}
+    }
+}
+//= expected
+[{"code":"536870938","message":"The member interface Callback can only be defined inside a top-level class or interface or in a static context","range":{"end":{"character":26,"line":4},"start":{"character":18,"line":4}},"severity":1,"source":"Java"}]
