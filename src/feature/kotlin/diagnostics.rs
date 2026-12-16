@@ -1,6 +1,7 @@
 //! What the Kotlin compiler reports of a call, worded as the Kotlin LSP
 //! words it: `Unresolved reference 'x' on receiver of type 'T'.`,
-//! `No value passed for parameter 'p'.`.
+//! `No value passed for parameter 'p'.`, and the inspection that warns of an
+//! implicit `it` hiding the one of an enclosing lambda.
 
 use crate::feature::Problem;
 use crate::feature::semantic::{CallProblem, FileView, Snapshot};
@@ -60,8 +61,21 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 end: reported.end,
                 code,
                 message,
+                warning: false,
             })
         })
+        .chain(
+            snapshot
+                .shadowed_implicit_parameters(file)
+                .into_iter()
+                .map(|shadowed| Problem {
+                    at: shadowed.at,
+                    end: shadowed.end,
+                    code: "NestedLambdaShadowedImplicitParameter",
+                    message: "Implicit parameter 'it' of enclosing lambda is shadowed".to_owned(),
+                    warning: true,
+                }),
+        )
         .collect()
 }
 
