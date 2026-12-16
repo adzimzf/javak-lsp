@@ -9,7 +9,7 @@ impl Snapshot {
         match expression.kind.as_str() {
             "identifier" => {
                 if features(from.language).has_smart_casts()
-                    && let Some(narrowed) = smart_cast(expression, from)
+                    && let Some(narrowed) = smart_cast(self, expression, from)
                 {
                     return Some(narrowed);
                 }
