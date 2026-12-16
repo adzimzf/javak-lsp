@@ -332,9 +332,20 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         {
             continue;
         }
-        if declaration.leading_annotations().iter().any(|annotation| {
+        // `@DeprecatedSinceKotlin(hiddenSince = ..)` and `DeprecationLevel.HIDDEN`
+        // sit either above the declaration (as sibling expressions) or in its
+        // own modifiers; both hide it from completion.
+        let hidden = |annotation: &Syn| {
             annotation.text.contains("HIDDEN") || annotation.text.contains("hiddenSince")
-        }) {
+        };
+        if declaration.leading_annotations().iter().any(|annotation| hidden(annotation))
+            || declaration.node.first("modifiers").is_some_and(|modifiers| {
+                modifiers
+                    .children
+                    .iter()
+                    .any(|modifier| modifier.kind == "annotation" && hidden(modifier))
+            })
+        {
             continue;
         }
         if !receiver_bound_holds(&declaration, &family)
@@ -466,7 +477,7 @@ fn mapped_java_members(
                 continue;
             };
             if words.iter().any(|word| word == "static" || word == "private")
-                || interop::hides_mapped_java_member(&name.text, mutable)
+                || !interop::shows_mapped_java_member(java, &name.text, mutable)
             {
                 continue;
             }

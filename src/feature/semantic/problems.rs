@@ -285,15 +285,27 @@ impl Snapshot {
                 });
                 reported.extend(self.unresolved_result_of_let(call, file));
                 reported.extend(untyped_lambda_parameters(call));
-                for lambda in call.all("annotated_lambda") {
-                    for node in lambda.walk() {
-                        if node.kind == "lambda_literal"
-                            && node.first("lambda_parameters").is_none()
-                        {
-                            reported.extend(implicit_parameter_uses(node));
-                        }
-                    }
-                }
+                reported.extend(implicit_uses_in_lambdas(call));
+            }
+        }
+        // A call on the result of an unresolved call has a receiver of no
+        // type: its lambdas have no `it` either.
+        let unresolved: Vec<Position> = reported
+            .iter()
+            .filter(|call| {
+                matches!(
+                    call.problem,
+                    CallProblem::UnresolvedOn { .. } | CallProblem::UnresolvedOnBound { .. }
+                )
+            })
+            .map(|call| call.at)
+            .collect();
+        for call in calls.iter().copied() {
+            if call
+                .child("object")
+                .is_some_and(|object| on_unresolved_result(object, &unresolved))
+            {
+                reported.extend(implicit_uses_in_lambdas(call));
             }
         }
         reported
@@ -368,6 +380,11 @@ impl Snapshot {
             return None;
         }
         let declaration = self.declaration_at(&file.uri, at.start)?;
+        if let Some(problem) =
+            self.on_generic_lambda_parameter(&declaration, call, at, &receiver, file)
+        {
+            return Some(problem);
+        }
         let hovered = self.hover_at(&file.uri, at.start)?.signature;
         let mut header = hovered.lines().next()?.to_owned();
         let squeezed = |text: &str| text.split_whitespace().collect::<String>();
@@ -381,6 +398,16 @@ impl Snapshot {
             header = format!("{}: {}", at.text, written.trim());
         }
         let declared = header.split_once(&format!("{}: ", at.text))?.1.trim();
+        // `value?.name()` is judged on the type without its `?`; a plain
+        // `value.name()` on a nullable is another error and is not judged.
+        let safe = call
+            .children
+            .iter()
+            .any(|child| child.kind == "." && child.text == "?.");
+        let declared = match declared.strip_suffix('?') {
+            Some(stripped) if safe => stripped,
+            _ => declared,
+        };
         let base = declared.split('<').next()?.rsplit('.').next()?;
         let named = receiver.name.rsplit('.').next()?;
         // Only a type the declaration writes is the one the receiver has: a
@@ -485,6 +512,58 @@ impl Snapshot {
         })
     }
 
+    /// `value.name(…)` where `value` is a lambda parameter written without a
+    /// type and the receiver is a type of the type parameters of the
+    /// function around (`Either<L, R>` in `fun <L, R> Builder<Either<L, R>>.isLeft`):
+    /// the message names each type parameter with the function it is of.
+    /// Not where the value is smart-cast, nor where the function has a
+    /// `where` clause or a type parameter that is not a plain name.
+    fn on_generic_lambda_parameter(
+        &self,
+        declaration: &Found<'_>,
+        call: &Syn,
+        at: &Syn,
+        receiver: &Type,
+        file: &FileView,
+    ) -> Option<CallProblem> {
+        if declaration.file.uri != file.uri
+            || declaration.node.text != at.text
+            || !path_to(&file.tree, declaration.node.start)
+                .iter()
+                .any(|node| node.kind == "lambda_parameters")
+            || receiver.arguments.is_empty()
+            || smart_cast(self, at, file).is_some()
+        {
+            return None;
+        }
+        let function = *path_to(&file.tree, call.start)
+            .iter()
+            .rev()
+            .find(|node| node.kind == "method_declaration")?;
+        if function.first("type_constraints").is_some() {
+            return None;
+        }
+        let parameters = type_parameters_of(function)?;
+        let bound = self.written_for_message(receiver, file, at.start, &parameters)?;
+        if !receiver
+            .arguments
+            .iter()
+            .any(|argument| parameters.iter().any(|(name, _)| *name == argument.name))
+        {
+            return None;
+        }
+        let name = function.child("name")?.text.clone();
+        let function = match function.child("receiver") {
+            Some(on) => format!("{}.{name}", squeezed_type(on)?),
+            None => name,
+        };
+        Some(CallProblem::UnresolvedOnBound {
+            bound,
+            function,
+            parameters,
+        })
+    }
+
     /// `values.iterator().name(…)` where `values` is a read-only Kotlin
     /// collection and `name` is declared nowhere: the iterator Kotlin gives
     /// is a plain `Iterator<T>` (not a platform type), declared by the
@@ -524,14 +603,26 @@ impl Snapshot {
         if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
             return None;
         }
-        let written = self.written_for_message(&receiver, file, object.start)?;
+        let written = self.written_for_message(&receiver, file, object.start, &[])?;
         Some(CallProblem::UnresolvedOn { receiver: written })
     }
 
     /// A type as the Kotlin compiler words it in a message, `None` where it
     /// holds a type variable, a wildcard or an array: the message would
     /// need what the sources do not give.
-    fn written_for_message(&self, written: &Type, file: &FileView, at: Position) -> Option<String> {
+    fn written_for_message(
+        &self,
+        written: &Type,
+        file: &FileView,
+        at: Position,
+        parameters: &[(String, Option<String>)],
+    ) -> Option<String> {
+        if written.arguments.is_empty()
+            && written.qualifier.is_none()
+            && parameters.iter().any(|(name, _)| *name == written.name)
+        {
+            return Some(written.name.clone());
+        }
         if written.wildcard.is_some()
             || written.dimensions > 0
             || written.name.contains(['?', '!', '<', '>', '.'])
@@ -549,7 +640,7 @@ impl Snapshot {
             let inner: Option<Vec<String>> = written
                 .arguments
                 .iter()
-                .map(|argument| self.written_for_message(argument, file, at))
+                .map(|argument| self.written_for_message(argument, file, at, parameters))
                 .collect();
             text.push_str(&format!("<{}>", inner?.join(", ")));
         }
@@ -579,27 +670,7 @@ impl Snapshot {
         {
             return None;
         }
-        let squeezed = |node: &Syn| -> Option<String> {
-            let text: String = node.text.split_whitespace().collect::<Vec<_>>().join("");
-            (!text.contains(['?', '.', '(', '@', '*'])).then(|| text.replace(',', ", "))
-        };
-        let mut parameters = Vec::new();
-        for parameter in function.child("type_parameters")?.all("type_parameter") {
-            if parameter
-                .children
-                .iter()
-                .any(|child| !matches!(child.kind.as_str(), "type_identifier" | ":" | "type_bound"))
-                || parameter.all("type_bound").count() > 1
-            {
-                return None;
-            }
-            let name = parameter.first("type_identifier")?.text.clone();
-            let bound = match parameter.first("type_bound") {
-                Some(bound) => Some(squeezed(bound)?),
-                None => None,
-            };
-            parameters.push((name, bound));
-        }
+        let parameters = type_parameters_of(function)?;
         let bound = variable.node.first("type_bound")?;
         let written = bound.children.first()?;
         let declaration = self.of_type(&type_of_node(written), variable.file)?;
@@ -659,6 +730,43 @@ impl Snapshot {
             .map(|(name, _)| name)
             .collect()
     }
+}
+
+/// A node's text without its whitespace, the way the compiler words a type
+/// in a message (`Builder<Either<L,R>>` is `Builder<Either<L, R>>`); `None`
+/// for a nullable, function or annotated type, or a projection, which are
+/// not judged.
+fn squeezed_type(node: &Syn) -> Option<String> {
+    let text: String = node.text.split_whitespace().collect::<Vec<_>>().join("");
+    (!text.contains(['?', '(', '@', '*'])).then(|| text.replace(',', ", "))
+}
+
+/// `squeezed_type` of a type that is not qualified.
+fn squeezed(node: &Syn) -> Option<String> {
+    squeezed_type(node).filter(|text| !text.contains('.'))
+}
+
+/// Each type parameter of `function` with its bound, as written. Only where
+/// every one is a plain name with at most one bound written in `<…>`.
+fn type_parameters_of(function: &Syn) -> Option<Vec<(String, Option<String>)>> {
+    let mut parameters = Vec::new();
+    for parameter in function.child("type_parameters")?.all("type_parameter") {
+        if parameter
+            .children
+            .iter()
+            .any(|child| !matches!(child.kind.as_str(), "type_identifier" | ":" | "type_bound"))
+            || parameter.all("type_bound").count() > 1
+        {
+            return None;
+        }
+        let name = parameter.first("type_identifier")?.text.clone();
+        let bound = match parameter.first("type_bound") {
+            Some(bound) => Some(squeezed(bound)?),
+            None => None,
+        };
+        parameters.push((name, bound));
+    }
+    Some(parameters)
 }
 
 /// Whether `name` is a member every Java object has, which Kotlin's
@@ -776,6 +884,44 @@ fn untyped_lambda_parameters(call: &Syn) -> Vec<ReportedCall> {
                         problem: CallProblem::CannotInferParameter,
                     });
                 }
+            }
+        }
+    }
+    found
+}
+
+/// Whether `object` is a call, or a property read, on the result of a call
+/// whose name is at one of `unresolved`: a chain `a.missing { … }.all { … }`.
+fn on_unresolved_result(object: &Syn, unresolved: &[Position]) -> bool {
+    let mut current = object;
+    loop {
+        match current.kind.as_str() {
+            "method_invocation" => {
+                if current
+                    .child("name")
+                    .is_some_and(|name| unresolved.contains(&name.start))
+                {
+                    return true;
+                }
+            }
+            "field_access" => {}
+            _ => return false,
+        }
+        match current.child("object") {
+            Some(inner) => current = inner,
+            None => return false,
+        }
+    }
+}
+
+/// The implicit `it` of the lambdas written after `call`, in a lambda that
+/// names no parameter.
+fn implicit_uses_in_lambdas(call: &Syn) -> Vec<ReportedCall> {
+    let mut found = Vec::new();
+    for lambda in call.all("annotated_lambda") {
+        for node in lambda.walk() {
+            if node.kind == "lambda_literal" && node.first("lambda_parameters").is_none() {
+                found.extend(implicit_parameter_uses(node));
             }
         }
     }

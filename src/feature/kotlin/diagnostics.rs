@@ -202,6 +202,71 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
     }
 
     #[test]
+    fn a_safe_call_on_a_nullable_star_projection_names_the_type_without_its_question_mark() {
+        let found = problems_of(
+            "package demo\n\ninterface Group<S>\n\nclass Subject<S>(val parent: Group<*>?) {\n    init {\n        parent?.appendMissing(this)\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'appendMissing' on receiver of type 'Group<*>'.".to_owned(),
+                6,
+                16
+            )]
+        );
+    }
+
+    #[test]
+    fn a_plain_call_on_a_nullable_is_another_error_and_is_not_judged() {
+        let found = problems_of(
+            "package demo\n\ninterface Group<S>\n\nclass Subject<S>(val parent: Group<*>?) {\n    init {\n        parent.appendMissing(this)\n    }\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn the_lambda_of_a_call_on_an_unresolved_result_has_no_it() {
+        let found = problems_of(
+            "package demo\n\nclass Node\n\nclass Pile<T>\n\nclass Group(val children: Pile<Node>) {\n    val all: Boolean\n        get() = children.mapMissing { it }.thenMissing { it }.other { it }\n}\n",
+        );
+        let mut lines: Vec<(&str, u32, u32)> = found
+            .iter()
+            .map(|(_, message, line, column)| (message.as_str(), *line, *column))
+            .collect();
+        lines.sort_by_key(|(_, line, column)| (*line, *column));
+        assert_eq!(
+            lines,
+            vec![
+                (
+                    "Unresolved reference 'mapMissing' on receiver of type 'Pile<Node>'.",
+                    8,
+                    25
+                ),
+                ("Unresolved reference 'it'.", 8, 38),
+                ("Unresolved reference 'it'.", 8, 57),
+                ("Unresolved reference 'it'.", 8, 70),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lambda_parameter_of_a_generic_function_names_its_type_parameters() {
+        let found = problems_of(
+            "package demo\n\nsealed class Either<out A, out B>\n\nclass Builder<T>\n\nfun <T> Builder<T>.check(block: (T) -> Unit) {}\n\nfun <L, R> Builder<Either<L, R>>.isLeft() =\n    check { subject ->\n        subject.isRightMissing()\n    }\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'isRightMissing' on receiver of type 'Either<L (of fun <L, R> Builder<Either<L, R>>.isLeft), R (of fun <L, R> Builder<Either<L, R>>.isLeft)>'.".to_owned(),
+                10,
+                16
+            )]
+        );
+    }
+
+    #[test]
     fn a_package_is_left_out_of_a_type_in_a_message() {
         assert_eq!(without_packages("java.io.File"), "File");
         assert_eq!(
