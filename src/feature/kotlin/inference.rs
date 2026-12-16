@@ -204,6 +204,25 @@ pub(super) fn call_site(
     known
 }
 
+/// A parameter the receiver of an extension takes as a nullable argument
+/// (`B?` of `Either<A, B?>`) stands for a type parameter `P` of the code
+/// calling it as `P & Any`, as the Kotlin LSP writes it: what is left of `P`
+/// when `null` is taken away. `in_scope` names the type parameters the call
+/// site sees.
+pub(super) fn definitely_non_null(known: &mut Written, receiver: &str, in_scope: &[String]) {
+    let (_, arguments) = split_type(receiver);
+    for argument in arguments {
+        let Some(name) = without_variance(argument).strip_suffix('?') else {
+            continue;
+        };
+        if let Some(text) = known.get_mut(name)
+            && in_scope.contains(text)
+        {
+            *text = format!("{text} & Any");
+        }
+    }
+}
+
 /// The parameters of `declaration` nothing fixes in `known`.
 pub(super) fn unfixed(declaration: &Declaration<'_>, known: &Written) -> Vec<String> {
     bounds(declaration)
@@ -298,6 +317,20 @@ mod tests {
         let none = Written::new();
         assert_eq!(substitute("List<@kotlin.internal.NoInfer R>", &none), "List<R>");
         assert_eq!(substitute("(element: @UnsafeVariance E)", &none), "(element: E)");
+    }
+
+    #[test]
+    fn a_parameter_taken_as_nullable_is_written_without_null() {
+        let mut known = Written::from([
+            ("A".to_owned(), "L".to_owned()),
+            ("B".to_owned(), "R".to_owned()),
+        ]);
+        definitely_non_null(&mut known, "Either<A, B?>", &["L".to_owned(), "R".to_owned()]);
+        assert_eq!(known["A"], "L");
+        assert_eq!(known["B"], "R & Any");
+        let mut known = Written::from([("B".to_owned(), "String".to_owned())]);
+        definitely_non_null(&mut known, "Either<A, B?>", &["R".to_owned()]);
+        assert_eq!(known["B"], "String");
     }
 
     #[test]
