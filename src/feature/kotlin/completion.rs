@@ -466,7 +466,7 @@ fn mapped_java_members(
                 continue;
             };
             if words.iter().any(|word| word == "static" || word == "private")
-                || interop::hides_mapped_java_member(&name.text, mutable)
+                || !interop::shows_mapped_java_member(java, &name.text, mutable)
             {
                 continue;
             }
