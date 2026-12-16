@@ -302,7 +302,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }) {
             continue;
         }
-        if !receiver_bound_holds(&declaration, &family) {
+        if !receiver_bound_holds(&declaration, &family)
+            || !argument_bounds_hold(world, probe_file, at, &declaration, &found.bindings)
+        {
             continue;
         }
         let written = inference::call_site(&declaration, &found.bindings, &family);
@@ -611,6 +613,43 @@ fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> 
         bound == "Any"
             || declared.contains(&bound)
             || family.iter().any(|class| class.name.text == bound)
+    })
+}
+
+/// Whether the types the receiver's arguments fix for the extension's own
+/// type parameters meet the bounds written for them (`T : Comparable<T>` of
+/// `Iterable<T>.max()` is not met by a `List<Node>`). A type whose supertypes
+/// are not known (a type parameter without a bound, an unresolved name)
+/// meets every bound; the parameter that is the receiver itself is checked
+/// by [`receiver_bound_holds`].
+fn argument_bounds_hold(
+    world: &Snapshot,
+    probe_file: &FileView,
+    at: Position,
+    declaration: &Declaration<'_>,
+    bindings: &crate::feature::semantic::Bindings,
+) -> bool {
+    let receiver = receiver_text(declaration).unwrap_or_default();
+    let receiver = receiver.trim_end_matches('?');
+    let declared = inference::bounds(declaration);
+    declared.iter().all(|(name, bounds)| {
+        if name == receiver {
+            return true;
+        }
+        let Some(actual) = bindings.get(name) else {
+            return true;
+        };
+        let family = world.family_at(actual, probe_file, at);
+        if family.is_empty() {
+            return true;
+        }
+        bounds.iter().all(|bound| {
+            let bound = bound.trim_end_matches('?');
+            let bound = bound.split('<').next().unwrap_or(bound);
+            bound == "Any"
+                || declared.iter().any(|(other, _)| other == bound)
+                || family.iter().any(|class| class.name.text == bound)
+        })
     })
 }
 
