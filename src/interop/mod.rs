@@ -221,6 +221,26 @@ pub fn is_mapped_java_class(package: &str, name: &str) -> bool {
     }
 }
 
+/// Whether Kotlin's own type for the mapped Java class `package.name`, or the
+/// JDK members Kotlin lists on it ([`lists_mapped_java_member`]), has a
+/// member called `member` (the whole list: `length`, `get` and
+/// `subSequence` of `CharSequence`, `iterator` of `Iterable`). The Java
+/// sources show a different set (`charAt`), so a name Java declares is
+/// found there. `None` where the list of the class is not known here: a
+/// name is then taken to be declared.
+pub fn kotlin_declares_mapped_member(package: &str, name: &str, member: &str) -> Option<bool> {
+    match (package, name) {
+        ("java.lang", "CharSequence") => Some(
+            matches!(member, "length" | "get" | "subSequence")
+                || lists_mapped_java_member(package, name, member),
+        ),
+        ("java.lang", "Iterable") => {
+            Some(member == "iterator" || lists_mapped_java_member(package, name, member))
+        }
+        _ => None,
+    }
+}
+
 /// Whether a member of a mapped Java collection class
 /// ([`mapped_java_collection`]) is hidden from Kotlin: `toArray`, one
 /// Kotlin reads as a property of the collection (`size()` is `size`,
@@ -264,6 +284,38 @@ mod tests {
         assert!(lists_mapped_java_member("java.lang", "Iterable", "forEach"));
         assert!(lists_mapped_java_member("java.util", "Iterator", "forEachRemaining"));
         assert!(!lists_mapped_java_member("java.lang", "Iterable", "spliterator"));
+    }
+
+    #[test]
+    fn kotlin_declares_the_whole_member_list_of_the_classes_it_knows() {
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "length"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "get"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "chars"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "allMissing"),
+            Some(false)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "Iterable", "iterator"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "Iterable", "hasMissing"),
+            Some(false)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "String", "size"),
+            None
+        );
     }
 
     #[test]
