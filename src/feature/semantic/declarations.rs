@@ -161,11 +161,18 @@ pub(super) fn bound(declaration: &Syn, arguments: &[Type]) -> Bindings {
 }
 
 pub fn substituted(written: Type, bindings: &Bindings) -> Type {
+    substituted_at(written, bindings, true)
+}
+
+/// [`substituted`], where `top` says the type is the whole of what is
+/// written and not an argument of another one.
+fn substituted_at(written: Type, bindings: &Bindings, top: bool) -> Type {
     if let Some(bound) = bindings.get(&written.name) {
         let mut bound = bound.clone();
         // What a bare `?` stands for is an `Object`, as far as anything
-        // asked of it goes.
-        if bound.name == "?" && bound.wildcard.is_none() {
+        // asked of it goes; as an argument (`Node<S>` with `S` = `*`) it
+        // stays the star projection the Kotlin LSP writes `Node<*>` for.
+        if top && bound.name == "?" && bound.wildcard.is_none() {
             bound = Type::named("Object");
         }
         bound.dimensions += written.dimensions;
@@ -177,7 +184,7 @@ pub fn substituted(written: Type, bindings: &Bindings) -> Type {
         arguments: written
             .arguments
             .into_iter()
-            .map(|argument| substituted(argument, bindings))
+            .map(|argument| substituted_at(argument, bindings, false))
             .collect(),
         dimensions: written.dimensions,
         wildcard: written.wildcard,
