@@ -60,6 +60,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     };
     let mut text = format!("{origin}\n```java\n{java}\n```\n");
     if jar && found.node.kind == "method_declaration" {
+        text.push_str(&specified_section(snapshot, &home, found));
         text.push_str(&thrown_section(snapshot, &home, found));
     }
     // A library without its sources attached has no Javadoc for the Kotlin LSP
@@ -79,6 +80,34 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     }
     text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
     Some(text)
+}
+
+/// `**Specified by:**` and a link to the interface method a method of a
+/// library implements, and to the interface, as the Kotlin LSP writes them
+/// under the Java header.
+fn specified_section(snapshot: &Snapshot, home: &str, method: &Found) -> String {
+    let Some(specified) = snapshot.specified_by(method) else {
+        return String::new();
+    };
+    let Some(owner) = snapshot.owner_of(&specified) else {
+        return String::new();
+    };
+    let at = |found: &Found| {
+        place(
+            snapshot,
+            home,
+            found.file,
+            found.name.start.line,
+            found.name.start.column,
+        )
+    };
+    let (Some(method_link), Some(owner_link)) = (at(&specified), at(&owner)) else {
+        return String::new();
+    };
+    format!(
+        "\n**Specified by:**\n[`{}`]({method_link}) in interface [`{}`]({owner_link})\n",
+        specified.name.text, owner.name.text
+    )
 }
 
 /// `**Throws:**` and a link to each exception a method of a library
