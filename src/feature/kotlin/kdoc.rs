@@ -184,13 +184,14 @@ pub(super) fn markdown(
     text
 }
 
-/// The text of the `@param name` tag of `comment`, the KDoc of the
-/// function `declaration`, as Markdown: what hover shows of the parameter.
-pub(super) fn parameter_text(
+/// The text of the `@tag name` entry (`param` or `property`) of `comment`,
+/// the KDoc of `declaration`, as Markdown: what hover shows of `name`.
+pub(super) fn tag_text(
     snapshot: &Snapshot,
     found: &Found<'_>,
     declaration: &Declaration<'_>,
     comment: &str,
+    wanted: &str,
     name: &str,
 ) -> Option<String> {
     let lines = body_lines(comment);
@@ -202,7 +203,7 @@ pub(super) fn parameter_text(
                     break;
                 }
                 let (target, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-                if tag == "param" && target == name {
+                if tag == wanted && target == name {
                     text = Some(rest.to_owned());
                 }
             }

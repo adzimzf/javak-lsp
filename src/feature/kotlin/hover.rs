@@ -133,6 +133,7 @@ pub(super) fn hover_parts(
         .comment()
         .map(|comment| kdoc::markdown(snapshot, found, &declaration, &comment.text))
         .filter(|text| !text.is_empty())
+        .or_else(|| property_tag_documentation(snapshot, found, &declaration))
         .or_else(|| inherited_documentation(snapshot, found, &declaration))
         .or_else(|| parameter_documentation(snapshot, found, &declaration));
     Some((header, documentation))
@@ -165,7 +166,50 @@ fn parameter_documentation(
     };
     let comment = function.comment()?;
     let name = name_of(declaration.node)?;
-    kdoc::parameter_text(snapshot, found, &function, &comment.text, &name.text)
+    kdoc::tag_text(snapshot, found, &function, &comment.text, "param", &name.text)
+}
+
+/// What the KDoc of the class says of one of its properties (`@property`):
+/// a property of the class body, or a constructor `val` / `var`.
+fn property_tag_documentation(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+) -> Option<String> {
+    let node = declaration.node;
+    let (above, owner_at) = match node.kind.as_str() {
+        "property_declaration" => {
+            let [.., owner, body] = declaration.parents.as_slice() else {
+                return None;
+            };
+            if body.kind != "class_body" {
+                return None;
+            }
+            (*owner, declaration.parents.len() - 2)
+        }
+        "class_parameter" => {
+            if node.first("val").is_none() && node.first("var").is_none() {
+                return None;
+            }
+            let at = declaration
+                .parents
+                .iter()
+                .rposition(|parent| parent.kind == "class_declaration")?;
+            (declaration.parents[at], at)
+        }
+        _ => return None,
+    };
+    if !matches!(above.kind.as_str(), "class_declaration" | "object_declaration") {
+        return None;
+    }
+    let owner = Declaration {
+        node: above,
+        line_shift: declaration.line_shift,
+        parents: declaration.parents[..owner_at].to_vec(),
+    };
+    let comment = owner.comment()?;
+    let name = name_of(node)?;
+    kdoc::tag_text(snapshot, found, &owner, &comment.text, "property", &name.text)
 }
 
 /// The KDoc of what an `override` without one of its own overrides: the
