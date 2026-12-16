@@ -147,6 +147,8 @@ pub fn lists_mapped_java_member(package: &str, class: &str, name: &str) -> bool 
     matches!(
         (package, class, name),
         ("java.lang", "CharSequence", "chars" | "codePoints")
+            | ("java.lang", "Iterable", "forEach")
+            | ("java.util", "Iterator", "forEachRemaining")
     )
 }
 
@@ -256,6 +258,13 @@ pub fn hides_mapped_java_member(name: &str, mutable: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kotlin_lists_the_functional_members_of_the_java_iteration_classes() {
+        assert!(lists_mapped_java_member("java.lang", "Iterable", "forEach"));
+        assert!(lists_mapped_java_member("java.util", "Iterator", "forEachRemaining"));
+        assert!(!lists_mapped_java_member("java.lang", "Iterable", "spliterator"));
+    }
 
     #[test]
     fn a_getter_reads_as_the_property_kotlin_names() {

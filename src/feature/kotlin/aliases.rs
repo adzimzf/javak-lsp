@@ -86,7 +86,13 @@ pub(super) fn with_expansions(
 /// platform types (`(String!, String!) -> Int`).
 pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
     let expanded = expansion(snapshot, from, written)?;
-    let (base, arguments) = split_type(&expanded);
+    function_type_of(snapshot, from, &expanded)
+}
+
+/// The function type a lambda passed for `written`, a Java interface with
+/// one abstract method (`Consumer<in String>`), has.
+pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
+    let (base, arguments) = split_type(written);
     let interface = snapshot.type_named(base, from)?;
     if interface.file.language == from.language {
         return None;
@@ -107,7 +113,7 @@ pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &
     if abstract_methods.next().is_some() {
         return None;
     }
-    let (_, parameters, returns, _) = java_hover::kotlin_view(method)?;
+    let (_, parameters, returns, _) = java_hover::kotlin_view(method, false)?;
     let standing: Written = type_parameter_names(interface.node)
         .into_iter()
         .zip(arguments.iter().map(|argument| without_variance(argument).to_owned()))

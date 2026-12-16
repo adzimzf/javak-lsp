@@ -222,19 +222,32 @@ fn field_header(node: &Syn, name: &Syn) -> Option<String> {
 /// A Java method as a Kotlin completion lists it: its name, its parameters
 /// (`(path: String!)`), what it returns (`Boolean`) in Kotlin's platform
 /// types, and the modifiers it is written with.
-pub(super) fn kotlin_view(node: &Syn) -> Option<(&Syn, String, String, Vec<String>)> {
+///
+/// A method of a class file (`class_file`: a library read from its jar) has
+/// no parameter names there: the Kotlin LSP calls them `p0`, `p1`, …
+pub(super) fn kotlin_view(
+    node: &Syn,
+    class_file: bool,
+) -> Option<(&Syn, String, String, Vec<String>)> {
     let name = node.child("name")?;
     let mut parameters = Vec::new();
+    let named = |index: usize, written: &str| {
+        if class_file {
+            format!("p{index}")
+        } else {
+            written.to_owned()
+        }
+    };
     for parameter in &node.child("parameters")?.children {
         match parameter.kind.as_str() {
             "formal_parameter" => parameters.push(format!(
                 "{}: {}",
-                parameter.child("name")?.text,
+                named(parameters.len(), &parameter.child("name")?.text),
                 kotlin_type(&parameter.child("type")?.text)
             )),
             // `String... rest` is `vararg rest: String!`.
             "spread_parameter" => {
-                let (written, named) = parameter.text.rsplit_once("...")?;
+                let (written, named_written) = parameter.text.rsplit_once("...")?;
                 let written = written
                     .split_whitespace()
                     .filter(|word| !word.starts_with('@') && *word != "final")
@@ -242,7 +255,7 @@ pub(super) fn kotlin_view(node: &Syn) -> Option<(&Syn, String, String, Vec<Strin
                     .join(" ");
                 parameters.push(format!(
                     "vararg {}: {}",
-                    named.trim(),
+                    named(parameters.len(), named_written.trim()),
                     kotlin_type(&written)
                 ));
             }
@@ -293,7 +306,7 @@ pub(super) fn qualified_name(snapshot: &Snapshot, class: &Found) -> Option<Strin
 }
 
 /// Whether `file` is a source of a library jar, not of the JDK.
-fn is_jar_source(file: &crate::feature::semantic::FileView) -> bool {
+pub(super) fn is_jar_source(file: &crate::feature::semantic::FileView) -> bool {
     file.library && crate::feature::inlay::jdk_module(&file.uri).is_none()
 }
 
@@ -552,6 +565,13 @@ fn kotlin_type(text: &str) -> String {
         return kotlin_primitive(text).to_owned();
     }
     let text = if text == "Object" { "Any" } else { text };
+    // `? super T` is `in T`, `? extends T` is `out T`.
+    if let Some(bound) = text.strip_prefix("? super ") {
+        return format!("in {}", kotlin_type(bound).trim_end_matches('!'));
+    }
+    if let Some(bound) = text.strip_prefix("? extends ") {
+        return format!("out {}", kotlin_type(bound).trim_end_matches('!'));
+    }
     match text.split_once('<') {
         Some((name, rest)) => {
             let inside = rest.trim_end().trim_end_matches('>');
@@ -570,7 +590,24 @@ fn kotlin_type(text: &str) -> String {
                 }
             }
             arguments.push(kotlin_type(&inside[from..]));
-            format!("{}<{}>!", kotlin_class_name(name), arguments.join(", "))
+            let name = kotlin_class_name(name);
+            // Kotlin reads the Java `Iterator` as its mutable one; one over
+            // a Java collection type (`Map.Entry`) is either, as is that.
+            if name == "Iterator" {
+                let mapped = arguments.iter().any(|argument| argument.starts_with("Map.Entry<"));
+                if mapped {
+                    let arguments: Vec<String> = arguments
+                        .iter()
+                        .map(|argument| match argument.strip_prefix("Map.Entry<") {
+                            Some(rest) => format!("(Mutable)Map.(Mutable)Entry<{rest}"),
+                            None => argument.clone(),
+                        })
+                        .collect();
+                    return format!("(Mutable)Iterator<{}>!", arguments.join(", "));
+                }
+                return format!("MutableIterator<{}>!", arguments.join(", "));
+            }
+            format!("{name}<{}>!", arguments.join(", "))
         }
         None if text == "?" => "*".to_owned(),
         None => format!("{}!", kotlin_class_name(text)),
@@ -905,6 +942,21 @@ fn inline(text: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_java_iterator_is_the_mutable_one() {
+        assert_eq!(kotlin_type("Iterator<JsonNode>"), "MutableIterator<JsonNode!>!");
+        assert_eq!(
+            kotlin_type("Iterator<Map.Entry<String, JsonNode>>"),
+            "(Mutable)Iterator<(Mutable)Map.(Mutable)Entry<String!, JsonNode!>!>!"
+        );
+    }
+
+    #[test]
+    fn a_wildcard_bound_is_a_variance() {
+        assert_eq!(kotlin_type("Consumer<? super JsonNode>"), "Consumer<in JsonNode>!");
+        assert_eq!(kotlin_type("List<? extends Number>"), "List<out Number>!");
+    }
 
     #[test]
     fn a_class_is_named_without_its_package() {

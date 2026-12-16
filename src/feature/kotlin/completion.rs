@@ -456,7 +456,9 @@ fn mapped_java_members(
             if member.kind != "method_declaration" {
                 continue;
             }
-            let Some((name, detail, description, words)) = java_hover::kotlin_view(member) else {
+            let Some((name, detail, description, words)) =
+                java_hover::kotlin_view(member, false)
+            else {
                 continue;
             };
             if words.iter().any(|word| word == "static" || word == "private")
@@ -528,11 +530,16 @@ fn java_class_members(
     let in_interface = class.node.kind == "interface_declaration";
     let same_package = world.package(class.file) == world.package(from);
     let hiding = listed.member_names.len();
+    // A class file has no parameter names (`p0`), and what it declares of
+    // `equals` is listed, not what `Any` declares.
+    let class_file = java_hover::is_jar_source(class.file);
     for (order, (member, _)) in members_of(class.node).into_iter().enumerate() {
         if member.kind != "method_declaration" {
             continue;
         }
-        let Some((name, detail, description, words)) = java_hover::kotlin_view(member) else {
+        let Some((name, detail, description, words)) =
+            java_hover::kotlin_view(member, class_file)
+        else {
             continue;
         };
         let has = |word: &str| words.iter().any(|written| written == word);
@@ -542,7 +549,9 @@ fn java_class_members(
         }
         let arity = java_arity(member);
         // `Any` lists what it declares of these once.
-        if matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0) | ("equals", 1))
+        let any_member = matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
+            || (name.text == "equals" && arity == 1 && !class_file);
+        if any_member
             || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
         {
             continue;
@@ -601,8 +610,27 @@ fn java_class_members(
             documented: false,
         };
         let width = item.detail.len();
+        // A method whose one parameter is a Java functional interface is
+        // listed as the `{ … }` call too, before the one with parentheses.
+        if let Some(variant) = sam_variant(world, from, &item, arity) {
+            push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
+        }
         push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
     }
+}
+
+/// `{ action: (JsonNode) -> Unit }` for `forEach(action: Consumer<in JsonNode>)`.
+fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity: usize) -> Option<Item> {
+    if arity != 1 || item.detail.starts_with("(vararg ") {
+        return None;
+    }
+    let parameter = item.detail.strip_prefix('(')?.strip_suffix(')')?;
+    let (name, written) = parameter.split_once(": ")?;
+    let function = aliases::function_type_of(world, from, written.trim_end_matches('!'))?;
+    Some(Item {
+        detail: format!(" {{ {name}: {function} }}"),
+        ..item.clone()
+    })
 }
 
 /// The name and arity of every function a class of `family` declares
@@ -999,7 +1027,8 @@ fn static_items(
     for member in &body.children {
         let entries: Vec<(&Syn, String, String, Vec<String>)> = match member.kind.as_str() {
             "method_declaration" => {
-                let Some((name, detail, description, words)) = java_hover::kotlin_view(member)
+                let Some((name, detail, description, words)) =
+                    java_hover::kotlin_view(member, java_hover::is_jar_source(owner.file))
                 else {
                     continue;
                 };
