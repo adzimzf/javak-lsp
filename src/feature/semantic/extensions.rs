@@ -91,13 +91,15 @@ impl Snapshot {
         let generic_rank = names.len();
         let packages = self.packages_seen(from, None);
         let mut files: Vec<&'a FileView> = vec![from];
+        // The workspace's own files count whatever their package: the
+        // Kotlin LSP lists an extension the file has not imported yet (the
+        // import is added when it is picked), where a library's extensions
+        // need the package seen.
         for file in self.every_file() {
             if file.library || file.language != from.language || file.uri == from.uri {
                 continue;
             }
-            if packages.contains(&self.package(file).unwrap_or_default()) {
-                files.push(file);
-            }
+            files.push(file);
         }
         if let Some(libraries) = &self.libraries {
             let keys = names.iter().map(String::as_str).chain(["Any", "*"]);

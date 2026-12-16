@@ -8,7 +8,7 @@ use super::*;
 /// What is wrong with a call.
 pub enum CallProblem {
     /// `receiver.name(…)` where `name` is declared nowhere. `receiver` is
-    /// the header of what the call is on, `val children: List<Node>`.
+    /// the type of what the call is on, `List<Node>`.
     UnresolvedOn { receiver: String },
     /// `value.name(…)` where `value` is of a type parameter of `function`
     /// and `name` is declared nowhere: `bound` is the one bound the
@@ -300,6 +300,9 @@ impl Snapshot {
     /// not a function, property or type of the workspace or the libraries.
     fn unresolved_on(&self, call: &Syn, file: &FileView, words: &Words<'_>) -> Option<CallProblem> {
         let object = call.child("object")?;
+        if object.kind == "method_invocation" {
+            return self.unresolved_on_iterator(call, object, file, words);
+        }
         let at = match object.kind.as_str() {
             "identifier" => object,
             "field_access" => object.child("field")?,
@@ -329,18 +332,7 @@ impl Snapshot {
         // read, nor for a family that holds a mapped class.
         if owner.file.language != file.language
             && (!words.reads_kotlin_stdlib()
-                || matches!(
-                    call.child("name")?.text.as_str(),
-                    "toString"
-                        | "hashCode"
-                        | "equals"
-                        | "getClass"
-                        | "notify"
-                        | "notifyAll"
-                        | "wait"
-                        | "clone"
-                        | "finalize"
-                )
+                || is_member_of_object(call.child("name")?.text.as_str())
                 || self.with_supertypes(&owner).iter().any(|member| {
                     crate::interop::is_mapped_java_class(
                         &self.package(member.file).unwrap_or_default(),
@@ -377,8 +369,81 @@ impl Snapshot {
         }
         Some(match variable {
             Some((_, problem)) => problem,
-            None => CallProblem::UnresolvedOn { receiver: header },
+            None => CallProblem::UnresolvedOn {
+                receiver: declared.to_owned(),
+            },
         })
+    }
+
+    /// `values.iterator().name(…)` where `values` is a read-only Kotlin
+    /// collection and `name` is declared nowhere: the iterator Kotlin gives
+    /// is a plain `Iterator<T>` (not a platform type), declared by the
+    /// standard library, so a name it lacks that no extension and no
+    /// declaration of the workspace or the libraries bears is unresolved.
+    /// Only where the element type is written out: no type variable,
+    /// nullable or platform type.
+    fn unresolved_on_iterator(
+        &self,
+        call: &Syn,
+        object: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+    ) -> Option<CallProblem> {
+        const COLLECTIONS: &[&str] = &["Set", "List", "Collection", "Iterable"];
+        let inner = object.child("object")?;
+        if !matches!(
+            object.child("name")?.text.as_str(),
+            "iterator" | "listIterator"
+        ) || is_member_of_object(call.child("name")?.text.as_str())
+            || !words.reads_kotlin_stdlib()
+        {
+            return None;
+        }
+        let collection = self.type_of_expression(inner, file)?;
+        if collection.qualifier.is_some() || !COLLECTIONS.contains(&collection.name.as_str()) {
+            return None;
+        }
+        let receiver = self.type_of_expression(object, file)?;
+        if receiver.qualifier.is_some()
+            || receiver.dimensions > 0
+            || !matches!(receiver.name.as_str(), "Iterator" | "ListIterator")
+        {
+            return None;
+        }
+        let owner = self.members_holder(&receiver, file, object.start)?;
+        if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
+            return None;
+        }
+        let written = self.written_for_message(&receiver, file, object.start)?;
+        Some(CallProblem::UnresolvedOn { receiver: written })
+    }
+
+    /// A type as the Kotlin compiler words it in a message, `None` where it
+    /// holds a type variable, a wildcard or an array: the message would
+    /// need what the sources do not give.
+    fn written_for_message(&self, written: &Type, file: &FileView, at: Position) -> Option<String> {
+        if written.wildcard.is_some()
+            || written.dimensions > 0
+            || written.name.contains(['?', '!', '<', '>', '.'])
+            || self
+                .name_in_scope(&written.name, file, at)
+                .is_some_and(|found| found.node.kind == "type_parameter")
+        {
+            return None;
+        }
+        let mut text = match &written.qualifier {
+            Some(qualifier) => format!("{}.{}", qualifier.rsplit('.').next()?, written.name),
+            None => written.name.clone(),
+        };
+        if !written.arguments.is_empty() {
+            let inner: Option<Vec<String>> = written
+                .arguments
+                .iter()
+                .map(|argument| self.written_for_message(argument, file, at))
+                .collect();
+            text.push_str(&format!("<{}>", inner?.join(", ")));
+        }
+        Some(text)
     }
 
     /// The declaration of the one bound of a function's type parameter
@@ -484,6 +549,23 @@ impl Snapshot {
             .map(|(name, _)| name)
             .collect()
     }
+}
+
+/// Whether `name` is a member every Java object has, which Kotlin's
+/// mapped types may not show in their sources.
+fn is_member_of_object(name: &str) -> bool {
+    matches!(
+        name,
+        "toString"
+            | "hashCode"
+            | "equals"
+            | "getClass"
+            | "notify"
+            | "notifyAll"
+            | "wait"
+            | "clone"
+            | "finalize"
+    )
 }
 
 /// The names of the types a list of supertypes writes: `Comparable` of

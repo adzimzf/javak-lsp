@@ -91,7 +91,7 @@ fn without_annotations(text: &str) -> String {
 
 /// The type parameters an extension declares, each with the bounds written
 /// for it inline (`<T : A>`) and in its `where` clause.
-fn bounds(declaration: &Declaration<'_>) -> Vec<(String, Vec<String>)> {
+pub(super) fn bounds(declaration: &Declaration<'_>) -> Vec<(String, Vec<String>)> {
     let Some(parameters) = declaration.node.first("type_parameters") else {
         return Vec::new();
     };
