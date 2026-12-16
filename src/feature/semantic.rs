@@ -31,7 +31,7 @@ pub mod compiler;
 
 pub use self::declarations::*;
 pub use self::definition::*;
-pub use self::extensions::{ExtensionCandidate, TypeAlias};
+pub use self::extensions::{ExtensionCandidate, TypeAlias, same_module};
 pub use self::hover::*;
 use self::linker::*;
 use self::overrides::*;

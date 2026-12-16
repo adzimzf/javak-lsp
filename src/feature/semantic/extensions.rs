@@ -96,7 +96,11 @@ impl Snapshot {
         // import is added when it is picked), where a library's extensions
         // need the package seen.
         for file in self.every_file() {
-            if file.library || file.language != from.language || file.uri == from.uri {
+            if file.library
+                || file.language != from.language
+                || file.uri == from.uri
+                || !sees_source_set(&from.uri, &file.uri)
+            {
                 continue;
             }
             files.push(file);
@@ -214,6 +218,35 @@ impl Snapshot {
     }
 }
 
+/// The part of a source file's path before its `/src/<set>/` directory: the
+/// module a Gradle or Maven layout puts it in, and the source set after it.
+fn module_and_set(uri: &Url) -> Option<(&str, &str)> {
+    let path = uri.path();
+    let at = path.find("/src/")?;
+    let set = path[at + "/src/".len()..].split('/').next()?;
+    Some((&path[..at], set))
+}
+
+/// Whether the file at `declaring` is one the file at `from` compiles with:
+/// the test sources of a module are seen by that module's tests only, and
+/// anything else of another module is seen as a library would be (the
+/// caller decides which). A file outside a `src/<set>/` layout is seen.
+pub fn sees_source_set(from: &Url, declaring: &Url) -> bool {
+    match (module_and_set(from), module_and_set(declaring)) {
+        (Some(here), Some(there)) if there.1 == "test" => here == there,
+        _ => true,
+    }
+}
+
+/// Whether an `internal` declaration of the file at `declaring` is visible
+/// from the file at `from`: both are in one module (no layout: one module).
+pub fn same_module(from: &Url, declaring: &Url) -> bool {
+    match (module_and_set(from), module_and_set(declaring)) {
+        (Some(here), Some(there)) => here.0 == there.0,
+        _ => true,
+    }
+}
+
 /// The alias `name` declared on `line`
 /// (`public actual typealias Comparator<T> = java.util.Comparator<T>`).
 fn alias_on(line: &str, name: &str) -> Option<TypeAlias> {
@@ -245,4 +278,32 @@ fn alias_on(line: &str, name: &str) -> Option<TypeAlias> {
         parameters,
         target: target.trim().to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uri(path: &str) -> Url {
+        Url::parse(&format!("file:///w/{path}")).unwrap()
+    }
+
+    #[test]
+    fn test_sources_are_seen_by_the_tests_of_their_own_module_only() {
+        let main = uri("core/src/main/kotlin/A.kt");
+        let test = uri("core/src/test/kotlin/B.kt");
+        assert!(!sees_source_set(&main, &test));
+        assert!(sees_source_set(&test, &test));
+        assert!(sees_source_set(&test, &main));
+        assert!(!sees_source_set(&uri("jackson/src/test/kotlin/C.kt"), &test));
+        assert!(sees_source_set(&uri("/com/demo/A.kt"), &uri("/com/demo/B.kt")));
+    }
+
+    #[test]
+    fn internal_declarations_are_seen_inside_one_module() {
+        let main = uri("core/src/main/kotlin/A.kt");
+        assert!(same_module(&main, &uri("core/src/test/kotlin/B.kt")));
+        assert!(!same_module(&main, &uri("jackson/src/main/kotlin/C.kt")));
+        assert!(same_module(&uri("/com/demo/A.kt"), &uri("/com/demo/B.kt")));
+    }
 }

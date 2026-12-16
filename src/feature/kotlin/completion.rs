@@ -15,7 +15,7 @@ use super::hover::{
 };
 use super::aliases;
 use crate::interop;
-use crate::feature::semantic::type_parameter_names;
+use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
 use super::kdoc;
@@ -324,10 +324,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         let library = found.file.library;
         let words = modifiers_with(declaration.node, &[], library).words;
-        if words
-            .iter()
-            .any(|word| word == "private" || word == "internal")
-            && (library || found.file.uri != probe_file.uri)
+        let outside = found.file.uri != probe_file.uri;
+        if (words.iter().any(|word| word == "private") && (library || outside))
+            || (words.iter().any(|word| word == "internal")
+                && (library || !same_module(&probe_file.uri, &found.file.uri)))
         {
             continue;
         }

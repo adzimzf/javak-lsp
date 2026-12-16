@@ -40,6 +40,15 @@ fn star_projections(written: &mut Type) {
 /// `List<@kotlin.internal.NoInfer R>`): the Kotlin LSP writes neither.
 pub(super) fn substitute(text: &str, written: &Written) -> String {
     let text = without_annotations(text);
+    // A whole type that is a star-projected parameter is the type captured
+    // for it, not the projection (`val subject: S` of `Node<*>`).
+    let whole = text.trim();
+    let (name, nullable) = whole
+        .strip_suffix('?')
+        .map_or((whole, ""), |name| (name, "?"));
+    if written.get(name).is_some_and(|bound| bound == "*") {
+        return format!("Captured(*){nullable}");
+    }
     let mut result = String::new();
     let mut word = String::new();
     let flush = |word: &mut String, result: &mut String| {
