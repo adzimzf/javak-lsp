@@ -9,12 +9,10 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
         .call_problems(file)
         .into_iter()
-        .filter_map(|reported| {
+        .map(|reported| {
             let (code, message) = match reported.problem {
                 CallProblem::UnresolvedOn { receiver } => {
-                    // `val children: List<Node>` is a receiver of type
-                    // `List<Node>`.
-                    let written = without_packages(receiver.split_once(": ")?.1.trim());
+                    let written = without_packages(receiver.trim());
                     (
                         "UNRESOLVED_REFERENCE",
                         format!(
@@ -55,12 +53,12 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     format!("No value passed for parameter '{name}'."),
                 ),
             };
-            Some(Problem {
+            Problem {
                 at: reported.at,
                 end: reported.end,
                 code,
                 message,
-            })
+            }
         })
         .collect()
 }
