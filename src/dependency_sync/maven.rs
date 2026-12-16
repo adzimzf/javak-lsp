@@ -125,7 +125,11 @@ fn run_tree(root: &Path, launcher: &Path, output_file: &Path, plugin: &str) -> (
     (repository, tree)
 }
 
-pub(crate) fn tree_arguments(plugin: &str, tree_file: &Path, repository_file: &Path) -> Vec<String> {
+pub(crate) fn tree_arguments(
+    plugin: &str,
+    tree_file: &Path,
+    repository_file: &Path,
+) -> Vec<String> {
     vec![
         "--batch-mode".to_owned(),
         "--quiet".to_owned(),
@@ -254,7 +258,9 @@ pub(crate) fn parse_tree(text: &str) -> Vec<TreeArtifact> {
             let line = line.split(" (").next().unwrap_or(line).trim();
             let fields: Vec<&str> = line.split(':').collect();
             let (group, artifact, kind, classifier, version) = match fields.as_slice() {
-                [group, artifact, kind, version] if module => (group, artifact, kind, None, version),
+                [group, artifact, kind, version] if module => {
+                    (group, artifact, kind, None, version)
+                }
                 [group, artifact, kind, version, _scope] if !module => {
                     (group, artifact, kind, None, version)
                 }

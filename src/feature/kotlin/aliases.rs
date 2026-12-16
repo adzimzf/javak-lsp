@@ -84,25 +84,31 @@ pub(super) fn with_expansions(
 /// (`Comparator<in String>`) is an alias of a Java interface with one
 /// abstract method: that method's parameters and result in Kotlin's
 /// platform types (`(String!, String!) -> Int`).
-pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
+pub(super) fn sam_function_type(
+    snapshot: &Snapshot,
+    from: &FileView,
+    written: &str,
+) -> Option<String> {
     let expanded = expansion(snapshot, from, written)?;
     let (base, arguments) = split_type(&expanded);
     let interface = snapshot.type_named(base, from)?;
     if interface.file.language == from.language {
         return None;
     }
-    let mut abstract_methods = members_of(interface.node).into_iter().filter(|(member, name)| {
-        member.kind == "method_declaration"
-            && member.child("body").is_none()
-            && !matches!(name.text.as_str(), "equals" | "hashCode" | "toString")
-            && !member.children.iter().any(|child| {
-                child.kind == "modifiers"
-                    && child
-                        .text
-                        .split_whitespace()
-                        .any(|word| word == "default" || word == "static")
-            })
-    });
+    let mut abstract_methods = members_of(interface.node)
+        .into_iter()
+        .filter(|(member, name)| {
+            member.kind == "method_declaration"
+                && member.child("body").is_none()
+                && !matches!(name.text.as_str(), "equals" | "hashCode" | "toString")
+                && !member.children.iter().any(|child| {
+                    child.kind == "modifiers"
+                        && child
+                            .text
+                            .split_whitespace()
+                            .any(|word| word == "default" || word == "static")
+                })
+        });
     let (method, _) = abstract_methods.next()?;
     if abstract_methods.next().is_some() {
         return None;
@@ -110,14 +116,26 @@ pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &
     let (_, parameters, returns, _) = java_hover::kotlin_view(method)?;
     let standing: Written = type_parameter_names(interface.node)
         .into_iter()
-        .zip(arguments.iter().map(|argument| without_variance(argument).to_owned()))
+        .zip(
+            arguments
+                .iter()
+                .map(|argument| without_variance(argument).to_owned()),
+        )
         .collect();
-    let listed = format!("_<{}>", parameters.trim_start_matches('(').trim_end_matches(')'));
+    let listed = format!(
+        "_<{}>",
+        parameters.trim_start_matches('(').trim_end_matches(')')
+    );
     let (_, listed) = split_type(&listed);
     let types: Vec<String> = listed
         .into_iter()
         .filter(|parameter| !parameter.is_empty())
-        .map(|parameter| parameter.split_once(": ").map_or(parameter, |(_, type_)| type_).to_owned())
+        .map(|parameter| {
+            parameter
+                .split_once(": ")
+                .map_or(parameter, |(_, type_)| type_)
+                .to_owned()
+        })
         .collect();
     Some(substitute(
         &format!("({}) -> {returns}", types.join(", ")),
@@ -131,7 +149,10 @@ mod tests {
 
     #[test]
     fn a_qualified_type_is_written_by_its_simple_name() {
-        assert_eq!(unqualified("java.util.Comparator<in R>"), "Comparator<in R>");
+        assert_eq!(
+            unqualified("java.util.Comparator<in R>"),
+            "Comparator<in R>"
+        );
         assert_eq!(unqualified("Map<kotlin.String, T>"), "Map<String, T>");
     }
 }

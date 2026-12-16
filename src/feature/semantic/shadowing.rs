@@ -87,7 +87,11 @@ impl Snapshot {
         path: &[&'a Syn],
         file: &FileView,
     ) -> Option<&'a Syn> {
-        for lambda in path.iter().rev().filter(|node| node.kind == "lambda_literal") {
+        for lambda in path
+            .iter()
+            .rev()
+            .filter(|node| node.kind == "lambda_literal")
+        {
             if self.declares_implicit_parameter(lambda, file)? {
                 return Some(lambda);
             }
@@ -199,7 +203,15 @@ fun run(s: String, n: Int) {
     fn an_it_that_hides_the_used_it_of_an_enclosing_lambda_is_reported() {
         assert_eq!(
             shadowed(PROBE),
-            vec![(4, 31), (6, 44), (7, 20), (9, 41), (10, 31), (10, 36), (11, 46)]
+            vec![
+                (4, 31),
+                (6, 44),
+                (7, 20),
+                (9, 41),
+                (10, 31),
+                (10, 36),
+                (11, 46)
+            ]
         );
     }
 

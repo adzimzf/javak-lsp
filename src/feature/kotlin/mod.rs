@@ -1,18 +1,18 @@
 //! How Kotlin writes and offers things. Where the Kotlin cases record an
 //! answer of the reference server they were taken from, this follows it.
 
-pub mod completion;
 mod aliases;
+pub mod completion;
 mod diagnostics;
 mod hover;
 mod inference;
 mod java_hover;
 mod kdoc;
 
+use super::semantic::Type;
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
 use crate::parser::Syn;
-use super::semantic::Type;
 
 pub struct Kotlin;
 
@@ -252,4 +252,3 @@ pub(super) fn platform_array(receiver: &Type) -> Type {
         ..Type::default()
     }
 }
-

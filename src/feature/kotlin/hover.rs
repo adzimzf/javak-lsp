@@ -166,7 +166,14 @@ fn parameter_documentation(
     };
     let comment = function.comment()?;
     let name = name_of(declaration.node)?;
-    kdoc::tag_text(snapshot, found, &function, &comment.text, "param", &name.text)
+    kdoc::tag_text(
+        snapshot,
+        found,
+        &function,
+        &comment.text,
+        "param",
+        &name.text,
+    )
 }
 
 /// What the KDoc of the class says of one of its properties (`@property`):
@@ -199,7 +206,10 @@ fn property_tag_documentation(
         }
         _ => return None,
     };
-    if !matches!(above.kind.as_str(), "class_declaration" | "object_declaration") {
+    if !matches!(
+        above.kind.as_str(),
+        "class_declaration" | "object_declaration"
+    ) {
         return None;
     }
     let owner = Declaration {
@@ -209,7 +219,14 @@ fn property_tag_documentation(
     };
     let comment = owner.comment()?;
     let name = name_of(node)?;
-    kdoc::tag_text(snapshot, found, &owner, &comment.text, "property", &name.text)
+    kdoc::tag_text(
+        snapshot,
+        found,
+        &owner,
+        &comment.text,
+        "property",
+        &name.text,
+    )
 }
 
 /// The KDoc of what an `override` without one of its own overrides: the
@@ -559,7 +576,12 @@ fn with_outer_types(
 ) -> String {
     // The type parameters in scope name no type.
     let mut introduced: Vec<&str> = Vec::new();
-    for node in declaration.parents.iter().copied().chain([declaration.node]) {
+    for node in declaration
+        .parents
+        .iter()
+        .copied()
+        .chain([declaration.node])
+    {
         if let Some(parameters) = node.first("type_parameters") {
             introduced.extend(
                 parameters
@@ -1043,10 +1065,15 @@ fn class(
         // `@PublishedApi internal constructor(…)`: the annotations of the
         // constructor are written in front of its keyword.
         if !visibility.is_empty() || !own.annotations.is_empty() {
-            let written = own.annotations.iter().cloned().chain(
-                (!visibility.is_empty()).then_some(visibility),
-            );
-            text.push_str(&format!(" {} constructor", written.collect::<Vec<_>>().join(" ")));
+            let written = own
+                .annotations
+                .iter()
+                .cloned()
+                .chain((!visibility.is_empty()).then_some(visibility));
+            text.push_str(&format!(
+                " {} constructor",
+                written.collect::<Vec<_>>().join(" ")
+            ));
         }
         if !parameters.is_empty() {
             text.push_str(&format!("({})", parameters.join(", ")));
@@ -1204,7 +1231,8 @@ mod tests {
     use super::*;
 
     fn parameters(library: bool) -> Vec<String> {
-        let tree = raw_tree("data class Left<out A>(val value: A, private var n: Int = 1)\n").unwrap();
+        let tree =
+            raw_tree("data class Left<out A>(val value: A, private var n: Int = 1)\n").unwrap();
         tree.walk()
             .into_iter()
             .filter(|node| node.kind == "class_parameter")
@@ -1242,7 +1270,10 @@ mod tests {
             without_packages("(T) -> java.math.BigDecimal"),
             "(T) -> BigDecimal"
         );
-        assert_eq!(without_packages("Map<java.util.regex.Pattern, kotlin.Int>"), "Map<Pattern, Int>");
+        assert_eq!(
+            without_packages("Map<java.util.regex.Pattern, kotlin.Int>"),
+            "Map<Pattern, Int>"
+        );
     }
 
     #[test]
@@ -1257,6 +1288,10 @@ mod tests {
             .unwrap();
         let snippet = Snippet::of(&lines, function).unwrap();
         assert_eq!(snippet.first_line, 0);
-        assert!(snippet.declaration(function.child("name").unwrap().start).is_some());
+        assert!(
+            snippet
+                .declaration(function.child("name").unwrap().start)
+                .is_some()
+        );
     }
 }

@@ -73,7 +73,8 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
         // place is named as the source file of the class (a nested class
         // is in its top-level class's file), and the range stays what each
         // server says: a line of decompiled text is not a line of the source.
-        if let (Some(jar_name), Some(class)) = (file.strip_suffix(".jar"), inside.strip_suffix(".class"))
+        if let (Some(jar_name), Some(class)) =
+            (file.strip_suffix(".jar"), inside.strip_suffix(".class"))
             && !jar_name.is_empty()
             && !jar_name.ends_with("-sources")
         {
@@ -263,7 +264,8 @@ fn a_sources_jar_place_of_the_kotlin_lsp_names_the_jar_like_javak_lsp_does() {
 #[test]
 fn a_place_in_the_jdk_sources_of_the_kotlin_lsp_names_the_module_like_javak_lsp_does() {
     let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
-    let kotlin_lsp = "jar:///usr/lib/jvm/java-25-openjdk-amd64/lib/src.zip!/java.base/java/lang/Throwable.java";
+    let kotlin_lsp =
+        "jar:///usr/lib/jvm/java-25-openjdk-amd64/lib/src.zip!/java.base/java/lang/Throwable.java";
     let javak = "file:///tmp/x/sources/src-0123456789abcdef/java.base/java/lang/Throwable.java";
     let named = "<library>/java.base/java/lang/Throwable.java";
     assert_eq!(libraries_named(kotlin_lsp, &prefixes), named);
@@ -275,15 +277,13 @@ fn a_class_file_in_a_binary_jar_is_named_as_the_source_file_of_its_class() {
     let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
     let class = "jar:///root/.gradle/caches/modules-2/files-2.1/com.fasterxml.jackson.core/jackson-databind/2.17.1/524dcbcc/jackson-databind-2.17.1.jar!/com/fasterxml/jackson/databind/JsonNode.class";
     let javak = "file:///tmp/x/sources/jackson-databind-2.17.1-sources-0123456789abcdef/com/fasterxml/jackson/databind/JsonNode.java";
-    let named = "<library>/jackson-databind-2.17.1.jar/com/fasterxml/jackson/databind/JsonNode.java";
+    let named =
+        "<library>/jackson-databind-2.17.1.jar/com/fasterxml/jackson/databind/JsonNode.java";
     assert_eq!(libraries_named(class, &prefixes), named);
     assert_eq!(libraries_named(javak, &prefixes), named);
     // A nested class is in its top-level class's file.
     assert_eq!(
-        libraries_named(
-            "jar:///x/a-1.jar!/org/a/Outer$Inner.class",
-            &prefixes
-        ),
+        libraries_named("jar:///x/a-1.jar!/org/a/Outer$Inner.class", &prefixes),
         "<library>/a-1.jar/org/a/Outer.java"
     );
 }
@@ -310,4 +310,3 @@ fn a_place_in_an_encoded_command_link_names_the_library_not_the_machine() {
     let other = "command:x?%5B%22jar%3A%2F%2F%2Ftmp%2Fa.txt%22%5D";
     assert_eq!(libraries_named(other, &prefixes), other);
 }
-

@@ -4,6 +4,7 @@
 
 mod calls;
 mod checks;
+mod contracts;
 mod declarations;
 mod definition;
 mod enclosing;
@@ -17,8 +18,8 @@ mod overrides;
 mod patterns;
 mod problems;
 mod resolve;
-mod shadowing;
 pub mod rules;
+mod shadowing;
 mod signature;
 mod subtypes;
 mod tokens;

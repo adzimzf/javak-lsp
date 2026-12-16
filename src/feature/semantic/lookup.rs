@@ -867,7 +867,11 @@ impl Snapshot {
                 })
                 .cloned()
                 .collect();
-            if naming.is_empty() { candidates } else { &naming }
+            if naming.is_empty() {
+                candidates
+            } else {
+                &naming
+            }
         };
         let mut same_count: Vec<&Found<'a>> = candidates
             .iter()
@@ -1064,11 +1068,14 @@ pub(super) fn passed_arguments<'a>(arguments: &'a Syn, tree: &'a Syn) -> Vec<&'a
         .iter()
         .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
         .collect();
-    let call = path_to(tree, arguments.start).into_iter().rev().find(|node| {
-        node.children
-            .iter()
-            .any(|child| std::ptr::eq(child, arguments))
-    });
+    let call = path_to(tree, arguments.start)
+        .into_iter()
+        .rev()
+        .find(|node| {
+            node.children
+                .iter()
+                .any(|child| std::ptr::eq(child, arguments))
+        });
     if let Some(call) = call {
         passed.extend(
             call.children

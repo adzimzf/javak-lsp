@@ -827,7 +827,11 @@ fn list_jar(jar: &Path, listing: &mut Listing) -> Result<(), String> {
                 .push(file.clone());
         }
         for declared in layout.library_type_aliases(&text) {
-            listing.aliases.entry(declared).or_default().push(file.clone());
+            listing
+                .aliases
+                .entry(declared)
+                .or_default()
+                .push(file.clone());
         }
         for declared in layout.library_functions(&text) {
             let files = listing.functions.entry(declared).or_default();

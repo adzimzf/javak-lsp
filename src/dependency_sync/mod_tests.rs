@@ -1074,11 +1074,41 @@ fn maven_tree_lines_become_artifacts() {
 fn maven_failed_module_takes_what_the_local_repository_holds() {
     let dir = tempfile::tempdir().unwrap();
     let repository = dir.path();
-    repository_file(repository, "org.apache.commons", "commons-lang3", "3.14.0", "commons-lang3-3.14.0.jar");
-    repository_file(repository, "com.google.guava", "guava", "33.0-jre", "guava-33.0-jre.jar");
-    repository_file(repository, "com.google.guava", "guava", "33.0-jre", "guava-33.0-jre-sources.jar");
-    repository_file(repository, "org.example", "native", "1.2", "native-1.2-linux-x86_64.jar");
-    repository_file(repository, "org.example", "fixtures", "2.0", "fixtures-2.0-tests.jar");
+    repository_file(
+        repository,
+        "org.apache.commons",
+        "commons-lang3",
+        "3.14.0",
+        "commons-lang3-3.14.0.jar",
+    );
+    repository_file(
+        repository,
+        "com.google.guava",
+        "guava",
+        "33.0-jre",
+        "guava-33.0-jre.jar",
+    );
+    repository_file(
+        repository,
+        "com.google.guava",
+        "guava",
+        "33.0-jre",
+        "guava-33.0-jre-sources.jar",
+    );
+    repository_file(
+        repository,
+        "org.example",
+        "native",
+        "1.2",
+        "native-1.2-linux-x86_64.jar",
+    );
+    repository_file(
+        repository,
+        "org.example",
+        "fixtures",
+        "2.0",
+        "fixtures-2.0-tests.jar",
+    );
     // junit came from a module whose `list` worked.
     let listed = vec![ResolvedDependency {
         coordinate: "junit:junit:4.13.2".to_owned(),
@@ -1129,8 +1159,20 @@ fn maven_failed_module_takes_what_the_local_repository_holds() {
 fn maven_one_missing_dependency_keeps_the_others() {
     let dir = tempfile::tempdir().unwrap();
     let repository = dir.path().join("m2");
-    repository_file(&repository, "org.apache.commons", "commons-lang3", "3.14.0", "commons-lang3-3.14.0.jar");
-    repository_file(&repository, "org.apache.commons", "commons-lang3", "3.14.0", "commons-lang3-3.14.0-sources.jar");
+    repository_file(
+        &repository,
+        "org.apache.commons",
+        "commons-lang3",
+        "3.14.0",
+        "commons-lang3-3.14.0.jar",
+    );
+    repository_file(
+        &repository,
+        "org.apache.commons",
+        "commons-lang3",
+        "3.14.0",
+        "commons-lang3-3.14.0-sources.jar",
+    );
     let calls = dir.path().join("calls.txt");
     write(
         dir.path(),
@@ -1196,7 +1238,10 @@ fn gradle_unresolved_lines_are_problems_not_dependencies() {
     assert_eq!(parsed.modules.len(), 1);
     assert_eq!(
         parsed.problems.unresolved,
-        ["org.apache.commons:commons-lang3:314.0", "does.not:exist:9.9"]
+        [
+            "org.apache.commons:commons-lang3:314.0",
+            "does.not:exist:9.9"
+        ]
     );
     assert_eq!(
         parsed.problems.message("gradle").as_deref(),

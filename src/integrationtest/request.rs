@@ -703,7 +703,10 @@ mod tests {
         assert!(!builtins_answered_by_their_source(builtins, elsewhere));
         assert!(!builtins_answered_by_their_source(builtins, "[]"));
         // Two stdlib sources are not a builtins place: their ranges count.
-        assert!(!builtins_answered_by_their_source(source, source.replace("18", "19").as_str()));
+        assert!(!builtins_answered_by_their_source(
+            source,
+            source.replace("18", "19").as_str()
+        ));
         assert!(!builtins_answered_by_their_source(source, source));
     }
 
