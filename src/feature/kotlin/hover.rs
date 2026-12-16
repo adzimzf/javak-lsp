@@ -724,11 +724,12 @@ fn function(
                 .first("function_body")
                 .is_some_and(|body| body.first("=").is_some());
             if expression_body {
+                // `= value as Type` is the type written after the `as`, as
+                // it is written; a safe cast (`as?`) is nullable, left out.
+                let cast = body_cast_type(node).map(|written| nested(type_text(written)));
                 // A call nothing resolves has the callee's name for its
                 // type, as the Kotlin LSP writes an error type.
-                snapshot
-                    .type_of_declaration(found)
-                    .map(|inferred| inferred.written())
+                cast.or_else(|| snapshot.type_of_declaration(found).map(|inferred| inferred.written()))
                     .or_else(|| {
                         let call = node
                             .first("function_body")?
@@ -761,6 +762,14 @@ fn function(
         where_clause(node)
     );
     with_lines(&modifiers.annotations, words_then(words, rest))
+}
+
+/// The type of `= value as Type` in a function's body.
+fn body_cast_type(function: &Syn) -> Option<&Syn> {
+    let cast = function.first("function_body")?.first("as_expression")?;
+    let mut rest = cast.children.iter().skip_while(|child| child.kind != "as");
+    rest.next()?;
+    rest.find(|child| is_type_node(child))
 }
 
 /// `a: A, vararg b: B = ...` of a `function_value_parameters`.
@@ -1210,6 +1219,20 @@ mod tests {
             .filter(|node| node.kind == "class_parameter")
             .map(|node| class_parameter(node, library))
             .collect()
+    }
+
+    fn cast_of(source: &str) -> Option<String> {
+        let tree = raw_tree(source).unwrap();
+        let function = tree.walk().into_iter().find(|node| node.kind == "function_declaration")?;
+        body_cast_type(function).map(type_text)
+    }
+
+    #[test]
+    fn a_function_written_as_a_cast_returns_the_type_written_after_the_as() {
+        let source = "fun <L, R> B<E<L, R>>.isRight() =\n  assert { } as A.B<E.Right<R>>\n";
+        assert_eq!(cast_of(source).as_deref(), Some("A.B<E.Right<R>>"));
+        assert_eq!(cast_of("fun f() = g() as? Int\n"), None);
+        assert_eq!(cast_of("fun f() = g()\n"), None);
     }
 
     #[test]
