@@ -489,6 +489,15 @@ impl Snapshot {
         Some(declaring)
     }
 
+    /// The nearest interface method `method` implements: what the Kotlin
+    /// LSP's hover lists under `Specified by:`.
+    pub fn specified_by<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        if method.node.kind != "method_declaration" {
+            return None;
+        }
+        self.overridden_in(method, Some(true))
+    }
+
     /// The nearest method `method` overrides, the superclass's side first.
     pub(super) fn overridden_once<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
         self.overridden_in(method, None)
@@ -613,4 +622,41 @@ pub(super) fn is_constructor(node: &Syn) -> bool {
         node.kind.as_str(),
         "constructor_declaration" | "compact_constructor_declaration"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::language::Language;
+    use crate::parser::syntax;
+    use std::sync::Arc;
+    use tower_lsp::lsp_types::Url;
+
+    #[test]
+    fn a_method_is_specified_by_the_interface_it_implements_not_the_class_it_overrides() {
+        let text = "interface Tree { String at(String p); }\n\
+                    abstract class Base { String at(String p) { return p; } }\n\
+                    abstract class Node extends Base implements Tree { public String at(String p) { return p; } }\n\
+                    class Plain { void at() {} }\n";
+        let uri = Url::parse("file:///demo/Main.java").expect("a url");
+        let file = FileView {
+            uri: uri.clone(),
+            language: Language::Java,
+            text: Arc::new(text.to_owned()),
+            tree: Arc::new(syntax(Language::Java).tree(text)),
+            library: false,
+        };
+        let snapshot = Snapshot::new(vec![file]);
+        let owner_of_specified = |line: u32, column: u32| {
+            let method = snapshot
+                .declaration_at(&uri, crate::parser::Position { line, column })
+                .expect("the method");
+            let specified = snapshot.specified_by(&method)?;
+            Some(snapshot.owner_of(&specified)?.name.text.clone())
+        };
+        // `Node.at` implements `Tree.at`; `Base.at` is only a class method.
+        assert_eq!(owner_of_specified(2, 66).as_deref(), Some("Tree"));
+        assert_eq!(owner_of_specified(1, 30), None);
+        assert_eq!(owner_of_specified(3, 20), None);
+    }
 }
