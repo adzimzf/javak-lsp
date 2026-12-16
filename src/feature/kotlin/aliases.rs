@@ -50,6 +50,67 @@ fn unqualified(text: &str) -> String {
     result
 }
 
+/// `written` (a result type) followed by what it stands for where it names
+/// a type alias (`HashSet<Char> /* = HashSet<Char> */`). What it stands for
+/// has the aliases among its own arguments expanded the same way
+/// (`Validated<Nel<E>> /* = NonEmptyList<E> */`).
+pub(super) fn with_expansion(snapshot: &Snapshot, from: &FileView, written: &str) -> String {
+    match fully_expanded(snapshot, from, written) {
+        Some(expanded) => format!("{written} /* = {} */", expanded_arguments(snapshot, from, &expanded)),
+        None => written.to_owned(),
+    }
+}
+
+/// What `written` stands for, unqualified, once every alias on the way is
+/// followed.
+fn fully_expanded(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
+    let mut current = unqualified(&expansion(snapshot, from, written)?);
+    for _ in 0..8 {
+        match expansion(snapshot, from, &current) {
+            Some(next) => current = unqualified(&next),
+            None => break,
+        }
+    }
+    Some(current)
+}
+
+/// `written` with each of its type arguments that names an alias followed by
+/// what it stands for.
+fn expanded_arguments(snapshot: &Snapshot, from: &FileView, written: &str) -> String {
+    let nullable = written.ends_with('?');
+    let (base, arguments) = split_type(written);
+    if arguments.is_empty() || base.contains(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')) {
+        return written.to_owned();
+    }
+    let listed: Vec<String> = arguments
+        .into_iter()
+        .map(|argument| {
+            let variance = argument
+                .strip_prefix("in ")
+                .map(|_| "in ")
+                .or_else(|| argument.strip_prefix("out ").map(|_| "out "))
+                .unwrap_or("");
+            let bare = without_variance(argument);
+            format!("{variance}{}", annotated(snapshot, from, bare))
+        })
+        .collect();
+    format!("{base}<{}>{}", listed.join(", "), if nullable { "?" } else { "" })
+}
+
+/// A type argument as it is written inside an expansion: followed by what
+/// it stands for where it is an alias, its own arguments likewise.
+fn annotated(snapshot: &Snapshot, from: &FileView, written: &str) -> String {
+    match fully_expanded(snapshot, from, written) {
+        Some(expanded) => format!("{written} /* = {} */", expanded_arguments(snapshot, from, &expanded)),
+        None => expanded_arguments(snapshot, from, written),
+    }
+}
+
+/// `description` without the expansions that follow its type.
+pub(super) fn without_expansion(description: &str) -> &str {
+    description.split(" /* = ").next().unwrap_or(description)
+}
+
 /// `listed` (the parameter list as written, `(comparator: Comparator<in T>)`)
 /// with each parameter of `parameters` whose type is an alias followed by
 /// what it stands for.

@@ -309,6 +309,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         push(&mut entries, 1, family.len() * 2, &site.prefix, item, (0, 0), 0);
     }
+    let scope_parameters = type_parameters_at(probe_file, at);
     let candidates = world.extension_candidates(&receiver, probe_file, at);
     for candidate in candidates {
         let ExtensionCandidate {
@@ -341,7 +342,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         {
             continue;
         }
-        let written = inference::call_site(&declaration, &found.bindings, &family);
+        let mut written = inference::call_site(&declaration, &found.bindings, &family);
+        if let Some(receiver) = receiver_text(&declaration) {
+            inference::definitely_non_null(&mut written, &receiver, &scope_parameters);
+        }
         let Some(mut item) = render(world, &found, &declaration, &written, true) else {
             continue;
         };
@@ -372,7 +376,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     if let Some(wanted) = &site.expected {
         let wanted = kotlin_written(wanted);
         for entry in &mut entries {
-            entry.key.unwanted = entry.key.group == 1 && entry.item.description != wanted;
+            entry.key.unwanted = entry.key.group == 1 && aliases::without_expansion(&entry.item.description) != wanted;
         }
     }
     entries.retain(|entry| {
@@ -707,6 +711,16 @@ fn visible(
     !(internal && class.file.library)
 }
 
+/// The names of the type parameters the code at `at` sees.
+fn type_parameters_at(file: &FileView, at: Position) -> Vec<String> {
+    crate::feature::semantic::path_to(&file.tree, at)
+        .into_iter()
+        .filter_map(|node| node.first("type_parameters"))
+        .flat_map(|parameters| parameters.all("type_parameter"))
+        .filter_map(|parameter| parameter.first("identifier").map(|name| name.text.clone()))
+        .collect()
+}
+
 /// The type an extension is declared on, as written.
 fn receiver_text(declaration: &Declaration<'_>) -> Option<String> {
     let node = declaration.node;
@@ -916,7 +930,7 @@ fn render(
             Some(Item {
                 label,
                 detail: substitute(&format!("({parameters})"), written),
-                description: substitute(&returns, written),
+                description: aliases::with_expansion(snapshot, found.file, &substitute(&returns, written)),
                 kind: Some(if operator {
                     Kind::Operator
                 } else if extension {
@@ -945,7 +959,7 @@ fn render(
             Some(Item {
                 label,
                 detail: String::new(),
-                description: substitute(&returns, written),
+                description: aliases::with_expansion(snapshot, found.file, &substitute(&returns, written)),
                 kind: Some(Kind::Property),
                 declaration: origin.clone(),
                 documented,
@@ -966,7 +980,7 @@ fn render(
             Some(Item {
                 label,
                 detail: String::new(),
-                description: substitute(&returns, written),
+                description: aliases::with_expansion(snapshot, found.file, &substitute(&returns, written)),
                 kind: Some(Kind::Property),
                 declaration: origin.clone(),
                 documented,
