@@ -186,7 +186,9 @@ pub(super) fn call_site(
             let [bound] = bounds.as_slice() else {
                 continue;
             };
-            let mentioned: Vec<&str> = words(bound).filter(|word| names.contains(word)).collect();
+            let mentioned: Vec<&str> = words(bound)
+                .filter(|word| names.contains(word))
+                .collect();
             if !mentioned.is_empty() && mentioned.iter().all(|word| known.contains_key(*word)) {
                 let text = substitute(bound, &known);
                 known.insert(name.clone(), text);
@@ -294,14 +296,8 @@ mod tests {
     #[test]
     fn an_annotation_on_a_type_is_not_written() {
         let none = Written::new();
-        assert_eq!(
-            substitute("List<@kotlin.internal.NoInfer R>", &none),
-            "List<R>"
-        );
-        assert_eq!(
-            substitute("(element: @UnsafeVariance E)", &none),
-            "(element: E)"
-        );
+        assert_eq!(substitute("List<@kotlin.internal.NoInfer R>", &none), "List<R>");
+        assert_eq!(substitute("(element: @UnsafeVariance E)", &none), "(element: E)");
     }
 
     #[test]

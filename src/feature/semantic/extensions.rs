@@ -63,12 +63,7 @@ impl Snapshot {
         }
         self.members_holder(receiver, from, at)
             .filter(|holder| holder.node.kind == "type_parameter")
-            .map(|variable| {
-                self.with_supertypes(&variable)
-                    .into_iter()
-                    .skip(1)
-                    .collect()
-            })
+            .map(|variable| self.with_supertypes(&variable).into_iter().skip(1).collect())
             .unwrap_or_default()
     }
 
@@ -240,12 +235,7 @@ fn alias_on(line: &str, name: &str) -> Option<TypeAlias> {
                         .strip_prefix("in ")
                         .or_else(|| parameter.strip_prefix("out "))
                         .unwrap_or(parameter);
-                    parameter
-                        .split(':')
-                        .next()
-                        .unwrap_or(parameter)
-                        .trim()
-                        .to_owned()
+                    parameter.split(':').next().unwrap_or(parameter).trim().to_owned()
                 })
                 .collect(),
         ),

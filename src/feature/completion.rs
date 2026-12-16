@@ -774,11 +774,9 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
                 .rposition(|node| std::ptr::eq(*node, name))
                 .and_then(|at| at.checked_sub(1))
                 .filter(|at| {
-                    at.checked_sub(1)
-                        .and_then(|parent| path.get(parent))
-                        .is_none_or(|parent| {
-                            !matches!(parent.kind.as_str(), "field_access" | "method_invocation")
-                        })
+                    at.checked_sub(1).and_then(|parent| path.get(parent)).is_none_or(|parent| {
+                        !matches!(parent.kind.as_str(), "field_access" | "method_invocation")
+                    })
                 })
                 .and_then(|at| world.expected_type_of(path[at], probe_file));
             (typed, false, expected)

@@ -38,8 +38,8 @@ use crate::feature::semantic::{Found, Snapshot, compiler};
 use crate::indexer::Indexer;
 use crate::language::Language;
 use crate::parser::{Finding, Fold, FoldKind, Kind, Outline, Position};
-use dependencies::DependencySync;
 use tower_lsp::lsp_types::Position as Position2;
+use dependencies::DependencySync;
 
 use completion_items::KOTLIN_APPLY;
 use convert::*;

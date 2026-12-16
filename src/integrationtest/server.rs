@@ -1247,6 +1247,7 @@ fn java_runtimes(started_with: Option<&Path>) -> Value {
     })
 }
 
+
 /// `uri` with the symlinks of a `file:` path resolved: jdtls publishes
 /// diagnostics for `/private/var/folders/…` to a file opened as
 /// `/var/folders/…`, and the two must meet. Anything else is left as is.

@@ -9,21 +9,21 @@ use std::collections::HashMap;
 
 use tower_lsp::lsp_types::Url;
 
-use super::aliases;
 use super::hover::{
     Declaration, Snippet, anonymous_function_types, is_type_node, modifiers_with,
     parameter_list_with, type_text,
 };
+use super::aliases;
+use crate::interop;
+use crate::feature::semantic::type_parameter_names;
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
 use super::kdoc;
-use crate::feature::completion::member_site;
 use crate::feature::features;
-use crate::feature::semantic::type_parameter_names;
+use crate::feature::completion::member_site;
 use crate::feature::semantic::{
     Bindings, ExtensionCandidate, FileView, Found, Snapshot, Type, members_of,
 };
-use crate::interop;
 use crate::language::Language;
 use crate::parser::{Position, Syn};
 
@@ -199,15 +199,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 entries: &mut entries,
                 member_names: &mut member_names,
             };
-            java_class_members(
-                world,
-                probe_file,
-                class,
-                class_index,
-                bound_group,
-                &site.prefix,
-                &mut listed,
-            );
+            java_class_members(world, probe_file, class, class_index, bound_group, &site.prefix, &mut listed);
             continue;
         }
         for (member, name) in members_of(class.node) {
@@ -236,15 +228,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             };
             if property {
-                push(
-                    &mut entries,
-                    0,
-                    class_index * 2,
-                    &site.prefix,
-                    item,
-                    (0, 0),
-                    0,
-                );
+                push(&mut entries, 0, class_index * 2, &site.prefix, item, (0, 0), 0);
                 continue;
             }
             let arity = parameter_count(&declaration);
@@ -289,15 +273,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 lambda_variant(world, class.file, &declaration, &item, &written, &[], "")
             {
                 let length = (parameter_count(&declaration), item.detail.len());
-                push(
-                    &mut entries,
-                    group,
-                    class_index * 2,
-                    &site.prefix,
-                    variant,
-                    length,
-                    0,
-                );
+                push(&mut entries, group, class_index * 2, &site.prefix, variant, length, 0);
             }
             push_function(
                 &mut entries,
@@ -316,15 +292,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .position(|class| class.name.text == "Any")
         .unwrap_or(family.len());
     for item in mapped_java_members(world, probe_file, &family, &mut member_names) {
-        push(
-            &mut entries,
-            bound_group,
-            (any_index * 2).saturating_sub(1),
-            &site.prefix,
-            item,
-            (0, 0),
-            1,
-        );
+        push(&mut entries, bound_group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
     if let Some(head) = family.first()
@@ -339,15 +307,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             declaration: None,
             documented: false,
         };
-        push(
-            &mut entries,
-            1,
-            family.len() * 2,
-            &site.prefix,
-            item,
-            (0, 0),
-            0,
-        );
+        push(&mut entries, 1, family.len() * 2, &site.prefix, item, (0, 0), 0);
     }
     let candidates = world.extension_candidates(&receiver, probe_file, at);
     for candidate in candidates {
@@ -402,15 +362,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         if member_names.contains(&(item.label.clone(), count)) {
             continue;
         }
-        let variant = lambda_variant(
-            world,
-            found.file,
-            &declaration,
-            &item,
-            &written,
-            &unfixed,
-            suffix.as_str(),
-        );
+        let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
         let length = (count, item.detail.len());
         if let Some(variant) = variant {
             push(&mut entries, 2, rank, &site.prefix, variant, length, 0);
@@ -444,13 +396,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         if let Some((parameters, _)) = entry.item.detail.split_once(" for ") {
             let hidden = items.iter().any(|known| {
                 known.label == entry.item.label
-                    && known.detail.split_once(" for ").is_some_and(
-                        |(known_parameters, receiver)| {
+                    && known
+                        .detail
+                        .split_once(" for ")
+                        .is_some_and(|(known_parameters, receiver)| {
                             known_parameters == parameters
-                                && Some(receiver)
-                                    != entry.item.detail.split_once(" for ").map(|(_, r)| r)
-                        },
-                    )
+                                && Some(receiver) != entry.item.detail.split_once(" for ").map(|(_, r)| r)
+                        })
             });
             if hidden {
                 continue;
@@ -507,9 +459,7 @@ fn mapped_java_members(
             let Some((name, detail, description, words)) = java_hover::kotlin_view(member) else {
                 continue;
             };
-            if words
-                .iter()
-                .any(|word| word == "static" || word == "private")
+            if words.iter().any(|word| word == "static" || word == "private")
                 || interop::hides_mapped_java_member(&name.text, mutable)
             {
                 continue;
@@ -540,10 +490,7 @@ fn java_arity(method: &Syn) -> usize {
             .children
             .iter()
             .filter(|parameter| {
-                matches!(
-                    parameter.kind.as_str(),
-                    "formal_parameter" | "spread_parameter"
-                )
+                matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")
             })
             .count()
     })
@@ -595,10 +542,8 @@ fn java_class_members(
         }
         let arity = java_arity(member);
         // `Any` lists what it declares of these once.
-        if matches!(
-            (name.text.as_str(), arity),
-            ("toString" | "hashCode", 0) | ("equals", 1)
-        ) || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
+        if matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0) | ("equals", 1))
+            || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
         {
             continue;
         }
@@ -615,10 +560,7 @@ fn java_class_members(
             .flatten();
         if let Some(property) = property {
             let matched = vec![property.clone(), name.text.clone()];
-            if !matched
-                .iter()
-                .any(|name| match_tier(name, prefix).is_some())
-            {
+            if !matched.iter().any(|name| match_tier(name, prefix).is_some()) {
                 continue;
             }
             let tier = matched
@@ -659,15 +601,7 @@ fn java_class_members(
             documented: false,
         };
         let width = item.detail.len();
-        push(
-            listed.entries,
-            group,
-            class_index * 2,
-            prefix,
-            item,
-            (arity, width),
-            1,
-        );
+        push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
     }
 }
 
@@ -820,9 +754,7 @@ fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> 
             let named = constraint
                 .first("identifier")
                 .is_some_and(|name| name.text == receiver);
-            if named
-                && let Some(bound) = constraint.children.iter().find(|child| is_type_node(child))
-            {
+            if named && let Some(bound) = constraint.children.iter().find(|child| is_type_node(child)) {
                 bounds.push(type_text(bound));
             }
         }

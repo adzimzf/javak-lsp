@@ -1,7 +1,7 @@
 //! What a call, a creation or a name in scope means: the scopes around it, imports, extension functions and properties.
 
-use super::lookup::passed_arguments;
 use super::*;
+use super::lookup::passed_arguments;
 
 impl Snapshot {
     /// The type the cursor's own class is, as a declaration.
@@ -212,10 +212,12 @@ impl Snapshot {
                     self.member(&object, &name.text, passed)
                 })
             };
-            return member.or_else(inherited).or_else(|| {
-                let receiver = self.extension_receiver(&receiver, file, object.start);
-                self.extension(&receiver, &name.text, arguments, file)
-            });
+            return member
+                .or_else(inherited)
+                .or_else(|| {
+                    let receiver = self.extension_receiver(&receiver, file, object.start);
+                    self.extension(&receiver, &name.text, arguments, file)
+                });
         }
         // The types around the call, innermost first, then what `import
         // static` brings, then `Object`'s.

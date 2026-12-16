@@ -333,8 +333,8 @@ impl Backend {
         if hover.found.file.language == crate::language::Language::Java
             && let Some(requesting) = snapshot.file(&at.text_document.uri)
             && requesting.language != hover.found.file.language
-            && let Some(markup) =
-                crate::feature::features(requesting.language).java_hover(&snapshot, &hover.found)
+            && let Some(markup) = crate::feature::features(requesting.language)
+                .java_hover(&snapshot, &hover.found)
         {
             let range = snapshot
                 .identifier_in(&at.text_document.uri, cursor(at.position))

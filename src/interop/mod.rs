@@ -161,10 +161,7 @@ pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String>
         // at the start go lower, but the last one when a lower case
         // letter follows it.
         let letters: Vec<char> = rest.chars().collect();
-        let capitals = letters
-            .iter()
-            .take_while(|letter| letter.is_uppercase())
-            .count();
+        let capitals = letters.iter().take_while(|letter| letter.is_uppercase()).count();
         let lowered = if capitals == letters.len() || capitals == 1 {
             capitals
         } else {
@@ -262,20 +259,11 @@ mod tests {
 
     #[test]
     fn a_getter_reads_as_the_property_kotlin_names() {
-        assert_eq!(
-            synthetic_property("getAbsolutePath", false).as_deref(),
-            Some("absolutePath")
-        );
+        assert_eq!(synthetic_property("getAbsolutePath", false).as_deref(), Some("absolutePath"));
         assert_eq!(synthetic_property("getId", false).as_deref(), Some("id"));
         assert_eq!(synthetic_property("getURL", false).as_deref(), Some("url"));
-        assert_eq!(
-            synthetic_property("getURLString", false).as_deref(),
-            Some("urlString")
-        );
-        assert_eq!(
-            synthetic_property("isArray", true).as_deref(),
-            Some("isArray")
-        );
+        assert_eq!(synthetic_property("getURLString", false).as_deref(), Some("urlString"));
+        assert_eq!(synthetic_property("isArray", true).as_deref(), Some("isArray"));
         assert_eq!(synthetic_property("isArray", false), None);
         assert_eq!(synthetic_property("get", false), None);
         assert_eq!(synthetic_property("getaway", false), None);
