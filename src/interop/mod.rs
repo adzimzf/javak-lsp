@@ -99,6 +99,11 @@ pub fn accessor_names(
 /// (`spliterator()` of a `Collection<String>`), and whether the Kotlin
 /// type is the mutable one, which also has the Java members that change it.
 pub fn mapped_java_collection(package: &str, name: &str) -> Option<(&'static str, bool)> {
+    // `kotlin.CharSequence` stands for `java.lang.CharSequence`, of which
+    // Kotlin lists only the JDK members it knows ([`shows_mapped_java_member`]).
+    if (package, name) == ("kotlin", "CharSequence") {
+        return Some(("java.lang.CharSequence", false));
+    }
     if package != "kotlin.collections" {
         return None;
     }
@@ -221,6 +226,17 @@ pub fn is_mapped_java_class(package: &str, name: &str) -> bool {
     }
 }
 
+/// Whether Kotlin shows the member `name` of the Java class `java` that
+/// [`mapped_java_collection`] gives: for `java.lang.CharSequence` only what
+/// [`lists_mapped_java_member`] names (its `length()` is the property
+/// `length`), for a collection all but what [`hides_mapped_java_member`] hides.
+pub fn shows_mapped_java_member(java: &str, name: &str, mutable: bool) -> bool {
+    if java == "java.lang.CharSequence" {
+        return lists_mapped_java_member("java.lang", "CharSequence", name);
+    }
+    !hides_mapped_java_member(name, mutable)
+}
+
 /// Whether a member of a mapped Java collection class
 /// ([`mapped_java_collection`]) is hidden from Kotlin: `toArray`, one
 /// Kotlin reads as a property of the collection (`size()` is `size`,
@@ -261,6 +277,14 @@ mod tests {
 
     #[test]
     fn kotlin_lists_the_functional_members_of_the_java_iteration_classes() {
+        assert_eq!(
+            mapped_java_collection("kotlin", "CharSequence"),
+            Some(("java.lang.CharSequence", false))
+        );
+        assert!(shows_mapped_java_member("java.lang.CharSequence", "chars", false));
+        assert!(shows_mapped_java_member("java.lang.CharSequence", "codePoints", false));
+        assert!(!shows_mapped_java_member("java.lang.CharSequence", "length", false));
+        assert!(!shows_mapped_java_member("java.util.List", "toArray", true));
         assert!(lists_mapped_java_member("java.lang", "Iterable", "forEach"));
         assert!(lists_mapped_java_member("java.util", "Iterator", "forEachRemaining"));
         assert!(!lists_mapped_java_member("java.lang", "Iterable", "spliterator"));
