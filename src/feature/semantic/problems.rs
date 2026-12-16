@@ -27,6 +27,9 @@ pub enum CallProblem {
     /// A parameter, written without a type, of a lambda passed to a call
     /// that is unresolved: nothing says what it is.
     CannotInferParameter,
+    /// The type parameter `R` of a scope function (`let`) whose lambda ends
+    /// with a call that is unresolved: nothing says what the lambda returns.
+    CannotInferResult,
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
 }
@@ -280,6 +283,7 @@ impl Snapshot {
                     name: name.text.clone(),
                     problem,
                 });
+                reported.extend(self.unresolved_result_of_let(call, file));
                 reported.extend(untyped_lambda_parameters(call));
                 reported.extend(implicit_uses_in_lambdas(call));
             }
@@ -307,6 +311,42 @@ impl Snapshot {
         reported
     }
 
+    /// `value.let { … name(…) }` where the call to `name` that is unresolved
+    /// ends the lambda: the lambda returns nothing the compiler can type, so
+    /// `R` of `let` is not inferred, and it says so at `let`.
+    fn unresolved_result_of_let(&self, call: &Syn, file: &FileView) -> Option<ReportedCall> {
+        let path = path_to(&file.tree, call.start);
+        let index = path.iter().rposition(|node| std::ptr::eq(*node, call))?;
+        let lambda = *path.get(index.checked_sub(1)?)?;
+        let scope = *path.get(index.checked_sub(3)?)?;
+        let name = scope.child("name")?;
+        let last = lambda
+            .children
+            .iter()
+            .rev()
+            .find(|child| child.kind != "}")?;
+        if lambda.kind != "lambda_literal"
+            || path.get(index - 2)?.kind != "annotated_lambda"
+            || scope.kind != "method_invocation"
+            || name.text != "let"
+            || scope.child("object").is_none()
+            || last.start != call.start
+        {
+            return None;
+        }
+        // The `let` of the standard library, not one a project declares.
+        let callee = self.invoked(scope, file)?;
+        if !callee.file.library || self.package(callee.file).as_deref() != Some("kotlin") {
+            return None;
+        }
+        Some(ReportedCall {
+            at: name.start,
+            end: name.end,
+            name: name.text.clone(),
+            problem: CallProblem::CannotInferResult,
+        })
+    }
+
     /// The header of the receiver of `call` when `name` is nowhere: not a
     /// member of the receiver or of anything it extends, not an extension,
     /// not a function, property or type of the workspace or the libraries.
@@ -329,29 +369,14 @@ impl Snapshot {
         let variable = (holder.node.kind == "type_parameter")
             .then(|| self.bounded_variable(&holder))
             .flatten();
+        if holder.node.kind == "type_parameter" && variable.is_none() {
+            return self.unresolved_on_lambda_parameter(call, object, file, words, &holder);
+        }
         let owner = match &variable {
             Some((bound, _)) => bound.clone(),
             None => holder,
         };
-        if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
-            return None;
-        }
-        // A class of the other language (a Java class read from Kotlin) has
-        // the members it declares, but the receiver also has what this
-        // language adds to it: the extensions of the standard library, and
-        // the members the language gives the classes it maps (`String`,
-        // `Iterator`). Neither is judged unless the standard library is
-        // read, nor for a family that holds a mapped class.
-        if owner.file.language != file.language
-            && (!words.reads_kotlin_stdlib()
-                || is_member_of_object(call.child("name")?.text.as_str())
-                || self.with_supertypes(&owner).iter().any(|member| {
-                    crate::interop::is_mapped_java_class(
-                        &self.package(member.file).unwrap_or_default(),
-                        &member.name.text,
-                    )
-                }))
-        {
+        if !self.judges_members_of(&owner, call, file, words)? {
             return None;
         }
         let declaration = self.declaration_at(&file.uri, at.start)?;
@@ -399,6 +424,91 @@ impl Snapshot {
             None => CallProblem::UnresolvedOn {
                 receiver: declared.to_owned(),
             },
+        })
+    }
+
+    /// Whether a name the receiver's `owner` lacks is unresolved: the type is
+    /// a declaration whose supertypes are all read, and where it is a class
+    /// of the other language (a Java class read from Kotlin) the receiver
+    /// also has what this language adds to it: the extensions of the
+    /// standard library, and the members the language gives the classes it
+    /// maps (`String`, `Iterator`). Neither is judged unless the standard
+    /// library is read, nor for a family that holds a mapped class.
+    fn judges_members_of(
+        &self,
+        owner: &Found<'_>,
+        call: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+    ) -> Option<bool> {
+        if !is_type_declaration(owner.node) || !self.family_is_known(owner) {
+            return Some(false);
+        }
+        let name = call.child("name")?.text.clone();
+        Some(
+            owner.file.language == file.language
+                || !(!words.reads_kotlin_stdlib()
+                    || is_member_of_object(&name)
+                    || self.with_supertypes(owner).iter().any(|member| {
+                        let package = self.package(member.file).unwrap_or_default();
+                        crate::interop::is_mapped_java_class(&package, &member.name.text)
+                            && crate::interop::kotlin_declares_mapped_member(
+                                &package,
+                                &member.name.text,
+                                &name,
+                            )
+                            .unwrap_or(true)
+                    })),
+        )
+    }
+
+    /// `it.name(…)` or `subject.name(…)` where the lambda parameter has no
+    /// written type and the function type of the lambda gives it a type
+    /// parameter of the enclosing function (`T` of `<T : JsonNode>`): its
+    /// type is the bound, and the Kotlin compiler words the receiver as the
+    /// bound (`JsonNode`). Only a bound without type arguments.
+    fn unresolved_on_lambda_parameter(
+        &self,
+        call: &Syn,
+        object: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+        parameter: &Found<'_>,
+    ) -> Option<CallProblem> {
+        let untyped = match self.declaration_at(&file.uri, object.start) {
+            None => object.text == "it" && self.implicit_lambda_parameter(object, file).is_some(),
+            Some(declared) => {
+                declared.node.kind == "variable_declaration"
+                    && declared.node.children.iter().all(|child| {
+                        !matches!(
+                            child.kind.as_str(),
+                            "type_identifier" | "generic_type" | "scoped_type_identifier"
+                        )
+                    })
+                    && self.kotlin_lambda_parameter_type(&declared).is_some()
+            }
+        };
+        let bound = parameter.node.first("type_bound")?;
+        let mut written = bound
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "extends" | "&" | ":"));
+        let (first, rest) = (written.next()?, written.next());
+        let named = type_of_node(first);
+        if !untyped
+            || rest.is_some()
+            || !named.arguments.is_empty()
+            || named.qualifier.is_some()
+            || named.name.contains(['?', '!', '<', '.', '*'])
+        {
+            return None;
+        }
+        let owner = self.of_type(&named, parameter.file)?;
+        if !self.judges_members_of(&owner, call, file, words)? {
+            return None;
+        }
+        Some(CallProblem::UnresolvedOn {
+            receiver: named.name,
         })
     }
 

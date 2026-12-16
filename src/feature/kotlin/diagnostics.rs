@@ -49,6 +49,10 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                         reported.name
                     ),
                 ),
+                CallProblem::CannotInferResult => (
+                    "CANNOT_INFER_PARAMETER_TYPE",
+                    "Cannot infer type for type parameter 'R'. Specify it explicitly.".to_owned(),
+                ),
                 CallProblem::MissingParameter { name } => (
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
