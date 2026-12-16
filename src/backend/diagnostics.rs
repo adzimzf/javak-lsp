@@ -117,6 +117,9 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
     diagnostics.extend(problems.into_iter().map(|problem| {
         let mut diagnostic = reported(problem.at, problem.message);
         diagnostic.range.end = lsp_position(problem.end);
+        if problem.warning {
+            diagnostic.severity = Some(DiagnosticSeverity::WARNING);
+        }
         diagnostic.code = Some(NumberOrString::String(problem.code.to_owned()));
         diagnostic.source = Some("Kotlin".to_owned());
         // As the Kotlin LSP files a problem of the analysis: with the
