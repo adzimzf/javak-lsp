@@ -122,6 +122,72 @@ pub fn mapped_java_collection(package: &str, name: &str) -> Option<(&'static str
     Some((java, mutable))
 }
 
+/// The Kotlin collection type a Java collection class written in a Kotlin
+/// file is: the mutable one, as Kotlin reads `java.util.Iterator<String>`
+/// as `MutableIterator<String>` (the inverse of [`mapped_java_collection`]).
+/// The type is in `kotlin.collections`.
+pub fn kotlin_type_of_java_class(package: &str, name: &str) -> Option<&'static str> {
+    match (package, name) {
+        ("java.lang", "Iterable") => Some("MutableIterable"),
+        ("java.util", "Collection") => Some("MutableCollection"),
+        ("java.util", "List") => Some("MutableList"),
+        ("java.util", "Set") => Some("MutableSet"),
+        ("java.util", "Map") => Some("MutableMap"),
+        ("java.util", "Iterator") => Some("MutableIterator"),
+        ("java.util", "ListIterator") => Some("MutableListIterator"),
+        _ => None,
+    }
+}
+
+/// Whether Kotlin lists the member `name` that the JDK adds to the Java
+/// class `package.name`, which it maps to a type of its own. The Kotlin
+/// compiler lists the JDK members it knows (`chars()` and `codePoints()`
+/// of `CharSequence`) and none a later JDK adds (`getChars` of JDK 25).
+pub fn lists_mapped_java_member(package: &str, class: &str, name: &str) -> bool {
+    matches!(
+        (package, class, name),
+        ("java.lang", "CharSequence", "chars" | "codePoints")
+    )
+}
+
+/// The property a Java getter reads as in Kotlin (`getAbsolutePath()` is
+/// `absolutePath`, `isArray()` returning `boolean` is `isArray`), none for
+/// a method that is not one. `returns_boolean` says what it returns.
+pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String> {
+    if let Some(rest) = method.strip_prefix("get")
+        && rest.starts_with(char::is_uppercase)
+    {
+        // `getURLString` is `urlString`, `getId` is `id`: the capitals
+        // at the start go lower, but the last one when a lower case
+        // letter follows it.
+        let letters: Vec<char> = rest.chars().collect();
+        let capitals = letters.iter().take_while(|letter| letter.is_uppercase()).count();
+        let lowered = if capitals == letters.len() || capitals == 1 {
+            capitals
+        } else {
+            capitals - 1
+        };
+        return Some(
+            letters
+                .iter()
+                .enumerate()
+                .map(|(at, letter)| {
+                    if at < lowered {
+                        letter.to_lowercase().to_string()
+                    } else {
+                        letter.to_string()
+                    }
+                })
+                .collect(),
+        );
+    }
+    (returns_boolean
+        && method
+            .strip_prefix("is")
+            .is_some_and(|rest| rest.starts_with(char::is_uppercase)))
+    .then(|| method.to_owned())
+}
+
 /// Whether Kotlin maps the Java class `package.name` to a type of its own,
 /// whose members are not the Java class's: a Kotlin value of it has what
 /// the Kotlin type declares (`String.plus`, `Number.toInt`, `Iterator.next`),
@@ -185,4 +251,21 @@ pub fn hides_mapped_java_member(name: &str, mutable: bool) -> bool {
         "sort",
     ];
     name == "toArray" || PROPERTIES.contains(&name) || (!mutable && CHANGING.contains(&name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_getter_reads_as_the_property_kotlin_names() {
+        assert_eq!(synthetic_property("getAbsolutePath", false).as_deref(), Some("absolutePath"));
+        assert_eq!(synthetic_property("getId", false).as_deref(), Some("id"));
+        assert_eq!(synthetic_property("getURL", false).as_deref(), Some("url"));
+        assert_eq!(synthetic_property("getURLString", false).as_deref(), Some("urlString"));
+        assert_eq!(synthetic_property("isArray", true).as_deref(), Some("isArray"));
+        assert_eq!(synthetic_property("isArray", false), None);
+        assert_eq!(synthetic_property("get", false), None);
+        assert_eq!(synthetic_property("getaway", false), None);
+    }
 }

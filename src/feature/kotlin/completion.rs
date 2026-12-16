@@ -22,8 +22,9 @@ use super::kdoc;
 use crate::feature::features;
 use crate::feature::completion::member_site;
 use crate::feature::semantic::{
-    Bindings, ExtensionCandidate, FileView, Found, Snapshot, members_of,
+    Bindings, ExtensionCandidate, FileView, Found, Snapshot, Type, members_of,
 };
+use crate::language::Language;
 use crate::parser::{Position, Syn};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +110,9 @@ struct Key {
     unwanted: bool,
     rank: usize,
     tier: u8,
+    /// Of members of one tier that are not told apart by name: where the
+    /// class writes them (the synthetic properties of its getters).
+    order: usize,
     label: String,
     /// Of overloads of one name: fewer parameters first, then every
     /// `{ … }` variant before the `( … )` ones, then the shorter.
@@ -120,6 +124,10 @@ struct Key {
 struct Entry {
     key: Key,
     item: Item,
+    /// The names what is typed is matched against: the label, and for a
+    /// property made of a Java getter also the getter's own name
+    /// (`getAbs` finds `absolutePath`).
+    matched: Vec<String>,
 }
 
 /// The lines of the files the declarations are read from.
@@ -148,9 +156,27 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         return static_items(&site, file);
     }
     let world = &site.world;
-    let receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
+    let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
     let mut family: Vec<Found<'_>> = world.family_at(&receiver, probe_file, at);
+    // A Java collection Kotlin maps (`java.util.Iterator<String>`) is the
+    // Kotlin type of it for a Kotlin value: `MutableIterator<String>`.
+    if let Some(head) = family.first()
+        && head.file.language == Language::Java
+        && let package = crate::feature::semantic::package_of(world, head.file).unwrap_or_default()
+        && let Some(kotlin) = interop::kotlin_type_of_java_class(&package, &head.name.text)
+    {
+        let mapped = Type {
+            name: kotlin.to_owned(),
+            qualifier: Some("kotlin.collections".to_owned()),
+            ..receiver.clone()
+        };
+        let mapped_family = world.family_at(&mapped, probe_file, at);
+        if !mapped_family.is_empty() {
+            receiver = mapped;
+            family = mapped_family;
+        }
+    }
     // A value of a type parameter lists what its bound declares after its
     // extensions; what `Any` declares stays with the members.
     let bound_group = if world.builtin_family(&receiver, probe_file).is_empty() {
@@ -168,6 +194,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let mut entries: Vec<Entry> = Vec::new();
     let mut member_names: Vec<(String, usize)> = Vec::new();
     for (class_index, class) in family.iter().enumerate() {
+        if class.file.language == Language::Java {
+            let mut listed = JavaMembers {
+                entries: &mut entries,
+                member_names: &mut member_names,
+            };
+            java_class_members(world, probe_file, class, class_index, bound_group, &site.prefix, &mut listed);
+            continue;
+        }
         for (member, name) in members_of(class.node) {
             let property = match member.kind.as_str() {
                 "method_declaration" => false,
@@ -331,7 +365,12 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.unwanted = entry.key.group == 1 && entry.item.description != wanted;
         }
     }
-    entries.retain(|entry| match_tier(&entry.item.label, &site.prefix).is_some());
+    entries.retain(|entry| {
+        entry
+            .matched
+            .iter()
+            .any(|name| match_tier(name, &site.prefix).is_some())
+    });
     entries.sort_by(|left, right| left.key.cmp(&right.key));
     let mut seen: Vec<(String, String, String)> = Vec::new();
     let mut items: Vec<Item> = Vec::new();
@@ -415,17 +454,7 @@ fn mapped_java_members(
             {
                 continue;
             }
-            let arity = member
-                .child("parameters")
-                .map_or(0, |parameters| {
-                    parameters
-                        .children
-                        .iter()
-                        .filter(|parameter| {
-                            matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")
-                        })
-                        .count()
-                });
+            let arity = java_arity(member);
             let key = (name.text.clone(), arity);
             if member_names.contains(&key) {
                 continue;
@@ -442,6 +471,128 @@ fn mapped_java_members(
         }
     }
     items
+}
+
+/// How many parameters a Java method declares.
+fn java_arity(method: &Syn) -> usize {
+    method.child("parameters").map_or(0, |parameters| {
+        parameters
+            .children
+            .iter()
+            .filter(|parameter| {
+                matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")
+            })
+            .count()
+    })
+}
+
+/// Where [`java_class_members`] lists what it finds.
+struct JavaMembers<'l> {
+    entries: &'l mut Vec<Entry>,
+    /// The name and arity of the members listed so far.
+    member_names: &'l mut Vec<(String, usize)>,
+}
+
+/// The members of a Java class of the receiver's family as the Kotlin LSP
+/// lists them: its public instance methods as they are written in Kotlin's
+/// platform types with the receiver's type arguments in, and each getter
+/// (`getName()`, `isEmpty()` returning `boolean`) as the property it reads
+/// as (`name (from getName())`) in place of the method, in the order the
+/// class writes them. A member a class nearer the receiver has by the same
+/// name and parameter count is hidden by it, and what `Any` declares is
+/// left to `Any`.
+fn java_class_members(
+    world: &Snapshot,
+    from: &FileView,
+    class: &Found<'_>,
+    class_index: usize,
+    group: u8,
+    prefix: &str,
+    listed: &mut JavaMembers<'_>,
+) {
+    let package = crate::feature::semantic::package_of(world, class.file).unwrap_or_default();
+    // Of a class Kotlin has a type of its own for (`CharSequence`), whose
+    // source is not read, only the JDK members Kotlin lists.
+    let mapped = interop::is_mapped_java_class(&package, &class.name.text);
+    let written = inference::written(&class.bindings);
+    let in_interface = class.node.kind == "interface_declaration";
+    let same_package = world.package(class.file) == world.package(from);
+    let hiding = listed.member_names.len();
+    for (order, (member, _)) in members_of(class.node).into_iter().enumerate() {
+        if member.kind != "method_declaration" {
+            continue;
+        }
+        let Some((name, detail, description, words)) = java_hover::kotlin_view(member) else {
+            continue;
+        };
+        let has = |word: &str| words.iter().any(|written| written == word);
+        let public = has("public") || in_interface;
+        if has("static") || has("private") || has("protected") || !public && !same_package {
+            continue;
+        }
+        let arity = java_arity(member);
+        // `Any` lists what it declares of these once.
+        if matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0) | ("equals", 1))
+            || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
+        {
+            continue;
+        }
+        if listed.member_names[..hiding].contains(&(name.text.clone(), arity)) {
+            continue;
+        }
+        listed.member_names.push((name.text.clone(), arity));
+        let description = substitute(&description, &written)
+            .replace(">!", ">")
+            .trim_end_matches('!')
+            .to_owned();
+        let property = (arity == 0)
+            .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
+            .flatten();
+        if let Some(property) = property {
+            let matched = vec![property.clone(), name.text.clone()];
+            if !matched.iter().any(|name| match_tier(name, prefix).is_some()) {
+                continue;
+            }
+            let tier = matched
+                .iter()
+                .filter_map(|name| match_tier(name, prefix))
+                .min()
+                .unwrap_or(0);
+            listed.entries.push(Entry {
+                key: Key {
+                    group: 0,
+                    unwanted: false,
+                    rank: class_index * 2,
+                    tier,
+                    order,
+                    label: property.clone(),
+                    arity: 0,
+                    lambda: 0,
+                    width: 0,
+                },
+                item: Item {
+                    label: property,
+                    detail: format!(" (from {}())", name.text),
+                    description,
+                    kind: None,
+                    declaration: None,
+                    documented: false,
+                },
+                matched,
+            });
+            continue;
+        }
+        let item = Item {
+            label: name.text.clone(),
+            detail: substitute(&detail, &written),
+            description,
+            kind: None,
+            declaration: Some((class.file.uri.clone(), name.start)),
+            documented: false,
+        };
+        let width = item.detail.len();
+        push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
+    }
 }
 
 /// The name and arity of every function a class of `family` declares
@@ -501,11 +652,13 @@ fn push(
             unwanted: false,
             rank,
             tier,
+            order: 0,
             label: item.label.clone(),
             arity: length.0,
             lambda,
             width: length.1,
         },
+        matched: vec![item.label.clone()],
         item,
     });
 }
