@@ -233,6 +233,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                     &declaration,
                 );
             }
+            // A member whose last parameter is a function is listed as the
+            // `{ … }` call too, before the one with parentheses.
+            if let Some(variant) =
+                lambda_variant(world, class.file, &declaration, &item, &written, &[], "")
+            {
+                let length = (parameter_count(&declaration), item.detail.len());
+                push(&mut entries, group, class_index * 2, &site.prefix, variant, length, 0);
+            }
             push_function(
                 &mut entries,
                 group,

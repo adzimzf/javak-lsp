@@ -498,6 +498,9 @@ fn without_packages(text: &str) -> String {
     let characters: Vec<char> = text.chars().collect();
     let mut result = String::new();
     let mut index = 0;
+    // The word before was a package of this dotted run (`java` of
+    // `java.math.BigDecimal`), so the next one may be one too.
+    let mut after_package = false;
     while index < characters.len() {
         let character = characters[index];
         if character.is_alphabetic() || character == '_' {
@@ -513,9 +516,10 @@ fn without_packages(text: &str) -> String {
                 && characters
                     .get(index + 1)
                     .is_some_and(|next| next.is_alphabetic())
-                && start
-                    .checked_sub(1)
-                    .is_none_or(|before| characters[before] != '.');
+                && (after_package
+                    || start
+                        .checked_sub(1)
+                        .is_none_or(|before| characters[before] != '.'));
             if package {
                 // Skip the word and its dot, if a type follows somewhere in
                 // the dotted run.
@@ -529,12 +533,15 @@ fn without_packages(text: &str) -> String {
                     .any(|part| part.chars().next().is_some_and(char::is_uppercase))
                 {
                     index += 1;
+                    after_package = true;
                     continue;
                 }
             }
+            after_package = false;
             result.push_str(&word);
             continue;
         }
+        after_package = false;
         result.push(character);
         index += 1;
     }
@@ -1117,8 +1124,17 @@ impl Snippet {
     /// The lines of `file` from the comment above `node` to its end.
     pub fn of(lines: &[&str], node: &Syn) -> Option<Self> {
         let mut first = node.start.line as usize;
+        // Going up through a block comment: its blank lines (a KDoc with a
+        // gap before `@param`) belong to it until the line that opens it.
+        let mut in_comment = false;
         while first > 0 {
             let above = lines.get(first - 1)?.trim();
+            if in_comment {
+                in_comment = !above.starts_with("/*");
+                first -= 1;
+                continue;
+            }
+            in_comment = above.ends_with("*/") && !above.starts_with("/*");
             let part_of_it = above.starts_with('@')
                 || above.starts_with('*')
                 || above.starts_with("/*")
@@ -1219,5 +1235,28 @@ mod tests {
         assert_eq!(modifiers.words.len(), 2);
         forget_override_of_library(&mut modifiers, true);
         assert_eq!(modifiers.words, vec!["inline"]);
+    }
+    #[test]
+    fn a_fully_qualified_type_loses_every_package_word() {
+        assert_eq!(
+            without_packages("(T) -> java.math.BigDecimal"),
+            "(T) -> BigDecimal"
+        );
+        assert_eq!(without_packages("Map<java.util.regex.Pattern, kotlin.Int>"), "Map<Pattern, Int>");
+    }
+
+    #[test]
+    fn a_comment_with_a_blank_line_inside_belongs_to_its_declaration() {
+        let text = "/**\n * Returns it.\n\n * @param other the other.\n */\npublic fun CharSequence.common(other: CharSequence): String {\n    return \"\"\n}";
+        let lines: Vec<&str> = text.lines().collect();
+        let tree = raw_tree(text).unwrap();
+        let function = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "function_declaration")
+            .unwrap();
+        let snippet = Snippet::of(&lines, function).unwrap();
+        assert_eq!(snippet.first_line, 0);
+        assert!(snippet.declaration(function.child("name").unwrap().start).is_some());
     }
 }
