@@ -7,3 +7,5 @@ public class Foo {
 }
 //= expected
 null
+//= jdtls
+[]
