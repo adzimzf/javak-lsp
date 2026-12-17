@@ -27,7 +27,14 @@ pub(super) fn organize_imports(snapshot: &Snapshot, file: &FileView) -> Vec<Acti
         .map(|name| format!("import {name};"))
         .collect();
     for import in imports(file) {
-        let line = if import.is_static {
+        // A static import of a member type is spelled as the type's import,
+        // as jdtls rewrites it.
+        let names_type = import.is_static
+            && !import.wildcard
+            && snapshot
+                .type_named(&import.name, file)
+                .is_some_and(|found| is_type_declaration(found.node));
+        let line = if import.is_static && !names_type {
             format!(
                 "import static {}{};",
                 import.name,

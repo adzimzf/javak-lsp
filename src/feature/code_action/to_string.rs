@@ -53,6 +53,8 @@ pub(super) fn generate_to_string(
     let before = member
         .filter(|member| member.start == at)
         .map(|member| FirstMember::new(member.start, &indent));
+    let in_other_member = member.is_none().then(|| before_member_after(class.node, at)).flatten();
+    let before = before.or_else(|| in_other_member.map(|next| FirstMember::new(next, &indent)));
     let (at, text) = match before.or_else(|| first_member(file, &class, at)) {
         Some(first) => (first.at, first.written(&[method])),
         None => {
@@ -106,7 +108,7 @@ pub(super) struct FirstMember {
 }
 
 impl FirstMember {
-    fn new(at: Position, indent: &str) -> Self {
+    pub(super) fn new(at: Position, indent: &str) -> Self {
         FirstMember {
             at,
             depth: indent.len(),
@@ -126,6 +128,28 @@ impl FirstMember {
         let first = joined.strip_prefix(&indent).unwrap_or(&joined);
         format!("{first}\n\n{indent}")
     }
+}
+
+/// Where jdtls writes generated members for a cursor in a member of
+/// `class` that is not the last: in front of the member after it, at the
+/// start of its javadoc where it has one.
+pub(super) fn before_member_after(class: &Syn, at: Position) -> Option<Position> {
+    let body = class.child("body").filter(|body| body.kind != "enum_body")?;
+    let is_member = |node: &Syn| {
+        !matches!(node.kind.as_str(), "{" | "}" | ";") && !node.kind.ends_with("comment")
+    };
+    let members: Vec<usize> = (0..body.children.len())
+        .filter(|&index| is_member(&body.children[index]))
+        .collect();
+    let here = members
+        .iter()
+        .position(|&index| body.children[index].start <= at && at <= body.children[index].end)?;
+    let next = *members.get(here + 1)?;
+    let documented = next
+        .checked_sub(1)
+        .map(|previous| &body.children[previous])
+        .filter(|previous| previous.kind == "block_comment" && previous.text.starts_with("/**"));
+    Some(documented.unwrap_or(&body.children[next]).start)
 }
 
 /// The tabs a member of `class` is indented with: one per level of nesting.

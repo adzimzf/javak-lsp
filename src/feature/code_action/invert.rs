@@ -42,7 +42,7 @@ pub(super) fn invert_conditions(
         }
     }
     let found = found?;
-    Some(single(
+    Some(document(
         file,
         "Invert conditions",
         REFACTOR,
@@ -51,6 +51,7 @@ pub(super) fn invert_conditions(
             end: found.end,
             text: inverted(found),
         }],
+        Form::Document,
     ))
 }
 
@@ -130,15 +131,36 @@ pub(super) fn invert_equals(snapshot: &Snapshot, file: &FileView, path: &[&Syn])
     } else {
         format!("({})", right.text)
     };
-    Some(single(
-        file,
-        "Invert equals",
-        QUICK_ASSIST,
-        vec![Edit {
+    // jdtls swaps the two operands with two edits and sends them as one, from
+    // the receiver to the end of the argument.
+    let edits = match call.child("object") {
+        Some(object) => covering(
+            file,
+            vec![
+                Edit {
+                    start: object.start,
+                    end: object.end,
+                    text: right_text,
+                },
+                Edit {
+                    start: right.start,
+                    end: right.end,
+                    text: left.to_owned(),
+                },
+            ],
+        ),
+        None => vec![Edit {
             start: call.start,
             end: call.end,
             text: format!("{right_text}.{}({left})", name.text),
         }],
+    };
+    Some(document(
+        file,
+        "Invert equals",
+        QUICK_ASSIST,
+        edits,
+        Form::DocumentBare,
     ))
 }
 

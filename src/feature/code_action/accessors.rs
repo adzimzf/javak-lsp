@@ -1,5 +1,5 @@
 use super::to_string::{
-    FirstMember, body_members, capitalized, first_member, nesting_indent, selection_type,
+    FirstMember, before_member_after, body_members, capitalized, first_member, nesting_indent, selection_type,
 };
 use super::*;
 
@@ -190,7 +190,15 @@ pub(super) fn accessor_plan(
             )
         })
         .or_else(|| class.node.child("body"))?;
-    let before_first = first_member(file, &class, at);
+    // A cursor in a member that is no field: the methods go in front of the
+    // member after it.
+    let before_first = first_member(file, &class, at).or_else(|| {
+        let in_field = body_members(class.node).iter().any(|(member, _)| {
+            member.kind == "field_declaration" && member.start <= end && at <= member.end
+        });
+        let next = before_member_after(class.node, at).filter(|_| !in_field)?;
+        Some(FirstMember::new(next, &nesting_indent(file, &class)))
+    });
     // jdtls indents what it generates with a tab per level of nesting.
     let (indent, inner) = {
         let indent = nesting_indent(file, &class);

@@ -143,6 +143,10 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
     // one JDT's recovery leaves without assists.
     let repaired = is_repaired(file, &path);
     if !repaired {
+        // jdtls lists the field first, then the variable, ahead of the rest.
+        let mut assigned = assign_to_variable(snapshot, file, &path);
+        assigned.reverse();
+        actions.extend(assigned);
         actions.extend(static_import(snapshot, file, &path));
         actions.extend(inline_method(snapshot, file, &path));
         actions.extend(invert_conditions(snapshot, file, &path));
@@ -168,7 +172,6 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         actions.extend(converted);
         actions.extend(signature);
         actions.extend(imports::add_import(file, &selection));
-        actions.extend(assign_to_variable(snapshot, file, &path));
     }
     let mut source = organize_imports(snapshot, file);
     source.extend(generate_accessors(snapshot, file, at, end.max(at)));

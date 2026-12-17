@@ -221,6 +221,10 @@ pub(super) fn final_candidates(
         let Some(type_node) = type_node else {
             continue;
         };
+        // A multi-catch parameter is final already, and JDT adds nothing.
+        if node.kind == "catch_formal_parameter" && type_node.text.contains('|') {
+            continue;
+        }
         // `var` would need its type written out to take a modifier the
         // same way; JDT still adds `final` before it.
         let parent = path_to(&file.tree, node.start).into_iter().rev().nth(1);
