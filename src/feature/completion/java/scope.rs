@@ -268,6 +268,17 @@ impl Value<'_> {
 
 /// Whether a value of type `from` may be given where `to` is wanted.
 pub(super) fn assignable(context: &Context<'_>, from: &Type, to: &Type) -> bool {
+    assignable_in(context, context.file, from, to)
+}
+
+/// Whether a value of type `from`, named as `file` writes it, may be given
+/// where `to` is wanted.
+pub(super) fn assignable_in(
+    context: &Context<'_>,
+    file: &FileView,
+    from: &Type,
+    to: &Type,
+) -> bool {
     if from.dimensions != to.dimensions {
         return to.name == "Object" && to.dimensions == 0;
     }
@@ -280,7 +291,7 @@ pub(super) fn assignable(context: &Context<'_>, from: &Type, to: &Type) -> bool 
     if to.name == "Object" {
         return true;
     }
-    let Some(declaration) = context.snapshot.of_type(from, context.file) else {
+    let Some(declaration) = context.snapshot.of_type(from, file) else {
         return false;
     };
     context

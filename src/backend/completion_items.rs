@@ -182,7 +182,11 @@ pub(super) fn java_completion_item(
             (
                 Range {
                     start: from,
-                    end: insert.end.max(to),
+                    end: if shown.inserts_to_cursor {
+                        insert.end
+                    } else {
+                        insert.end.max(to)
+                    },
                 },
                 Range {
                     start: from,
