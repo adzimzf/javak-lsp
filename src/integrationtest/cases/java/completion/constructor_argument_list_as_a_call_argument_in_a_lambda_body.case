@@ -1,0 +1,114 @@
+//- /com/lib/CriteriaDefinition.java
+package com.lib;
+
+public interface CriteriaDefinition {
+}
+//- /com/lib/Expression.java
+package com.lib;
+
+public interface Expression {
+}
+//- /com/lib/Schema.java
+package com.lib;
+
+public interface Schema {
+}
+//- /com/lib/Criteria.java
+package com.lib;
+
+public class Criteria implements CriteriaDefinition {
+
+    public static Criteria where(String key) {
+        return new Criteria();
+    }
+
+    public static Criteria byExample(Object example) {
+        return new Criteria();
+    }
+
+    public static Criteria expr(Expression expression) {
+        return new Criteria();
+    }
+
+    public static Criteria matchingDocumentStructure(Schema schema) {
+        return new Criteria();
+    }
+}
+//- /com/lib/Query.java
+package com.lib;
+
+public class Query {
+
+    public Query() {
+    }
+
+    public Query(CriteriaDefinition criteriaDefinition) {
+    }
+
+    protected Query(Query query) {
+    }
+}
+//- /com/lib/UpdateDefinition.java
+package com.lib;
+
+public interface UpdateDefinition {
+}
+//- /com/lib/Update.java
+package com.lib;
+
+public class Update implements UpdateDefinition {
+}
+//- /com/lib/Pair.java
+package com.lib;
+
+public class Pair<L, R> {
+}
+//- /com/lib/BulkOperations.java
+package com.lib;
+
+import java.util.List;
+
+public interface BulkOperations {
+
+    BulkOperations updateOne(Query query, UpdateDefinition update);
+
+    BulkOperations updateOne(Query query, Update update);
+
+    BulkOperations updateOne(List<Pair<Query, UpdateDefinition>> updates);
+}
+//- /com/lib/Action.java
+package com.lib;
+
+public interface Action<T> {
+    void accept(T value);
+}
+//- /com/lib/Maybe.java
+package com.lib;
+
+public interface Maybe<T> {
+    void ifPresent(Action<T> action);
+}
+//- /com/demo/Example.java
+package com.demo;
+
+import static com.lib.Criteria.where;
+
+import com.lib.BulkOperations;
+import com.lib.Maybe;
+import com.lib.Query;
+import com.lib.Update;
+
+abstract class Example {
+
+    abstract Maybe<Update> findValue(String id);
+
+    abstract BulkOperations operations();
+
+    void process(String id) {
+        findValue(id).ifPresent(value -> {
+            operations().updateOne(new Query($0), value);
+        });
+    }
+}
+//= expected (pending)
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}},"replace":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"additionalTextEdits":[{"newText":"import static com.lib.Criteria.byExample;\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"command":{"arguments":["2","0"],"command":"java.completion.onDidSelect","title":""},"detail":"com.lib.Criteria.byExample(Object example) : Criteria","filterText":"byExample(Object example) : Criteria","insertText":"byExample","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"byExample","labelDetails":{"description":"Criteria","detail":"(Object example)"},"sortText":"999999211","textEdit":{"insert":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}},"newText":"byExample(${1:example})","replace":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}}},"textEditText":"byExample(${1:example})"},{"additionalTextEdits":[{"newText":"import static com.lib.Criteria.expr;\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"command":{"arguments":["2","1"],"command":"java.completion.onDidSelect","title":""},"detail":"com.lib.Criteria.expr(Expression expression) : Criteria","filterText":"expr(Expression expression) : Criteria","insertText":"expr","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"expr","labelDetails":{"description":"Criteria","detail":"(Expression expression)"},"sortText":"999999211","textEdit":{"insert":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}},"newText":"expr(${1:expression})","replace":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}}},"textEditText":"expr(${1:expression})"},{"additionalTextEdits":[{"newText":"import static com.lib.Criteria.matchingDocumentStructure;\n","range":{"end":{"character":0,"line":2},"start":{"character":0,"line":2}}}],"command":{"arguments":["2","2"],"command":"java.completion.onDidSelect","title":""},"detail":"com.lib.Criteria.matchingDocumentStructure(Schema schema) : Criteria","filterText":"matchingDocumentStructure(Schema schema) : Criteria","insertText":"matchingDocumentStructure","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"matchingDocumentStructure","labelDetails":{"description":"Criteria","detail":"(Schema schema)"},"sortText":"999999211","textEdit":{"insert":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}},"newText":"matchingDocumentStructure(${1:schema})","replace":{"end":{"character":45,"line":17},"start":{"character":45,"line":17}}},"textEditText":"matchingDocumentStructure(${1:schema})"},{"command":{"arguments":["2","5"],"command":"java.completion.onDidSelect","title":""},"detail":"Query.Query(CriteriaDefinition criteriaDefinition)","filterText":"Query(CriteriaDefinition criteriaDefinition)","insertText":"Query","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"Query","labelDetails":{"description":"void","detail":"(CriteriaDefinition criteriaDefinition)"},"sortText":"999999371","textEdit":{"insert":{"end":{"character":45,"line":17},"start":{"character":46,"line":17}},"newText":"","replace":{"end":{"character":46,"line":17},"start":{"character":46,"line":17}}}},{"command":{"arguments":["2","3"],"command":"java.completion.onDidSelect","title":""},"filterText":"() {\n\t${0}\n}","insertText":"Query","insertTextFormat":2,"insertTextMode":2,"kind":7,"label":"Query","labelDetails":{"description":"Anonymous Inner Type","detail":"(Query query)"},"sortText":"999999372","textEdit":{"insert":{"end":{"character":45,"line":17},"start":{"character":44,"line":17}},"newText":"() {\n\t${0}\n}","replace":{"end":{"character":46,"line":17},"start":{"character":44,"line":17}}}},{"command":{"arguments":["2","4"],"command":"java.completion.onDidSelect","title":""},"filterText":"() {\n\t${0}\n}","insertText":"Query","insertTextFormat":2,"insertTextMode":2,"kind":7,"label":"Query","labelDetails":{"description":"Anonymous Inner Type","detail":"(CriteriaDefinition criteriaDefinition)"},"sortText":"999999372","textEdit":{"insert":{"end":{"character":45,"line":17},"start":{"character":44,"line":17}},"newText":"() {\n\t${0}\n}","replace":{"end":{"character":46,"line":17},"start":{"character":44,"line":17}}}}]}
