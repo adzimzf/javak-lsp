@@ -13,7 +13,7 @@ pub(super) fn change_to_final(snapshot: &Snapshot, file: &FileView) -> Option<Ac
             file,
             "Change modifiers to final where possible",
             FINAL_MODIFIERS,
-            edits,
+            covering(file, edits),
             Form::Document,
         )
     })

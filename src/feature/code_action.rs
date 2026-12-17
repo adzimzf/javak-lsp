@@ -33,8 +33,8 @@ use tower_lsp::lsp_types::Url;
 
 use crate::feature::highlight;
 use crate::feature::semantic::{
-    Bindings, FileView, Found, Snapshot, imports, is_type_declaration, members_of, parameters_of,
-    path_to, type_of_node,
+    Bindings, FileView, Found, Snapshot, imports, is_anonymous_class, is_type_declaration,
+    members_of, parameters_of, path_to, type_of_node,
 };
 use crate::parser::{Position, Syn};
 
@@ -147,13 +147,13 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         actions.extend(inline_method(snapshot, file, &path));
         actions.extend(invert_conditions(snapshot, file, &path));
         actions.extend(invert_equals(snapshot, file, &path));
+        actions.extend(methods::actions(snapshot, file, &selection));
+        actions.extend(assists::field_assists(snapshot, file, &selection));
+        actions.extend(refactor::actions(snapshot, file, &selection));
         actions.extend(
             assists::final_in_selection(snapshot, file, &selection)
                 .or_else(|| add_final_here(snapshot, file, &path, &selection)),
         );
-        actions.extend(assists::field_assists(snapshot, file, &selection));
-        actions.extend(refactor::actions(snapshot, file, &selection));
-        actions.extend(methods::actions(snapshot, file, &selection));
         actions.extend(functional::actions(snapshot, file, &selection));
         actions.extend(imports::add_import(file, &selection));
         actions.extend(assign_to_variable(snapshot, file, &path));
@@ -213,6 +213,7 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
             action.kind.starts_with("source")
                 || [
                     "Split variable declaration",
+                    "Assign parameter to field",
                     "Add final modifier",
                     "Change modifiers to final",
                     "Generate Getter",
@@ -343,6 +344,115 @@ fn document(
     }
 }
 
+/// jdtls sends the edits of some actions as one: from where the first
+/// starts to where the last ends, the text between them as it stands.
+pub(super) fn covering(file: &FileView, edits: Vec<Edit>) -> Vec<Edit> {
+    merged(file, edits, false)
+}
+
+/// jdtls sends the edits of an action that moves statements as one that
+/// starts at the top of the file: everything up to the last edit's end,
+/// written out.
+pub(super) fn from_top(file: &FileView, edits: Vec<Edit>) -> Vec<Edit> {
+    merged(file, edits, true)
+}
+
+/// The edits as one, the file read once for all their places.
+fn merged(file: &FileView, mut edits: Vec<Edit>, from_top: bool) -> Vec<Edit> {
+    edits.sort_by_key(|edit| edit.start);
+    let (Some(first), Some(last)) = (edits.first(), edits.last()) else {
+        return edits;
+    };
+    let top = Position { line: 0, column: 0 };
+    let start = if from_top { top } else { first.start };
+    let end = last.end;
+    let places: Vec<Position> = std::iter::once(start)
+        .chain(edits.iter().flat_map(|edit| [edit.start, edit.end]))
+        .collect();
+    let offsets = offsets_of(&file.text, &places);
+    let mut text = String::new();
+    let mut cursor = offsets[0];
+    for (edit, pair) in edits.iter().zip(offsets[1..].chunks(2)) {
+        text.push_str(file.text.get(cursor..pair[0].max(cursor)).unwrap_or_default());
+        text.push_str(&edit.text);
+        cursor = pair[1].max(cursor);
+    }
+    vec![Edit { start, end, text }]
+}
+
+/// The byte offsets of `places`, in the order of the file, found in one
+/// pass over `text`.
+fn offsets_of(text: &str, places: &[Position]) -> Vec<usize> {
+    let mut offsets = Vec::with_capacity(places.len());
+    let mut wanted = places.iter().peekable();
+    let (mut line, mut column) = (0, 0);
+    for (index, character) in text.char_indices() {
+        while wanted
+            .next_if(|at| at.line < line || (at.line == line && at.column <= column))
+            .is_some()
+        {
+            offsets.push(index);
+        }
+        if wanted.peek().is_none() {
+            break;
+        }
+        if character == '\n' {
+            line += 1;
+            column = 0;
+        } else {
+            column += character.len_utf16() as u32;
+        }
+    }
+    offsets.extend(std::iter::repeat_n(text.len(), places.len() - offsets.len()));
+    offsets
+}
+
+/// The tabs a member of the type around `at` is indented with: one per
+/// level of nesting, as jdtls writes what it adds.
+pub(super) fn member_tabs(file: &FileView, at: Position) -> String {
+    let depth = path_to(&file.tree, at)
+        .iter()
+        .filter(|node| is_type_declaration(node) || is_anonymous_class(node))
+        .count()
+        .max(1);
+    "\t".repeat(depth)
+}
+
+/// The edit that adds fields to the type with `body`: after its last
+/// field, each on a line of its own, else in front of its first member
+/// with a blank line after them (`empty` where it has no member).
+pub(super) fn add_fields(
+    body: &Syn,
+    indent: &str,
+    declarations: &[String],
+    empty: Position,
+) -> Edit {
+    let last = body
+        .children
+        .iter()
+        .rfind(|member| member.kind == "field_declaration");
+    if let Some(last) = last {
+        return Edit {
+            start: last.end,
+            end: last.end,
+            text: declarations
+                .iter()
+                .map(|declaration| format!("\n{indent}{declaration}"))
+                .collect(),
+        };
+    }
+    let first = body
+        .children
+        .iter()
+        .find(|member| member.kind.ends_with("_declaration"))
+        .map_or(empty, |member| member.start);
+    Edit {
+        start: first,
+        end: first,
+        text: format!("{}\n\n{indent}", declarations.join(&format!("\n{indent}"))),
+    }
+}
+
 /// The text of `file`'s line `line`.
 fn line_text(file: &FileView, line: u32) -> &str {
     file.text.lines().nth(line as usize).unwrap_or_default()
@@ -354,16 +464,6 @@ fn indentation(file: &FileView, line: u32) -> String {
         .chars()
         .take_while(|character| character.is_whitespace())
         .collect()
-}
-
-/// One more level of indentation than `indent`, as the file indents: a
-/// tab where it indents with tabs, four spaces else.
-fn deeper(indent: &str) -> String {
-    if indent.contains('\t') {
-        format!("{indent}\t")
-    } else {
-        format!("{indent}    ")
-    }
 }
 
 fn line_start(line: u32) -> Position {

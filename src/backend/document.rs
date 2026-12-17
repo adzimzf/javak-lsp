@@ -91,6 +91,12 @@ impl Backend {
             cursor(params.range.start),
             cursor(params.range.end),
         );
+        // What jdtls's client command is asked about: the request itself.
+        let asked = serde_json::json!({
+            "context": { "diagnostics": [] },
+            "range": params.range,
+            "textDocument": { "uri": uri },
+        });
         Ok(Some(
             actions
                 .into_iter()
@@ -148,9 +154,10 @@ impl Backend {
                         command: action.asks.map(|refactoring| Command {
                             title: title.clone(),
                             command: "java.action.applyRefactoringCommand".to_owned(),
-                            arguments: Some(vec![serde_json::Value::String(
-                                refactoring.to_owned(),
-                            )]),
+                            arguments: Some(vec![
+                                serde_json::Value::String(refactoring.to_owned()),
+                                asked.clone(),
+                            ]),
                         }),
                         ..CodeAction::default()
                     })

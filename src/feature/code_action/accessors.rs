@@ -235,12 +235,14 @@ pub(super) fn accessor_plan(
             .map(|next| (next.start, indent.clone())),
         _ => None,
     };
-    // A single field's are blank-line apart whatever the selection.
+    // With several fields, jdtls writes them compact for a selection in a
+    // field or in the type's header; a lone field's are blank-line apart
+    // whatever the selection.
     let fields = own
         .iter()
         .filter(|(member, _)| member.kind == "field_declaration")
         .count();
-    let compact = fields > 1 && (touched.len() > 1 || end <= body.start);
+    let compact = fields > 1 && (!touched.is_empty() || end <= body.start);
     let mut plan = Vec::new();
     for (member, named) in own.iter().chain(&components) {
         let component = member.kind == "formal_parameter";
