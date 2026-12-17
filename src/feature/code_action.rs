@@ -138,7 +138,7 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
     } else {
         path.clone()
     };
-    let javadoc = add_javadoc(file, &covering);
+    let javadoc = add_javadoc(snapshot, file, &covering);
     // A statement the parser had to repair (an unterminated string) is
     // one JDT's recovery leaves without assists.
     let repaired = is_repaired(file, &path);
@@ -147,14 +147,26 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         actions.extend(inline_method(snapshot, file, &path));
         actions.extend(invert_conditions(snapshot, file, &path));
         actions.extend(invert_equals(snapshot, file, &path));
-        actions.extend(methods::actions(snapshot, file, &selection));
+        // jdtls lists the conversion to a lambda first.
+        let (lambdas, converted): (Vec<Action>, Vec<Action>) =
+            functional::actions(snapshot, file, &selection)
+                .into_iter()
+                .partition(|action| action.kind == REFACTOR && action.title.starts_with("Convert to lambda"));
+        actions.extend(lambdas);
+        // `Change signature` follows the conversions of an anonymous class.
+        let (signature, method_actions): (Vec<Action>, Vec<Action>) =
+            methods::actions(snapshot, file, &selection)
+                .into_iter()
+                .partition(|action| action.kind == CHANGE_SIGNATURE);
+        actions.extend(method_actions);
         actions.extend(assists::field_assists(snapshot, file, &selection));
         actions.extend(refactor::actions(snapshot, file, &selection));
         actions.extend(
             assists::final_in_selection(snapshot, file, &selection)
                 .or_else(|| add_final_here(snapshot, file, &path, &selection)),
         );
-        actions.extend(functional::actions(snapshot, file, &selection));
+        actions.extend(converted);
+        actions.extend(signature);
         actions.extend(imports::add_import(file, &selection));
         actions.extend(assign_to_variable(snapshot, file, &path));
     }
