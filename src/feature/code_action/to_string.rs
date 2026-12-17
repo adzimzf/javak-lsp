@@ -29,16 +29,31 @@ pub(super) fn generate_to_string(
         return None;
     }
     let body = class.node.child("body")?;
-    let indent = deeper(&indentation(file, class.node.start.line));
-    let inner = deeper(&indent);
-    let at = Position {
+    let body_at = Position {
         line: body.end.line,
         column: body.end.column.saturating_sub(1),
     };
-    let text = format!(
-        "\n{indent}@Override\n{indent}public String toString() {{\n{inner}return \"{} []\";\n{indent}}}\n",
-        class.name.text
-    );
+    let (at, text) = match first_member(file, &class, at) {
+        Some(first) => {
+            let method = format!(
+                "{0}@Override\n{0}public String toString() {{\n{0}\treturn \"{1} []\";\n{0}}}",
+                first.indent(),
+                class.name.text
+            );
+            (first.at, first.written(&[method]))
+        }
+        None => {
+            let indent = deeper(&indentation(file, class.node.start.line));
+            let inner = deeper(&indent);
+            (
+                body_at,
+                format!(
+                    "\n{indent}@Override\n{indent}public String toString() {{\n{inner}return \"{} []\";\n{indent}}}\n",
+                    class.name.text
+                ),
+            )
+        }
+    };
     Some(single(
         file,
         "Generate toString()",
@@ -98,6 +113,47 @@ fn record_to_string(file: &FileView, record: &Found<'_>) -> Option<Action> {
             text,
         }],
     ))
+}
+
+/// Where jdtls puts generated members for a cursor in no type (the
+/// package, the imports): in front of the type's first member, written
+/// with a tab per level of nesting whatever the file indents with.
+pub(super) struct FirstMember {
+    pub(super) at: Position,
+    depth: usize,
+}
+
+impl FirstMember {
+    pub(super) fn indent(&self) -> String {
+        "\t".repeat(self.depth)
+    }
+
+    /// `methods` (each written with [`Self::indent`]) one blank line apart,
+    /// the first on the member's own line, a blank line and the member's
+    /// indentation after the last.
+    pub(super) fn written(&self, methods: &[String]) -> String {
+        let indent = self.indent();
+        let joined = methods.join("\n\n");
+        let first = joined.strip_prefix(&indent).unwrap_or(&joined);
+        format!("{first}\n\n{indent}")
+    }
+}
+
+/// The first member of `class` where the cursor `at` is outside it.
+pub(super) fn first_member(file: &FileView, class: &Found<'_>, at: Position) -> Option<FirstMember> {
+    if at >= class.node.start && at < class.node.end {
+        return None;
+    }
+    let (first, _) = members_of(class.node).into_iter().next()?;
+    let depth = path_to(&file.tree, class.node.start)
+        .iter()
+        .filter(|node| is_type_declaration(node))
+        .count()
+        .max(1);
+    Some(FirstMember {
+        at: first.start,
+        depth,
+    })
 }
 
 /// The type jdtls generates code into: the innermost one around the

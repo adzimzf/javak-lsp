@@ -116,6 +116,9 @@ impl Backend {
                     CodeActionOrCommand::CodeAction(CodeAction {
                         title: title.clone(),
                         kind: Some(CodeActionKind::from(action.kind.to_owned())),
+                        // jdtls sends the field empty, whatever the request
+                        // carried.
+                        diagnostics: Some(Vec::new()),
                         edit: action.asks.is_none().then(|| WorkspaceEdit {
                             changes: Some(changes),
                             ..WorkspaceEdit::default()

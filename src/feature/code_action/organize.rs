@@ -1,4 +1,5 @@
 use super::*;
+use crate::feature::semantic::Import;
 
 // --------------------------------------------------------- organize imports
 
@@ -39,7 +40,11 @@ pub(super) fn organize_imports(snapshot: &Snapshot, file: &FileView) -> Vec<Acti
                 if import.wildcard { ".*" } else { "" }
             )
         };
-        let needed = import.wildcard || used.contains(import.last_segment());
+        let needed = if import.wildcard {
+            wildcard_needed(snapshot, file, &import, &used)
+        } else {
+            used.contains(import.last_segment())
+        };
         if needed && !kept.contains(&line) {
             kept.push(line);
         }
@@ -70,6 +75,21 @@ pub(super) fn organize_imports(snapshot: &Snapshot, file: &FileView) -> Vec<Acti
     if declarations.is_empty() {
         text = format!("\n\n{text}");
     }
+    // Nothing left of the imports: jdtls removes their lines, the line break
+    // after the last one with them.
+    let last = if text.is_empty() {
+        let next = Position {
+            line: last.line + 1,
+            column: 0,
+        };
+        if file.text.lines().count() > next.line as usize {
+            next
+        } else {
+            last
+        }
+    } else {
+        last
+    };
     let mut actions = vec![single(
         file,
         "Organize imports",
@@ -93,6 +113,25 @@ pub(super) fn organize_imports(snapshot: &Snapshot, file: &FileView) -> Vec<Acti
         ));
     }
     actions
+}
+
+/// Whether an on-demand import brings a name the file writes: one that
+/// names nothing there is, or a static one, stays as written; a type's or
+/// package's goes where none of the names used is a type of it.
+fn wildcard_needed(
+    snapshot: &Snapshot,
+    file: &FileView,
+    import: &Import,
+    used: &std::collections::HashSet<String>,
+) -> bool {
+    if import.is_static || !imports::resolves(snapshot, file, import) {
+        return true;
+    }
+    used.iter().any(|name| {
+        snapshot
+            .type_named(&format!("{}.{name}", import.name), file)
+            .is_some()
+    })
 }
 
 /// Where an import line sorts: its group (static, `java`, `javax`, `org`,

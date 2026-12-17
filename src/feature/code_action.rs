@@ -145,10 +145,10 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         actions.extend(imports::add_import(file, &selection));
         actions.extend(assign_to_variable(snapshot, file, &path));
     }
-    actions.extend(change_to_final(snapshot, file));
-    let mut source = generate_accessors(snapshot, file, at);
+    let mut source = organize_imports(snapshot, file);
+    source.extend(generate_accessors(snapshot, file, at));
     source.extend(generate_to_string(snapshot, file, at));
-    source.extend(organize_imports(snapshot, file));
+    source.extend(change_to_final(snapshot, file));
     source.extend(sort_members(file));
     // Where the source action is about the place (a type's header, the
     // fields selected, the imports), jdtls offers it as a quick assist too.
@@ -165,7 +165,24 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
     actions.extend(source);
     actions.extend(assisted);
     actions.extend(sort_selected_members(file, at, end.max(at)));
+    // jdtls lists the refactorings and assists, then the source actions in
+    // its own order.
+    actions.sort_by_key(|action| rank(action.kind));
     actions
+}
+
+/// Where jdtls lists an action of `kind`; the sort is stable, so actions of
+/// one rank keep the order they were found in.
+fn rank(kind: &str) -> u8 {
+    match kind {
+        ORGANIZE_IMPORTS | SOURCE => 3,
+        GENERATE_ACCESSORS => 4,
+        GENERATE_TO_STRING => 5,
+        FINAL_MODIFIERS => 6,
+        SORT_MEMBERS => 7,
+        _ if kind.starts_with("source") => 8,
+        _ => 0,
+    }
 }
 
 /// Whether jdtls offers the source action of `kind` as a quick assist at

@@ -1,4 +1,4 @@
-use super::to_string::{capitalized, selection_type};
+use super::to_string::{FirstMember, capitalized, first_member, selection_type};
 use super::*;
 
 // -------------------------------------------------------------- accessors
@@ -21,7 +21,17 @@ pub(super) fn generate_accessors(
         .iter()
         .filter_map(|field| field.setter.clone())
         .collect();
+    // jdtls lists the pair first.
     let mut actions = Vec::new();
+    if !getters.is_empty() && !setters.is_empty() {
+        let both: Vec<String> = getters.iter().chain(&setters).cloned().collect();
+        actions.push(single(
+            file,
+            "Generate Getters and Setters",
+            GENERATE_ACCESSORS,
+            insert.edits(&both),
+        ));
+    }
     if !getters.is_empty() {
         actions.push(single(
             file,
@@ -38,15 +48,6 @@ pub(super) fn generate_accessors(
             insert.edits(&setters),
         ));
     }
-    if !getters.is_empty() && !setters.is_empty() {
-        let both: Vec<String> = getters.iter().chain(&setters).cloned().collect();
-        actions.push(single(
-            file,
-            "Generate Getters and Setters",
-            GENERATE_ACCESSORS,
-            insert.edits(&both),
-        ));
-    }
     actions
 }
 
@@ -59,13 +60,22 @@ pub(super) struct FieldAccessors {
     pub(super) setter: Option<String>,
 }
 
-/// Where generated methods go: before the close of the class body.
+/// Where generated methods go: before the close of the class body, or,
+/// for a cursor in no type, in front of its first member.
 pub(super) struct Insertion {
     close: Position,
+    before_first: Option<FirstMember>,
 }
 
 impl Insertion {
     pub(super) fn edits(&self, methods: &[String]) -> Vec<Edit> {
+        if let Some(first) = &self.before_first {
+            return vec![Edit {
+                start: first.at,
+                end: first.at,
+                text: first.written(methods),
+            }];
+        }
         let at = Position {
             line: self.close.line,
             column: self.close.column.saturating_sub(1),
@@ -140,8 +150,15 @@ pub(super) fn accessor_plan(
             )
         })
         .or_else(|| class.node.child("body"))?;
-    let indent = deeper(&indentation(file, class.node.start.line));
-    let inner = deeper(&indent);
+    let before_first = first_member(file, &class, at);
+    let (indent, inner) = match &before_first {
+        Some(first) => (first.indent(), first.indent() + "\t"),
+        None => {
+            let indent = deeper(&indentation(file, class.node.start.line));
+            let inner = deeper(&indent);
+            (indent, inner)
+        }
+    };
     let mut plan = Vec::new();
     for (member, named) in members.iter().chain(&components) {
         let component = member.kind == "formal_parameter";
@@ -188,7 +205,13 @@ pub(super) fn accessor_plan(
             }),
         });
     }
-    Some((plan, Insertion { close: body.end }))
+    Some((
+        plan,
+        Insertion {
+            close: body.end,
+            before_first,
+        },
+    ))
 }
 
 /// A field's type as written, its spaces gone.
