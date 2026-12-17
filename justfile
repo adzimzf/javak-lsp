@@ -91,7 +91,7 @@ benchmark-kotlin repos="" seed="" priority="":
 
 #   just jdtls                      every Java case
 #   just jdtls definition           only the cases whose path contains it
-#   just jdtls "" jdtls 1           only the cases with no `//= jdtls` block yet
+#   just jdtls definition jdtls 1   only the cases with no `//= jdtls` block yet
 #
 # `git diff src/integrationtest/cases` is the report.
 # Records what jdtls answers each Java case, under `//= jdtls`.
