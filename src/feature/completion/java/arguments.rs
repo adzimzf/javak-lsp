@@ -54,7 +54,16 @@ pub(super) fn argument_offers(context: &Context<'_>) -> Option<Vec<Offer>> {
     let written = written_arguments(context, &call);
     let fits = |member: &Found<'_>| {
         let parameters = crate::feature::semantic::parameters(member.node, &member.bindings);
-        parameters.len() >= written.len()
+        // The cursor is an argument of the constructor: one without a
+        // parameter for it is not offered.
+        let declared = parameters_of(member.node);
+        let takes_the_argument = !call.creates
+            || declared.len() > call.index
+            || declared
+                .last()
+                .is_some_and(|last| last.kind == "spread_parameter");
+        takes_the_argument
+            && parameters.len() >= written.len()
             && written
                 .iter()
                 .zip(&parameters)
@@ -70,9 +79,17 @@ pub(super) fn argument_offers(context: &Context<'_>) -> Option<Vec<Offer>> {
                     })
                 })
     };
-    let declarations: Vec<super::super::Proposed> = call_overloads(context, &call)
-        .iter()
+    let overloads: Vec<(Found<'_>, Found<'_>)> = call_overloads(context, &call)
+        .into_iter()
         .filter(|(_, member)| fits(member))
+        .collect();
+    let declarations: Vec<super::super::Proposed> = overloads
+        .iter()
+        // A constructor the file cannot reach is no call to offer.
+        .filter(|(owner, member)| {
+            !call.creates
+                || super::super::reachable(context.snapshot, context.file, owner, member.node)
+        })
         .enumerate()
         .map(|(index, (owner, member))| {
             let mut proposed = proposed_method(context, owner, member, index);
@@ -94,12 +111,13 @@ pub(super) fn argument_offers(context: &Context<'_>) -> Option<Vec<Offer>> {
         })
         .collect();
     let mut offers = vec![Offer {
-        rank: format!("{EXPECTED}{}", call.name),
+        rank: call_rank(&call),
         name: call.name.clone(),
         kind: super::super::OfferKind::Method,
         declarations,
         ..Offer::default()
     }];
+    offers.extend(anonymous_of_constructors(context, &call, &overloads));
     let before = text_before(context);
     let before = before.trim_end();
     if !(before.ends_with('(') || before.ends_with(',')) {
@@ -113,6 +131,7 @@ pub(super) fn argument_offers(context: &Context<'_>) -> Option<Vec<Offer>> {
             .iter()
             .find_map(|expected| lambda_offer(context, expected)),
     );
+    offers.extend(static_factories(context, &wanted));
     offers.extend(
         in_scope(context)
             .into_iter()
@@ -146,6 +165,95 @@ pub(super) fn anonymous_in_parentheses(context: &Context<'_>, call: &OpenCall) -
     if !abstract_type {
         return None;
     }
+    let range = anonymous_range(context, call)?;
+    Some(Offer {
+        name: call.name.clone(),
+        rank: format!("{EXPECTED}{}", call.name),
+        kind: super::super::OfferKind::Type,
+        declarations: vec![anonymous_proposal(Vec::new(), &range, false)],
+        ..Offer::default()
+    })
+}
+
+/// `new Query(|)` of a class that is not final: besides each constructor
+/// the file can call, jdtls offers an anonymous class for each constructor
+/// that takes an argument and that a subclass may call, the protected ones
+/// among them whoever the caller is.
+pub(super) fn anonymous_of_constructors(
+    context: &Context<'_>,
+    call: &OpenCall,
+    overloads: &[(Found<'_>, Found<'_>)],
+) -> Option<Offer> {
+    if !call.creates || call.index > 0 || !context.prefix.is_empty() {
+        return None;
+    }
+    let owner = &overloads.first()?.0;
+    let words = |node: &Syn| -> Vec<String> {
+        node.first("modifiers")
+            .map(|modifiers| {
+                modifiers
+                    .text
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    if owner.node.kind != "class_declaration"
+        || words(owner.node)
+            .iter()
+            .any(|word| word == "final" || word == "abstract")
+    {
+        return None;
+    }
+    let range = anonymous_range(context, call)?;
+    let declarations: Vec<super::super::Proposed> = overloads
+        .iter()
+        .filter(|(owner, member)| {
+            !parameters_of(member.node).is_empty()
+                && (words(member.node).iter().any(|word| word == "protected")
+                    || super::super::reachable(context.snapshot, context.file, owner, member.node))
+        })
+        .map(|(owner, member)| {
+            let proposed = proposed_method(context, owner, member, 0);
+            anonymous_proposal(proposed.parameters.unwrap_or_default(), &range, true)
+        })
+        .collect();
+    if declarations.is_empty() {
+        return None;
+    }
+    Some(Offer {
+        name: call.name.clone(),
+        rank: call_rank(call),
+        kind: super::super::OfferKind::Type,
+        // Not the one offer of the name the constructors are.
+        constructs: true,
+        declarations,
+        ..Offer::default()
+    })
+}
+
+/// Where the call itself stands among what is offered in its arguments: a
+/// method first, a constructor after the values and the static methods
+/// that fit, as jdtls ranks them.
+fn call_rank(call: &OpenCall) -> String {
+    if call.creates {
+        format!("{METHOD}~{}", call.name)
+    } else {
+        format!("{EXPECTED}{}", call.name)
+    }
+}
+
+/// What an anonymous class written in the parentheses replaces: from the
+/// `(` to the `)` where it is closed, to the cursor where nothing follows
+/// (and the `;` it adds), and nothing before another argument.
+struct AnonymousRange {
+    from: Option<Position>,
+    to: Option<Position>,
+    end: &'static str,
+}
+
+fn anonymous_range(context: &Context<'_>, call: &OpenCall) -> Option<AnonymousRange> {
     let text = &context.written.text;
     let open = offset_of(text, call.open)?;
     let at = offset_of(text, context.name.start)?;
@@ -164,26 +272,29 @@ pub(super) fn anonymous_in_parentheses(context: &Context<'_>, call: &OpenCall) -
             Some((_, ',')) => (None, None, ""),
             _ => (Some(call.open), None, ";"),
         };
-    Some(Offer {
-        name: call.name.clone(),
-        rank: format!("{EXPECTED}{}", call.name),
-        kind: super::super::OfferKind::Type,
-        declarations: vec![super::super::Proposed {
-            parameters: Some(Vec::new()),
-            shown: super::super::Shown {
-                kind: Some(super::super::ItemKind::Class),
-                description: Some("Anonymous Inner Type".to_owned()),
-                insert: Some(format!("() {{\n\t${{0}}\n}}{end}")),
-                snippet: true,
-                replaces: from,
-                replaces_to: to,
-                no_import: true,
-                ..super::super::Shown::default()
-            },
-            ..super::super::Proposed::default()
-        }],
-        ..Offer::default()
-    })
+    Some(AnonymousRange { from, to, end })
+}
+
+fn anonymous_proposal(
+    parameters: Vec<String>,
+    range: &AnonymousRange,
+    inserts_to_cursor: bool,
+) -> super::super::Proposed {
+    super::super::Proposed {
+        parameters: Some(parameters),
+        shown: super::super::Shown {
+            kind: Some(super::super::ItemKind::Class),
+            description: Some("Anonymous Inner Type".to_owned()),
+            insert: Some(format!("() {{\n\t${{0}}\n}}{}", range.end)),
+            snippet: true,
+            replaces: range.from,
+            replaces_to: range.to,
+            inserts_to_cursor,
+            no_import: true,
+            ..super::super::Shown::default()
+        },
+        ..super::super::Proposed::default()
+    }
 }
 
 /// The arguments of `call` written whole before the cursor, each with its
@@ -797,6 +908,18 @@ pub(super) fn statically_imported(context: &Context<'_>) -> Vec<Offer> {
     if context.prefix.is_empty() {
         return Vec::new();
     }
+    static_members(context, None)
+}
+
+/// In the arguments of a call: the static methods of the types the file
+/// imports members of that give a value one of the `wanted` types, each
+/// with its import added, as jdtls offers them. What the file imports by
+/// name already is not offered again.
+pub(super) fn static_factories(context: &Context<'_>, wanted: &[Type]) -> Vec<Offer> {
+    static_members(context, Some(wanted))
+}
+
+fn static_members(context: &Context<'_>, wanted: Option<&[Type]>) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
     for import in imports(context.file)
         .into_iter()
@@ -828,12 +951,55 @@ pub(super) fn statically_imported(context: &Context<'_>) -> Vec<Offer> {
                 name: named,
                 bindings: owner.bindings.clone(),
             };
+            let covered = imports(context.file).into_iter().any(|import| {
+                import.is_static
+                    && if wanted.is_some() {
+                        // By name or on demand, of this very type.
+                        (import.wildcard && import.name == qualified)
+                            || (!import.wildcard
+                                && import.last_segment() == named.text
+                                && import.qualifier() == qualified)
+                    } else {
+                        import.wildcard || import.last_segment() == named.text
+                    }
+            });
             let mut offer = member_offer(context, &owner, &found, group);
+            if let Some(wanted) = wanted {
+                if covered {
+                    continue;
+                }
+                // A method must give what an overload takes here; jdtls
+                // keeps every static field of such a type.
+                if found.node.kind == "method_declaration" {
+                    let members = members_of(owner.node);
+                    offer.declarations.retain(|proposed| {
+                        members
+                            .get(proposed.index)
+                            .is_some_and(|(overload, other)| {
+                                let overload = Found {
+                                    file: owner.file,
+                                    node: overload,
+                                    name: other,
+                                    bindings: owner.bindings.clone(),
+                                };
+                                context
+                                    .snapshot
+                                    .type_of_declaration(&overload)
+                                    .filter(|given| given.name != "void")
+                                    .is_some_and(|given| {
+                                        wanted.iter().any(|expected| {
+                                            assignable_in(context, owner.file, &given, expected)
+                                        })
+                                    })
+                            })
+                    });
+                    if offer.declarations.is_empty() {
+                        continue;
+                    }
+                }
+            }
             // Named as jdtls names a member of a type the file imports
             // members of: qualified, its import added unless one covers it.
-            let covered = imports(context.file).into_iter().any(|import| {
-                import.is_static && (import.wildcard || import.last_segment() == named.text)
-            });
             for proposed in &mut offer.declarations {
                 if let Some(detail) = &proposed.shown.detail {
                     proposed.shown.detail =
