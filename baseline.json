@@ -1,24 +1,24 @@
 {
   "overall": {
-    "passed": 1247,
-    "total": 1549,
-    "percent": 80.5
+    "passed": 1422,
+    "total": 1558,
+    "percent": 91.27
   },
   "languages": {
     "java": {
-      "passed": 1122,
+      "passed": 1250,
       "total": 1386,
-      "percent": 80.95
+      "percent": 90.19
     },
     "kotlin": {
-      "passed": 115,
-      "total": 125,
-      "percent": 92.0
+      "passed": 134,
+      "total": 134,
+      "percent": 100.0
     },
     "interop": {
-      "passed": 10,
+      "passed": 38,
       "total": 38,
-      "percent": 26.32
+      "percent": 100.0
     }
   }
 }
