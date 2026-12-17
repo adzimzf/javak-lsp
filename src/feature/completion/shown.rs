@@ -66,6 +66,10 @@ pub struct Shown {
     /// Where the text it replaces ends, where that is past the cursor
     /// (the `)` of `new Runnable(|)`).
     pub replaces_to: Option<Position>,
+    /// What choosing it inserts ends at the cursor, though what it replaces
+    /// goes on to [`Shown::replaces_to`] (an anonymous class of a class
+    /// whose constructor takes arguments).
+    pub inserts_to_cursor: bool,
     /// Where the call statement it is written in ends, past its `;`
     /// (`x().a|(node);`), which jdtls replaces whole from the name's start.
     pub call_ends: Option<Position>,
