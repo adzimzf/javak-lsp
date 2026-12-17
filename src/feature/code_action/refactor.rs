@@ -16,7 +16,12 @@
 use std::collections::HashSet;
 
 use super::assists::{Selection, needs_input};
-use super::{Action, Edit, QUICK_ASSIST, decapitalized, fresh, indentation, names_around, single};
+use super::to_string::capitalized;
+use super::{
+    Action, Edit, Form, QUICK_ASSIST, add_fields, covering, decapitalized, document, fresh,
+    from_top,
+    indentation, member_tabs, names_around, single,
+};
 use crate::feature::semantic::{FileView, Snapshot, is_type_declaration, path_to};
 use crate::parser::{Position, Syn};
 
@@ -31,8 +36,14 @@ const SURROUND: &str = super::REFACTOR;
 /// Every refactoring of this module the selection allows.
 pub fn actions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> Vec<Action> {
     let mut actions = Vec::new();
+    // jdtls lists `Change type of 'x' to 'var'` ahead of the surround.
+    let (change_type, local): (Vec<Action>, Vec<Action>) =
+        on_local_name(snapshot, file, selection)
+            .into_iter()
+            .partition(|action| action.title.starts_with("Change type of"));
+    actions.extend(change_type);
     actions.extend(surround_with_try(snapshot, file, selection));
-    actions.extend(on_local_name(snapshot, file, selection));
+    actions.extend(local);
     actions.extend(extractions(snapshot, file, selection));
     actions
 }
@@ -237,8 +248,8 @@ fn after_member(file: &FileView, member: &Syn, method: &str) -> Edit {
 
 // ------------------------------------------------------------ surround
 
-/// `Surround with try/catch`: the statements in `try { … }`, a
-/// `catch (Exception e)` printing its trace after them. A local declared
+/// `Surround with try/catch`: the statements in `try { … }`, an empty
+/// `catch (Exception e)` after them, as jdtls writes it. A local declared
 /// there and read after stays declared before the `try`.
 fn surround_with_try(
     snapshot: &Snapshot,
@@ -305,18 +316,22 @@ fn surround_with_try(
     }
     let _ = snapshot;
     let text = format!(
-        "{before}try {{\n{inner}{}\n{indent}}} catch (Exception e) {{\n{inner}e.printStackTrace();\n{indent}}}",
+        "{before}try {{\n{inner}{}\n{indent}}} catch (Exception e) {{\n{indent}}}",
         body.join(&format!("\n{inner}"))
     );
-    Some(single(
+    Some(document(
         file,
         "Surround with try/catch",
         SURROUND,
-        vec![Edit {
-            start: first.start,
-            end: last.end,
-            text,
-        }],
+        from_top(
+            file,
+            vec![Edit {
+                start: first.start,
+                end: last.end,
+                text,
+            }],
+        ),
+        Form::Document,
     ))
 }
 
@@ -373,10 +388,11 @@ fn on_local_name(snapshot: &Snapshot, file: &FileView, selection: &Selection) ->
     if written.text != "var"
         && let Some((body, _)) = member_around(&path)
     {
-        let field = new_first_member(
-            file,
+        let field = add_fields(
             body,
-            &format!("private {} {};", written.text, name.text),
+            &member_tabs(file, declaration.start),
+            &[format!("private {} {};", written.text, name.text)],
+            declaration.start,
         );
         let mut edits = vec![field];
         if declarators.len() == 1 {
@@ -413,26 +429,32 @@ fn on_local_name(snapshot: &Snapshot, file: &FileView, selection: &Selection) ->
                 text: replacement,
             });
         }
-        actions.push(single(file, "Extract to field", EXTRACT_FIELD, edits));
+        actions.push(document(
+            file,
+            "Extract to field",
+            EXTRACT_FIELD,
+            covering(file, edits),
+            Form::Document,
+        ));
     }
     let (Some(value), [_]) = (value, declarators.as_slice()) else {
         return actions;
     };
-    actions.push(single(
+    // From the end of the name, as jdtls words it.
+    actions.push(document(
         file,
         "Split variable declaration",
         QUICK_ASSIST,
         vec![Edit {
-            start: declaration.start,
+            start: name.end,
             end: declaration.end,
             text: format!(
-                "{modifiers}{} {};\n{indent}{} = {};",
-                written.text,
-                name.text,
+                ";\n{indent}{} = {};",
                 name.text,
                 file.text_between(value.start, value.end)
             ),
         }],
+        Form::DocumentBare,
     ));
     // `var` where the value has the type declared, no more, no less.
     let same_type = written.text != "var"
@@ -446,7 +468,7 @@ fn on_local_name(snapshot: &Snapshot, file: &FileView, selection: &Selection) ->
                 given.written() == written.text.split_whitespace().collect::<String>()
             });
     if same_type {
-        actions.push(single(
+        actions.push(document(
             file,
             format!("Change type of '{}' to 'var'", name.text),
             super::REFACTOR,
@@ -455,6 +477,7 @@ fn on_local_name(snapshot: &Snapshot, file: &FileView, selection: &Selection) ->
                 end: written.end,
                 text: "var".to_owned(),
             }],
+            Form::Document,
         ));
     }
     actions
@@ -599,7 +622,18 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
             {
                 return actions;
             }
-            let method_name = fresh("extracted", &mut taken);
+            // JDT calls the method after what the last declaration of the
+            // statements declares first (`String d, e;` gives `getD`).
+            let guessed = statements
+                .last()
+                .filter(|statement| statement.kind == "local_variable_declaration")
+                .and_then(|statement| statement.first("variable_declarator"))
+                .and_then(|declarator| declarator.child("name"))
+                .map_or_else(
+                    || "extracted".to_owned(),
+                    |name| format!("get{}", capitalized(&name.text)),
+                );
+            let method_name = fresh(&guessed, &mut taken);
             let arguments: Vec<&str> = parameters.iter().map(|(_, name)| name.as_str()).collect();
             let declared: Vec<String> = parameters
                 .iter()
@@ -644,18 +678,22 @@ fn extractions(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> V
                 declared.join(", "),
                 body_lines.join("\n")
             );
-            actions.push(single(
+            actions.push(document(
                 file,
                 "Extract to method",
                 EXTRACT_METHOD,
-                vec![
-                    Edit {
-                        start: first.start,
-                        end: last.end,
-                        text: call,
-                    },
-                    after_member(file, member, &method),
-                ],
+                from_top(
+                    file,
+                    vec![
+                        Edit {
+                            start: first.start,
+                            end: last.end,
+                            text: call,
+                        },
+                        after_member(file, member, &method),
+                    ],
+                ),
+                Form::Document,
             ));
         }
         Picked::Expression(expression) => {

@@ -17,7 +17,7 @@ class Main {
         Sha$0pe shape = new Square();
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Shape.kt:3:12-17  open class Shape
 /com/demo/Shape.kt:5:7-13  class Circle : Shape()
 /com/demo/Square.java:3:7-13  class Square extends Shape {

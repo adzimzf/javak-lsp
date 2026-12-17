@@ -91,11 +91,19 @@ impl Backend {
             cursor(params.range.start),
             cursor(params.range.end),
         );
+        // What jdtls's client command is asked about: the request itself.
+        let asked = serde_json::json!({
+            "context": { "diagnostics": [] },
+            "range": params.range,
+            "textDocument": { "uri": uri },
+        });
         Ok(Some(
             actions
                 .into_iter()
                 .map(|action| {
-                    let changes = action
+                    use crate::feature::code_action::Form;
+                    let form = action.form;
+                    let mut per_file: Vec<(Url, Vec<TextEdit>)> = action
                         .edits
                         .into_iter()
                         .map(|(uri, edits)| {
@@ -113,20 +121,43 @@ impl Backend {
                         })
                         .collect();
                     let title = action.title;
+                    let edit = match form {
+                        Form::Changes => WorkspaceEdit {
+                            changes: Some(per_file.into_iter().collect()),
+                            ..WorkspaceEdit::default()
+                        },
+                        Form::Document | Form::DocumentBare => WorkspaceEdit {
+                            changes: Some(Default::default()),
+                            document_changes: Some(DocumentChanges::Edits(
+                                per_file
+                                    .drain(..)
+                                    .map(|(uri, edits)| TextDocumentEdit {
+                                        text_document: OptionalVersionedTextDocumentIdentifier {
+                                            uri,
+                                            version: None,
+                                        },
+                                        edits: edits.into_iter().map(OneOf::Left).collect(),
+                                    })
+                                    .collect(),
+                            )),
+                            ..WorkspaceEdit::default()
+                        },
+                    };
                     CodeActionOrCommand::CodeAction(CodeAction {
                         title: title.clone(),
                         kind: Some(CodeActionKind::from(action.kind.to_owned())),
-                        edit: action.asks.is_none().then(|| WorkspaceEdit {
-                            changes: Some(changes),
-                            ..WorkspaceEdit::default()
-                        }),
+                        // jdtls sends the field empty, whatever the request
+                        // carried; some of its actions leave it out.
+                        diagnostics: (form != Form::DocumentBare).then(Vec::new),
+                        edit: action.asks.is_none().then_some(edit),
                         // What asks its user first is jdtls's client command.
                         command: action.asks.map(|refactoring| Command {
                             title: title.clone(),
                             command: "java.action.applyRefactoringCommand".to_owned(),
-                            arguments: Some(vec![serde_json::Value::String(
-                                refactoring.to_owned(),
-                            )]),
+                            arguments: Some(vec![
+                                serde_json::Value::String(refactoring.to_owned()),
+                                asked.clone(),
+                            ]),
                         }),
                         ..CodeAction::default()
                     })

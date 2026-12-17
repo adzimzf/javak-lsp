@@ -79,6 +79,7 @@ benchmark-quick repos="" seed="" priority="":
 
 #   just benchmark-kotlin                 every Kotlin project
 #   just benchmark-kotlin strikt 42       one project, the questions of seed 42
+#   just benchmark-kotlin strikt 42  P0   one project, the questions of seed 42
 #
 # javak-lsp vs the JetBrains Kotlin LSP on real Kotlin projects (jdtls does not
 # read Kotlin). The Kotlin LSP is downloaded once into ~/.cache/javak-lsp, or
@@ -90,7 +91,7 @@ benchmark-kotlin repos="" seed="" priority="":
 
 #   just jdtls                      every Java case
 #   just jdtls definition           only the cases whose path contains it
-#   just jdtls "" jdtls 1           only the cases with no `//= jdtls` block yet
+#   just jdtls definition jdtls 1   only the cases with no `//= jdtls` block yet
 #
 # `git diff src/integrationtest/cases` is the report.
 # Records what jdtls answers each Java case, under `//= jdtls`.

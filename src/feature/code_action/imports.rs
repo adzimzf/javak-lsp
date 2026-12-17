@@ -177,5 +177,11 @@ pub fn add_import(file: &FileView, selection: &super::assists::Selection) -> Opt
             },
         );
     }
-    Some(super::single(file, "Add import", super::REFACTOR, edits))
+    Some(super::document(
+        file,
+        "Add import",
+        super::REFACTOR,
+        edits,
+        super::Form::Document,
+    ))
 }

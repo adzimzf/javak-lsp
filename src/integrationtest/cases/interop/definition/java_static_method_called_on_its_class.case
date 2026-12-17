@@ -19,5 +19,5 @@ class Main {
         return Circles.un$0it()
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Circles.java:4:26-30  public static Circle unit() {

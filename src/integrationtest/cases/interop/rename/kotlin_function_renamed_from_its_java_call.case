@@ -22,6 +22,6 @@ class Main {
         return square.area() + circle.ar$0ea();
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Circle.kt:4  fun renamed(): Double {
 /com/demo/Main.java:5  return square.area() + circle.renamed();

@@ -5,11 +5,14 @@ use super::*;
 
 /// The member around the cursor (a method, a constructor, a field, a type),
 /// if it has no javadoc: a template above it.
-pub(super) fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
+pub(super) fn add_javadoc(snapshot: &Snapshot, file: &FileView, path: &[&Syn]) -> Option<Action> {
     let (index, member) = path.iter().enumerate().rev().find(|(_, node)| {
         matches!(
             node.kind.as_str(),
-            "method_declaration" | "constructor_declaration" | "field_declaration"
+            "method_declaration"
+                | "constructor_declaration"
+                | "field_declaration"
+                | "constant_declaration"
         ) || is_type_declaration(node)
     })?;
     let parent = index.checked_sub(1).map(|at| path[at])?;
@@ -26,20 +29,24 @@ pub(super) fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
         return None;
     }
     let indent = indentation(file, member.start.line);
-    let mut lines = vec![format!("{indent}/**"), format!("{indent} * ")];
-    if matches!(
+    let is_method = matches!(
         member.kind.as_str(),
         "method_declaration" | "constructor_declaration"
-    ) {
+    );
+    // The lines after the opening: a type's name, then the tags.
+    let mut tags = Vec::new();
+    if is_method {
         for parameter in member
             .child("type_parameters")
             .into_iter()
             .flat_map(|parameters| parameters.all("type_parameter"))
         {
             if let Some(name) = parameter.first("type_identifier") {
-                lines.push(format!("{indent} * @param <{}>", name.text));
+                tags.push(format!("@param <{}>", name.text));
             }
         }
+    }
+    if is_method || member.kind == "record_declaration" {
         for parameter in parameters_of(member) {
             let name = parameter.child("name").or_else(|| {
                 parameter
@@ -47,35 +54,87 @@ pub(super) fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
                     .and_then(|declarator| declarator.child("name"))
             });
             if let Some(name) = name {
-                lines.push(format!("{indent} * @param {}", name.text));
+                tags.push(format!("@param {}", name.text));
             }
         }
+    }
+    if is_method {
         let returns_void = member
             .child("type")
             .is_none_or(|written| written.text == "void");
         if member.kind == "method_declaration" && !returns_void {
-            lines.push(format!("{indent} * @return"));
+            tags.push("@return".to_owned());
         }
         if let Some(throws) = member.first("throws") {
             for thrown in throws.children.iter().filter(|child| {
                 child.kind.ends_with("type_identifier") || child.kind == "generic_type"
             }) {
-                lines.push(format!("{indent} * @throws {}", thrown.text));
+                tags.push(format!("@throws {}", thrown.text));
             }
         }
     }
+    // A method that overrides another is documented as jdtls's template
+    // for one does: a reference to what it overrides.
+    let overridden = (member.kind == "method_declaration")
+        .then(|| see_overridden(snapshot, file, member))
+        .flatten();
+    let mut lines = vec!["/**".to_owned()];
+    if let Some(see) = overridden {
+        lines[0] = "/** (non-Javadoc)".to_owned();
+        lines.push(format!("{indent} * @see {see}"));
+    } else if is_type_declaration(member) {
+        let name = member.child("name").map(|name| name.text.as_str());
+        lines.push(format!("{indent} * {}", name.unwrap_or_default()));
+    } else if tags.is_empty() {
+        // A method's template has a space after the star, a field's not.
+        lines.push(format!("{indent} *{}", if is_method { " " } else { "" }));
+    }
+    if lines.len() == 1 || !lines[0].contains("non-Javadoc") {
+        lines.extend(tags.iter().map(|tag| format!("{indent} * {tag}")));
+    }
     lines.push(format!("{indent} */"));
-    let text = lines.join("\n") + "\n";
-    Some(single(
+    // jdtls puts the comment where the member starts, and the member's
+    // indentation after it.
+    let text = format!("{}\n{indent}", lines.join("\n"));
+    Some(document(
         file,
         "Add Javadoc comment",
         QUICK_ASSIST,
         vec![Edit {
-            start: line_start(member.start.line),
-            end: line_start(member.start.line),
+            start: member.start,
+            end: member.start,
             text,
         }],
+        Form::DocumentBare,
     ))
+}
+
+/// `pkg.Type#name(pkg.Param, int[])`: the method `method` overrides, as the
+/// `@see` of its comment names it.
+fn see_overridden(snapshot: &Snapshot, file: &FileView, method: &Syn) -> Option<String> {
+    let name = method.child("name")?;
+    let found = snapshot.declaration_at(&file.uri, name.start)?;
+    let above = snapshot.overridden_once(&found)?;
+    let owner_type = snapshot.owner_of(&above)?;
+    let owner = snapshot.qualified_type_name(owner_type.file, owner_type.node);
+    let parameters: Vec<String> = snapshot
+        .parameters_written(&above)
+        .iter()
+        .map(|written| {
+            // `Type name` as written: the type, erased, as a qualified name.
+            let declared = written.rsplit_once(' ').map_or(written.as_str(), |(t, _)| t);
+            let spread = declared.ends_with("...");
+            let declared = declared.trim_end_matches("...");
+            let base = declared.split(['<', '[']).next().unwrap_or(declared).trim();
+            let arrays = declared.matches("[]").count() + usize::from(spread);
+            let qualified = snapshot.type_named(base, above.file).map_or_else(
+                || base.to_owned(),
+                |found| snapshot.qualified_type_name(found.file, found.node),
+            );
+            format!("{qualified}{}", "[]".repeat(arrays))
+        })
+        .collect();
+    Some(format!("{owner}#{}({})", name.text, parameters.join(", ")))
 }
 
 // ---------------------------------------------------------- static import

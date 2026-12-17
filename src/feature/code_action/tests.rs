@@ -67,7 +67,7 @@ fn surround_with_try_catch_wraps_the_statement() {
     let source = "class A {\n\tvoid f() {\n\t\tString $0b$1 = \"x\";\n\t}\n}\n";
     assert_eq!(
         applied(source, "Surround with try/catch"),
-        "class A {\n\tvoid f() {\n\t\ttry {\n\t\t\tString b = \"x\";\n\t\t} catch (Exception e) {\n\t\t\te.printStackTrace();\n\t\t}\n\t}\n}\n"
+        "class A {\n\tvoid f() {\n\t\ttry {\n\t\t\tString b = \"x\";\n\t\t} catch (Exception e) {\n\t\t}\n\t}\n}\n"
     );
 }
 
@@ -94,7 +94,7 @@ fn extract_local_to_field_leaves_an_assignment() {
     let source = "class A {\n\tvoid f() {\n\t\tString $0b$1 = \"x\";\n\t}\n}\n";
     assert_eq!(
         applied(source, "Extract to field"),
-        "class A {\n\tprivate String b;\n\tvoid f() {\n\t\tb = \"x\";\n\t}\n}\n"
+        "class A {\n\tprivate String b;\n\n\tvoid f() {\n\t\tb = \"x\";\n\t}\n}\n"
     );
 }
 
@@ -103,7 +103,7 @@ fn extract_to_method_passes_the_locals_it_reads() {
     let source = "class A {\n\tvoid f(String a) {\n\t\t$0String c = a;$1\n\t}\n}\n";
     assert_eq!(
         applied(source, "Extract to method"),
-        "class A {\n\tvoid f(String a) {\n\t\textracted(a);\n\t}\n\n\tprivate void extracted(String a) {\n\t\tString c = a;\n\t}\n}\n"
+        "class A {\n\tvoid f(String a) {\n\t\tgetC(a);\n\t}\n\n\tprivate void getC(String a) {\n\t\tString c = a;\n\t}\n}\n"
     );
 }
 
@@ -112,9 +112,8 @@ fn generate_getter_for_one_field() {
     let source = "class A {\n\tprivate $0String name$1;\n}\n";
     assert_eq!(
         applied(source, "Generate Getter for 'name'"),
-        // As `Generate Getters` writes it: a class at the margin gets
-        // four spaces.
-        "class A {\n\tprivate String name;\n\n    public String getName() {\n        return name;\n    }\n}\n"
+        // As jdtls writes it: a tab per level, after the last member.
+        "class A {\n\tprivate String name;\n\n\tpublic String getName() {\n\t\treturn name;\n\t}\n}\n"
     );
 }
 
@@ -123,7 +122,7 @@ fn assign_parameter_to_new_field() {
     let source = "class A {\n\tA(int $0count$1) {\n\t}\n}\n";
     assert_eq!(
         applied(source, "Assign parameter to new field"),
-        "class A {\n\tprivate int count;\n\tA(int count) {\n\t\tthis.count = count;\n\t}\n}\n"
+        "class A {\n\tprivate int count;\n\n\tA(int count) {\n\t\tthis.count = count;\n\t}\n}\n"
     );
 }
 

@@ -13,7 +13,8 @@
 
 use super::assists::{Selection, needs_input};
 use super::{
-    Action, CHANGE_SIGNATURE, Edit, INLINE, QUICK_ASSIST, deeper, fresh, indentation, single,
+    Action, CHANGE_SIGNATURE, Edit, Form, INLINE, QUICK_ASSIST, add_fields, covering, document,
+    member_tabs, single,
 };
 use crate::feature::semantic::{
     FileView, Snapshot, is_anonymous_class, is_type_declaration, parameters_of, path_to,
@@ -200,12 +201,24 @@ fn assign_parameters(
     } else {
         "this".to_owned()
     };
-    // The names the class already has for its members.
-    let mut taken: std::collections::HashSet<String> = class_body
+    let fields: Vec<&Syn> = class_body
+        .children
+        .iter()
+        .filter(|member| member.kind == "field_declaration")
+        .collect();
+    // The names the class has for its fields, and the ones its method
+    // declares: a new field's number steps over both.
+    let mut taken: std::collections::HashSet<String> = fields
+        .iter()
+        .flat_map(|field| field.all("variable_declarator"))
+        .filter_map(|declarator| declarator.child("name"))
+        .map(|named| named.text.clone())
+        .collect();
+    let declared: std::collections::HashSet<String> = method
         .walk()
         .into_iter()
-        .filter(|node| node.kind == "variable_declarator")
-        .filter_map(|declarator| declarator.child("name"))
+        .filter(|node| matches!(node.kind.as_str(), "variable_declarator" | "formal_parameter"))
+        .filter_map(|node| node.child("name"))
         .map(|named| named.text.clone())
         .collect();
     // Statements go first in the body, after a `super(…)` or `this(…)`.
@@ -220,40 +233,74 @@ fn assign_parameters(
             },
             |call| call.end,
         );
-    let inner = deeper(&indentation(file, method.start.line));
-    let member_indent = indentation(file, method.start.line);
-    let class_open = Position {
-        line: class_body.start.line,
-        column: class_body.start.column + 1,
+    let member_indent = member_tabs(file, method.start);
+    let inner = format!("{member_indent}\t");
+    let new_fields = |names: &[(String, &str)]| -> Edit {
+        let declarations: Vec<String> = names
+            .iter()
+            .map(|(field, written)| format!("private {statically}{written} {field};"))
+            .collect();
+        add_fields(class_body, &member_indent, &declarations, method.start)
     };
-    let assign_new =
-        |taken: &mut std::collections::HashSet<String>, written: &str, name: &Syn| -> Vec<Edit> {
-            let field = fresh(&name.text, taken);
+    // `this.f = p;` where the parameter hides the field, else `f = p;`.
+    let assignment = |field: &str, parameter: &str| -> String {
+        if field == parameter {
+            format!("\n{inner}{holder}.{field} = {parameter};")
+        } else {
+            format!("\n{inner}{field} = {parameter};")
+        }
+    };
+    let fresh_field = |taken: &mut std::collections::HashSet<String>, parameter: &str| -> String {
+        let mut chosen = parameter.to_owned();
+        let mut number = 1;
+        while taken.contains(&chosen) {
+            number += 1;
+            chosen = format!("{parameter}{number}");
+            while declared.contains(&chosen) {
+                number += 1;
+                chosen = format!("{parameter}{number}");
+            }
+        }
+        taken.insert(chosen.clone());
+        chosen
+    };
+    let bare = |title: String, edits: Vec<Edit>| {
+        document(file, title, QUICK_ASSIST, covering(file, edits), Form::DocumentBare)
+    };
+    let field = fresh_field(&mut taken.clone(), &name.text);
+    actions.push(bare(
+        "Assign parameter to new field".to_owned(),
+        vec![
+            new_fields(&[(field.clone(), written.as_str())]),
+            Edit {
+                start: after,
+                end: after,
+                text: assignment(&field, &name.text),
+            },
+        ],
+    ));
+    if parameters.len() > 1 {
+        let mut named = Vec::new();
+        let mut assignments = String::new();
+        for (written, parameter) in &parameters {
+            let field = fresh_field(&mut taken, &parameter.text);
+            assignments.push_str(&assignment(&field, &parameter.text));
+            named.push((field, written.as_str()));
+        }
+        actions.push(bare(
+            "Assign all parameters to new fields".to_owned(),
             vec![
-                Edit {
-                    start: class_open,
-                    end: class_open,
-                    text: format!("\n{member_indent}private {statically}{written} {field};"),
-                },
+                new_fields(&named),
                 Edit {
                     start: after,
                     end: after,
-                    text: format!("\n{inner}{holder}.{field} = {};", name.text),
+                    text: assignments,
                 },
-            ]
-        };
-    actions.push(single(
-        file,
-        "Assign parameter to new field",
-        QUICK_ASSIST,
-        assign_new(&mut taken.clone(), written, name),
-    ));
+            ],
+        ));
+    }
     // A field of the class the parameter's value fits.
-    for field in class_body
-        .children
-        .iter()
-        .filter(|member| member.kind == "field_declaration")
-    {
+    for field in &fields {
         let field_static = says(field, "static");
         if says(field, "final") || field_static != is_static {
             continue;
@@ -275,45 +322,23 @@ fn assign_parameters(
             let Some(field_name) = declarator.child("name") else {
                 continue;
             };
-            actions.push(single(
-                file,
+            actions.push(bare(
                 format!("Assign parameter to field '{}'", field_name.text),
-                QUICK_ASSIST,
-                vec![Edit {
-                    start: after,
-                    end: after,
-                    text: format!("\n{inner}{holder}.{} = {};", field_name.text, name.text),
-                }],
+                vec![
+                    // jdtls's edit starts at the field's name.
+                    Edit {
+                        start: field_name.start,
+                        end: field_name.start,
+                        text: String::new(),
+                    },
+                    Edit {
+                        start: after,
+                        end: after,
+                        text: assignment(&field_name.text, &name.text),
+                    },
+                ],
             ));
         }
-    }
-    if parameters.len() > 1 {
-        let mut fields = String::new();
-        let mut assignments = String::new();
-        for (written, name) in &parameters {
-            let field = fresh(&name.text, &mut taken);
-            fields.push_str(&format!(
-                "\n{member_indent}private {statically}{written} {field};"
-            ));
-            assignments.push_str(&format!("\n{inner}{holder}.{field} = {};", name.text));
-        }
-        actions.push(single(
-            file,
-            "Assign all parameters to new fields",
-            QUICK_ASSIST,
-            vec![
-                Edit {
-                    start: class_open,
-                    end: class_open,
-                    text: fields,
-                },
-                Edit {
-                    start: after,
-                    end: after,
-                    text: assignments,
-                },
-            ],
-        ));
     }
     actions
 }

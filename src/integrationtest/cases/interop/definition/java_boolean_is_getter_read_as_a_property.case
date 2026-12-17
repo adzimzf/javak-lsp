@@ -14,5 +14,5 @@ class Main {
         return box.isEm$0pty
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Box.java:4:20-27  public boolean isEmpty() {

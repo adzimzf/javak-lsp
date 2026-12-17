@@ -3,7 +3,7 @@
 //! a selection touches, and `final` for several declarations at once.
 
 use super::{
-    Action, Edit, QUICK_ASSIST, accessor_plan, final_candidates, one_per_declaration, single,
+    Action, Edit, Form, QUICK_ASSIST, accessor_plan, document, final_candidates, one_per_declaration, single,
 };
 use crate::feature::semantic::{FileView, Snapshot, is_type_declaration, path_to};
 use crate::parser::{Position, Syn};
@@ -46,6 +46,7 @@ pub fn needs_input(
         kind,
         edits: vec![(file.uri.clone(), Vec::new())],
         asks: Some(refactoring),
+        form: super::Form::Changes,
     }
 }
 
@@ -107,6 +108,7 @@ pub fn final_in_selection(
 /// class with a single field, that field's getter and setter.
 pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection) -> Vec<Action> {
     let mut actions = Vec::new();
+    let mut modifier: Option<Action> = None;
     let path = path_to(&file.tree, selection.start);
     let Some(class) = path.iter().rev().find(|node| is_type_declaration(node)) else {
         return actions;
@@ -143,25 +145,25 @@ pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection
         let name = field.first("variable_declarator")?.child("name")?;
         Some((name.start, name.text.clone()))
     };
-    if let Some(first) = touched.first() {
-        let name = first_name(first);
-        match (first.first("modifiers"), name) {
-            (None, Some(_)) => actions.push(needs_input(
-                file,
-                "Add Access Modifier",
-                QUICK_ASSIST,
-                "changeModifier",
-            )),
-            (Some(_), Some((_, name))) => {
-                actions.push(needs_input(
-                    file,
-                    format!("Change modifier for '{name}'"),
-                    QUICK_ASSIST,
-                    "changeModifier",
-                ));
-            }
-            _ => {}
-        }
+    // jdtls lists the accessors first, then the modifier's.
+    if let Some(first) = touched.first().filter(|first| first_name(first).is_some()) {
+        let written = first.text.clone();
+        let (title, text) = match (first.first("modifiers"), first_name(first)) {
+            (None, _) => ("Add Access Modifier".to_owned(), format!("private {written}")),
+            (Some(_), Some((_, name))) => (format!("Change modifier for '{name}'"), written),
+            _ => return actions,
+        };
+        modifier = Some(document(
+            file,
+            title,
+            QUICK_ASSIST,
+            vec![Edit {
+                start: first.start,
+                end: first.end,
+                text,
+            }],
+            Form::Document,
+        ));
     }
     let alone = match touched.as_slice() {
         [only] => Some(*only),
@@ -174,21 +176,33 @@ pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection
         _ => None,
     };
     let Some((at, _)) = alone.and_then(first_name) else {
+        actions.extend(modifier);
         return actions;
     };
     if alone.is_some_and(|field| field.all("variable_declarator").count() != 1) {
+        actions.extend(modifier);
         return actions;
     }
-    let Some((plan, insert)) = accessor_plan(snapshot, file, selection.start) else {
+    let Some((plan, insert)) = accessor_plan(snapshot, file, selection.start, selection.end) else {
+        actions.extend(modifier);
         return actions;
     };
     let Some(field) = plan.iter().find(|field| field.name_at == at) else {
+        actions.extend(modifier);
         return actions;
     };
     let edits = |methods: Vec<&String>| -> Vec<Edit> {
         let methods: Vec<String> = methods.into_iter().cloned().collect();
         insert.edits(&methods)
     };
+    if let (Some(getter), Some(setter)) = (&field.getter, &field.setter) {
+        actions.push(single(
+            file,
+            format!("Generate Getter and Setter for '{}'", field.name),
+            QUICK_ASSIST,
+            edits(vec![getter, setter]),
+        ));
+    }
     if let Some(getter) = &field.getter {
         actions.push(single(
             file,
@@ -205,13 +219,6 @@ pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection
             edits(vec![setter]),
         ));
     }
-    if let (Some(getter), Some(setter)) = (&field.getter, &field.setter) {
-        actions.push(single(
-            file,
-            format!("Generate Getter and Setter for '{}'", field.name),
-            QUICK_ASSIST,
-            edits(vec![getter, setter]),
-        ));
-    }
+    actions.extend(modifier);
     actions
 }

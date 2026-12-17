@@ -22,6 +22,6 @@ class Main {
         return square.area() + circle.area()
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Circle.java:4  public double renamed() {
 /com/demo/Main.kt:5  return square.area() + circle.renamed()

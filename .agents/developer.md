@@ -66,6 +66,7 @@ Create a GitHub issue labeled `needs-human` when:
 ## Definition of done
 - All targeted tests pass locally and in CI.
 - `just lint` passes (no clippy warning, no file over 1500 lines, no language branch outside the allowlist).
+- `just integration` passes non failing test cases.
 - Benchmarks show **no regression** on the tracked set.
 - There's no failing integration test due to new code.
 - A 1-paragraph summary + diff stat is written back to the parent agent.

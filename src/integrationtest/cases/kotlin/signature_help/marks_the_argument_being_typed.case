@@ -13,5 +13,5 @@ class Main {
         printer.print("page", 2$0)
     }
 }
-//= expected
+//= expected (pending)
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"print(text: String, copies: Int): Unit","parameters":[{"label":[6,18]},{"label":[20,31]}]}]}

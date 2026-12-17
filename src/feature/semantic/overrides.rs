@@ -499,7 +499,7 @@ impl Snapshot {
     }
 
     /// The nearest method `method` overrides, the superclass's side first.
-    pub(super) fn overridden_once<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+    pub fn overridden_once<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
         self.overridden_in(method, None)
     }
 
@@ -510,7 +510,25 @@ impl Snapshot {
         method: &Found<'a>,
         interface: Option<bool>,
     ) -> Option<Found<'a>> {
-        let owner = self.owning_type(method)?;
+        // An anonymous class's method overrides the created type's.
+        let path = path_to(&method.file.tree, method.name.start);
+        let anonymous = path
+            .iter()
+            .rev()
+            .find(|node| is_type_declaration(node) || is_anonymous_class(node))
+            .filter(|node| is_anonymous_class(node))
+            .and_then(|node| {
+                Some(Found {
+                    file: method.file,
+                    node,
+                    name: node.child("type")?,
+                    bindings: Bindings::new(),
+                })
+            });
+        let owner = match anonymous {
+            Some(anonymous) => anonymous,
+            None => self.owning_type(method)?,
+        };
         let wanted = self.erased_parameter_types(method);
         let mut seen = vec![(owner.file.uri.clone(), owner.name.start)];
         let mut queue: std::collections::VecDeque<Found<'a>> = self.supertypes(&owner).into();

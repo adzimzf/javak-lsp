@@ -8,7 +8,7 @@
 //!   missing method 'm' to class 'C'` where nothing of its name is there.
 
 use super::assists::Selection;
-use super::{Action, Edit, QUICK_ASSIST, indentation, single};
+use super::{Action, Edit, Form, QUICK_ASSIST, document, indentation, single};
 use crate::feature::semantic::{
     FileView, Found, Snapshot, is_anonymous_class, members_of, parameters_of, path_to, type_of_node,
 };
@@ -148,12 +148,25 @@ fn lambda_body(file: &FileView, block: &Syn) -> String {
 fn anonymous_to_lambda(snapshot: &Snapshot, file: &FileView, anonymous: &Syn) -> Option<Action> {
     let method = single_method(snapshot, file, anonymous)?;
     let body = method.child("body")?;
+    // A block moves out one level: from the method's indentation to the
+    // one of the line the anonymous class starts on.
+    let body_text = lambda_body(file, body);
+    let from = indentation(file, method.start.line);
+    let to = indentation(file, anonymous.start.line);
+    let body_text = body_text
+        .split('\n')
+        .enumerate()
+        .map(|(index, line)| match (index, line.strip_prefix(from.as_str())) {
+            (0, _) | (_, None) => line.to_owned(),
+            (_, Some(rest)) => format!("{to}{rest}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let text = format!(
-        "{} -> {}",
+        "{} -> {body_text}",
         lambda_parameters(&parameter_names(method)),
-        lambda_body(file, body)
     );
-    Some(single(
+    Some(document(
         file,
         "Convert to lambda expression",
         super::REFACTOR,
@@ -162,6 +175,7 @@ fn anonymous_to_lambda(snapshot: &Snapshot, file: &FileView, anonymous: &Syn) ->
             end: anonymous.end,
             text,
         }],
+        Form::Document,
     ))
 }
 
@@ -233,30 +247,28 @@ fn anonymous_to_nested(
         .collect::<Vec<_>>()
         .join("\n");
     let statically = if is_static { "static " } else { "" };
-    let class = format!(
-        "\n\n{indent}private {statically}final class {name} {relation} {} {body_text}",
-        created.text
-    );
     let arguments = anonymous.child("arguments").map_or_else(
         || "()".to_owned(),
         |arguments| file.text_between(arguments.start, arguments.end),
     );
-    Some(single(
+    // jdtls writes it as one edit: from the start of the member to the end
+    // of the anonymous class, the nested class first and the member's own
+    // text, with the creation changed, after it.
+    let text = format!(
+        "private {statically}final class {name} {relation} {} {body_text}\n\n{indent}{}new {name}{arguments}",
+        created.text,
+        file.text_between(member.start, anonymous.start),
+    );
+    Some(document(
         file,
         "Convert anonymous to nested class",
         super::REFACTOR,
-        vec![
-            Edit {
-                start: anonymous.start,
-                end: anonymous.end,
-                text: format!("new {name}{arguments}"),
-            },
-            Edit {
-                start: member.end,
-                end: member.end,
-                text: class,
-            },
-        ],
+        vec![Edit {
+            start: member.start,
+            end: anonymous.end,
+            text,
+        }],
+        Form::Document,
     ))
 }
 
@@ -304,7 +316,19 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
         "    "
     };
     let block = if body.kind == "block" {
+        // The body sits one level deeper in the class than in the lambda.
         file.text_between(body.start, body.end)
+            .split('\n')
+            .enumerate()
+            .map(|(index, line)| {
+                if index == 0 || line.is_empty() {
+                    line.to_owned()
+                } else {
+                    format!("{unit}{line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     } else {
         let expression = file.text_between(body.start, body.end);
         let statement = if returns == "void" {
@@ -329,7 +353,7 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
         method.name.text,
         parameters.join(", ")
     );
-    Some(single(
+    Some(document(
         file,
         "Convert to anonymous class creation",
         super::REFACTOR,
@@ -338,6 +362,7 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
             end: lambda.end,
             text,
         }],
+        Form::Document,
     ))
 }
 
