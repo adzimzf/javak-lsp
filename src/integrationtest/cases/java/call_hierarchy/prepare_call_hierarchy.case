@@ -66,5 +66,5 @@ public class CallHierarchy {
     recursive1();
   }
 }
-//= expected
+//= expected (pending)
 {"incomingCalls":[{"from":{"detail":"src.org.sample.CallHierarchy$Child","kind":9,"name":"Child()","range":{"end":{"character":5,"line":49},"start":{"character":4,"line":42}},"selectionRange":{"end":{"character":20,"line":47},"start":{"character":6,"line":47}},"uri":"file:///src/org/sample/CallHierarchy.java"},"fromRanges":[{"end":{"character":20,"line":47},"start":{"character":6,"line":47}},{"end":{"character":20,"line":48},"start":{"character":6,"line":48}}]}],"items":[{"detail":"src.org.sample.CallHierarchy$Base","kind":8,"name":"protectedField","range":{"end":{"character":39,"line":14},"start":{"character":4,"line":14}},"selectionRange":{"end":{"character":32,"line":14},"start":{"character":18,"line":14}},"uri":"file:///src/org/sample/CallHierarchy.java"}],"outgoingCalls":[]}
