@@ -7,6 +7,7 @@ mod diagnostics;
 mod hover;
 mod inference;
 mod java_hover;
+mod jdk_annotations;
 mod kdoc;
 
 use super::semantic::{FileView, Found, Snapshot};

@@ -1069,7 +1069,7 @@ fn unused_not_analysed(file: &FileView) -> Vec<Report> {
                             && annotation.end <= child.end
                     })
             });
-        if declaration.is_none_or(&unused_inside) {
+        if declaration.is_none_or(unused_inside) {
             continue;
         }
         reports.push(Report {

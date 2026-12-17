@@ -23,20 +23,19 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     let (java, kotlin, origin) = match found.node.kind.as_str() {
         "method_declaration" => {
             let owner = snapshot.owner_of(found)?;
-            let header = if jar {
-                method_header_in(
-                    found.node,
-                    &|text| qualified_types(snapshot, found, &owner, text),
-                    true,
-                )?
+            let (header, kotlin) = if jar {
+                (
+                    method_header_in(
+                        found.node,
+                        &|text| qualified_types(snapshot, found, &owner, text),
+                        true,
+                    )?,
+                    method_kotlin(found.node, &owner)?,
+                )
             } else {
-                method_header(found.node)?
+                annotated_jdk_method(snapshot, found, &owner)?
             };
-            (
-                header,
-                method_kotlin(found.node, &owner)?,
-                from_class(snapshot, &home, &owner)?,
-            )
+            (header, kotlin, from_class(snapshot, &home, &owner)?)
         }
         "class_declaration"
         | "interface_declaration"
@@ -80,6 +79,94 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     }
     text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
     Some(text)
+}
+
+/// The header and the Kotlin signature of a JDK method, with what IntelliJ's
+/// external annotations say of it: `@NonNls` and the like on lines above,
+/// `@NotNull`/`@Nullable` before the return type, which also makes the
+/// Kotlin return type `String` or `String?` where it is `String!`. A method
+/// that only returns a field is `@Contract(pure = true)`, which IntelliJ
+/// infers from its body.
+fn annotated_jdk_method(
+    snapshot: &Snapshot,
+    found: &Found,
+    owner: &Found,
+) -> Option<(String, String)> {
+    let mut header = method_header(found.node)?;
+    let mut kotlin = method_kotlin(found.node, owner)?;
+    let parameters: Vec<String> = found
+        .node
+        .child("parameters")?
+        .children
+        .iter()
+        .filter(|parameter| parameter.kind == "formal_parameter")
+        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+        .collect();
+    let mut annotations = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &found.name.text, &parameters))
+        .unwrap_or_default();
+    if !annotations
+        .declaration
+        .iter()
+        .any(|written| written.starts_with("@Contract"))
+        && returns_a_field(found.node, owner.node)
+    {
+        annotations.declaration.push("@Contract(pure = true)".into());
+    }
+    if let Some(nullness) = annotations.nullness {
+        let returned = collapsed(&found.node.child("type")?.text);
+        let at = header.find(&format!("{returned} {}(", found.name.text))?;
+        header.insert_str(at, &format!("{nullness} "));
+        if kotlin.contains("): ") && kotlin.ends_with('!') {
+            kotlin.pop();
+            if nullness == "@Nullable" {
+                kotlin.push('?');
+            }
+        }
+    }
+    for written in annotations.declaration.iter().rev() {
+        header.insert_str(0, &format!("{written} \n"));
+    }
+    Some((header, kotlin))
+}
+
+/// Whether a method is `return field;` (or `return this.field;`) of a field
+/// the class declares.
+fn returns_a_field(method: &Syn, class: &Syn) -> bool {
+    let Some(body) = method.child("body") else {
+        return false;
+    };
+    let statements: Vec<&Syn> = body
+        .children
+        .iter()
+        .filter(|child| child.kind.ends_with("statement") || child.kind.ends_with("declaration"))
+        .collect();
+    let [statement] = statements.as_slice() else {
+        return false;
+    };
+    if statement.kind != "return_statement" {
+        return false;
+    }
+    let returned = statement
+        .text
+        .trim()
+        .trim_start_matches("return")
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    let name = returned.strip_prefix("this.").unwrap_or(returned);
+    !name.is_empty()
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && class
+            .first("class_body")
+            .is_some_and(|body| declares_field(body, name))
+}
+
+fn declares_field(body: &Syn, name: &str) -> bool {
+    body.children.iter().any(|member| {
+        member.kind == "field_declaration"
+            && kotlin_fields(member).is_some_and(|fields| fields.iter().any(|(field, _)| field.text == name))
+    })
 }
 
 /// `**Specified by:**` and a link to the interface method a method of a

@@ -33,3 +33,8 @@ jvmMain/kotlin/Comparable.kt
 commonMain/generated/_Ranges.kt
 commonMain/kotlin/ranges/Range.kt
 commonMain/kotlin/ranges/Ranges.kt
+commonMain/kotlin/Primitives.kt
+commonMain/kotlin/collections/AbstractList.kt
+commonMain/kotlin/collections/AbstractCollection.kt
+commonMain/kotlin/collections/AbstractMutableList.kt
+commonMain/kotlin/collections/AbstractMutableCollection.kt
