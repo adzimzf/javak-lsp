@@ -79,6 +79,7 @@ benchmark-quick repos="" seed="" priority="":
 
 #   just benchmark-kotlin                 every Kotlin project
 #   just benchmark-kotlin strikt 42       one project, the questions of seed 42
+#   just benchmark-kotlin strikt 42  P0   one project, the questions of seed 42
 #
 # javak-lsp vs the JetBrains Kotlin LSP on real Kotlin projects (jdtls does not
 # read Kotlin). The Kotlin LSP is downloaded once into ~/.cache/javak-lsp, or

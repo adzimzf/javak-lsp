@@ -1,0 +1,15 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Builder<T>
+
+fun <T> Builder<T>.assertThat(block: (T) -> Unit) {}
+
+fun <T> Builder<T>.isEqualTo(expected: Any?) = assertThat {
+    when (it) {
+        is BooleanArray -> if (expected is BooleanArray && it.$0contentEqualsMissing(expected)) {} else {}
+        else -> {}
+    }
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'contentEqualsMissing' on receiver of type 'BooleanArray & T (of fun <T> Builder<T>.isEqualTo) & Any'.","range":{"end":{"character":82,"line":8},"start":{"character":62,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"IfExpressionWithIdenticalBranches","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"'if' expression has identical branches","range":{"end":{"character":96,"line":8},"start":{"character":94,"line":8}},"severity":2},{"code":"IfExpressionWithIdenticalBranches","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"'if' expression has identical branches","range":{"end":{"character":104,"line":8},"start":{"character":102,"line":8}},"severity":2},{"code":"UnusedReceiverParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"Receiver parameter is never used","range":{"end":{"character":18,"line":4},"start":{"character":8,"line":4}},"severity":2,"tags":[1]},{"code":"ControlFlowWithEmptyBody","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"'if' has empty body","range":{"end":{"character":29,"line":8},"start":{"character":27,"line":8}},"severity":2},{"code":"ControlFlowWithEmptyBody","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"'else' has empty body","range":{"end":{"character":101,"line":8},"start":{"character":97,"line":8}},"severity":2}]

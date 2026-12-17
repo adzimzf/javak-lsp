@@ -1,0 +1,20 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+interface Group<S> {
+    val children: Iterable<Group<*>>
+}
+
+abstract class Compound<S> : Group<S> {
+    private val _children = mutableListOf<Group<*>>()
+    override val children: List<Group<*>> =
+        _children
+}
+
+fun <T> compound(): Compound<T> =
+    object : Compound<T>() {
+        val allFailed: Boolean
+            get() = children.$0allMissing { true }
+    }
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'allMissing' on receiver of type 'List<Group<*>>'.","range":{"end":{"character":39,"line":15},"start":{"character":29,"line":15}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
