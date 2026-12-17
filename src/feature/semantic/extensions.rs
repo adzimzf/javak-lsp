@@ -15,7 +15,30 @@ pub struct ExtensionCandidate<'a> {
     pub property: bool,
 }
 
+/// A type alias of a library: its type parameters and the type it stands
+/// for as written (`["T"]`, `java.util.Comparator<T>`).
+pub struct TypeAlias {
+    pub parameters: Vec<String>,
+    pub target: String,
+}
+
 impl Snapshot {
+    /// The library type alias called `name` that the file at `from` sees
+    /// (`Comparator` of the Kotlin stdlib in a file of `kotlin.collections`).
+    pub fn type_alias(&self, name: &str, from: &FileView) -> Option<TypeAlias> {
+        let declaring = self.libraries.as_ref()?.declaring_alias(name);
+        if declaring.is_empty() {
+            return None;
+        }
+        let packages = self.packages_seen(from, Some(name));
+        declaring
+            .into_iter()
+            .filter(|candidate| packages.contains(&candidate.package))
+            .find_map(|candidate| {
+                let file = self.library_file(&candidate)?;
+                file.text.lines().find_map(|line| alias_on(line, name))
+            })
+    }
     /// The type of `receiver` and what it extends. `Array` of a Kotlin file
     /// is the language's own, never `java.lang.reflect.Array`.
     pub fn builtin_family<'a>(&'a self, receiver: &Type, from: &'a FileView) -> Vec<Found<'a>> {
@@ -25,18 +48,39 @@ impl Snapshot {
             .unwrap_or_default()
     }
 
+    /// [`Self::builtin_family`] of a value written at `at`: where its type
+    /// is a type parameter in scope there (`T` of `<T : Comparable<T>>`),
+    /// the families of its bounds, whose members and extensions it has.
+    pub fn family_at<'a>(
+        &'a self,
+        receiver: &Type,
+        from: &'a FileView,
+        at: Position,
+    ) -> Vec<Found<'a>> {
+        let family = self.builtin_family(receiver, from);
+        if !family.is_empty() {
+            return family;
+        }
+        self.members_holder(receiver, from, at)
+            .filter(|holder| holder.node.kind == "type_parameter")
+            .map(|variable| self.with_supertypes(&variable).into_iter().skip(1).collect())
+            .unwrap_or_default()
+    }
+
     /// The extensions of the types in `receiver`'s family (itself, then
     /// what it extends), of `Any` and of a type parameter, that the file
-    /// at `from` sees. Nothing is said of whether a member hides one.
+    /// at `from` sees, for a value written at `at`. Nothing is said of
+    /// whether a member hides one.
     pub fn extension_candidates<'a>(
         &'a self,
         receiver: &Type,
         from: &'a FileView,
+        at: Position,
     ) -> Vec<ExtensionCandidate<'a>> {
         if !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
-        let family = self.builtin_family(receiver, from);
+        let family = self.family_at(receiver, from, at);
         let mut names: Vec<String> = family
             .iter()
             .map(|member| member.name.text.clone())
@@ -47,13 +91,19 @@ impl Snapshot {
         let generic_rank = names.len();
         let packages = self.packages_seen(from, None);
         let mut files: Vec<&'a FileView> = vec![from];
+        // The workspace's own files count whatever their package: the
+        // Kotlin LSP lists an extension the file has not imported yet (the
+        // import is added when it is picked), where a library's extensions
+        // need the package seen.
         for file in self.every_file() {
-            if file.library || file.language != from.language || file.uri == from.uri {
+            if file.library
+                || file.language != from.language
+                || file.uri == from.uri
+                || !sees_source_set(&from.uri, &file.uri)
+            {
                 continue;
             }
-            if packages.contains(&self.package(file).unwrap_or_default()) {
-                files.push(file);
-            }
+            files.push(file);
         }
         if let Some(libraries) = &self.libraries {
             let keys = names.iter().map(String::as_str).chain(["Any", "*"]);
@@ -165,5 +215,95 @@ impl Snapshot {
             }
         }
         found
+    }
+}
+
+/// The part of a source file's path before its `/src/<set>/` directory: the
+/// module a Gradle or Maven layout puts it in, and the source set after it.
+fn module_and_set(uri: &Url) -> Option<(&str, &str)> {
+    let path = uri.path();
+    let at = path.find("/src/")?;
+    let set = path[at + "/src/".len()..].split('/').next()?;
+    Some((&path[..at], set))
+}
+
+/// Whether the file at `declaring` is one the file at `from` compiles with:
+/// the test sources of a module are seen by that module's tests only, and
+/// anything else of another module is seen as a library would be (the
+/// caller decides which). A file outside a `src/<set>/` layout is seen.
+pub fn sees_source_set(from: &Url, declaring: &Url) -> bool {
+    match (module_and_set(from), module_and_set(declaring)) {
+        (Some(here), Some(there)) if there.1 == "test" => here == there,
+        _ => true,
+    }
+}
+
+/// Whether an `internal` declaration of the file at `declaring` is visible
+/// from the file at `from`: both are in one module (no layout: one module).
+pub fn same_module(from: &Url, declaring: &Url) -> bool {
+    match (module_and_set(from), module_and_set(declaring)) {
+        (Some(here), Some(there)) => here.0 == there.0,
+        _ => true,
+    }
+}
+
+/// The alias `name` declared on `line`
+/// (`public actual typealias Comparator<T> = java.util.Comparator<T>`).
+fn alias_on(line: &str, name: &str) -> Option<TypeAlias> {
+    if line.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let (_, declared) = line.split_once("typealias ")?;
+    let (head, target) = declared.split_once('=')?;
+    let head = head.trim();
+    let (written_name, parameters) = match head.split_once('<') {
+        Some((written_name, parameters)) => (
+            written_name.trim(),
+            parameters
+                .trim_end_matches('>')
+                .split(',')
+                .map(|parameter| {
+                    let parameter = parameter.trim();
+                    let parameter = parameter
+                        .strip_prefix("in ")
+                        .or_else(|| parameter.strip_prefix("out "))
+                        .unwrap_or(parameter);
+                    parameter.split(':').next().unwrap_or(parameter).trim().to_owned()
+                })
+                .collect(),
+        ),
+        None => (head, Vec::new()),
+    };
+    (written_name == name).then(|| TypeAlias {
+        parameters,
+        target: target.trim().to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uri(path: &str) -> Url {
+        Url::parse(&format!("file:///w/{path}")).unwrap()
+    }
+
+    #[test]
+    fn test_sources_are_seen_by_the_tests_of_their_own_module_only() {
+        let main = uri("core/src/main/kotlin/A.kt");
+        let test = uri("core/src/test/kotlin/B.kt");
+        assert!(!sees_source_set(&main, &test));
+        assert!(sees_source_set(&test, &test));
+        assert!(sees_source_set(&test, &main));
+        assert!(!sees_source_set(&uri("jackson/src/test/kotlin/C.kt"), &test));
+        assert!(sees_source_set(&uri("/com/demo/A.kt"), &uri("/com/demo/B.kt")));
+    }
+
+    #[test]
+    fn internal_declarations_are_seen_inside_one_module() {
+        let main = uri("core/src/main/kotlin/A.kt");
+        assert!(same_module(&main, &uri("core/src/test/kotlin/B.kt")));
+        assert!(!same_module(&main, &uri("jackson/src/main/kotlin/C.kt")));
+        assert!(same_module(&uri("/com/demo/A.kt"), &uri("/com/demo/B.kt")));
     }
 }

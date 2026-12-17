@@ -842,12 +842,33 @@ impl Snapshot {
         arguments: Option<&Syn>,
         from: &FileView,
     ) -> Option<Found<'a>> {
-        let arguments = arguments?;
-        let passed: Vec<&Syn> = arguments
-            .children
+        let passed = passed_arguments(arguments?, &from.tree);
+        // `pass(actual = it)` is only an overload with a parameter `actual`.
+        let named: Vec<&str> = passed
             .iter()
-            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .filter(|argument| argument.kind == "named_argument")
+            .filter_map(|argument| Some(argument.child("key")?.text.as_str()))
             .collect();
+        let naming: Vec<Found<'a>>;
+        let candidates = if named.is_empty() {
+            candidates
+        } else {
+            naming = candidates
+                .iter()
+                .filter(|candidate| {
+                    let parameters = parameters_of(candidate.node);
+                    named.iter().all(|name| {
+                        parameters.iter().any(|parameter| {
+                            parameter
+                                .child("name")
+                                .is_some_and(|written| written.text == *name)
+                        })
+                    })
+                })
+                .cloned()
+                .collect();
+            if naming.is_empty() { candidates } else { &naming }
+        };
         let mut same_count: Vec<&Found<'a>> = candidates
             .iter()
             .filter(|candidate| parameters_of(candidate.node).len() == passed.len())
@@ -1033,4 +1054,27 @@ impl Snapshot {
             bindings: chosen.bindings.clone(),
         })
     }
+}
+
+/// What a call passes: the arguments in its parentheses, then a lambda
+/// written after them (`assert("x", expected) { … }` passes three).
+pub(super) fn passed_arguments<'a>(arguments: &'a Syn, tree: &'a Syn) -> Vec<&'a Syn> {
+    let mut passed: Vec<&Syn> = arguments
+        .children
+        .iter()
+        .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+        .collect();
+    let call = path_to(tree, arguments.start).into_iter().rev().find(|node| {
+        node.children
+            .iter()
+            .any(|child| std::ptr::eq(child, arguments))
+    });
+    if let Some(call) = call {
+        passed.extend(
+            call.children
+                .iter()
+                .filter(|child| child.kind == "annotated_lambda"),
+        );
+    }
+    passed
 }

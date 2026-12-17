@@ -93,3 +93,264 @@ pub fn accessor_names(
         _ => None,
     }
 }
+
+/// The Java class a Kotlin collection interface stands for on the JVM,
+/// whose members a Kotlin value of it has beside its own
+/// (`spliterator()` of a `Collection<String>`), and whether the Kotlin
+/// type is the mutable one, which also has the Java members that change it.
+pub fn mapped_java_collection(package: &str, name: &str) -> Option<(&'static str, bool)> {
+    // `kotlin.CharSequence` stands for `java.lang.CharSequence`, of which
+    // Kotlin lists only the JDK members it knows ([`shows_mapped_java_member`]).
+    if (package, name) == ("kotlin", "CharSequence") {
+        return Some(("java.lang.CharSequence", false));
+    }
+    if package != "kotlin.collections" {
+        return None;
+    }
+    let (java, mutable) = match name {
+        "Iterable" => ("java.lang.Iterable", false),
+        "MutableIterable" => ("java.lang.Iterable", true),
+        "Collection" => ("java.util.Collection", false),
+        "MutableCollection" => ("java.util.Collection", true),
+        "List" => ("java.util.List", false),
+        "MutableList" => ("java.util.List", true),
+        "Set" => ("java.util.Set", false),
+        "MutableSet" => ("java.util.Set", true),
+        "Map" => ("java.util.Map", false),
+        "MutableMap" => ("java.util.Map", true),
+        "Iterator" => ("java.util.Iterator", false),
+        "MutableIterator" => ("java.util.Iterator", true),
+        "ListIterator" => ("java.util.ListIterator", false),
+        "MutableListIterator" => ("java.util.ListIterator", true),
+        _ => return None,
+    };
+    Some((java, mutable))
+}
+
+/// The Kotlin collection type a Java collection class written in a Kotlin
+/// file is: the mutable one, as Kotlin reads `java.util.Iterator<String>`
+/// as `MutableIterator<String>` (the inverse of [`mapped_java_collection`]).
+/// The type is in `kotlin.collections`.
+pub fn kotlin_type_of_java_class(package: &str, name: &str) -> Option<&'static str> {
+    match (package, name) {
+        ("java.lang", "Iterable") => Some("MutableIterable"),
+        ("java.util", "Collection") => Some("MutableCollection"),
+        ("java.util", "List") => Some("MutableList"),
+        ("java.util", "Set") => Some("MutableSet"),
+        ("java.util", "Map") => Some("MutableMap"),
+        ("java.util", "Iterator") => Some("MutableIterator"),
+        ("java.util", "ListIterator") => Some("MutableListIterator"),
+        _ => None,
+    }
+}
+
+/// Whether Kotlin lists the member `name` that the JDK adds to the Java
+/// class `package.name`, which it maps to a type of its own. The Kotlin
+/// compiler lists the JDK members it knows (`chars()` and `codePoints()`
+/// of `CharSequence`) and none a later JDK adds (`getChars` of JDK 25).
+pub fn lists_mapped_java_member(package: &str, class: &str, name: &str) -> bool {
+    matches!(
+        (package, class, name),
+        ("java.lang", "CharSequence", "chars" | "codePoints")
+            | ("java.lang", "Iterable", "forEach")
+            | ("java.util", "Iterator", "forEachRemaining")
+    )
+}
+
+/// The property a Java getter reads as in Kotlin (`getAbsolutePath()` is
+/// `absolutePath`, `isArray()` returning `boolean` is `isArray`), none for
+/// a method that is not one. `returns_boolean` says what it returns.
+pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String> {
+    if let Some(rest) = method.strip_prefix("get")
+        && rest.starts_with(char::is_uppercase)
+    {
+        // `getURLString` is `urlString`, `getId` is `id`: the capitals
+        // at the start go lower, but the last one when a lower case
+        // letter follows it.
+        let letters: Vec<char> = rest.chars().collect();
+        let capitals = letters.iter().take_while(|letter| letter.is_uppercase()).count();
+        let lowered = if capitals == letters.len() || capitals == 1 {
+            capitals
+        } else {
+            capitals - 1
+        };
+        return Some(
+            letters
+                .iter()
+                .enumerate()
+                .map(|(at, letter)| {
+                    if at < lowered {
+                        letter.to_lowercase().to_string()
+                    } else {
+                        letter.to_string()
+                    }
+                })
+                .collect(),
+        );
+    }
+    (returns_boolean
+        && method
+            .strip_prefix("is")
+            .is_some_and(|rest| rest.starts_with(char::is_uppercase)))
+    .then(|| method.to_owned())
+}
+
+/// Whether Kotlin maps the Java class `package.name` to a type of its own,
+/// whose members are not the Java class's: a Kotlin value of it has what
+/// the Kotlin type declares (`String.plus`, `Number.toInt`, `Iterator.next`),
+/// which the Java sources do not show.
+pub fn is_mapped_java_class(package: &str, name: &str) -> bool {
+    match package {
+        "java.lang" => matches!(
+            name,
+            "String"
+                | "CharSequence"
+                | "Number"
+                | "Byte"
+                | "Short"
+                | "Integer"
+                | "Long"
+                | "Float"
+                | "Double"
+                | "Boolean"
+                | "Character"
+                | "Enum"
+                | "Throwable"
+                | "Iterable"
+        ),
+        "java.util" => matches!(
+            name,
+            "Collection" | "List" | "Set" | "Map" | "Iterator" | "ListIterator" | "Entry"
+        ),
+        _ => false,
+    }
+}
+
+/// Whether Kotlin's own type for the mapped Java class `package.name`, or the
+/// JDK members Kotlin lists on it ([`lists_mapped_java_member`]), has a
+/// member called `member` (the whole list: `length`, `get` and
+/// `subSequence` of `CharSequence`, `iterator` of `Iterable`). The Java
+/// sources show a different set (`charAt`), so a name Java declares is
+/// found there. `None` where the list of the class is not known here: a
+/// name is then taken to be declared.
+pub fn kotlin_declares_mapped_member(package: &str, name: &str, member: &str) -> Option<bool> {
+    match (package, name) {
+        ("java.lang", "CharSequence") => Some(
+            matches!(member, "length" | "get" | "subSequence")
+                || lists_mapped_java_member(package, name, member),
+        ),
+        ("java.lang", "Iterable") => {
+            Some(member == "iterator" || lists_mapped_java_member(package, name, member))
+        }
+        _ => None,
+    }
+}
+
+/// Whether Kotlin shows the member `name` of the Java class `java` that
+/// [`mapped_java_collection`] gives: for `java.lang.CharSequence` only what
+/// [`lists_mapped_java_member`] names (its `length()` is the property
+/// `length`), for a collection all but what [`hides_mapped_java_member`] hides.
+pub fn shows_mapped_java_member(java: &str, name: &str, mutable: bool) -> bool {
+    if java == "java.lang.CharSequence" {
+        return lists_mapped_java_member("java.lang", "CharSequence", name);
+    }
+    !hides_mapped_java_member(name, mutable)
+}
+
+/// Whether a member of a mapped Java collection class
+/// ([`mapped_java_collection`]) is hidden from Kotlin: `toArray`, one
+/// Kotlin reads as a property of the collection (`size()` is `size`,
+/// `entrySet()` is `entries`), a member that changes the collection on a
+/// read-only Kotlin type.
+pub fn hides_mapped_java_member(name: &str, mutable: bool) -> bool {
+    const PROPERTIES: &[&str] = &["size", "keySet", "values", "entrySet"];
+    const CHANGING: &[&str] = &[
+        "add",
+        "addAll",
+        "addFirst",
+        "addLast",
+        "clear",
+        "compute",
+        "computeIfAbsent",
+        "computeIfPresent",
+        "merge",
+        "put",
+        "putAll",
+        "putIfAbsent",
+        "remove",
+        "removeAll",
+        "removeFirst",
+        "removeIf",
+        "removeLast",
+        "replace",
+        "replaceAll",
+        "retainAll",
+        "set",
+        "sort",
+    ];
+    name == "toArray" || PROPERTIES.contains(&name) || (!mutable && CHANGING.contains(&name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kotlin_lists_the_functional_members_of_the_java_iteration_classes() {
+        assert_eq!(
+            mapped_java_collection("kotlin", "CharSequence"),
+            Some(("java.lang.CharSequence", false))
+        );
+        assert!(shows_mapped_java_member("java.lang.CharSequence", "chars", false));
+        assert!(shows_mapped_java_member("java.lang.CharSequence", "codePoints", false));
+        assert!(!shows_mapped_java_member("java.lang.CharSequence", "length", false));
+        assert!(!shows_mapped_java_member("java.util.List", "toArray", true));
+        assert!(lists_mapped_java_member("java.lang", "Iterable", "forEach"));
+        assert!(lists_mapped_java_member("java.util", "Iterator", "forEachRemaining"));
+        assert!(!lists_mapped_java_member("java.lang", "Iterable", "spliterator"));
+    }
+
+    #[test]
+    fn kotlin_declares_the_whole_member_list_of_the_classes_it_knows() {
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "length"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "get"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "chars"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "CharSequence", "allMissing"),
+            Some(false)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "Iterable", "iterator"),
+            Some(true)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "Iterable", "hasMissing"),
+            Some(false)
+        );
+        assert_eq!(
+            kotlin_declares_mapped_member("java.lang", "String", "size"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_getter_reads_as_the_property_kotlin_names() {
+        assert_eq!(synthetic_property("getAbsolutePath", false).as_deref(), Some("absolutePath"));
+        assert_eq!(synthetic_property("getId", false).as_deref(), Some("id"));
+        assert_eq!(synthetic_property("getURL", false).as_deref(), Some("url"));
+        assert_eq!(synthetic_property("getURLString", false).as_deref(), Some("urlString"));
+        assert_eq!(synthetic_property("isArray", true).as_deref(), Some("isArray"));
+        assert_eq!(synthetic_property("isArray", false), None);
+        assert_eq!(synthetic_property("get", false), None);
+        assert_eq!(synthetic_property("getaway", false), None);
+    }
+}

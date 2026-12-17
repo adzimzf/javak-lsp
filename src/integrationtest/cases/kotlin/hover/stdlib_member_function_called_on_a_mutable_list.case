@@ -4,7 +4,7 @@ package com.demo
 fun run(children: MutableList<String>) {
     children.isEm$0pty()
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Returns `true` if the collection is empty (contains no elements), `false` otherwise.\n\n\n````kotlin\nfun isEmpty(): Boolean\n````\n"},"range":{"end":{"character":20,"line":3},"start":{"character":13,"line":3}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Returns `true` if the collection is empty (contains no elements), `false` otherwise.\n\n\n````kotlin\nfun isEmpty(): Boolean\n````\n"},"range":{"end":{"character":20,"line":3},"start":{"character":13,"line":3}}}

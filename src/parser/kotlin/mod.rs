@@ -31,8 +31,11 @@ pub static GRAMMAR: Grammar = Grammar {
 
 /// The file as the grammar parses it, not lowered to the Java shape: a
 /// nullable type keeps its `?`, a modifier its kind, a comment its place.
+///
+/// An annotation of the primary constructor written on a line of its own is
+/// kept: it moves up onto the class's header line ([`constructor_lines`]).
 pub fn raw_tree(text: &str) -> Option<Syn> {
-    GRAMMAR.snapshot(text)
+    GRAMMAR.snapshot(&constructor_lines(text, true))
 }
 
 impl Syntax for Kotlin {
@@ -80,7 +83,7 @@ impl Syntax for Kotlin {
     }
 
     fn tree(&self, text: &str) -> Syn {
-        let text = annotation_hidden_from_constructor(text);
+        let text = constructor_lines(text, false);
         if text.len() >= LARGE_FILE
             && let Some(tree) = chunked_tree(&text)
         {
@@ -112,7 +115,12 @@ impl Syntax for Kotlin {
 /// blanked out: the grammar reads nothing of the class after it, no body
 /// and no members. The blanks keep every other position where it is, and an
 /// annotation of a constructor tells no definition anything.
-fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
+///
+/// With `keep_annotation` the annotation and the constructor go up onto the
+/// header line instead (`class Regex @PublishedApi internal constructor(…)`),
+/// where the grammar reads them with the body that follows: what hover
+/// writes of the class needs them.
+fn constructor_lines(text: &str, keep_annotation: bool) -> std::borrow::Cow<'_, str> {
     if !text.contains("constructor") {
         return std::borrow::Cow::Borrowed(text);
     }
@@ -146,6 +154,10 @@ fn annotation_hidden_from_constructor(text: &str) -> std::borrow::Cow<'_, str> {
                 written.contains(keyword) && !written.contains('{') && !written.contains('(')
             });
         if constructor && annotation && header_above {
+            if keep_annotation {
+                joined.push((index - 2, format!("{above} {}", line.trim())));
+                blank.push(index);
+            }
             blank.push(index - 1);
         }
         // The same for the comment of the constructor, written between the
@@ -219,6 +231,18 @@ mod tests {
         let mut names = Vec::new();
         kinds(&tree, "identifier", &mut names);
         assert!(names.contains(&"is".to_owned()), "{names:?}");
+    }
+
+    #[test]
+    fn the_raw_tree_keeps_the_annotation_of_a_primary_constructor_on_a_line_of_its_own() {
+        let text = "class Regex\n@PublishedApi\ninternal constructor(p: P) {\n  fun find() {}\n}\n";
+        let tree = raw_tree(text).unwrap();
+        let mut annotations = Vec::new();
+        kinds(&tree, "annotation", &mut annotations);
+        assert_eq!(annotations, vec!["@PublishedApi"]);
+        let mut functions = Vec::new();
+        kinds(&tree, "function_declaration", &mut functions);
+        assert_eq!(functions, vec!["fun find() {}"]);
     }
 
     #[test]

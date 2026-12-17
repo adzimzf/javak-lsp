@@ -274,6 +274,8 @@ pub struct Problem {
     pub end: crate::parser::Position,
     pub code: &'static str,
     pub message: String,
+    /// A warning where the compiler's problem is an error.
+    pub warning: bool,
 }
 
 /// What a literal is, whatever the language calls it.

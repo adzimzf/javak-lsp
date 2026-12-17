@@ -9,7 +9,7 @@ impl Snapshot {
         match expression.kind.as_str() {
             "identifier" => {
                 if features(from.language).has_smart_casts()
-                    && let Some(narrowed) = smart_cast(expression, from)
+                    && let Some(narrowed) = smart_cast(self, expression, from)
                 {
                     return Some(narrowed);
                 }
@@ -678,6 +678,10 @@ impl Snapshot {
                     }
                 }
                 "method_declaration" => {
+                    return ancestor.child("receiver").map(type_of_node);
+                }
+                // `val List<T>.types get() = …`: the getter's `this`.
+                "field_declaration" if ancestor.child("receiver").is_some() => {
                     return ancestor.child("receiver").map(type_of_node);
                 }
                 _ => {}

@@ -4,6 +4,7 @@
 
 mod calls;
 mod checks;
+mod contracts;
 mod declarations;
 mod definition;
 mod enclosing;
@@ -18,6 +19,7 @@ mod patterns;
 mod problems;
 mod resolve;
 pub mod rules;
+mod shadowing;
 mod signature;
 mod subtypes;
 mod tokens;
@@ -30,11 +32,12 @@ pub mod compiler;
 
 pub use self::declarations::*;
 pub use self::definition::*;
-pub use self::extensions::ExtensionCandidate;
+pub use self::extensions::{ExtensionCandidate, TypeAlias, same_module};
 pub use self::hover::*;
 use self::linker::*;
 use self::overrides::*;
 pub use self::problems::{CallProblem, ReportedCall};
+pub use self::shadowing::ShadowedImplicitParameter;
 pub use self::signature::*;
 pub use self::subtypes::*;
 use self::uses::*;

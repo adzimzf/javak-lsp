@@ -184,6 +184,45 @@ pub(super) fn markdown(
     text
 }
 
+/// The text of the `@tag name` entry (`param` or `property`) of `comment`,
+/// the KDoc of `declaration`, as Markdown: what hover shows of `name`.
+pub(super) fn tag_text(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+    comment: &str,
+    wanted: &str,
+    name: &str,
+) -> Option<String> {
+    let lines = body_lines(comment);
+    let mut text: Option<String> = None;
+    for line in &lines {
+        match tag_name(line) {
+            Some((tag, rest)) => {
+                if text.is_some() {
+                    break;
+                }
+                let (target, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                if tag == wanted && target == name {
+                    text = Some(rest.to_owned());
+                }
+            }
+            None => {
+                if let Some(text) = &mut text {
+                    text.push('\n');
+                    text.push_str(line);
+                }
+            }
+        }
+    }
+    let resolver = Resolver {
+        snapshot,
+        found,
+        declaration,
+    };
+    Some(resolver.text(text?.trim())).filter(|text| !text.is_empty())
+}
+
 /// `("param", "name text")` of a line starting a block tag.
 fn tag_name(line: &str) -> Option<(String, &str)> {
     let rest = line.trim_start().strip_prefix('@')?;
@@ -314,17 +353,26 @@ impl Resolver<'_, '_> {
             return Some(href);
         }
         let file = self.found.file;
-        // A Java declaration is named, not linked to.
+        // A Java declaration is named, not linked to; so is any library
+        // declaration in the KDoc of the workspace's own code (the Kotlin
+        // LSP leaves `[Either]`, `[Comparable.compareTo]` plain there). A
+        // library declaration's own KDoc links as usual.
         let place = |found: &Found<'_>| {
-            if found.file.language == crate::language::Language::Java {
+            if found.file.language == crate::language::Language::Java
+                || (!file.library && found.file.library)
+            {
                 return None;
             }
             Some(self.expected_place(found))
         };
-        // A member of the type around, or a name in scope there.
+        // A member of the type around, or of `Any` every type extends (an
+        // interface names no `Any` above it), or a name in scope there.
         if !target.contains('.')
             && let Some(owner) = self.snapshot.enclosing(file, self.found.node.start)
-            && let Some(member) = self.snapshot.member(&owner, target, None)
+            && let Some(member) = self.snapshot.member(&owner, target, None).or_else(|| {
+                let any = self.snapshot.type_named("Any", file)?;
+                self.snapshot.member(&any, target, None)
+            })
         {
             return place(&member);
         }

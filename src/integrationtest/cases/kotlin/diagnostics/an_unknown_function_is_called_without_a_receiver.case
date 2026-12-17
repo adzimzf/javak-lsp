@@ -1,0 +1,12 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun isDirectory(path: String): Boolean = path.endsWith("/")
+
+fun r$0un(path: String): Boolean {
+    return isDirectoryMissing(path)
+}
+//= expected
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isDirectoryMissing'.","range":{"end":{"character":29,"line":5},"start":{"character":11,"line":5}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isDirectoryMissing'.","range":{"end":{"character":29,"line":5},"start":{"character":11,"line":5}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

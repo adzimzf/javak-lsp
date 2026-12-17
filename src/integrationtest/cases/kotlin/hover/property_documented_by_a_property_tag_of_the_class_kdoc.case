@@ -15,7 +15,7 @@ package com.demo
 fun run(node: Node) {
     node.ro$0ot
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"The root of the graph.\n````kotlin\nval root: Node\n````\n"},"range":{"end":{"character":13,"line":3},"start":{"character":9,"line":3}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"The root of the graph.\n````kotlin\nval root: Node\n````\n"},"range":{"end":{"character":13,"line":3},"start":{"character":9,"line":3}}}

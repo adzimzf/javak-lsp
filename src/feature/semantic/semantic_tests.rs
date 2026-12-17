@@ -199,3 +199,83 @@ mod definition_of_a_nested_enum_constant {
         assert_eq!(found.name.start.line, 3);
     }
 }
+
+mod contract_smart_casts {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    const EITHER: &str = "package demo
+
+sealed class Either<out A, out B> {
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+}
+class Left<out A>(val value: A) : Either<A, Nothing>()
+class Right<out B>(val value: B) : Either<Nothing, B>()
+";
+
+    /// The type the receiver of the `.` before the `$` has, with the
+    /// `$` removed from `body`.
+    fn receiver_type(body: &str) -> String {
+        let at = body.find('$').unwrap();
+        let before = &body[..at];
+        let line = before.matches('\n').count() as u32;
+        let column = (before.len() - before.rfind('\n').map_or(0, |n| n + 1)) as u32;
+        let source = format!("{EITHER}\n{}{}", before, &body[at + 1..]);
+        let line = line + EITHER.matches('\n').count() as u32 + 1;
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source, Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let site =
+            crate::feature::completion::member_site(&snapshot, file, Position { line, column })
+                .expect("a member site");
+        site.receiver.name
+    }
+
+    #[test]
+    fn a_true_call_narrows_in_the_if_branch() {
+        let body =
+            "fun run(e: Either<String, Int>) {\n    if (e.isLeft()) {\n        e.$\n    }\n}\n";
+        assert_eq!(receiver_type(body), "Left");
+        let body =
+            "fun run(e: Either<String, Int>) {\n    if (e.isRight()) {\n        e.$\n    }\n}\n";
+        assert_eq!(receiver_type(body), "Right");
+    }
+
+    #[test]
+    fn a_true_call_narrows_right_of_and() {
+        let body = "fun run(e: Either<String, Int>) = e.isRight() && e.$\n";
+        assert_eq!(receiver_type(body), "Right");
+    }
+
+    #[test]
+    fn earlier_false_calls_narrow_a_later_when_entry() {
+        let condition = "fun run(e: Either<String, Int>) {\n    when {\n        e.isRight() -> 1\n        e.$\n    }\n}\n";
+        assert_eq!(receiver_type(condition), "Left");
+        let body = "fun run(e: Either<String, Int>) {\n    when {\n        e.isRight() -> 1\n        else -> e.$\n    }\n}\n";
+        assert_eq!(receiver_type(body), "Left");
+    }
+
+    #[test]
+    fn a_call_without_a_contract_narrows_nothing() {
+        let body = "fun run(e: Either<String, Int>) {\n    if (e.hashCode() == 1) {\n        e.$\n    }\n}\n";
+        assert_eq!(receiver_type(body), "Either");
+    }
+}

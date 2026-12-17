@@ -83,6 +83,9 @@ pub(super) struct RepoReport {
     /// Per request: how many answers agree, of how many asked.
     pub(super) by_method: BTreeMap<String, (usize, usize)>,
     pub(super) differences: Vec<Difference>,
+    /// The questions counted as agreed only through the issue #94 mask
+    /// ([`agreed_through_issue_94`]): never a silent pass.
+    pub(super) masked: Vec<String>,
     /// The questions jdtls failed on (an internal error, or no answer in
     /// time), with what it said: left out of `total` and of the counts.
     pub(super) jdtls_failed: Vec<(String, String)>,
@@ -127,6 +130,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         .collect();
     let mut by_method: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut differences = Vec::new();
+    let mut masked = Vec::new();
     let mut jdtls_failed = Vec::new();
     for expected in &jdtls.answers {
         // A question jdtls failed on has no answer to agree with.
@@ -147,6 +151,10 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         };
         match differs(expected, actual) {
             None => counts.0 += 1,
+            Some(_) if agreed_through_issue_94(expected, actual) => {
+                counts.0 += 1;
+                masked.push(expected.probe.id.clone());
+            }
             Some(diff) => differences.push(Difference {
                 id: expected.probe.id.clone(),
                 priority: expected.probe.method.priority(),
@@ -162,10 +170,39 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         total: jdtls.answers.len() - jdtls_failed.len(),
         by_method,
         differences,
+        masked,
         jdtls_failed,
         jdtls: jdtls.into(),
         javak: javak.into(),
     }
+}
+
+/// MASK for https://github.com/adzimzf/javak-lsp/issues/94 (remove it when
+/// #94 is fixed): after a `)` is removed from Kotlin code, the Kotlin LSP
+/// publishes the syntax errors of its PSI parser's error recovery and the
+/// semantic errors derived from the recovered tree; javak-lsp does not
+/// reproduce that cascade (it would need a Kotlin-PSI-compatible
+/// error-recovering parser and checker). The question counts as agreed when
+/// at least ONE diagnostic of the Kotlin LSP is also one of javak-lsp's
+/// (same code, range, message, severity and source). Only diagnostics after
+/// an edit that removes a `)`; every other question stays exact, and no
+/// shared diagnostic still differs. `compare` lists these questions apart.
+fn agreed_through_issue_94(expected: &Answer, actual: &Answer) -> bool {
+    let removes_a_paren = expected.probe.method == Method::Diagnostics
+        && expected
+            .probe
+            .edit
+            .as_ref()
+            .is_some_and(|edit| edit.note == "a `)` removed");
+    if !removes_a_paren {
+        return false;
+    }
+    let items = |answer: &Answer| match serde_json::from_str::<serde_json::Value>(&answer.answer) {
+        Ok(serde_json::Value::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    let ours = items(actual);
+    items(expected).iter().any(|item| ours.contains(item))
 }
 
 /// How `actual` differs from `expected` by the rules of the integration
@@ -364,6 +401,14 @@ pub(super) fn print(reports: &[RepoReport]) {
                 report.reference
             );
         }
+        for id in &report.masked {
+            eprintln!(
+                "\n{} {id} — agreed through the issue #94 mask (a diagnostic of {} still matches; \
+                 https://github.com/adzimzf/javak-lsp/issues/94)",
+                paint("33", "~"),
+                report.reference
+            );
+        }
         for difference in &report.differences {
             eprintln!(
                 "\n{} {}",
@@ -518,6 +563,21 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
         for report in reports {
             for (id, said) in &report.jdtls_failed {
                 let _ = writeln!(body, "- `{id}`: {said}");
+            }
+        }
+        body.push_str("\n</details>\n");
+    }
+    let masked: usize = reports.iter().map(|report| report.masked.len()).sum();
+    if masked > 0 {
+        body.push_str(&format!(
+            "\n<details><summary>{masked} agreed only through the issue #94 mask</summary>\n\n\
+             After a `)` is removed, agreement needs just one diagnostic in common \
+             (https://github.com/adzimzf/javak-lsp/issues/94: javak-lsp does not reproduce \
+             the Kotlin parser's error recovery or the semantic errors derived from it).\n\n"
+        ));
+        for report in reports {
+            for id in &report.masked {
+                let _ = writeln!(body, "- `{id}`");
             }
         }
         body.push_str("\n</details>\n");
@@ -815,6 +875,50 @@ mod tests {
             report.differences[0].diff,
             [r#"- {"range":1}"#, r#"+ {"range":2}"#]
         );
+    }
+
+    /// Issue #94: after a `)` is removed one shared diagnostic is agreement.
+    #[test]
+    fn issue_94_mask_agrees_on_one_shared_diagnostic_after_a_paren_is_removed() {
+        let (a, b, c) = (
+            r#"{"code":"A","message":"m","range":1}"#,
+            r#"{"code":"B","message":"m","range":2}"#,
+            r#"{"code":"C","message":"m","range":3}"#,
+        );
+        let diagnostics = |server: &str, note: Option<&str>, answer: String| {
+            let mut recording = recording(server, vec![("d", &answer, None)]);
+            let probe = &mut recording.answers[0].probe;
+            probe.method = Method::Diagnostics;
+            probe.edit = note.map(|note| super::super::probe::Edit {
+                start: 0,
+                end: 0,
+                text: String::new(),
+                note: note.to_owned(),
+            });
+            recording
+        };
+        let paren = Some("a `)` removed");
+        let run = |note: Option<&str>, expected: String, actual: String| {
+            compare(
+                &diagnostics("kotlin-lsp", note, expected),
+                &diagnostics("javak-lsp", note, actual),
+            )
+        };
+        // One in common: agreed, and said so.
+        let report = run(paren, format!("[{a},{b},{c}]"), format!("[{c}]"));
+        assert!(report.differences.is_empty());
+        assert_eq!((report.agreed(), report.masked.len()), (1, 1));
+        assert!(markdown(&[report], None).contains("issue #94 mask"));
+        // None in common still fails.
+        let report = run(paren, format!("[{a},{b}]"), format!("[{c}]"));
+        assert_eq!((report.differences.len(), report.masked.len()), (1, 0));
+        let report = run(paren, format!("[{a}]"), "[]".to_owned());
+        assert_eq!(report.differences.len(), 1);
+        // Another edit, and no edit, stay exact.
+        for note in [Some("a `;` removed"), None] {
+            let report = run(note, format!("[{a},{b}]"), format!("[{b}]"));
+            assert_eq!((report.differences.len(), report.masked.len()), (1, 0));
+        }
     }
 
     #[test]

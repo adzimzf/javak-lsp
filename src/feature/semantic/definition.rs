@@ -477,7 +477,7 @@ pub(super) fn is_loop_or_switch(node: &Syn) -> bool {
 /// What Kotlin knows a variable to be where the cursor is, after an `is`
 /// test: in the branch `if (shape is Circle) …` or `when (shape) { is
 /// Circle -> … }` runs, and to the right of `shape is Circle && …`.
-pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
+pub(super) fn smart_cast(world: &Snapshot, variable: &Syn, from: &FileView) -> Option<Type> {
     let at = variable.start;
     let path = path_to(&from.tree, at);
     for (index, node) in path.iter().enumerate().rev() {
@@ -492,8 +492,14 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                         .children
                         .iter()
                         .any(|child| child.kind == "else" && child.start <= at);
-                if in_consequence && let Some(written) = narrowed_by(condition, &variable.text) {
-                    return Some(type_of_node(written));
+                if in_consequence {
+                    if let Some(written) = narrowed_by(condition, &variable.text) {
+                        return Some(type_of_node(written));
+                    }
+                    if let Some(known) = world.narrowed_by_contract(condition, variable, true, from)
+                    {
+                        return Some(known);
+                    }
                 }
             }
             "binary_expression"
@@ -509,11 +515,16 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                 {
                     return Some(type_of_node(written));
                 }
+                if inside(right)
+                    && let Some(known) = world.narrowed_by_contract(left, variable, true, from)
+                {
+                    return Some(known);
+                }
             }
             "when_entry" => {
                 // An entry whose body the parser could not place has its
                 // first arrow inside the error it makes.
-                let Some(arrow) = node
+                let arrow = node
                     .children
                     .iter()
                     .flat_map(|child| {
@@ -521,16 +532,7 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                         std::iter::once(child).chain(inner.into_iter().flatten())
                     })
                     .filter(|child| child.kind == "->")
-                    .min_by_key(|arrow| arrow.start)
-                else {
-                    continue;
-                };
-                let Some(entry) = node.child("condition") else {
-                    continue;
-                };
-                if at < arrow.end {
-                    continue;
-                }
+                    .min_by_key(|arrow| arrow.start);
                 let Some(when) = index.checked_sub(1).and_then(|above| path.get(above)) else {
                     continue;
                 };
@@ -540,6 +542,15 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                         .iter()
                         .find(|child| child.kind == "identifier")
                 });
+                if let Some(known) = earlier_entries_false(world, when, node, variable, from) {
+                    return Some(known);
+                }
+                let Some(entry) = node.child("condition") else {
+                    continue;
+                };
+                if arrow.is_none_or(|arrow| at < arrow.end) {
+                    continue;
+                }
                 let written = match subject {
                     Some(subject) if subject.text == variable.text && entry.kind == "type_test" => {
                         entry
@@ -554,11 +565,50 @@ pub(super) fn smart_cast(variable: &Syn, from: &FileView) -> Option<Type> {
                 if let Some(written) = written {
                     return Some(type_of_node(written));
                 }
+                if subject.is_none()
+                    && let Some(known) = world.narrowed_by_contract(entry, variable, true, from)
+                {
+                    return Some(known);
+                }
+            }
+            // A condition typed so far that the parser could not make an entry
+            // of: the entries before it were false all the same.
+            "ERROR" => {
+                let Some(when) = index
+                    .checked_sub(1)
+                    .and_then(|above| path.get(above))
+                    .filter(|when| when.kind == "when_expression")
+                else {
+                    continue;
+                };
+                if let Some(known) = earlier_entries_false(world, when, node, variable, from) {
+                    return Some(known);
+                }
             }
             _ => {}
         }
     }
     None
+}
+
+/// What the conditions of the entries of a subject-less `when` before `at`
+/// being false tell about `variable`: an entry is reached only where they were.
+fn earlier_entries_false(
+    world: &Snapshot,
+    when: &Syn,
+    at: &Syn,
+    variable: &Syn,
+    from: &FileView,
+) -> Option<Type> {
+    if when.first("when_subject").is_some() {
+        return None;
+    }
+    when.children
+        .iter()
+        .take_while(|earlier| earlier.start < at.start)
+        .filter(|earlier| earlier.kind == "when_entry")
+        .filter_map(|earlier| earlier.child("condition"))
+        .find_map(|earlier| world.narrowed_by_contract(earlier, variable, false, from))
 }
 
 /// The type `condition` tests `variable` for with `is`, where it holds in

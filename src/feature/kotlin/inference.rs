@@ -1,0 +1,352 @@
+//! What the type parameters of an extension stand for at a call site, as
+//! the Kotlin LSP writes them in a completion item: those the receiver fixes,
+//! and those its bounds then fix (`C : MutableCollection<in T>` of
+//! `filterTo` is `MutableCollection<in String>` on a `Collection<String>`).
+
+use std::collections::HashMap;
+
+use super::hover::{Declaration, is_type_node, type_text};
+use crate::feature::semantic::{Bindings, Found, Type, type_parameter_names};
+
+/// The text written for each type parameter that stands for something.
+pub(super) type Written = HashMap<String, String>;
+
+/// `bindings` as text.
+pub(super) fn written(bindings: &Bindings) -> Written {
+    bindings
+        .iter()
+        .map(|(name, bound)| (name.clone(), kotlin_written(bound)))
+        .collect()
+}
+
+/// A type as Kotlin writes it: a star projection is `*`, not Java's `?`.
+pub(super) fn kotlin_written(written: &Type) -> String {
+    let mut starred = written.clone();
+    star_projections(&mut starred);
+    starred.written()
+}
+
+fn star_projections(written: &mut Type) {
+    if written.name == "?" && written.wildcard.is_none() {
+        "*".clone_into(&mut written.name);
+    }
+    for argument in &mut written.arguments {
+        star_projections(argument);
+    }
+}
+
+/// `text` with each type parameter `written` names written as what it
+/// stands for, and with no annotation on a type (`@UnsafeVariance E`,
+/// `List<@kotlin.internal.NoInfer R>`): the Kotlin LSP writes neither.
+pub(super) fn substitute(text: &str, written: &Written) -> String {
+    let text = without_annotations(text);
+    // A whole type that is a star-projected parameter is the type captured
+    // for it, not the projection (`val subject: S` of `Node<*>`).
+    let whole = text.trim();
+    let (name, nullable) = whole
+        .strip_suffix('?')
+        .map_or((whole, ""), |name| (name, "?"));
+    if written.get(name).is_some_and(|bound| bound == "*") {
+        return format!("Captured(*){nullable}");
+    }
+    let mut result = String::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, result: &mut String| {
+        match written.get(word.as_str()) {
+            Some(bound) => result.push_str(bound),
+            None => result.push_str(word),
+        }
+        word.clear();
+    };
+    for character in text.chars() {
+        if character.is_alphanumeric() || character == '_' {
+            word.push(character);
+        } else {
+            flush(&mut word, &mut result);
+            result.push(character);
+        }
+    }
+    flush(&mut word, &mut result);
+    result
+}
+
+/// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
+fn without_annotations(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character != '@' {
+            result.push(character);
+            continue;
+        }
+        let mut name = String::new();
+        while let Some(&next) = characters.peek() {
+            if next.is_alphanumeric() || next == '_' || next == '.' {
+                name.push(next);
+                characters.next();
+            } else {
+                break;
+            }
+        }
+        if characters.peek() == Some(&' ') && !name.is_empty() {
+            characters.next();
+        } else {
+            result.push('@');
+            result.push_str(&name);
+        }
+    }
+    result
+}
+
+/// The type parameters an extension declares, each with the bounds written
+/// for it inline (`<T : A>`) and in its `where` clause.
+pub(super) fn bounds(declaration: &Declaration<'_>) -> Vec<(String, Vec<String>)> {
+    let Some(parameters) = declaration.node.first("type_parameters") else {
+        return Vec::new();
+    };
+    let mut declared: Vec<(String, Vec<String>)> = parameters
+        .all("type_parameter")
+        .filter_map(|parameter| {
+            let name = parameter.first("identifier")?.text.clone();
+            let bound = parameter
+                .children
+                .iter()
+                .find(|child| is_type_node(child))
+                .map(type_text);
+            Some((name, bound.into_iter().collect()))
+        })
+        .collect();
+    if let Some(constraints) = declaration.node.first("type_constraints") {
+        for constraint in constraints.all("type_constraint") {
+            let Some(name) = constraint.first("identifier") else {
+                continue;
+            };
+            let Some(bound) = constraint.children.iter().find(|child| is_type_node(child)) else {
+                continue;
+            };
+            if let Some((_, known)) = declared.iter_mut().find(|(known, _)| *known == name.text) {
+                known.push(type_text(bound));
+            }
+        }
+    }
+    declared
+}
+
+/// What the type parameters of an extension stand for at the call site,
+/// starting from what the receiver fixes (`fixed`). A parameter is fixed
+/// by its bounds when:
+///
+/// - it is the receiver and its bound is a type of the receiver's family
+///   (`C : Iterable<T>` of `onEachIndexed` fixes `T`);
+/// - a fixed parameter is bounded by it (`T : S` of `reduceIndexed` makes
+///   `S` what `T` is);
+/// - its bound names fixed parameters and none that is not
+///   (`C : MutableCollection<in T>`); a bound that names no parameter
+///   (`A : Appendable` of `joinTo`) fixes nothing.
+pub(super) fn call_site(
+    declaration: &Declaration<'_>,
+    fixed: &Bindings,
+    family: &[Found<'_>],
+) -> Written {
+    let mut known = written(fixed);
+    let declared = bounds(declaration);
+    let names: Vec<&str> = declared.iter().map(|(name, _)| name.as_str()).collect();
+    for (name, bounds) in &declared {
+        if !fixed.contains_key(name) {
+            continue;
+        }
+        for bound in bounds {
+            let (base, arguments) = split_type(bound);
+            let Some(class) = family.iter().find(|class| class.name.text == base) else {
+                continue;
+            };
+            let parameters = type_parameter_names(class.node);
+            for (index, argument) in arguments.iter().enumerate() {
+                let argument = without_variance(argument);
+                if !names.contains(&argument) || known.contains_key(argument) {
+                    continue;
+                }
+                if let Some(actual) = parameters
+                    .get(index)
+                    .and_then(|parameter| class.bindings.get(parameter))
+                {
+                    known.insert(argument.to_owned(), kotlin_written(actual));
+                }
+            }
+        }
+    }
+    // Each round may fix what the next needs; there are as many rounds as
+    // parameters at most.
+    for _ in 0..declared.len() {
+        let mut changed = false;
+        for (name, bounds) in &declared {
+            if known.contains_key(name) {
+                continue;
+            }
+            let above = declared.iter().find(|(other, other_bounds)| {
+                known.contains_key(other) && other_bounds.iter().any(|bound| bound == name)
+            });
+            if let Some((other, _)) = above {
+                let text = known[other].clone();
+                known.insert(name.clone(), text);
+                changed = true;
+                continue;
+            }
+            let [bound] = bounds.as_slice() else {
+                continue;
+            };
+            let mentioned: Vec<&str> = words(bound)
+                .filter(|word| names.contains(word))
+                .collect();
+            if !mentioned.is_empty() && mentioned.iter().all(|word| known.contains_key(*word)) {
+                let text = substitute(bound, &known);
+                known.insert(name.clone(), text);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    // Only a parameter that stands for something is written.
+    known.retain(|name, _| names.contains(&name.as_str()) || fixed.contains_key(name));
+    known
+}
+
+/// A parameter the receiver of an extension takes as a nullable argument
+/// (`B?` of `Either<A, B?>`) stands for a type parameter `P` of the code
+/// calling it as `P & Any`, as the Kotlin LSP writes it: what is left of `P`
+/// when `null` is taken away. `in_scope` names the type parameters the call
+/// site sees.
+pub(super) fn definitely_non_null(known: &mut Written, receiver: &str, in_scope: &[String]) {
+    let (_, arguments) = split_type(receiver);
+    for argument in arguments {
+        let Some(name) = without_variance(argument).strip_suffix('?') else {
+            continue;
+        };
+        if let Some(text) = known.get_mut(name)
+            && in_scope.contains(text)
+        {
+            *text = format!("{text} & Any");
+        }
+    }
+}
+
+/// The parameters of `declaration` nothing fixes in `known`.
+pub(super) fn unfixed(declaration: &Declaration<'_>, known: &Written) -> Vec<String> {
+    bounds(declaration)
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| !known.contains_key(name))
+        .collect()
+}
+
+/// `parameters` with a function type's result `R?` written `R` where `R` is
+/// a parameter nothing fixes, as the Kotlin LSP writes it
+/// (`transform: (Int, T) -> R?` of `mapIndexedNotNull`).
+pub(super) fn unfixed_results(parameters: &str, unfixed: &[String]) -> String {
+    let mut text = parameters.to_owned();
+    for name in unfixed {
+        let nullable = format!("-> {name}?");
+        let mut result = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(&nullable) {
+            let end = at + nullable.len();
+            let continues = rest[end..]
+                .chars()
+                .next()
+                .is_some_and(|next| next.is_alphanumeric() || next == '_' || next == '.');
+            result.push_str(&rest[..end - usize::from(!continues)]);
+            rest = &rest[end..];
+        }
+        result.push_str(rest);
+        text = result;
+    }
+    text
+}
+
+/// `Name<A, B<C>>` as `Name` and `[A, B<C>]`.
+pub(super) fn split_type(text: &str) -> (&str, Vec<&str>) {
+    let text = text.trim().trim_end_matches('?');
+    let Some(open) = text.find('<') else {
+        return (text, Vec::new());
+    };
+    let inner = &text[open + 1..text.rfind('>').unwrap_or(text.len())];
+    let mut arguments = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0;
+    for (at, character) in inner.char_indices() {
+        match character {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                arguments.push(inner[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    arguments.push(inner[start..].trim());
+    (&text[..open], arguments)
+}
+
+pub(super) fn without_variance(argument: &str) -> &str {
+    argument
+        .strip_prefix("in ")
+        .or_else(|| argument.strip_prefix("out "))
+        .unwrap_or(argument)
+        .trim()
+}
+
+/// The words of a type as written.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|character: char| !(character.is_alphanumeric() || character == '_'))
+        .filter(|word| !word.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unfixed_nullable_result_is_written_without_its_question_mark() {
+        let unfixed = vec!["R".to_owned()];
+        assert_eq!(
+            unfixed_results("(transform: (Int, String) -> R?)", &unfixed),
+            "(transform: (Int, String) -> R)"
+        );
+        assert_eq!(
+            unfixed_results("(transform: (String) -> Result?)", &unfixed),
+            "(transform: (String) -> Result?)"
+        );
+    }
+
+    #[test]
+    fn an_annotation_on_a_type_is_not_written() {
+        let none = Written::new();
+        assert_eq!(substitute("List<@kotlin.internal.NoInfer R>", &none), "List<R>");
+        assert_eq!(substitute("(element: @UnsafeVariance E)", &none), "(element: E)");
+    }
+
+    #[test]
+    fn a_parameter_taken_as_nullable_is_written_without_null() {
+        let mut known = Written::from([
+            ("A".to_owned(), "L".to_owned()),
+            ("B".to_owned(), "R".to_owned()),
+        ]);
+        definitely_non_null(&mut known, "Either<A, B?>", &["L".to_owned(), "R".to_owned()]);
+        assert_eq!(known["A"], "L");
+        assert_eq!(known["B"], "R & Any");
+        let mut known = Written::from([("B".to_owned(), "String".to_owned())]);
+        definitely_non_null(&mut known, "Either<A, B?>", &["R".to_owned()]);
+        assert_eq!(known["B"], "String");
+    }
+
+    #[test]
+    fn a_type_is_split_at_its_top_level_arguments() {
+        assert_eq!(
+            split_type("MutableMap<in K, Pair<A, B>>?"),
+            ("MutableMap", vec!["in K", "Pair<A, B>"])
+        );
+    }
+}

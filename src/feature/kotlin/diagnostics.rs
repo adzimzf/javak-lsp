@@ -1,6 +1,7 @@
 //! What the Kotlin compiler reports of a call, worded as the Kotlin LSP
 //! words it: `Unresolved reference 'x' on receiver of type 'T'.`,
-//! `No value passed for parameter 'p'.`.
+//! `No value passed for parameter 'p'.`, and the inspection that warns of an
+//! implicit `it` hiding the one of an enclosing lambda.
 
 use crate::feature::Problem;
 use crate::feature::semantic::{CallProblem, FileView, Snapshot};
@@ -9,12 +10,10 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
         .call_problems(file)
         .into_iter()
-        .filter_map(|reported| {
+        .map(|reported| {
             let (code, message) = match reported.problem {
                 CallProblem::UnresolvedOn { receiver } => {
-                    // `val children: List<Node>` is a receiver of type
-                    // `List<Node>`.
-                    let written = receiver.split_once(": ")?.1.trim();
+                    let written = without_packages(receiver.trim());
                     (
                         "UNRESOLVED_REFERENCE",
                         format!(
@@ -23,23 +22,122 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                         ),
                     )
                 }
+                CallProblem::UnresolvedOnBound {
+                    bound,
+                    function,
+                    parameters,
+                } => (
+                    "UNRESOLVED_REFERENCE",
+                    format!(
+                        "Unresolved reference '{}' on receiver of type '{}'.",
+                        reported.name,
+                        bound_of_type_parameter(&bound, &function, &parameters)
+                    ),
+                ),
+                CallProblem::Unresolved => (
+                    "UNRESOLVED_REFERENCE",
+                    format!("Unresolved reference '{}'.", reported.name),
+                ),
                 CallProblem::UnresolvedIt => (
                     "UNRESOLVED_REFERENCE",
                     "Unresolved reference 'it'.".to_owned(),
+                ),
+                CallProblem::CannotInferParameter => (
+                    "CANNOT_INFER_VALUE_PARAMETER_TYPE",
+                    format!(
+                        "Cannot infer type for value parameter '{}'. Specify it explicitly.",
+                        reported.name
+                    ),
+                ),
+                CallProblem::CannotInferResult => (
+                    "CANNOT_INFER_PARAMETER_TYPE",
+                    "Cannot infer type for type parameter 'R'. Specify it explicitly.".to_owned(),
                 ),
                 CallProblem::MissingParameter { name } => (
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
                 ),
             };
-            Some(Problem {
+            Problem {
                 at: reported.at,
                 end: reported.end,
                 code,
                 message,
-            })
+                warning: false,
+            }
         })
+        .chain(
+            snapshot
+                .shadowed_implicit_parameters(file)
+                .into_iter()
+                .map(|shadowed| Problem {
+                    at: shadowed.at,
+                    end: shadowed.end,
+                    code: "NestedLambdaShadowedImplicitParameter",
+                    message: "Implicit parameter 'it' of enclosing lambda is shadowed".to_owned(),
+                    warning: true,
+                }),
+        )
         .collect()
+}
+
+/// A type as the Kotlin compiler words it in a message: `java.io.File` is
+/// `File`, `Map<kotlin.String, java.util.List<Int>>` is `Map<String, List<Int>>`.
+/// A package is the lowercase segments in front of a type's name.
+fn without_packages(written: &str) -> String {
+    let mut text = String::new();
+    let mut word = String::new();
+    for character in written.chars() {
+        if character.is_alphanumeric() || character == '_' {
+            word.push(character);
+            continue;
+        }
+        if !(character == '.' && word.starts_with(char::is_lowercase)) {
+            text.push_str(&word);
+            text.push(character);
+        }
+        word.clear();
+    }
+    text.push_str(&word);
+    text
+}
+
+/// A type parameter's bound as the Kotlin compiler writes it in a message:
+/// each type parameter in it followed by the function it is of,
+/// `Comparable<T (of fun <T : Comparable<T>> same)>`.
+fn bound_of_type_parameter(
+    bound: &str,
+    function: &str,
+    parameters: &[(String, Option<String>)],
+) -> String {
+    let listed: Vec<String> = parameters
+        .iter()
+        .map(|(name, bound)| match bound {
+            Some(bound) => format!("{name} : {bound}"),
+            None => name.clone(),
+        })
+        .collect();
+    let owner = format!("fun <{}> {function}", listed.join(", "));
+    let mut written = String::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, written: &mut String| {
+        if parameters.iter().any(|(name, _)| name == word) {
+            written.push_str(&format!("{word} (of {owner})"));
+        } else {
+            written.push_str(word);
+        }
+        word.clear();
+    };
+    for character in bound.chars() {
+        if character.is_alphanumeric() || character == '_' {
+            word.push(character);
+        } else {
+            flush(&mut word, &mut written);
+            written.push(character);
+        }
+    }
+    flush(&mut word, &mut written);
+    written
 }
 
 #[cfg(test)]
@@ -101,6 +199,99 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_safe_call_on_a_nullable_star_projection_names_the_type_without_its_question_mark() {
+        let found = problems_of(
+            "package demo\n\ninterface Group<S>\n\nclass Subject<S>(val parent: Group<*>?) {\n    init {\n        parent?.appendMissing(this)\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'appendMissing' on receiver of type 'Group<*>'.".to_owned(),
+                6,
+                16
+            )]
+        );
+    }
+
+    #[test]
+    fn a_plain_call_on_a_nullable_is_another_error_and_is_not_judged() {
+        let found = problems_of(
+            "package demo\n\ninterface Group<S>\n\nclass Subject<S>(val parent: Group<*>?) {\n    init {\n        parent.appendMissing(this)\n    }\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn the_lambda_of_a_call_on_an_unresolved_result_has_no_it() {
+        let found = problems_of(
+            "package demo\n\nclass Node\n\nclass Pile<T>\n\nclass Group(val children: Pile<Node>) {\n    val all: Boolean\n        get() = children.mapMissing { it }.thenMissing { it }.other { it }\n}\n",
+        );
+        let mut lines: Vec<(&str, u32, u32)> = found
+            .iter()
+            .map(|(_, message, line, column)| (message.as_str(), *line, *column))
+            .collect();
+        lines.sort_by_key(|(_, line, column)| (*line, *column));
+        assert_eq!(
+            lines,
+            vec![
+                (
+                    "Unresolved reference 'mapMissing' on receiver of type 'Pile<Node>'.",
+                    8,
+                    25
+                ),
+                ("Unresolved reference 'it'.", 8, 38),
+                ("Unresolved reference 'it'.", 8, 57),
+                ("Unresolved reference 'it'.", 8, 70),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lambda_parameter_of_a_generic_function_names_its_type_parameters() {
+        let found = problems_of(
+            "package demo\n\nsealed class Either<out A, out B>\n\nclass Builder<T>\n\nfun <T> Builder<T>.check(block: (T) -> Unit) {}\n\nfun <L, R> Builder<Either<L, R>>.isLeft() =\n    check { subject ->\n        subject.isRightMissing()\n    }\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'isRightMissing' on receiver of type 'Either<L (of fun <L, R> Builder<Either<L, R>>.isLeft), R (of fun <L, R> Builder<Either<L, R>>.isLeft)>'.".to_owned(),
+                10,
+                16
+            )]
+        );
+    }
+
+    #[test]
+    fn a_package_is_left_out_of_a_type_in_a_message() {
+        assert_eq!(without_packages("java.io.File"), "File");
+        assert_eq!(
+            without_packages("Map<kotlin.String, java.util.List<Int>>"),
+            "Map<String, List<Int>>"
+        );
+        assert_eq!(without_packages("Map.Entry<K, V>"), "Map.Entry<K, V>");
+    }
+
+    #[test]
+    fn a_type_parameter_in_a_bound_names_its_function() {
+        assert_eq!(
+            bound_of_type_parameter(
+                "Comparable<T>",
+                "same",
+                &[("T".to_owned(), Some("Comparable<T>".to_owned()))]
+            ),
+            "Comparable<T (of fun <T : Comparable<T>> same)>"
+        );
+    }
+
+    #[test]
+    fn a_call_without_a_receiver_is_not_judged_without_the_standard_library() {
+        let found = problems_of("package demo\n\nfun run() {\n    missing(1)\n}\n");
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
@@ -180,5 +371,40 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             "package demo\n\nclass Box(val first: Int, val second: Int) {\n    constructor(only: Int) : this(only, only)\n}\n\nannotation class Tag(val text: String, vararg val more: String)\n\nfun run() {\n    Box(1)\n    Tag(\"a\")\n}\n",
         );
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    const BOX: &str = "class Box(val size: Int) {\n    fun open(block: (Int) -> Boolean) {}\n}\n\n";
+
+    #[test]
+    fn a_lambda_parameter_of_an_unresolved_call_cannot_be_inferred() {
+        let found = problems_of(&format!(
+            "{BOX}fun run(box: Box) {{\n    box.missing {{ size -> size > 1 }}\n}}\n"
+        ));
+        assert!(
+            found.iter().any(|(code, message, line, column)| {
+                code == "CANNOT_INFER_VALUE_PARAMETER_TYPE"
+                    && message
+                        == "Cannot infer type for value parameter 'size'. Specify it explicitly."
+                    && (*line, *column) == (5, 18)
+            }),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_written_type_or_a_resolved_call_leaves_the_parameter_alone() {
+        let typed = problems_of(&format!(
+            "{BOX}fun run(box: Box) {{\n    box.missing {{ size: Int -> size > 1 }}\n}}\n"
+        ));
+        assert!(
+            typed
+                .iter()
+                .all(|(code, ..)| code != "CANNOT_INFER_VALUE_PARAMETER_TYPE"),
+            "{typed:?}"
+        );
+        let resolved = problems_of(&format!(
+            "{BOX}fun run(box: Box) {{\n    box.open {{ size -> size > 1 }}\n}}\n"
+        ));
+        assert!(resolved.is_empty(), "{resolved:?}");
     }
 }

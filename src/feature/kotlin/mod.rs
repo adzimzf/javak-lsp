@@ -2,8 +2,10 @@
 //! answer of the reference server they were taken from, this follows it.
 
 pub mod completion;
+mod aliases;
 mod diagnostics;
 mod hover;
+mod inference;
 mod java_hover;
 mod kdoc;
 
