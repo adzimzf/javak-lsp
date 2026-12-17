@@ -11,21 +11,37 @@ pub(super) fn sort_members(file: &FileView) -> Option<Action> {
         "Sort Members for '{}'",
         file.uri.path().rsplit('/').next().unwrap_or_default()
     );
-    let mut edits = Vec::new();
     // The file's own types are sorted too.
-    for body in file.tree.walk().into_iter().filter(|node| {
-        matches!(
-            node.kind.as_str(),
-            "program"
-                | "class_body"
-                | "interface_body"
-                | "enum_body_declarations"
-                | "annotation_type_body"
-        )
-    }) {
-        edits.extend(sorted_body(file, body, None));
-    }
+    let edits = sort_edits(file, &file.tree);
     (!edits.is_empty()).then(|| single(file, title, SORT_MEMBERS, edits))
+}
+
+/// The edits that sort the members of `node` and of the types in it. Where a
+/// type is sorted inside a member that moves, the member moves sorted, as
+/// one edit, so no two edits overlap.
+fn sort_edits(file: &FileView, node: &Syn) -> Vec<Edit> {
+    let mut inner: Vec<Edit> = node
+        .children
+        .iter()
+        .flat_map(|child| sort_edits(file, child))
+        .collect();
+    let sortable = matches!(
+        node.kind.as_str(),
+        "program"
+            | "class_body"
+            | "interface_body"
+            | "enum_body_declarations"
+            | "annotation_type_body"
+    );
+    if !sortable {
+        return inner;
+    }
+    let Some(edit) = sorted_body(file, node, None, &inner) else {
+        return inner;
+    };
+    inner.retain(|other| other.start < edit.start || edit.end < other.end);
+    inner.push(edit);
+    inner
 }
 
 /// `Sort Selected Members`: the members a selection spans, sorted among
@@ -58,7 +74,7 @@ pub(super) fn sort_selected_members(
     if touched < 2 {
         return None;
     }
-    let edit = sorted_body(file, body, Some((start, end)))?;
+    let edit = sorted_body(file, body, Some((start, end)), &[])?;
     Some(single(
         file,
         "Sort Selected Members",
@@ -68,7 +84,12 @@ pub(super) fn sort_selected_members(
 }
 
 /// The members of `body` sorted, or only those `only` overlaps.
-fn sorted_body(file: &FileView, body: &Syn, only: Option<(Position, Position)>) -> Option<Edit> {
+fn sorted_body(
+    file: &FileView,
+    body: &Syn,
+    only: Option<(Position, Position)>,
+    inner: &[Edit],
+) -> Option<Edit> {
     // An interface's fields are static without saying so.
     let in_interface = matches!(
         body.kind.as_str(),
@@ -96,6 +117,15 @@ fn sorted_body(file: &FileView, body: &Syn, only: Option<(Position, Position)>) 
             continue;
         }
         if matches!(child.kind.as_str(), "line_comment" | "block_comment") {
+            // A comment on the line a member ends on is the member's.
+            if pending_start.is_none()
+                && let Some(previous) = chunks
+                    .last_mut()
+                    .filter(|previous| previous.end.line == child.start.line)
+            {
+                previous.end = child.end;
+                continue;
+            }
             pending_start.get_or_insert(child.start);
             continue;
         }
@@ -203,13 +233,31 @@ fn sorted_body(file: &FileView, body: &Syn, only: Option<(Position, Position)>) 
             let previous = &chunks[position - 1];
             text.push_str(&file.text_between(previous.end, chunks[position].start));
         }
-        text.push_str(&file.text_between(chunk.start, chunk.end));
+        text.push_str(&sorted_text(file, chunk, inner));
     }
     Some(Edit {
         start: first,
         end: last,
         text,
     })
+}
+
+/// The text of a member with the edits of the types inside it made.
+fn sorted_text(file: &FileView, chunk: &Chunk, inner: &[Edit]) -> String {
+    let mut within: Vec<&Edit> = inner
+        .iter()
+        .filter(|edit| chunk.start <= edit.start && edit.end <= chunk.end)
+        .collect();
+    within.sort_by_key(|edit| edit.start);
+    let mut text = String::new();
+    let mut cursor = chunk.start;
+    for edit in within {
+        text.push_str(&file.text_between(cursor, edit.start));
+        text.push_str(&edit.text);
+        cursor = edit.end;
+    }
+    text.push_str(&file.text_between(cursor, chunk.end));
+    text
 }
 
 /// A member of a type body and where it sorts.

@@ -184,7 +184,7 @@ pub(super) fn static_import(snapshot: &Snapshot, file: &FileView, path: &[&Syn])
         existing.is_static
             && (existing.name == import || existing.wildcard && existing.name == qualified)
     });
-    let import_edit = (!already).then(|| added_import(file, &format!("import static {import};")));
+    let import_edit = (!already).then(|| added_static_import(file, &import));
     // Each `Owner.member` this access names.
     let drop_qualifier = |access: &Syn| -> Option<Edit> {
         let qualifier = access.child("object")?;
@@ -230,12 +230,19 @@ pub(super) fn static_import(snapshot: &Snapshot, file: &FileView, path: &[&Syn])
         }
     }
     vec![
-        single(file, "Convert to static import", QUICK_ASSIST, here),
-        single(
+        document(
+            file,
+            "Convert to static import",
+            REFACTOR,
+            covering(file, here),
+            Form::Document,
+        ),
+        document(
             file,
             "Convert to static import (replace all occurrences)",
-            QUICK_ASSIST,
-            everywhere,
+            REFACTOR,
+            covering(file, everywhere),
+            Form::Document,
         ),
     ]
 }
@@ -253,6 +260,35 @@ fn qualifier_type<'a>(
 
 fn last_name(dotted: &str) -> &str {
     dotted.rsplit('.').next().unwrap_or(dotted).trim()
+}
+
+/// The import a conversion to a static import adds. Where the file has no
+/// static import yet, jdtls writes it after the last import of the group its
+/// name belongs to (`java`, `javax`, `org`, `com`, the rest), a blank line
+/// below that group; else, or where the file has no import of the group,
+/// where it sorts ([`added_import`]).
+fn added_static_import(file: &FileView, import: &str) -> Edit {
+    let line = format!("import static {import};");
+    let declarations: Vec<&Syn> = file.tree.all("import_declaration").collect();
+    let is_static = |declaration: &Syn| {
+        let mut words = declaration.text.split_whitespace();
+        words.next();
+        words.next() == Some("static")
+    };
+    if !declarations.iter().any(|declaration| is_static(declaration)) {
+        let group = import_order_key(&format!("import {import};")).0;
+        let last = declarations
+            .iter()
+            .rfind(|declaration| import_order_key(&declaration.text).0 == group);
+        if let Some(last) = last {
+            return Edit {
+                start: last.end,
+                end: last.end,
+                text: format!("\n\n{line}"),
+            };
+        }
+    }
+    added_import(file, &line)
 }
 
 /// An import added where it sorts among the file's imports, or after the

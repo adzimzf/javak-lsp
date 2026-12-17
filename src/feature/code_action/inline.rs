@@ -141,7 +141,7 @@ pub(super) fn inline_method(snapshot: &Snapshot, file: &FileView, path: &[&Syn])
     for import in imports_for_inlined(snapshot, file, &method, body) {
         edits.push(added_import(file, &format!("import {import};")));
     }
-    Some(single(file, "Inline Method", INLINE, edits))
+    Some(document(file, "Inline Method", INLINE, edits, Form::Document))
 }
 
 /// The types `body` names that the caller's file does not see by their
@@ -643,20 +643,112 @@ pub(super) fn inlined(
             .first()
             .is_some_and(|expression| expression.start == call.start && expression.end == call.end);
     if standalone {
-        let mut text = reindented.join("\n");
-        if let Some(result) = result.filter(|result| is_statement_expression(result)) {
-            if !text.is_empty() {
-                text.push('\n');
-                text.push_str(&indent);
+        // jdtls adds the body's statements after the statement before the
+        // call (the block's `{` where it is the first), written with a tab
+        // per level, and puts what the call stands for in the call's place:
+        // a call as it is, any other value in a variable of its own.
+        let around = path_to(&file.tree, statement.start);
+        let block = around
+            .iter()
+            .position(|node| std::ptr::eq(*node, statement))
+            .and_then(|index| index.checked_sub(1))
+            .map(|index| around[index])
+            .filter(|node| matches!(node.kind.as_str(), "block" | "constructor_body"));
+        let tail = result.and_then(|result| {
+            if is_statement_expression(&result) {
+                return Some(format!("{result};"));
             }
-            text.push_str(&format!("{result};"));
-        }
-        edits.push(Edit {
-            start: statement.start,
-            end: statement.end,
-            text,
+            if reindented.is_empty() {
+                return None;
+            }
+            let written = method.node.child("type").map(type_of_node)?.written();
+            let mut name = method.name.text.clone();
+            let mut number = 0;
+            while taken.contains(&name) {
+                number += 1;
+                name = format!("{}{number}", method.name.text);
+            }
+            Some(format!("{written} {name} = {result};"))
         });
-        return Some(edits);
+        let Some(block) = block else {
+            let mut text = reindented.join("\n");
+            if let Some(tail) = tail {
+                if !text.is_empty() {
+                    text.push('\n');
+                    text.push_str(&indent);
+                }
+                text.push_str(&tail);
+            }
+            edits.push(Edit {
+                start: statement.start,
+                end: statement.end,
+                text,
+            });
+            return Some(edits);
+        };
+        let before = block
+            .children
+            .iter()
+            .rfind(|child| child.end <= statement.start && !child.kind.ends_with("comment"))
+            .map_or(
+                Position {
+                    line: block.start.line,
+                    column: block.start.column + 1,
+                },
+                |previous| previous.end,
+            );
+        let depth = around
+            .iter()
+            .filter(|node| {
+                matches!(
+                    node.kind.as_str(),
+                    "block"
+                        | "constructor_body"
+                        | "class_body"
+                        | "enum_body_declarations"
+                        | "interface_body"
+                )
+            })
+            .count();
+        let tabs = "\t".repeat(depth);
+        let written: String = lines
+            .iter()
+            .map(|line| {
+                let stripped = line
+                    .strip_prefix(base.as_str())
+                    .unwrap_or(line.trim_start());
+                // The lines inside the body's own blocks: a tab a level.
+                let width: usize = stripped
+                    .chars()
+                    .take_while(|character| character.is_whitespace())
+                    .map(|character| if character == '\t' { 4 } else { 1 })
+                    .sum();
+                format!("\n{tabs}{}{}", "\t".repeat(width / 4), stripped.trim_start())
+            })
+            .collect();
+        let inserted = Edit {
+            start: before,
+            end: before,
+            text: written,
+        };
+        return Some(match tail {
+            Some(tail) => covering(
+                file,
+                vec![
+                    inserted,
+                    Edit {
+                        start: statement.start,
+                        end: statement.end,
+                        text: tail,
+                    },
+                ],
+            ),
+            None => vec![Edit {
+                start: before,
+                end: statement.end,
+                text: inserted.text,
+            }],
+        });
     }
     let result = result?;
     if !reindented.is_empty() {
