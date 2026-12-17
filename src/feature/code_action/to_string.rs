@@ -48,13 +48,17 @@ pub(super) fn generate_to_string(
         .find(|member| {
             member.kind == "field_declaration" && member.start <= at && at <= member.end
         });
-    let before = member.map(|member| FirstMember::new(member.start, &indent));
+    // jdtls writes it in front of a field the selection starts at, and
+    // after one it starts in.
+    let before = member
+        .filter(|member| member.start == at)
+        .map(|member| FirstMember::new(member.start, &indent));
     let (at, text) = match before.or_else(|| first_member(file, &class, at)) {
         Some(first) => (first.at, first.written(&[method])),
         None => {
-            let after = body_members(class.node)
-                .last()
-                .map(|(member, _)| member.end)
+            let after = member
+                .map(|member| member.end)
+                .or_else(|| body_members(class.node).last().map(|(member, _)| member.end))
                 .unwrap_or(Position {
                     line: body.start.line,
                     column: body.start.column + 1,

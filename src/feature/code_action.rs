@@ -149,7 +149,7 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         actions.extend(invert_equals(snapshot, file, &path));
         actions.extend(
             assists::final_in_selection(snapshot, file, &selection)
-                .or_else(|| add_final_here(snapshot, file, &path)),
+                .or_else(|| add_final_here(snapshot, file, &path, &selection)),
         );
         actions.extend(assists::field_assists(snapshot, file, &selection));
         actions.extend(refactor::actions(snapshot, file, &selection));
@@ -192,6 +192,19 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         None => actions.extend(assisted),
     }
     actions.extend(rest);
+    // jdtls lists a field's `Add final modifier` after its `Change modifier`.
+    let add_final = actions
+        .iter()
+        .position(|action| action.title.starts_with("Add final modifier for"));
+    let after_modifier = actions.iter().rposition(|action| {
+        action.kind == QUICK_ASSIST && action.title.starts_with("Change modifier for")
+    });
+    if let (Some(from), Some(to)) = (add_final, after_modifier)
+        && from < to
+    {
+        let moved = actions.remove(from);
+        actions.insert(to, moved);
+    }
     actions.extend(sort_selected_members(file, at, end.max(at)));
     // jdtls lists the javadoc's after the refactorings and the other assists,
     // ahead of the final modifiers', the accessors' and the source actions.

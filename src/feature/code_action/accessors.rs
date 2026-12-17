@@ -201,7 +201,8 @@ pub(super) fn accessor_plan(
     let after = if matches!(
         class.node.kind.as_str(),
         "class_declaration" | "record_declaration"
-    ) {
+    ) || (class.node.kind == "enum_declaration" && !own.is_empty())
+    {
         own.last().map(|(member, _)| member.end).or_else(|| {
             let open = body.start;
             Some(Position {

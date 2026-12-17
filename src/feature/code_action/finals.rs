@@ -26,6 +26,7 @@ pub(super) fn add_final_here(
     snapshot: &Snapshot,
     file: &FileView,
     path: &[&Syn],
+    selection: &assists::Selection,
 ) -> Option<Action> {
     // The declaration around the cursor, looked for up to the statement or
     // member it is in: a variable first, else a field's or a statement's.
@@ -78,7 +79,7 @@ pub(super) fn add_final_here(
     }) {
         return None;
     }
-    let edits = one_per_declaration(
+    let mut edits = one_per_declaration(
         final_candidates(snapshot, file, Some(declaration))
             .into_iter()
             .filter(|candidate| {
@@ -93,7 +94,22 @@ pub(super) fn add_final_here(
         [only] => format!("Add final modifier for '{only}'"),
         _ => "Change modifiers to final".to_owned(),
     };
-    Some(single(file, title, QUICK_ASSIST, edits))
+    // jdtls writes ` final` once more where the selection covers a field's
+    // type and its name (recorded: `$0String name$1` is ` final final`,
+    // a selection of the name or of the value alone is ` final`).
+    let covers_type_and_name = !selection.is_empty()
+        && written.is_some_and(|written| selection.start <= written.start)
+        && declaration
+            .first("variable_declarator")
+            .unwrap_or(declaration)
+            .child("name")
+            .is_some_and(|name| name.end <= selection.end);
+    if covers_type_and_name {
+        for edit in edits.iter_mut().filter(|edit| edit.text == " final") {
+            edit.text = " final final".to_owned();
+        }
+    }
+    Some(document(file, title, QUICK_ASSIST, edits, Form::Document))
 }
 
 /// A statement or a member of a type: where the search for the
@@ -278,16 +294,39 @@ pub(super) fn final_candidates(
             if can {
                 candidates.push(FinalCandidate {
                     name: name.start,
-                    edit: Edit {
-                        start: type_node.start,
-                        end: type_node.start,
-                        text: "final ".to_owned(),
-                    },
+                    edit: final_edit(node, type_node),
                 });
             }
         }
     }
     candidates
+}
+
+/// The edit that makes `declaration` final: ` final` after the last keyword
+/// of a field's modifiers, else `final ` in front of the type.
+fn final_edit(declaration: &Syn, type_node: &Syn) -> Edit {
+    let keyword_end = (declaration.kind == "field_declaration")
+        .then(|| declaration.first("modifiers"))
+        .flatten()
+        .and_then(|modifiers| {
+            modifiers
+                .children
+                .iter()
+                .rfind(|modifier| !modifier.kind.ends_with("annotation"))
+        })
+        .map(|keyword| keyword.end);
+    match keyword_end {
+        Some(end) => Edit {
+            start: end,
+            end,
+            text: " final".to_owned(),
+        },
+        None => Edit {
+            start: type_node.start,
+            end: type_node.start,
+            text: "final ".to_owned(),
+        },
+    }
 }
 
 /// One `final` per declaration, however many of its names can take it.
