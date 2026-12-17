@@ -128,19 +128,20 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         end: end.max(at),
     };
     let path = path_to(&file.tree, at);
-    actions.extend(add_javadoc(file, &path));
+    // A selection across members is of the node around them all.
+    let covering: Vec<&Syn> = if end > at {
+        path.iter()
+            .zip(path_to(&file.tree, end))
+            .take_while(|(start, stop)| std::ptr::eq(**start, *stop))
+            .map(|(node, _)| *node)
+            .collect()
+    } else {
+        path.clone()
+    };
+    let javadoc = add_javadoc(file, &covering);
     // A statement the parser had to repair (an unterminated string) is
     // one JDT's recovery leaves without assists.
-    let repaired = path
-        .iter()
-        .rev()
-        .find(|node| is_statement_or_member(&node.kind) && !node.kind.ends_with("_declaration"))
-        .or_else(|| {
-            path.iter()
-                .rev()
-                .find(|node| node.kind == "local_variable_declaration")
-        })
-        .is_some_and(|node| node.text != file.text_between(node.start, node.end));
+    let repaired = is_repaired(file, &path);
     if !repaired {
         actions.extend(static_import(snapshot, file, &path));
         actions.extend(inline_method(snapshot, file, &path));
@@ -158,7 +159,7 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         actions.extend(assign_to_variable(snapshot, file, &path));
     }
     let mut source = organize_imports(snapshot, file);
-    source.extend(generate_accessors(snapshot, file, at));
+    source.extend(generate_accessors(snapshot, file, at, end.max(at)));
     source.extend(generate_to_string(snapshot, file, at));
     source.extend(change_to_final(snapshot, file));
     source.extend(sort_members(file));
@@ -176,12 +177,59 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
         })
         .collect();
     actions.extend(source);
-    actions.extend(assisted);
+    // jdtls lists the accessors as assists before the modifier's.
+    let modifier = actions.iter().position(|action| {
+        action.kind == QUICK_ASSIST
+            && (action.title == "Add Access Modifier" || action.title.starts_with("Change modifier for"))
+    });
+    let (assisted, rest): (Vec<Action>, Vec<Action>) = assisted.into_iter().partition(|action| {
+        action.title.starts_with("Generate Getter") || action.title.starts_with("Generate Setter")
+    });
+    match modifier {
+        Some(at) => {
+            actions.splice(at..at, assisted);
+        }
+        None => actions.extend(assisted),
+    }
+    actions.extend(rest);
     actions.extend(sort_selected_members(file, at, end.max(at)));
+    // jdtls lists the javadoc's after the refactorings and the other assists,
+    // ahead of the final modifiers', the accessors' and the source actions.
+    if let Some(javadoc) = javadoc {
+        let tail = actions.iter().position(|action| {
+            action.kind.starts_with("source")
+                || [
+                    "Split variable declaration",
+                    "Add final modifier",
+                    "Change modifiers to final",
+                    "Generate Getter",
+                    "Generate Setter",
+                    "Change modifier for",
+                    "Add Access Modifier",
+                ]
+                .iter()
+                .any(|title| action.title.starts_with(title))
+        });
+        actions.insert(tail.unwrap_or(actions.len()), javadoc);
+    }
     // jdtls lists the refactorings and assists, then the source actions in
     // its own order.
     actions.sort_by_key(|action| rank(action.kind));
     actions
+}
+
+/// Whether the statement or member at `path` is one the parser had to
+/// repair (an unterminated string).
+fn is_repaired(file: &FileView, path: &[&Syn]) -> bool {
+    path.iter()
+        .rev()
+        .find(|node| is_statement_or_member(&node.kind) && !node.kind.ends_with("_declaration"))
+        .or_else(|| {
+            path.iter()
+                .rev()
+                .find(|node| node.kind == "local_variable_declaration")
+        })
+        .is_some_and(|node| node.text != file.text_between(node.start, node.end))
 }
 
 /// Where jdtls lists an action of `kind`; the sort is stable, so actions of
@@ -194,7 +242,10 @@ fn rank(kind: &str) -> u8 {
         FINAL_MODIFIERS => 6,
         SORT_MEMBERS => 7,
         _ if kind.starts_with("source") => 8,
-        _ => 0,
+        // The quick fixes, then the refactorings, then the assists.
+        _ if kind.starts_with("quickfix") => 0,
+        _ if kind.starts_with("refactor") => 1,
+        _ => 2,
     }
 }
 

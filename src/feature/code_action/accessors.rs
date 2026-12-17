@@ -1,4 +1,6 @@
-use super::to_string::{FirstMember, capitalized, first_member, nesting_indent, selection_type};
+use super::to_string::{
+    FirstMember, body_members, capitalized, first_member, nesting_indent, selection_type,
+};
 use super::*;
 
 // -------------------------------------------------------------- accessors
@@ -9,8 +11,9 @@ pub(super) fn generate_accessors(
     snapshot: &Snapshot,
     file: &FileView,
     at: Position,
+    end: Position,
 ) -> Vec<Action> {
-    let Some((plan, insert)) = accessor_plan(snapshot, file, at) else {
+    let Some((plan, insert)) = accessor_plan(snapshot, file, at, end) else {
         return Vec::new();
     };
     let getters: Vec<String> = plan
@@ -24,7 +27,12 @@ pub(super) fn generate_accessors(
     // jdtls lists the pair first.
     let mut actions = Vec::new();
     if !getters.is_empty() && !setters.is_empty() {
-        let both: Vec<String> = getters.iter().chain(&setters).cloned().collect();
+        // A field's getter, then its setter, field by field.
+        let both: Vec<String> = plan
+            .iter()
+            .flat_map(|field| field.getter.iter().chain(&field.setter))
+            .cloned()
+            .collect();
         actions.push(single(
             file,
             "Generate Getters and Setters",
@@ -60,13 +68,20 @@ pub(super) struct FieldAccessors {
     pub(super) setter: Option<String>,
 }
 
-/// Where generated methods go: after the class's last member (after its
-/// `{` where it has none), or, for a cursor in no type, in front of its
-/// first member.
+/// Where generated methods go: in front of the member after the field the
+/// cursor is in, else after the class's last member (after its `{` where
+/// it has none), or, for a cursor in no type, in front of its first
+/// member.
 pub(super) struct Insertion {
     after: Option<Position>,
     close: Position,
     before_first: Option<FirstMember>,
+    /// The member after the one field the selection is in, and the tabs
+    /// it is indented with.
+    before_next: Option<(Position, String)>,
+    /// Methods written one under the other with no blank line, as jdtls
+    /// does for the type's header and for several fields.
+    compact: bool,
 }
 
 impl Insertion {
@@ -78,11 +93,25 @@ impl Insertion {
                 text: first.written(methods),
             }];
         }
+        if let Some((next, indent)) = &self.before_next {
+            let joined = methods.join("\n");
+            let first = joined.strip_prefix(indent.as_str()).unwrap_or(&joined);
+            return vec![Edit {
+                start: *next,
+                end: *next,
+                text: format!("{first}\n{indent}"),
+            }];
+        }
         if let Some(after) = self.after {
+            let (before, between) = if self.compact {
+                ("\n", "\n")
+            } else {
+                ("\n\n", "\n\n")
+            };
             return vec![Edit {
                 start: after,
                 end: after,
-                text: format!("\n\n{}", methods.join("\n\n")),
+                text: format!("{before}{}", methods.join(between)),
             }];
         }
         let at = Position {
@@ -104,11 +133,13 @@ impl Insertion {
     }
 }
 
-/// The getters and setters the fields of the cursor's class lack.
+/// The getters and setters the fields of the cursor's class lack, for a
+/// selection from `at` to `end`.
 pub(super) fn accessor_plan(
     snapshot: &Snapshot,
     file: &FileView,
     at: Position,
+    end: Position,
 ) -> Option<(Vec<FieldAccessors>, Insertion)> {
     let class = selection_type(snapshot, file, at)?;
     if !matches!(
@@ -166,8 +197,12 @@ pub(super) fn accessor_plan(
         let inner = format!("{indent}\t");
         (indent, inner)
     };
-    let after = if class.node.kind == "class_declaration" {
-        members.last().map(|(member, _)| member.end).or_else(|| {
+    let own = body_members(class.node);
+    let after = if matches!(
+        class.node.kind.as_str(),
+        "class_declaration" | "record_declaration"
+    ) {
+        own.last().map(|(member, _)| member.end).or_else(|| {
             let open = body.start;
             Some(Position {
                 line: open.line,
@@ -177,8 +212,36 @@ pub(super) fn accessor_plan(
     } else {
         None
     };
+    // The one field the selection is in: jdtls writes the methods in front
+    // of the member after it. A selection of the type's header or of
+    // several fields has them written compact at the end of the type.
+    let touched: Vec<&Syn> = own
+        .iter()
+        .map(|(member, _)| *member)
+        .filter(|member| member.kind == "field_declaration")
+        .filter(|member| member.start <= end && at <= member.end)
+        .fold(Vec::new(), |mut fields, member| {
+            if !fields.iter().any(|seen| std::ptr::eq(*seen, member)) {
+                fields.push(member);
+            }
+            fields
+        });
+    let before_next = match touched.as_slice() {
+        [only] => body
+            .children
+            .iter()
+            .find(|member| member.kind.ends_with("_declaration") && member.start >= only.end)
+            .map(|next| (next.start, indent.clone())),
+        _ => None,
+    };
+    // A single field's are blank-line apart whatever the selection.
+    let fields = own
+        .iter()
+        .filter(|(member, _)| member.kind == "field_declaration")
+        .count();
+    let compact = fields > 1 && (touched.len() > 1 || end <= body.start);
     let mut plan = Vec::new();
-    for (member, named) in members.iter().chain(&components) {
+    for (member, named) in own.iter().chain(&components) {
         let component = member.kind == "formal_parameter";
         if member.kind != "field_declaration" && !component {
             continue;
@@ -193,7 +256,12 @@ pub(super) fn accessor_plan(
         if written.is_empty() {
             continue;
         }
-        let names = AccessorNames::of(&named.text, written == "boolean", is_static && is_final);
+        let mut names =
+            AccessorNames::of(&named.text, written == "boolean", is_static && is_final);
+        // A record's accessor is named as its component.
+        if component {
+            names.getter = named.text.clone();
+        }
         let statically = if is_static { "static " } else { "" };
         let holder = if is_static {
             class.name.text.clone()
@@ -229,6 +297,8 @@ pub(super) fn accessor_plan(
             after,
             close: body.end,
             before_first,
+            before_next,
+            compact,
         },
     ))
 }

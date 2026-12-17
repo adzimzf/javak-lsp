@@ -183,7 +183,7 @@ pub fn field_assists(snapshot: &Snapshot, file: &FileView, selection: &Selection
         actions.extend(modifier);
         return actions;
     }
-    let Some((plan, insert)) = accessor_plan(snapshot, file, selection.start) else {
+    let Some((plan, insert)) = accessor_plan(snapshot, file, selection.start, selection.end) else {
         actions.extend(modifier);
         return actions;
     };

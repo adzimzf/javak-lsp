@@ -75,7 +75,8 @@ pub(super) fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
         let name = member.child("name").map(|name| name.text.as_str());
         lines.push(format!("{indent} * {}", name.unwrap_or_default()));
     } else if tags.is_empty() {
-        lines.push(format!("{indent} *"));
+        // A method's template has a space after the star, a field's not.
+        lines.push(format!("{indent} *{}", if is_method { " " } else { "" }));
     }
     lines.extend(tags.iter().map(|tag| format!("{indent} * {tag}")));
     lines.push(format!("{indent} */"));

@@ -8,7 +8,7 @@
 //!   missing method 'm' to class 'C'` where nothing of its name is there.
 
 use super::assists::Selection;
-use super::{Action, Edit, QUICK_ASSIST, indentation, single};
+use super::{Action, Edit, Form, QUICK_ASSIST, document, indentation, single};
 use crate::feature::semantic::{
     FileView, Found, Snapshot, is_anonymous_class, members_of, parameters_of, path_to, type_of_node,
 };
@@ -304,7 +304,19 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
         "    "
     };
     let block = if body.kind == "block" {
+        // The body sits one level deeper in the class than in the lambda.
         file.text_between(body.start, body.end)
+            .split('\n')
+            .enumerate()
+            .map(|(index, line)| {
+                if index == 0 || line.is_empty() {
+                    line.to_owned()
+                } else {
+                    format!("{unit}{line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     } else {
         let expression = file.text_between(body.start, body.end);
         let statement = if returns == "void" {
@@ -329,7 +341,7 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
         method.name.text,
         parameters.join(", ")
     );
-    Some(single(
+    Some(document(
         file,
         "Convert to anonymous class creation",
         super::REFACTOR,
@@ -338,6 +350,7 @@ fn lambda_to_anonymous(snapshot: &Snapshot, file: &FileView, lambda: &Syn) -> Op
             end: lambda.end,
             text,
         }],
+        Form::Document,
     ))
 }
 

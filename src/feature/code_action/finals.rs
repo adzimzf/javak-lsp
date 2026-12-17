@@ -9,11 +9,12 @@ pub(super) fn change_to_final(snapshot: &Snapshot, file: &FileView) -> Option<Ac
     let edits = one_per_declaration(final_candidates(snapshot, file, None));
     // JDT's clean-up leaves a file with errors alone.
     (!edits.is_empty() && !imports::has_errors(snapshot, file)).then(|| {
-        single(
+        document(
             file,
             "Change modifiers to final where possible",
             FINAL_MODIFIERS,
             edits,
+            Form::Document,
         )
     })
 }

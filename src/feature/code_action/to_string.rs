@@ -10,13 +10,18 @@ pub(super) fn generate_to_string(
     at: Position,
 ) -> Option<Action> {
     let class = selection_type(snapshot, file, at)?;
-    if class.node.kind == "record_declaration" {
-        return record_to_string(file, &class);
-    }
-    if class.node.kind != "class_declaration" {
+    if !matches!(
+        class.node.kind.as_str(),
+        "class_declaration" | "record_declaration"
+    ) {
         return None;
     }
-    let has_instance_fields = members_of(class.node).iter().any(|(member, _)| {
+    // A record's components are not fields to jdtls: it makes `toString()`
+    // of one at once too, written `A []`.
+    if class.node.kind == "record_declaration" && has_own_to_string(class.node) {
+        return None;
+    }
+    let has_instance_fields = body_members(class.node).iter().any(|(member, _)| {
         member.kind == "field_declaration"
             && !member.first("modifiers").is_some_and(|modifiers| {
                 modifiers
@@ -34,25 +39,28 @@ pub(super) fn generate_to_string(
         "{indent}@Override\n{indent}public String toString() {{\n{indent}\treturn \"{} []\";\n{indent}}}",
         class.name.text
     );
-    // Before the member the cursor is in, or the type's first where it is
-    // in none; else after the last member (after the `{` where there is
-    // none).
-    let member = members_of(class.node)
+    // Before the field the cursor is in, or the type's first member where
+    // it is in none; else after the last member (after the `{` where there
+    // is none), a line under it where the type has several.
+    let member = body_members(class.node)
         .into_iter()
         .map(|(member, _)| member)
-        .find(|member| member.start <= at && at <= member.end);
+        .find(|member| {
+            member.kind == "field_declaration" && member.start <= at && at <= member.end
+        });
     let before = member.map(|member| FirstMember::new(member.start, &indent));
     let (at, text) = match before.or_else(|| first_member(file, &class, at)) {
         Some(first) => (first.at, first.written(&[method])),
         None => {
-            let after = members_of(class.node)
+            let after = body_members(class.node)
                 .last()
                 .map(|(member, _)| member.end)
                 .unwrap_or(Position {
                     line: body.start.line,
                     column: body.start.column + 1,
                 });
-            (after, format!("\n\n{method}"))
+            let several = body_members(class.node).len() > 1;
+            (after, format!("{}{method}", if several { "\n" } else { "\n\n" }))
         }
     };
     Some(single(
@@ -67,53 +75,22 @@ pub(super) fn generate_to_string(
     ))
 }
 
-/// A record's `toString()` with each component, as JDT writes one:
-/// `"A [name=" + name + ", age=" + age + "]"`.
-fn record_to_string(file: &FileView, record: &Found<'_>) -> Option<Action> {
-    let body = record.node.child("body")?;
-    let components: Vec<String> = parameters_of(record.node)
-        .into_iter()
-        .filter_map(|component| component.child("name").map(|name| name.text.clone()))
-        .collect();
-    let has_own = members_of(record.node).iter().any(|(member, named)| {
+/// Whether a record declares `toString()` itself.
+fn has_own_to_string(record: &Syn) -> bool {
+    members_of(record).iter().any(|(member, named)| {
         member.kind == "method_declaration"
             && named.text == "toString"
             && parameters_of(member).is_empty()
-    });
-    if has_own {
-        return None;
-    }
-    let indent = deeper(&indentation(file, record.node.start.line));
-    let inner = deeper(&indent);
-    let fields: Vec<String> = components
-        .iter()
-        .enumerate()
-        .map(|(index, name)| {
-            format!(
-                "{}{name}=\" + {name} + \"",
-                if index == 0 { "" } else { ", " }
-            )
-        })
-        .collect();
-    let at = Position {
-        line: body.end.line,
-        column: body.end.column.saturating_sub(1),
-    };
-    let text = format!(
-        "\n{indent}@Override\n{indent}public String toString() {{\n{inner}return \"{} [{}]\";\n{indent}}}\n",
-        record.name.text,
-        fields.join("")
-    );
-    Some(single(
-        file,
-        "Generate toString()",
-        GENERATE_TO_STRING,
-        vec![Edit {
-            start: at,
-            end: at,
-            text,
-        }],
-    ))
+    })
+}
+
+/// The members a type's body holds: a record's components are not among
+/// them.
+pub(super) fn body_members(class: &Syn) -> Vec<(&Syn, &Syn)> {
+    members_of(class)
+        .into_iter()
+        .filter(|(member, _)| member.kind != "formal_parameter")
+        .collect()
 }
 
 /// Where jdtls puts generated members for a cursor in no type (the
