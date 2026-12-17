@@ -26,20 +26,24 @@ pub(super) fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
         return None;
     }
     let indent = indentation(file, member.start.line);
-    let mut lines = vec![format!("{indent}/**"), format!("{indent} * ")];
-    if matches!(
+    let is_method = matches!(
         member.kind.as_str(),
         "method_declaration" | "constructor_declaration"
-    ) {
+    );
+    // The lines after the opening: a type's name, then the tags.
+    let mut tags = Vec::new();
+    if is_method {
         for parameter in member
             .child("type_parameters")
             .into_iter()
             .flat_map(|parameters| parameters.all("type_parameter"))
         {
             if let Some(name) = parameter.first("type_identifier") {
-                lines.push(format!("{indent} * @param <{}>", name.text));
+                tags.push(format!("@param <{}>", name.text));
             }
         }
+    }
+    if is_method || member.kind == "record_declaration" {
         for parameter in parameters_of(member) {
             let name = parameter.child("name").or_else(|| {
                 parameter
@@ -47,34 +51,47 @@ pub(super) fn add_javadoc(file: &FileView, path: &[&Syn]) -> Option<Action> {
                     .and_then(|declarator| declarator.child("name"))
             });
             if let Some(name) = name {
-                lines.push(format!("{indent} * @param {}", name.text));
+                tags.push(format!("@param {}", name.text));
             }
         }
+    }
+    if is_method {
         let returns_void = member
             .child("type")
             .is_none_or(|written| written.text == "void");
         if member.kind == "method_declaration" && !returns_void {
-            lines.push(format!("{indent} * @return"));
+            tags.push("@return".to_owned());
         }
         if let Some(throws) = member.first("throws") {
             for thrown in throws.children.iter().filter(|child| {
                 child.kind.ends_with("type_identifier") || child.kind == "generic_type"
             }) {
-                lines.push(format!("{indent} * @throws {}", thrown.text));
+                tags.push(format!("@throws {}", thrown.text));
             }
         }
     }
+    let mut lines = vec!["/**".to_owned()];
+    if is_type_declaration(member) {
+        let name = member.child("name").map(|name| name.text.as_str());
+        lines.push(format!("{indent} * {}", name.unwrap_or_default()));
+    } else if tags.is_empty() {
+        lines.push(format!("{indent} *"));
+    }
+    lines.extend(tags.iter().map(|tag| format!("{indent} * {tag}")));
     lines.push(format!("{indent} */"));
-    let text = lines.join("\n") + "\n";
-    Some(single(
+    // jdtls puts the comment where the member starts, and the member's
+    // indentation after it.
+    let text = format!("{}\n{indent}", lines.join("\n"));
+    Some(document(
         file,
         "Add Javadoc comment",
         QUICK_ASSIST,
         vec![Edit {
-            start: line_start(member.start.line),
-            end: line_start(member.start.line),
+            start: member.start,
+            end: member.start,
             text,
         }],
+        Form::DocumentBare,
     ))
 }
 

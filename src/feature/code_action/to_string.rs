@@ -29,29 +29,30 @@ pub(super) fn generate_to_string(
         return None;
     }
     let body = class.node.child("body")?;
-    let body_at = Position {
-        line: body.end.line,
-        column: body.end.column.saturating_sub(1),
-    };
-    let (at, text) = match first_member(file, &class, at) {
-        Some(first) => {
-            let method = format!(
-                "{0}@Override\n{0}public String toString() {{\n{0}\treturn \"{1} []\";\n{0}}}",
-                first.indent(),
-                class.name.text
-            );
-            (first.at, first.written(&[method]))
-        }
+    let indent = nesting_indent(file, &class);
+    let method = format!(
+        "{indent}@Override\n{indent}public String toString() {{\n{indent}\treturn \"{} []\";\n{indent}}}",
+        class.name.text
+    );
+    // Before the member the cursor is in, or the type's first where it is
+    // in none; else after the last member (after the `{` where there is
+    // none).
+    let member = members_of(class.node)
+        .into_iter()
+        .map(|(member, _)| member)
+        .find(|member| member.start <= at && at <= member.end);
+    let before = member.map(|member| FirstMember::new(member.start, &indent));
+    let (at, text) = match before.or_else(|| first_member(file, &class, at)) {
+        Some(first) => (first.at, first.written(&[method])),
         None => {
-            let indent = deeper(&indentation(file, class.node.start.line));
-            let inner = deeper(&indent);
-            (
-                body_at,
-                format!(
-                    "\n{indent}@Override\n{indent}public String toString() {{\n{inner}return \"{} []\";\n{indent}}}\n",
-                    class.name.text
-                ),
-            )
+            let after = members_of(class.node)
+                .last()
+                .map(|(member, _)| member.end)
+                .unwrap_or(Position {
+                    line: body.start.line,
+                    column: body.start.column + 1,
+                });
+            (after, format!("\n\n{method}"))
         }
     };
     Some(single(
@@ -124,6 +125,13 @@ pub(super) struct FirstMember {
 }
 
 impl FirstMember {
+    fn new(at: Position, indent: &str) -> Self {
+        FirstMember {
+            at,
+            depth: indent.len(),
+        }
+    }
+
     pub(super) fn indent(&self) -> String {
         "\t".repeat(self.depth)
     }
@@ -137,6 +145,16 @@ impl FirstMember {
         let first = joined.strip_prefix(&indent).unwrap_or(&joined);
         format!("{first}\n\n{indent}")
     }
+}
+
+/// The tabs a member of `class` is indented with: one per level of nesting.
+pub(super) fn nesting_indent(file: &FileView, class: &Found<'_>) -> String {
+    let depth = path_to(&file.tree, class.node.start)
+        .iter()
+        .filter(|node| is_type_declaration(node))
+        .count()
+        .max(1);
+    "\t".repeat(depth)
 }
 
 /// The first member of `class` where the cursor `at` is outside it.

@@ -46,6 +46,18 @@ pub struct Action {
     /// The refactoring a client asks its user about before it is made
     /// (`changeSignature`), sent as jdtls sends it: a command, no edit.
     pub asks: Option<&'static str>,
+    /// How jdtls words the edit.
+    pub form: Form,
+}
+
+/// How jdtls words an action's edit: as `changes`, or as the edit of one
+/// document (`changes` empty and `documentChanges` set), the latter either
+/// with the `diagnostics` field (empty, as jdtls sends it) or without.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Changes,
+    Document,
+    DocumentBare,
 }
 
 /// Text to put between two places of a file.
@@ -160,6 +172,7 @@ pub fn actions(snapshot: &Snapshot, file: &FileView, at: Position, end: Position
             kind: QUICK_ASSIST,
             edits: action.edits.clone(),
             asks: action.asks,
+            form: action.form,
         })
         .collect();
     actions.extend(source);
@@ -248,6 +261,21 @@ fn single(
         kind,
         edits: vec![(file.uri.clone(), edits)],
         asks: None,
+        form: Form::Changes,
+    }
+}
+
+/// An action worded as the edit of one document.
+fn document(
+    file: &FileView,
+    title: impl Into<String>,
+    kind: &'static str,
+    edits: Vec<Edit>,
+    form: Form,
+) -> Action {
+    Action {
+        form,
+        ..single(file, title, kind, edits)
     }
 }
 

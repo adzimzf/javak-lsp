@@ -95,7 +95,9 @@ impl Backend {
             actions
                 .into_iter()
                 .map(|action| {
-                    let changes = action
+                    use crate::feature::code_action::Form;
+                    let form = action.form;
+                    let mut per_file: Vec<(Url, Vec<TextEdit>)> = action
                         .edits
                         .into_iter()
                         .map(|(uri, edits)| {
@@ -113,16 +115,35 @@ impl Backend {
                         })
                         .collect();
                     let title = action.title;
+                    let edit = match form {
+                        Form::Changes => WorkspaceEdit {
+                            changes: Some(per_file.into_iter().collect()),
+                            ..WorkspaceEdit::default()
+                        },
+                        Form::Document | Form::DocumentBare => WorkspaceEdit {
+                            changes: Some(Default::default()),
+                            document_changes: Some(DocumentChanges::Edits(
+                                per_file
+                                    .drain(..)
+                                    .map(|(uri, edits)| TextDocumentEdit {
+                                        text_document: OptionalVersionedTextDocumentIdentifier {
+                                            uri,
+                                            version: None,
+                                        },
+                                        edits: edits.into_iter().map(OneOf::Left).collect(),
+                                    })
+                                    .collect(),
+                            )),
+                            ..WorkspaceEdit::default()
+                        },
+                    };
                     CodeActionOrCommand::CodeAction(CodeAction {
                         title: title.clone(),
                         kind: Some(CodeActionKind::from(action.kind.to_owned())),
                         // jdtls sends the field empty, whatever the request
-                        // carried.
-                        diagnostics: Some(Vec::new()),
-                        edit: action.asks.is_none().then(|| WorkspaceEdit {
-                            changes: Some(changes),
-                            ..WorkspaceEdit::default()
-                        }),
+                        // carried; some of its actions leave it out.
+                        diagnostics: (form != Form::DocumentBare).then(Vec::new),
+                        edit: action.asks.is_none().then_some(edit),
                         // What asks its user first is jdtls's client command.
                         command: action.asks.map(|refactoring| Command {
                             title: title.clone(),

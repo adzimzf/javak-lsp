@@ -1,4 +1,4 @@
-use super::to_string::{FirstMember, capitalized, first_member, selection_type};
+use super::to_string::{FirstMember, capitalized, first_member, nesting_indent, selection_type};
 use super::*;
 
 // -------------------------------------------------------------- accessors
@@ -60,9 +60,11 @@ pub(super) struct FieldAccessors {
     pub(super) setter: Option<String>,
 }
 
-/// Where generated methods go: before the close of the class body, or,
-/// for a cursor in no type, in front of its first member.
+/// Where generated methods go: after the class's last member (after its
+/// `{` where it has none), or, for a cursor in no type, in front of its
+/// first member.
 pub(super) struct Insertion {
+    after: Option<Position>,
     close: Position,
     before_first: Option<FirstMember>,
 }
@@ -74,6 +76,13 @@ impl Insertion {
                 start: first.at,
                 end: first.at,
                 text: first.written(methods),
+            }];
+        }
+        if let Some(after) = self.after {
+            return vec![Edit {
+                start: after,
+                end: after,
+                text: format!("\n\n{}", methods.join("\n\n")),
             }];
         }
         let at = Position {
@@ -151,13 +160,22 @@ pub(super) fn accessor_plan(
         })
         .or_else(|| class.node.child("body"))?;
     let before_first = first_member(file, &class, at);
-    let (indent, inner) = match &before_first {
-        Some(first) => (first.indent(), first.indent() + "\t"),
-        None => {
-            let indent = deeper(&indentation(file, class.node.start.line));
-            let inner = deeper(&indent);
-            (indent, inner)
-        }
+    // jdtls indents what it generates with a tab per level of nesting.
+    let (indent, inner) = {
+        let indent = nesting_indent(file, &class);
+        let inner = format!("{indent}\t");
+        (indent, inner)
+    };
+    let after = if class.node.kind == "class_declaration" {
+        members.last().map(|(member, _)| member.end).or_else(|| {
+            let open = body.start;
+            Some(Position {
+                line: open.line,
+                column: open.column + 1,
+            })
+        })
+    } else {
+        None
     };
     let mut plan = Vec::new();
     for (member, named) in members.iter().chain(&components) {
@@ -208,6 +226,7 @@ pub(super) fn accessor_plan(
     Some((
         plan,
         Insertion {
+            after,
             close: body.end,
             before_first,
         },

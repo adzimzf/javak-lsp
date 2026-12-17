@@ -112,9 +112,8 @@ fn generate_getter_for_one_field() {
     let source = "class A {\n\tprivate $0String name$1;\n}\n";
     assert_eq!(
         applied(source, "Generate Getter for 'name'"),
-        // As `Generate Getters` writes it: a class at the margin gets
-        // four spaces.
-        "class A {\n\tprivate String name;\n\n    public String getName() {\n        return name;\n    }\n}\n"
+        // As jdtls writes it: a tab per level, after the last member.
+        "class A {\n\tprivate String name;\n\n\tpublic String getName() {\n\t\treturn name;\n\t}\n}\n"
     );
 }
 
