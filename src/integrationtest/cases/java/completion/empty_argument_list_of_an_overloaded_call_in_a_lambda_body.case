@@ -1,0 +1,114 @@
+//- /com/lib/CriteriaDefinition.java
+package com.lib;
+
+public interface CriteriaDefinition {
+}
+//- /com/lib/Expression.java
+package com.lib;
+
+public interface Expression {
+}
+//- /com/lib/Schema.java
+package com.lib;
+
+public interface Schema {
+}
+//- /com/lib/Criteria.java
+package com.lib;
+
+public class Criteria implements CriteriaDefinition {
+
+    public static Criteria where(String key) {
+        return new Criteria();
+    }
+
+    public static Criteria byExample(Object example) {
+        return new Criteria();
+    }
+
+    public static Criteria expr(Expression expression) {
+        return new Criteria();
+    }
+
+    public static Criteria matchingDocumentStructure(Schema schema) {
+        return new Criteria();
+    }
+}
+//- /com/lib/Query.java
+package com.lib;
+
+public class Query {
+
+    public Query() {
+    }
+
+    public Query(CriteriaDefinition criteriaDefinition) {
+    }
+
+    protected Query(Query query) {
+    }
+}
+//- /com/lib/UpdateDefinition.java
+package com.lib;
+
+public interface UpdateDefinition {
+}
+//- /com/lib/Update.java
+package com.lib;
+
+public class Update implements UpdateDefinition {
+}
+//- /com/lib/Pair.java
+package com.lib;
+
+public class Pair<L, R> {
+}
+//- /com/lib/BulkOperations.java
+package com.lib;
+
+import java.util.List;
+
+public interface BulkOperations {
+
+    BulkOperations updateOne(Query query, UpdateDefinition update);
+
+    BulkOperations updateOne(Query query, Update update);
+
+    BulkOperations updateOne(List<Pair<Query, UpdateDefinition>> updates);
+}
+//- /com/lib/Action.java
+package com.lib;
+
+public interface Action<T> {
+    void accept(T value);
+}
+//- /com/lib/Maybe.java
+package com.lib;
+
+public interface Maybe<T> {
+    void ifPresent(Action<T> action);
+}
+//- /com/demo/Example.java
+package com.demo;
+
+import static com.lib.Criteria.where;
+
+import com.lib.BulkOperations;
+import com.lib.Maybe;
+import com.lib.Query;
+import com.lib.Update;
+
+abstract class Example {
+
+    abstract Maybe<Update> findValue(String id);
+
+    abstract BulkOperations operations();
+
+    void process(String id) {
+        findValue(id).ifPresent(value -> {
+            operations().updateOne($0);
+        });
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":35,"line":17},"start":{"character":36,"line":17}},"replace":{"end":{"character":36,"line":17},"start":{"character":36,"line":17}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["4","0"],"command":"java.completion.onDidSelect","title":""},"detail":"BulkOperations.updateOne(List<Pair<Query,UpdateDefinition>> updates) : BulkOperations","filterText":"updateOne(List<Pair<Query,UpdateDefinition>> updates) : BulkOperations","insertText":"updateOne","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"updateOne","labelDetails":{"description":"BulkOperations","detail":"(List<Pair<Query,UpdateDefinition>> updates)"},"sortText":"999999099","textEdit":{"insert":{"end":{"character":35,"line":17},"start":{"character":36,"line":17}},"newText":"","replace":{"end":{"character":36,"line":17},"start":{"character":36,"line":17}}},"textEditText":""},{"command":{"arguments":["4","1"],"command":"java.completion.onDidSelect","title":""},"detail":"BulkOperations.updateOne(Query query, Update update) : BulkOperations","filterText":"updateOne(Query query, Update update) : BulkOperations","insertText":"updateOne","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"updateOne","labelDetails":{"description":"BulkOperations","detail":"(Query query, Update update)"},"sortText":"999999099","textEdit":{"insert":{"end":{"character":35,"line":17},"start":{"character":36,"line":17}},"newText":"","replace":{"end":{"character":36,"line":17},"start":{"character":36,"line":17}}},"textEditText":""},{"command":{"arguments":["4","2"],"command":"java.completion.onDidSelect","title":""},"detail":"BulkOperations.updateOne(Query query, UpdateDefinition update) : BulkOperations","filterText":"updateOne(Query query, UpdateDefinition update) : BulkOperations","insertText":"updateOne","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"updateOne","labelDetails":{"description":"BulkOperations","detail":"(Query query, UpdateDefinition update)"},"sortText":"999999099","textEdit":{"insert":{"end":{"character":35,"line":17},"start":{"character":36,"line":17}},"newText":"","replace":{"end":{"character":36,"line":17},"start":{"character":36,"line":17}}},"textEditText":""}]}
