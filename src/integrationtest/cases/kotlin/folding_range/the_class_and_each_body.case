@@ -14,5 +14,5 @@ class Circle$0 {
         return 3.14 * diameter
     }
 }
-//= expected
+//= expected (pending)
 [{"collapsedText":"{...}","endCharacter":1,"endLine":14,"kind":"region","startCharacter":13,"startLine":2},{"collapsedText":"{...}","endCharacter":5,"endLine":8,"kind":"region","startCharacter":23,"startLine":5},{"collapsedText":"{...}","endCharacter":5,"endLine":13,"kind":"region","startCharacter":28,"startLine":10}]

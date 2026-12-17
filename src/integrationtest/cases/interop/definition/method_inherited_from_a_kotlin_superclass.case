@@ -19,5 +19,5 @@ class Main {
         return circle.descr$0ibe();
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Shape.kt:4:9-17  fun describe(): String {

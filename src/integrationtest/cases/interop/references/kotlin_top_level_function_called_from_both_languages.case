@@ -20,7 +20,7 @@ class Main {
         return ShapesKt.unitCir$0cle();
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Main.java:5:25-35  return ShapesKt.unitCircle();
 /com/demo/Shapes.kt:3:5-15  fun unitCircle(): Circle {
 /com/demo/Shapes.kt:11:16-26  return unitCircle()

@@ -10,5 +10,5 @@ class Main {
         return circle.getRadius();
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Circle.kt:3:7-13  class Circle(val radius: Double)

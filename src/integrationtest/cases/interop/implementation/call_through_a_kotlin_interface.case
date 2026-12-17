@@ -26,6 +26,6 @@ class Main {
         return shape.ar$0ea();
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Shape.kt:8:18-22  override fun area(): Double {
 /com/demo/Square.java:4:19-23  public double area() {

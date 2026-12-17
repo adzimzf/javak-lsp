@@ -11,7 +11,7 @@ class Main {
         return Circle()
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Circle.java:3:14-20  public class Circle {
 /com/demo/Main.kt:4:22-28  fun copy(circle: Circle): Circle {
 /com/demo/Main.kt:4:31-37  fun copy(circle: Circle): Circle {

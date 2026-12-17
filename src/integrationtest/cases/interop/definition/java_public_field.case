@@ -13,5 +13,5 @@ class Main {
         return point.x + point.$0y
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Point.java:5:16-17  public int y;

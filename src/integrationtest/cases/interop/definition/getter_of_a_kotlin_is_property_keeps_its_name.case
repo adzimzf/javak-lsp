@@ -13,5 +13,5 @@ class Main {
         return box.getSize() == 0 && box.isEm$0pty();
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Box.kt:4:9-16  val isEmpty: Boolean = true

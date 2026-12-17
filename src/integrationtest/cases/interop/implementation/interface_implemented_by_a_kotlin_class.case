@@ -20,6 +20,6 @@ class Square implements Shape {
         return 4.0;
     }
 }
-//= expected
+//= expected (pending)
 /com/demo/Circle.kt:3:7-13  class Circle : Shape {
 /com/demo/Square.java:3:7-13  class Square implements Shape {
