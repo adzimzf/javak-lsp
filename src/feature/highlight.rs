@@ -52,6 +52,59 @@ impl Highlight {
     }
 }
 
+/// A place a member Lombok generates uses a name.
+pub struct Generated {
+    pub place: Highlight,
+    /// Whether a generated constructor makes it.
+    pub constructor: bool,
+    /// Whether it names a type: jdtls reports a type once for each member
+    /// that repeats it, a variable once per place.
+    pub of_a_type: bool,
+}
+
+/// `places` and the `generated` ones in the order jdtls lists them: by the
+/// member of the class each is in, a generated member being where its
+/// annotation is and a generated constructor after every other member.
+/// Generated places are kept as many times as they are made.
+pub fn in_member_order(
+    file: &FileView,
+    mut places: Vec<Highlight>,
+    generated: Vec<Generated>,
+) -> Vec<Highlight> {
+    places.sort();
+    places.dedup();
+    if generated.is_empty() {
+        return places;
+    }
+    let mut keyed: Vec<(u32, Highlight)> = places
+        .into_iter()
+        .map(|place| {
+            let member = path_to(&file.tree, place.start)
+                .windows(2)
+                .rev()
+                .find(|pair| pair[0].kind == "class_body")
+                .map(|pair| pair[1].start.line);
+            (member.unwrap_or(place.start.line), place)
+        })
+        .collect();
+    let mut seen: Vec<Highlight> = keyed.iter().map(|(_, place)| *place).collect();
+    let generated = generated.into_iter().filter(|made| {
+        let new = !seen.contains(&made.place);
+        seen.push(made.place);
+        new || made.of_a_type
+    });
+    keyed.extend(generated.map(|made| {
+        let key = if made.constructor {
+            u32::MAX
+        } else {
+            made.place.start.line
+        };
+        (key, made.place)
+    }));
+    keyed.sort_by_key(|(key, _)| *key);
+    keyed.into_iter().map(|(_, place)| place).collect()
+}
+
 /// Where the members Lombok generates use `found`, as jdtls highlights
 /// them: at the annotation that generates them, a field read (a getter)
 /// or written (a setter, a constructor), and a type where a generated
@@ -61,7 +114,7 @@ pub fn generated(
     file: &FileView,
     found: &Found<'_>,
     names_a_type: bool,
-) -> Vec<Highlight> {
+) -> Vec<Generated> {
     use crate::parser::java::lombok::{Access, uses};
     if !file.text.contains("lombok") {
         return Vec::new();
@@ -70,10 +123,14 @@ pub fn generated(
     let wanted = (&found.file.uri, found.selection());
     let mut places = Vec::new();
     for used in uses(&file.tree) {
-        let at = Highlight {
-            start: used.start,
-            end: used.end,
-            write: used.access == Access::Write,
+        let at = Generated {
+            place: Highlight {
+                start: used.start,
+                end: used.end,
+                write: used.access == Access::Write,
+            },
+            constructor: used.constructor,
+            of_a_type: used.access == Access::Type,
         };
         match used.access {
             Access::Read | Access::Write if is_field && used.field == found.name.start => {
@@ -437,7 +494,7 @@ fn exits(path: &[&Syn], at: Position) -> Option<Vec<Highlight>> {
     let Some(body) = method.child("body") else {
         return Some(Vec::new());
     };
-    let mut places = vec![Highlight::read(returns)];
+    let mut places = Vec::new();
     let mut found = Vec::new();
     in_the_same_body(
         body,
@@ -456,6 +513,8 @@ fn exits(path: &[&Syn], at: Position) -> Option<Vec<Highlight>> {
     if returns.kind == "void_type" {
         places.push(Highlight::last_brace(body));
     }
+    // jdtls lists the return type after the exits.
+    places.push(Highlight::read(returns));
     Some(places)
 }
 
@@ -478,15 +537,15 @@ fn thrown(path: &[&Syn], at: Position) -> Option<Vec<Highlight>> {
             "method_declaration" | "constructor_declaration"
         )
     })?;
-    let mut places = vec![Highlight::read(named)];
     let mut found = Vec::new();
     in_the_same_body(method, &|node| node.kind == "throw_statement", &mut found);
-    places.extend(
-        found
-            .into_iter()
-            .filter(|node| throws_the_same(node, &name.text))
-            .map(|node| Highlight::word(node, "throw".len() as u32)),
-    );
+    let mut places: Vec<Highlight> = found
+        .into_iter()
+        .filter(|node| throws_the_same(node, &name.text))
+        .map(|node| Highlight::word(node, "throw".len() as u32))
+        .collect();
+    // jdtls lists the declared exception after the throws.
+    places.push(Highlight::read(named));
     Some(places)
 }
 
@@ -560,16 +619,16 @@ fn implementations(
         .filter(|(member, _)| member.kind == "method_declaration")
         .map(|(member, named)| (named.text.clone(), parameters_of(member).len()))
         .collect();
-    let mut places = vec![Highlight::read(written)];
-    places.extend(
-        members_of(class)
-            .into_iter()
-            .filter(|(member, named)| {
-                member.kind == "method_declaration"
-                    && wanted.contains(&(named.text.clone(), parameters_of(member).len()))
-            })
-            .map(|(_, named)| Highlight::read(named)),
-    );
+    let mut places: Vec<Highlight> = members_of(class)
+        .into_iter()
+        .filter(|(member, named)| {
+            member.kind == "method_declaration"
+                && wanted.contains(&(named.text.clone(), parameters_of(member).len()))
+        })
+        .map(|(_, named)| Highlight::read(named))
+        .collect();
+    // jdtls lists the type after the methods.
+    places.push(Highlight::read(written));
     Some(places)
 }
 

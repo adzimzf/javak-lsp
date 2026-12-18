@@ -16,9 +16,9 @@ pub(super) fn lens_names<'a>(
                 | "compact_constructor_declaration"
                 | "annotation_type_element_declaration"
         );
-        if (is_type || is_member)
-            && let Some(name) = child.child("name")
-        {
+        let name = child.child("name");
+        // A type's lens follows those of what it declares, as in jdtls.
+        if is_member && let Some(name) = name {
             names.push(name);
         }
         // Into a type's body, never into a member's.
@@ -32,6 +32,9 @@ pub(super) fn lens_names<'a>(
         ) || is_type;
         if container {
             lens_names(child, names);
+        }
+        if is_type && let Some(name) = name {
+            names.push(name);
         }
     }
 }
@@ -158,7 +161,8 @@ pub(super) fn symbol_now(
                 }
             }),
     );
-    Ok(Some(symbols))
+    // Nothing found is `null`, as jdtls says it.
+    Ok((!symbols.is_empty()).then_some(symbols))
 }
 
 impl Backend {

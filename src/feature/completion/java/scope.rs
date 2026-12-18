@@ -39,7 +39,7 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
             if ranked {
                 relevances.insert(
                     snapshot.qualified_type_name(context.file, declaration),
-                    type_relevance("", true, false),
+                    type_relevance("", true, false, false),
                 );
             }
             add(
@@ -88,15 +88,17 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
             for (name, declaration) in types_of(file) {
                 if names_a_type_by(name, context.prefix) {
                     let qualified = snapshot.qualified_type_name(file, declaration);
-                    let named = package == own_package
-                        || imported.iter().any(|import| {
-                            !import.is_static
-                                && (import.name == qualified
-                                    || (import.wildcard && import.name == package))
-                        });
+                    let own = package == own_package;
+                    let named = imported.iter().any(|import| {
+                        !import.is_static
+                            && (import.name == qualified
+                                || (import.wildcard && import.name == package))
+                    });
                     if ranked {
-                        relevances
-                            .insert(qualified.clone(), type_relevance(&package, named, false));
+                        relevances.insert(
+                            qualified.clone(),
+                            type_relevance(&package, own, named, false),
+                        );
                     }
                     add(name, Some(qualified));
                 }
@@ -109,18 +111,18 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
                 // jdtls ranks the types of a name alike but for one the file
                 // names without an import (first) and an internal one of the
                 // JDK's (`com.sun.…`, last); alike, by package.
-                let named_already = |package: &str| {
-                    package == own_package
-                        || package == "java.lang"
-                        || imported.iter().any(|import| {
-                            !import.is_static
-                                && if import.wildcard {
-                                    import.name == package
-                                } else {
-                                    import.name == format!("{package}.{name}")
-                                }
-                        })
+                let imports_it = |package: &str| {
+                    imported.iter().any(|import| {
+                        !import.is_static
+                            && if import.wildcard {
+                                import.name == package
+                            } else {
+                                import.name == format!("{package}.{name}")
+                            }
+                    })
                 };
+                let named_already =
+                    |package: &str| package == own_package || package == "java.lang" || imports_it(package);
                 packages.sort_by_cached_key(|package| {
                     (
                         !named_already(package),
@@ -137,7 +139,8 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
                     if ranked {
                         let relevance = type_relevance(
                             &package,
-                            named_already(&package),
+                            package == own_package,
+                            imports_it(&package),
                             is_internal_package(&package),
                         );
                         relevances.insert(qualified.clone(), relevance);
@@ -183,6 +186,9 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
             }
         })
         .collect();
+    if ranked && !context.prefix.is_empty() {
+        leave_out_unreachable(context, &mut offers);
+    }
     offers.extend(parameters.into_iter().map(|name| Offer {
         rank: format!("{TYPE}{name}"),
         kind: super::super::OfferKind::Type,
@@ -195,6 +201,54 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
         ..Offer::default()
     }));
     offers
+}
+
+/// How many types of the library a list may need: every proposal a list
+/// can hold is among the first of them, in JDT's order, that the file can
+/// name (and each type may stand for a few: its constructors).
+const REACHABLE_TYPES_LOOKED_AT: usize = 2 * (super::super::MAX_PROPOSALS + 1);
+
+/// Leaves out the library types the file cannot name, a package-private
+/// one of another package (`java.lang.AbstractStringBuilder`), which
+/// jdtls's search never offers. Only the first types in JDT's order are
+/// read for that, the rest of a long list ranks below what a list holds.
+fn leave_out_unreachable(context: &Context<'_>, offers: &mut Vec<Offer>) {
+    let snapshot = context.snapshot;
+    let mut order: Vec<usize> = (0..offers.len()).collect();
+    let name_of = |offer: &Offer| offer.qualified.clone().unwrap_or_else(|| offer.name.clone());
+    order.sort_by(|&left, &right| {
+        offers[right]
+            .relevance
+            .cmp(&offers[left].relevance)
+            .then_with(|| {
+                super::super::jdt_name_order(&name_of(&offers[left]), &name_of(&offers[right]))
+            })
+    });
+    let mut dropped = vec![false; offers.len()];
+    let mut reachable = 0;
+    for index in order {
+        if reachable >= REACHABLE_TYPES_LOOKED_AT {
+            dropped[index] = true;
+            continue;
+        }
+        let hidden = offers[index]
+            .qualified
+            .as_deref()
+            .and_then(|qualified| snapshot.type_named(qualified, context.written))
+            .is_some_and(|found| {
+                found.file.library && !snapshot.library_member_accessible(&found, context.written)
+            });
+        if hidden {
+            dropped[index] = true;
+        } else {
+            reachable += 1;
+        }
+    }
+    let mut index = 0;
+    offers.retain(|_| {
+        index += 1;
+        !dropped[index - 1]
+    });
 }
 
 /// The name of the generic class around an inner class `declaration`

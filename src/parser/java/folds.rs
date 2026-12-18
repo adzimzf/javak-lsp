@@ -16,8 +16,6 @@
 //!   switch's `}`. A block that opens on the line after its `case` folds
 //!   from the `case`.
 
-use std::collections::BTreeMap;
-
 use tree_sitter::Node;
 
 use super::GRAMMAR;
@@ -39,8 +37,8 @@ pub fn folds(text: &str) -> Vec<Fold> {
             type_ranges(child, &tokens, &lines, &mut folds);
         }
     }
-    // As jdtls, a type and a method on the same line are two regions.
-    folds.sort_unstable();
+    // As jdtls, a type and a method on the same line are two regions, and
+    // the ranges come in the order jdtls lists them.
     folds
 }
 
@@ -53,10 +51,14 @@ fn file_ranges(tokens: &[Node], text: &str, lines: &LineIndex, folds: &mut Vec<F
     // first line: a `//` there is a comment after code.
     let mut previous_line: Option<u32> = Some(0);
     let mut regions: Vec<u32> = Vec::new();
+    // jdtls lists the block comments first, then the `//` runs and the
+    // regions, then the imports.
+    let mut blocks: Vec<Fold> = Vec::new();
+    let mut others: Vec<Fold> = Vec::new();
     for token in tokens {
         let line = lines.line(token.start_byte());
         match token.kind() {
-            "block_comment" => folds.push(Fold {
+            "block_comment" => blocks.push(Fold {
                 first_line: line,
                 last_line: lines.line(token.end_byte().saturating_sub(1)),
                 kind: Some(FoldKind::Comment),
@@ -67,18 +69,18 @@ fn file_ranges(tokens: &[Node], text: &str, lines: &LineIndex, folds: &mut Vec<F
                     Some(Marker::Opens) => regions.push(line),
                     Some(Marker::Closes) => {
                         if let Some(first_line) = regions.pop() {
-                            folds.push(Fold {
+                            others.push(Fold {
                                 first_line,
                                 last_line: line,
                                 kind: Some(FoldKind::Region),
                             });
                         }
                     }
-                    None if previous_line == Some(line) => comment_run(run, folds),
+                    None if previous_line == Some(line) => comment_run(run, &mut others),
                     None => match run {
                         Some((first, last)) if line == last + 1 => run = Some((first, line)),
                         _ => {
-                            comment_run(run, folds);
+                            comment_run(run, &mut others);
                             run = Some((line, line));
                         }
                     },
@@ -92,6 +94,9 @@ fn file_ranges(tokens: &[Node], text: &str, lines: &LineIndex, folds: &mut Vec<F
         }
         previous_line = Some(line);
     }
+    comment_run(run, &mut others);
+    folds.extend(blocks);
+    folds.extend(others);
     if let Some((first_line, last_line)) = imports {
         folds.push(Fold {
             first_line,
@@ -99,7 +104,6 @@ fn file_ranges(tokens: &[Node], text: &str, lines: &LineIndex, folds: &mut Vec<F
             kind: Some(FoldKind::Imports),
         });
     }
-    comment_run(run, folds);
 }
 
 fn comment_run(run: Option<(u32, u32)>, folds: &mut Vec<Fold>) {
@@ -194,7 +198,7 @@ fn member_ranges(node: Node, tokens: &[Node], lines: &LineIndex, folds: &mut Vec
     let mut braces: Vec<u32> = Vec::new();
     // The line of each open switch's last arm; `None` before its first.
     let mut arms: Vec<Option<u32>> = Vec::new();
-    let mut found: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut found = JavaMap::default();
     let mut previous_line = lines.line(node.start_byte());
     for token in &tokens[start..end] {
         let line = lines.line(token.start_byte());
@@ -204,9 +208,10 @@ fn member_ranges(node: Node, tokens: &[Node], lines: &LineIndex, folds: &mut Vec
                 // A block that opens where another closes ends the line
                 // before.
                 let closing_here: Vec<u32> = found
+                    .entries
                     .iter()
-                    .filter(|(_, last)| **last == line)
-                    .map(|(&first, _)| first)
+                    .filter(|(_, last)| *last == line)
+                    .map(|&(first, _)| first)
                     .collect();
                 for first in closing_here {
                     found.remove(&first);
@@ -248,11 +253,49 @@ fn member_ranges(node: Node, tokens: &[Node], lines: &LineIndex, folds: &mut Vec
         }
         previous_line = line;
     }
-    folds.extend(found.into_iter().map(|(first_line, last_line)| Fold {
+    folds.extend(found.in_java_order().map(|(first_line, last_line)| Fold {
         first_line,
         last_line,
         kind: None,
     }));
+}
+
+/// The ranges of a method's blocks by their first line, kept as jdtls
+/// keeps them in a `java.util.HashMap`: listed by the bucket of the line
+/// number, those of one bucket in the order they were put there.
+#[derive(Default)]
+struct JavaMap {
+    /// In the order put; a key put again keeps its place.
+    entries: Vec<(u32, u32)>,
+    /// The most entries held at once: the table only ever grows.
+    most: usize,
+}
+
+impl JavaMap {
+    fn insert(&mut self, first: u32, last: u32) {
+        match self.entries.iter_mut().find(|(key, _)| *key == first) {
+            Some(entry) => entry.1 = last,
+            None => {
+                self.entries.push((first, last));
+                self.most = self.most.max(self.entries.len());
+            }
+        }
+    }
+
+    fn remove(&mut self, first: &u32) {
+        self.entries.retain(|(key, _)| key != first);
+    }
+
+    fn in_java_order(mut self) -> impl Iterator<Item = (u32, u32)> {
+        // 16 buckets, doubled each time the map holds over three quarters.
+        let mut buckets = 16usize;
+        while self.most > buckets / 4 * 3 {
+            buckets *= 2;
+        }
+        self.entries
+            .sort_by_key(|(key, _)| (key ^ (key >> 16)) as usize & (buckets - 1));
+        self.entries.into_iter()
+    }
 }
 
 fn collect_tokens<'t>(node: Node<'t>, tokens: &mut Vec<Node<'t>>) {

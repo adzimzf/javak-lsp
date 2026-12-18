@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// What a rename does at a record component of a record with a compact
+/// constructor (see [`Snapshot::component_rename`]).
+pub enum ComponentRename {
+    Refused,
+    DeclarationOnly,
+}
+
 /// A rename changes one name, but a name can be two declarations tied
 /// together: a class and its constructors, a record component and its
 /// accessor, a method and the ones it overrides or is overridden by.
@@ -52,19 +59,9 @@ impl Snapshot {
                         break;
                     }
                 }
-                tied.extend(self.accessed_component(found));
             }
             "method_declaration" => {
                 tied.extend(self.overrides_of(found));
-                tied.extend(self.accessed_component(found));
-            }
-            "formal_parameter" => {
-                if self.is_record_component(found) {
-                    tied.extend(self.accessor_of(found));
-                } else if let Some(component) = self.component_named(found) {
-                    tied.extend(self.accessor_of(&component));
-                    tied.push(component);
-                }
             }
             _ => {}
         }
@@ -149,35 +146,12 @@ impl Snapshot {
     }
 
     /// Whether a parameter is a record's component, not a method's.
-    pub(super) fn is_record_component(&self, parameter: &Found<'_>) -> bool {
+    pub fn is_record_component(&self, parameter: &Found<'_>) -> bool {
         self.owning_type(parameter).is_some_and(|owner| {
             owner.node.kind == "record_declaration"
                 && components_of(owner.node)
                     .iter()
                     .any(|(_, named)| named.start == parameter.name.start)
-        })
-    }
-
-    /// The component a canonical constructor's parameter stands for: a
-    /// record's own constructor names its components.
-    pub(super) fn component_named<'a>(&'a self, parameter: &Found<'a>) -> Option<Found<'a>> {
-        let path = path_to(&parameter.file.tree, parameter.name.start);
-        let in_a_constructor = path.iter().rev().any(|node| is_constructor(node));
-        if !in_a_constructor {
-            return None;
-        }
-        let owner = self.owning_type(parameter)?;
-        if owner.node.kind != "record_declaration" {
-            return None;
-        }
-        let (component, named) = components_of(owner.node)
-            .into_iter()
-            .find(|(_, named)| named.text == parameter.name.text)?;
-        Some(Found {
-            file: owner.file,
-            node: component,
-            name: named,
-            bindings: Bindings::new(),
         })
     }
 
@@ -198,24 +172,61 @@ impl Snapshot {
         })
     }
 
-    /// The component an accessor reads, where the method is one.
-    pub(super) fn accessed_component<'a>(&'a self, accessor: &Found<'a>) -> Option<Found<'a>> {
-        if !parameters_of(accessor.node).is_empty() {
+    /// The accessor a record writes out for a component, with the name
+    /// jdtls gives it when the component is renamed to `new_name`: it
+    /// renames the component's getter as it does a field's, `getName` (or
+    /// `isName` for a `boolean`).
+    pub fn renamed_accessor<'a>(
+        &'a self,
+        component: &Found<'a>,
+        new_name: &str,
+    ) -> Option<(Found<'a>, String)> {
+        if component.node.kind != "formal_parameter" || !self.is_record_component(component) {
             return None;
         }
-        let owner = self.owning_type(accessor)?;
-        if owner.node.kind != "record_declaration" {
+        let accessor = self.accessor_of(component)?;
+        let is_boolean = component
+            .node
+            .child("type")
+            .is_some_and(|written| written.text == "boolean");
+        let mut letters = new_name.chars();
+        let first: String = letters.next()?.to_uppercase().collect();
+        let name = format!(
+            "{}{first}{}",
+            if is_boolean { "is" } else { "get" },
+            letters.as_str()
+        );
+        Some((accessor, name))
+    }
+
+    /// How jdtls treats a rename that reaches a record component of a
+    /// record with a compact constructor: asked from the component itself
+    /// it refuses; asked from the component's name inside the compact
+    /// constructor it changes the component's declaration alone.
+    pub fn component_rename(
+        &self,
+        found: &Found<'_>,
+        uri: &Url,
+        at: Position,
+    ) -> Option<ComponentRename> {
+        if found.node.kind != "formal_parameter" || !self.is_record_component(found) {
             return None;
         }
-        let (component, named) = components_of(owner.node)
+        let owner = self.owning_type(found)?;
+        let compact = members_of(owner.node)
             .into_iter()
-            .find(|(_, named)| named.text == accessor.name.text)?;
-        Some(Found {
-            file: owner.file,
-            node: component,
-            name: named,
-            bindings: Bindings::new(),
-        })
+            .map(|(member, _)| member)
+            .find(|member| member.kind == "compact_constructor_declaration")?;
+        if found.file.uri == *uri && (found.name.covers(at) || found.name.end == at) {
+            return Some(ComponentRename::Refused);
+        }
+        let in_the_constructor = self.file(uri).is_some_and(|file| {
+            file.uri == owner.file.uri
+                && path_to(&file.tree, at)
+                    .iter()
+                    .any(|node| node.start == compact.start && node.end == compact.end)
+        });
+        in_the_constructor.then_some(ComponentRename::DeclarationOnly)
     }
 
     /// Every method of the same name and arity declared by a type tied to

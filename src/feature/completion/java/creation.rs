@@ -514,47 +514,6 @@ pub(super) fn receiver_chain_start(path: &[&Syn], receiver: &Syn) -> Position {
         .map_or(receiver.start, |node| node.start)
 }
 
-/// The offers of the types the file names already, somewhere else than
-/// at the cursor, and of the workspace's types: what jdtls offers after
-/// `new` on one letter, without searching the libraries.
-pub(super) fn named_by_the_file(context: &Context<'_>, offers: Vec<Offer>) -> Vec<Offer> {
-    let snapshot = context.snapshot;
-    let mut named: Vec<(&str, Option<String>)> = Vec::new();
-    for node in context.written.tree.walk() {
-        if node.kind == "type_identifier"
-            && !node.covers(context.name.start)
-            && !named.iter().any(|(name, _)| *name == node.text)
-        {
-            let qualified = snapshot
-                .type_named(&node.text, context.written)
-                .map(|found| snapshot.qualified_type_name(found.file, found.node));
-            named.push((&node.text, qualified));
-        }
-    }
-    let workspace: Vec<String> = snapshot
-        .files
-        .iter()
-        .filter(|file| !file.library)
-        .flat_map(|file| {
-            types_of(file)
-                .into_iter()
-                .map(move |(_, declaration)| snapshot.qualified_type_name(file, declaration))
-        })
-        .collect();
-    offers
-        .into_iter()
-        .filter(|offer| {
-            let Some(qualified) = offer.qualified.as_deref() else {
-                return true;
-            };
-            named
-                .iter()
-                .any(|(name, named)| *name == offer.name && named.as_deref() == Some(qualified))
-                || workspace.iter().any(|known| known == qualified)
-        })
-        .collect()
-}
-
 /// What `new` offers of the types `offers` names, as jdtls does: a class's
 /// constructors, each its own proposal (the default one where it declares
 /// none); an interface's or abstract class's anonymous class. With no

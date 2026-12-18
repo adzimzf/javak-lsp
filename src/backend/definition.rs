@@ -436,7 +436,12 @@ impl Backend {
         };
         let Some(help) = crate::feature::signature::help_at(&snapshot, file, cursor(at.position))
         else {
-            return Ok(None);
+            // jdtls answers no signature as an empty list, not as null.
+            return Ok(protocol(file.language).follows_jdtls().then(|| SignatureHelp {
+                signatures: Vec::new(),
+                active_signature: None,
+                active_parameter: None,
+            }));
         };
         let information = |parameters: &[String]| -> Vec<ParameterInformation> {
             parameters
@@ -485,7 +490,9 @@ impl Backend {
         Ok(Some(SignatureHelp {
             signatures,
             active_signature: Some(help.active_overload as u32),
-            active_parameter: help.active.map(|at| at as u32),
+            // jdtls marks no parameter (none typed yet, the cursor on the
+            // name) as one past the last.
+            active_parameter: Some(help.active.unwrap_or(help.parameters.len()) as u32),
         }))
     }
 }

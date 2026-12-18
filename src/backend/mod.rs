@@ -128,6 +128,7 @@ pub fn backend_over(indexer: Arc<Indexer>, client: Client) -> Backend {
         symbol_tags: AtomicBool::new(false),
         diagnostic_tags,
         renames_files: AtomicBool::new(false),
+        edits_by_document: AtomicBool::new(false),
         work_done_progress: AtomicBool::new(false),
         completion_defaults: AtomicBool::new(false),
         completion_lists: Arc::default(),
@@ -151,6 +152,9 @@ pub struct Backend {
     /// (`documentChanges` with the `rename` resource operation): jdtls then
     /// moves a type's file with the type.
     renames_files: AtomicBool,
+    /// Whether the client takes a workspace edit as `documentChanges`:
+    /// jdtls then writes its edits there.
+    edits_by_document: AtomicBool,
     /// Whether the client shows `$/progress` (`window.workDoneProgress`).
     work_done_progress: AtomicBool,
     /// Whether the client reads a completion list's defaults and resolves
@@ -241,7 +245,7 @@ impl Backend {
             return Ok(None);
         };
         let item = crate::feature::type_hierarchy::item_at(&snapshot, file, cursor(at.position));
-        Ok(item.map(|item| vec![type_item(&snapshot, &item, None)]))
+        Ok(item.map(|item| vec![type_item(&self.indexer, &snapshot, &item, None)]))
     }
 
     fn type_hierarchy_related(
@@ -301,7 +305,7 @@ impl Backend {
         Ok(Some(
             related
                 .iter()
-                .map(|related| type_item(&snapshot, related, target.as_ref()))
+                .map(|related| type_item(indexer, &snapshot, related, target.as_ref()))
                 .collect(),
         ))
     }

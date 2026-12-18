@@ -6,12 +6,22 @@ impl Backend {
         let snapshot = self.indexer.snapshot();
         let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
         else {
-            return Ok(None);
+            // jdtls answers a name that is nothing it can rename with an
+            // empty edit.
+            let from_jdtls = self
+                .indexer
+                .language(&at.text_document.uri)
+                .is_some_and(|language| protocol(language).follows_jdtls());
+            return Ok(from_jdtls.then(|| WorkspaceEdit {
+                changes: Some(HashMap::new()),
+                ..WorkspaceEdit::default()
+            }));
         };
         // A library's declaration is not the workspace's to rename.
         if found.file.library {
             return Ok(None);
         }
+        let follows_jdtls = protocol(found.file.language).follows_jdtls();
         let tied = snapshot.tied_to(&found);
         // A method overriding a library's cannot be renamed alone, and the
         // library's is not the workspace's to rename: jdtls refuses.
@@ -42,33 +52,98 @@ impl Backend {
             })
             .map(|tied| tied.file.uri.clone());
         let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
-        let mut places: Vec<(&Url, Position)> = Vec::new();
-        for tied in tied {
-            places.extend(snapshot.uses_of(&tied));
-            places.extend(snapshot.javadoc_uses_of(&tied));
+        // Where each name is written and what it becomes: a record's
+        // accessor takes the name of a getter where its component is renamed.
+        let mut places: std::collections::BTreeMap<(&str, Position), (&Url, usize, &str)> =
+            std::collections::BTreeMap::new();
+        let accessor_name;
+        let component = if follows_jdtls {
+            match snapshot.component_rename(&found, &at.text_document.uri, cursor(at.position)) {
+                Some(crate::feature::semantic::ComponentRename::Refused) => return Ok(None),
+                Some(crate::feature::semantic::ComponentRename::DeclarationOnly) => true,
+                None => false,
+            }
+        } else {
+            false
+        };
+        if component {
+            places.insert(
+                (found.file.uri.as_str(), found.selection()),
+                (
+                    &found.file.uri,
+                    found.name.text.chars().count(),
+                    params.new_name.as_str(),
+                ),
+            );
+        } else {
+            let mut named: Vec<(crate::feature::semantic::Found<'_>, &str)> = Vec::new();
+            if follows_jdtls
+                && let Some((accessor, name)) = snapshot.renamed_accessor(&found, &params.new_name)
+            {
+                accessor_name = name;
+                named.push((accessor, accessor_name.as_str()));
+            }
+            named.splice(
+                0..0,
+                tied.into_iter()
+                    .map(|tied| (tied, params.new_name.as_str())),
+            );
+            for (tied, new_name) in named {
+                let length = tied.name.text.chars().count();
+                let uses = snapshot
+                    .uses_of(&tied)
+                    .into_iter()
+                    .chain(snapshot.javadoc_uses_of(&tied));
+                for (uri, at) in uses {
+                    places.insert((uri.as_str(), at), (uri, length, new_name));
+                }
+            }
+            for (uri, at) in snapshot.javadoc_tags_of(&found) {
+                places.insert(
+                    (uri.as_str(), at),
+                    (
+                        uri,
+                        found.name.text.chars().count(),
+                        params.new_name.as_str(),
+                    ),
+                );
+            }
         }
-        places.extend(snapshot.javadoc_tags_of(&found));
-        places.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
-        places.dedup();
-        for (uri, at) in places {
+        for ((_, at), (uri, length, new_name)) in places {
             let end = Position {
                 line: at.line,
-                column: at.column + found.name.text.chars().count() as u32,
+                column: at.column + length as u32,
             };
             changes.entry(uri.clone()).or_default().push(TextEdit {
                 range: Range {
                     start: lsp_position(at),
                     end: lsp_position(end),
                 },
-                new_text: params.new_name.clone(),
+                new_text: new_name.to_owned(),
             });
         }
-        if let Some(old_uri) = moved.filter(|_| self.renames_files.load(Ordering::Relaxed))
-            && let Ok(new_uri) = old_uri.join(&format!("{}.java", params.new_name))
-        {
-            // The edits, then the move, as jdtls sends them.
-            let mut uris: Vec<&Url> = changes.keys().collect();
-            uris.sort();
+        // jdtls writes the edits of a file as one: from where its first
+        // edit starts to where its last ends, the text between kept.
+        if follows_jdtls {
+            for (uri, edits) in &mut changes {
+                if edits.len() > 1
+                    && let Some(file) = snapshot.file(uri)
+                {
+                    *edits = vec![merged_edit(file, edits)];
+                }
+            }
+        }
+        let mut uris: Vec<&Url> = changes.keys().collect();
+        uris.sort();
+        let moved = moved
+            .filter(|_| self.renames_files.load(Ordering::Relaxed))
+            .and_then(|old_uri| {
+                let new_uri = old_uri.join(&format!("{}.java", params.new_name)).ok()?;
+                Some((old_uri, new_uri))
+            });
+        if moved.is_some() || (follows_jdtls && self.edits_by_document.load(Ordering::Relaxed)) {
+            // The edits of each file, then the move, as jdtls sends them,
+            // with the empty `changes` it writes beside them.
             let mut operations: Vec<DocumentChangeOperation> = uris
                 .into_iter()
                 .map(|uri| {
@@ -81,15 +156,18 @@ impl Backend {
                     })
                 })
                 .collect();
-            operations.push(DocumentChangeOperation::Op(ResourceOp::Rename(
-                RenameFile {
-                    old_uri,
-                    new_uri,
-                    options: None,
-                    annotation_id: None,
-                },
-            )));
+            if let Some((old_uri, new_uri)) = moved {
+                operations.push(DocumentChangeOperation::Op(ResourceOp::Rename(
+                    RenameFile {
+                        old_uri,
+                        new_uri,
+                        options: None,
+                        annotation_id: None,
+                    },
+                )));
+            }
             return Ok(Some(WorkspaceEdit {
+                changes: follows_jdtls.then(HashMap::new),
                 document_changes: Some(DocumentChanges::Operations(operations)),
                 ..WorkspaceEdit::default()
             }));
@@ -123,18 +201,46 @@ impl Backend {
         // A name the workspace declares can still mean a library's
         // declaration here (`super.read(…)`), which jdtls does not rename.
         // (One overriding a library's method is refused by the rename.)
-        if protocol(language).follows_jdtls()
-            && self
-                .indexer
-                .snapshot()
-                .declaration_at(&uri, at)
-                .is_some_and(|found| found.file.library)
-        {
-            return Ok(None);
+        if protocol(language).follows_jdtls() {
+            let snapshot = self.indexer.snapshot();
+            let found = snapshot.declaration_at(&uri, at);
+            if found.as_ref().is_some_and(|found| found.file.library) {
+                return Ok(None);
+            }
+            // A record component read where it is not declared (the call
+            // of its implicit accessor, the parameter of a compact
+            // constructor) is refused as well.
+            if found.as_ref().is_some_and(|found| {
+                snapshot.is_record_component(found)
+                    && !(found.file.uri == uri && found.name.covers(at))
+            }) {
+                return Ok(None);
+            }
         }
         Ok(Some(PrepareRenameResponse::Range(Range {
             start: lsp_position(name.start),
             end: lsp_position(name.end),
         })))
+    }
+}
+
+/// The edits of one file as the single edit jdtls answers: the new name
+/// written in place of each old one between the first start and the last end.
+fn merged_edit(file: &crate::feature::semantic::FileView, edits: &[TextEdit]) -> TextEdit {
+    let place = |at: tower_lsp::lsp_types::Position| cursor(at);
+    let (first, last) = (&edits[0], &edits[edits.len() - 1]);
+    let mut text = String::new();
+    let mut from = first.range.start;
+    for edit in edits {
+        text.push_str(&file.text_between(place(from), place(edit.range.start)));
+        text.push_str(&edit.new_text);
+        from = edit.range.end;
+    }
+    TextEdit {
+        range: Range {
+            start: first.range.start,
+            end: last.range.end,
+        },
+        new_text: text,
     }
 }

@@ -212,9 +212,8 @@ impl Backend {
                     write: false,
                 }),
         );
-        places.extend(highlight::generated(&snapshot, file, &found, names_a_type));
-        places.sort();
-        places.dedup();
+        let generated = highlight::generated(&snapshot, file, &found, names_a_type);
+        let places = highlight::in_member_order(file, places, generated);
         Ok(Some(places.into_iter().map(highlighted).collect()))
     }
 }

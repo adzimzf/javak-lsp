@@ -63,6 +63,14 @@ impl Backend {
                     })
             });
         self.renames_files.store(renames_files, Ordering::Relaxed);
+        let edits_by_document = params
+            .capabilities
+            .workspace
+            .as_ref()
+            .and_then(|workspace| workspace.workspace_edit.as_ref())
+            .is_some_and(|edit| edit.document_changes == Some(true));
+        self.edits_by_document
+            .store(edits_by_document, Ordering::Relaxed);
         let progress = params
             .capabilities
             .window
