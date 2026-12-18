@@ -16,6 +16,9 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
     // Each name with the qualified name of the type it is, where known:
     // types of one name in different packages are offered each.
     let mut names: Vec<(String, Option<String>)> = Vec::new();
+    // The library member types (`java.util.Locale.IsoCountryCode`) that
+    // are offered with the import naming them.
+    let mut member_imports: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut add = |name: &str, qualified: Option<String>| {
         let known = names.iter().any(|(known, known_qualified)| {
             known == name
@@ -107,7 +110,13 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
         if let Some(libraries) = snapshot.libraries() {
             let imported = imports(context.written);
             let own_package = snapshot.package(context.written).unwrap_or_default();
-            for (name, mut packages) in libraries.types_starting_in_packages(context.prefix) {
+            let top_level = libraries.types_starting_in_packages(context.prefix);
+            let members = libraries.member_types_starting_in_containers(context.prefix);
+            for (member, (name, mut packages)) in top_level
+                .into_iter()
+                .map(|found| (false, found))
+                .chain(members.into_iter().map(|found| (true, found)))
+            {
                 // jdtls ranks the types of a name alike but for one the file
                 // names without an import (first) and an internal one of the
                 // JDK's (`com.sun.…`, last); alike, by package.
@@ -136,6 +145,16 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
                     } else {
                         format!("{package}.{name}")
                     };
+                    // A member type is named by an import of its own,
+                    // unless the file has it by name or on demand.
+                    if member
+                        && !imported.iter().any(|import| {
+                            !import.is_static
+                                && import.name == *if import.wildcard { &package } else { &qualified }
+                        })
+                    {
+                        member_imports.insert(qualified.clone());
+                    }
                     if ranked {
                         let relevance = type_relevance(
                             &package,
@@ -157,6 +176,9 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
                 .iter()
                 .find(|(known, _)| *known == name)
                 .map_or(name.clone(), |(_, rank)| rank.clone());
+            let imports_member = qualified
+                .as_ref()
+                .is_some_and(|qualified| member_imports.contains(qualified));
             let shown = recovered
                 .iter()
                 .find(|(known, _)| *known == name && qualified.is_none())
@@ -171,6 +193,12 @@ pub(super) fn ranked_types(context: &Context<'_>, ranked: bool) -> Vec<Offer> {
                     ..super::super::Shown::default()
                 })
                 .unwrap_or_default();
+            let shown = super::super::Shown {
+                import: imports_member
+                    .then(|| qualified.as_ref().map(|qualified| format!("import {qualified};\n")))
+                    .flatten(),
+                ..shown
+            };
             let relevance = qualified
                 .as_ref()
                 .and_then(|qualified| relevances.get(qualified))
@@ -309,6 +337,32 @@ pub(super) struct Value<'a> {
 }
 
 impl Value<'_> {
+    /// JDT's relevance of the name, as one in scope: written without a
+    /// qualifier, spelled as the prefix is, and giving what the place wants
+    /// (exactly, or as a subtype) where it wants a value of a type.
+    pub(super) fn weigh(&mut self, context: &Context<'_>, expected: &[Type]) {
+        use super::super::relevance;
+        let spelled = self.offer.alias.as_deref().unwrap_or(&self.offer.name);
+        let mut weight =
+            relevance::BASE + relevance::UNQUALIFIED + relevance::spelling(spelled, context.prefix);
+        if !expected.is_empty() {
+            if self.is_void {
+                weight += relevance::VOID;
+            } else if let Some(written) = self
+                .found
+                .as_ref()
+                .and_then(|found| context.snapshot.type_of_declaration(found))
+            {
+                if expected.iter().any(|wanted| written.written() == wanted.written()) {
+                    weight += relevance::EXACT_EXPECTED_TYPE;
+                } else if expected.iter().any(|wanted| assignable(context, &written, wanted)) {
+                    weight += relevance::EXPECTED_TYPE;
+                }
+            }
+        }
+        self.offer.relevance = Some(weight);
+    }
+
     pub(super) fn converts_to(&self, context: &Context<'_>, expected: &Type) -> bool {
         let Some(found) = &self.found else {
             return false;
@@ -690,21 +744,69 @@ pub(super) fn written_declaration(context: &Context<'_>) -> Option<(Type, String
     Some((written_type(&written), name.to_owned()))
 }
 
-/// A type as it is written: `java.util.List<String>[]` is a `List` with a
-/// dimension.
+/// A type as it is written: `java.util.List<String>[]` is a `List` of
+/// `String` with a dimension.
 pub(super) fn written_type(written: &str) -> Type {
+    let written = written.trim();
     let dimensions = written.matches("[]").count();
-    let raw = written
-        .split('<')
-        .next()
-        .unwrap_or(written)
-        .trim_end_matches("[]")
-        .trim();
+    let without_dimensions = written.trim_end_matches("[]").trim();
+    let (raw, arguments) = match without_dimensions.split_once('<') {
+        Some((raw, rest)) => (
+            raw,
+            rest.rsplit_once('>')
+                .map_or(rest, |(inside, _)| inside),
+        ),
+        None => (without_dimensions, ""),
+    };
+    let raw = raw.trim();
     Type {
         name: raw.rsplit('.').next().unwrap_or(raw).to_owned(),
+        arguments: split_arguments(arguments)
+            .into_iter()
+            .map(written_argument)
+            .collect(),
         dimensions,
         ..Type::default()
     }
+}
+
+/// The type arguments between the angle brackets of a written type, split
+/// at the commas that are not inside brackets of their own.
+fn split_arguments(inside: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0;
+    for (at, character) in inside.char_indices() {
+        match character {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(&inside[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&inside[start..]);
+    parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// One type argument as it is written, a bounded wildcard
+/// (`? extends Number`) being its bound.
+fn written_argument(written: &str) -> Type {
+    for (opening, wildcard) in [("? extends ", "? extends "), ("? super ", "? super ")] {
+        if let Some(bound) = written.strip_prefix(opening) {
+            return Type {
+                wildcard: Some(wildcard),
+                ..written_type(bound)
+            };
+        }
+    }
+    written_type(written)
 }
 
 /// The members a type and its supertypes declare that the file may name,
@@ -834,4 +936,29 @@ pub(super) fn body_of(declaration: &Syn) -> Option<&Syn> {
             "class_body" | "interface_body" | "enum_body" | "annotation_type_body"
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::written_type;
+
+    #[test]
+    fn a_written_type_keeps_its_arguments_and_dimensions() {
+        let list = written_type("java.util.List<Map<String, ? extends Number>>[]");
+        assert_eq!(list.name, "List");
+        assert_eq!(list.dimensions, 1);
+        assert_eq!(list.arguments.len(), 1);
+        let map = &list.arguments[0];
+        assert_eq!(map.name, "Map");
+        assert_eq!(map.arguments.len(), 2);
+        assert_eq!(map.arguments[1].name, "Number");
+        assert_eq!(map.arguments[1].wildcard, Some("? extends "));
+    }
+
+    #[test]
+    fn a_written_type_without_arguments_has_none() {
+        let name = written_type("String");
+        assert_eq!(name.name, "String");
+        assert!(name.arguments.is_empty());
+    }
 }

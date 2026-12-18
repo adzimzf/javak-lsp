@@ -109,6 +109,9 @@ struct Key {
     /// returning `Boolean`).
     unwanted: bool,
     rank: usize,
+    /// An extension marked `@Deprecated` comes after the others of its
+    /// receiver.
+    deprecated: bool,
     tier: u8,
     /// Of members of one tier that are not told apart by name: where the
     /// class writes them (the synthetic properties of its getters).
@@ -379,10 +382,16 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
         let length = (count, item.detail.len());
+        let first = entries.len();
         if let Some(variant) = variant {
             push(&mut entries, 2, rank, &site.prefix, variant, length, 0);
         }
         push(&mut entries, 2, rank, &site.prefix, item, length, 1);
+        if is_deprecated(&declaration) {
+            for entry in &mut entries[first..] {
+                entry.key.deprecated = true;
+            }
+        }
     }
     if let Some(wanted) = &site.expected {
         let wanted = kotlin_written(wanted);
@@ -597,6 +606,7 @@ fn java_class_members(
                     group: 0,
                     unwanted: false,
                     rank: class_index * 2,
+                    deprecated: false,
                     tier,
                     order,
                     label: property.clone(),
@@ -704,6 +714,7 @@ fn push(
             group,
             unwanted: false,
             rank,
+            deprecated: false,
             tier,
             order: 0,
             label: item.label.clone(),
@@ -727,6 +738,19 @@ fn push_function(
     let parameters = parameter_count(declaration);
     let length = (parameters, item.detail.len());
     push(entries, group, rank, prefix, item, length, 1);
+}
+
+/// Whether the declaration is marked `@Deprecated` (or
+/// `@DeprecatedSinceKotlin`), above it or among its modifiers.
+fn is_deprecated(declaration: &Declaration<'_>) -> bool {
+    let marked = |annotation: &Syn| annotation.text.trim_start().starts_with("@Deprecated");
+    declaration.leading_annotations().iter().any(|annotation| marked(annotation))
+        || declaration.node.first("modifiers").is_some_and(|modifiers| {
+            modifiers
+                .children
+                .iter()
+                .any(|modifier| modifier.kind == "annotation" && marked(modifier))
+        })
 }
 
 /// Whether a member is one the cursor may use: not a private one of another

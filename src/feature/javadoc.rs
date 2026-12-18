@@ -565,7 +565,12 @@ fn escaped_markdown(markdown: &str) -> String {
     let mut out = String::with_capacity(markdown.len());
     let mut in_code = false;
     let mut in_fence = false;
+    let links = link_brackets(markdown);
+    // Where in the text the line being read begins, in characters.
+    let mut line_start = 0;
     for (index, line) in markdown.split('\n').enumerate() {
+        let start = line_start;
+        line_start += line.chars().count() + 1;
         if index > 0 {
             out.push('\n');
         }
@@ -579,10 +584,22 @@ fn escaped_markdown(markdown: &str) -> String {
             continue;
         }
         let characters: Vec<char> = line.chars().collect();
+        // A line indented by eight spaces or more is a `<pre>` block's code:
+        // its brackets are code's own.
+        let preformatted = line.starts_with("        ");
         for (at, &character) in characters.iter().enumerate() {
             match character {
                 '`' => in_code = !in_code,
                 '\\' | '*' if !in_code => out.push('\\'),
+                // A bracket of the text that no link owns is escaped.
+                '[' | ']'
+                    if !in_code
+                        && !preformatted
+                        && !links.contains(&(start + at))
+                        && !(at > 0 && characters[at - 1] == KEPT_BACKSLASH) =>
+                {
+                    out.push('\\')
+                }
                 // `&lt;!DOCTYPE` is `\<!DOCTYPE`: a `<!` and a letter would
                 // open a declaration.
                 '<' if !in_code
@@ -604,6 +621,34 @@ fn escaped_markdown(markdown: &str) -> String {
         }
     }
     out
+}
+
+/// The positions (in characters) of the brackets that open and close a
+/// Markdown link, `[label](target)`, outside code: the rest of the brackets
+/// are the text's own. A bracket the converter wrote escaped (after
+/// [`KEPT_BACKSLASH`]) is no link's.
+fn link_brackets(markdown: &str) -> std::collections::HashSet<usize> {
+    let characters: Vec<char> = markdown.chars().collect();
+    let mut links = std::collections::HashSet::new();
+    let mut open: Vec<usize> = Vec::new();
+    let mut in_code = false;
+    for (at, &character) in characters.iter().enumerate() {
+        let kept = at > 0 && characters[at - 1] == KEPT_BACKSLASH;
+        match character {
+            '`' => in_code = !in_code,
+            '[' if !in_code && !kept => open.push(at),
+            ']' if !in_code && !kept => {
+                if let Some(start) = open.pop()
+                    && characters.get(at + 1) == Some(&'(')
+                {
+                    links.insert(start);
+                    links.insert(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    links
 }
 
 /// Java's `\uXXXX` escapes read, once, as the compiler reads them before

@@ -528,10 +528,18 @@ pub(super) fn creations(
     let file = context.file;
     let mut created = Vec::new();
     let wanted = expected_type(context);
-    let expected = wanted
+    let wanted_found = wanted
         .as_ref()
-        .and_then(|expected| snapshot.of_type(expected, file))
+        .and_then(|expected| snapshot.of_type(expected, file));
+    let expected = wanted_found
+        .as_ref()
         .map(|found| snapshot.qualified_type_name(found.file, found.node));
+    let wanted_type = wanted.as_ref().map(|_| WantedType {
+        qualified: expected.clone(),
+        package: wanted_found
+            .as_ref()
+            .and_then(|found| snapshot.package(found.file)),
+    });
     // The supertypes of the type the place wants, where it is written with
     // type arguments: only what is one of them is created with `<>`.
     let parameterized = wanted
@@ -549,6 +557,12 @@ pub(super) fn creations(
             continue;
         };
         let qualified = snapshot.qualified_type_name(found.file, found.node);
+        let relevance = Some(constructor_relevance(
+            context,
+            &found,
+            &qualified,
+            wanted_type.as_ref(),
+        ));
         let abstract_type = matches!(
             found.node.kind.as_str(),
             "interface_declaration" | "annotation_type_declaration"
@@ -603,10 +617,11 @@ pub(super) fn creations(
                 rank: format!("{EXPECTED}{}", found.name.text),
                 kind: super::super::OfferKind::Type,
                 constructs: true,
+                relevance,
                 shown: super::super::Shown {
                     kind: Some(super::super::ItemKind::Constructor),
                     label: Some(nested),
-                    description: Some("Anonymous Inner Type".to_owned()),
+                    description: Some(super::super::ANONYMOUS_TYPE.to_owned()),
                     detail: (!context.prefix.is_empty()).then(|| qualified.clone()),
                     insert: Some(format!("{written_name}() {{\n\t${{0}}\n}}{end}")),
                     snippet: true,
@@ -728,7 +743,7 @@ pub(super) fn creations(
                 kind: super::super::OfferKind::Type,
                 constructs: true,
                 in_order: true,
-                relevance: offer.relevance,
+                relevance,
                 qualified: offer.qualified.clone(),
                 declarations,
                 ..Offer::default()
@@ -740,6 +755,74 @@ pub(super) fn creations(
         }
     }
     created
+}
+
+/// What the place after `new` wants, as far as the relevance of a
+/// constructor needs it.
+struct WantedType {
+    /// Its qualified name, where it resolves.
+    qualified: Option<String>,
+    /// The package of the file that declares it.
+    package: Option<String>,
+}
+
+/// JDT's relevance of what `new` offers of the type `found`: the type's
+/// spelling against the prefix, a little for a constructor, and, where the
+/// place wants a type: 30 for that type, 20 for a subtype of it, and on top
+/// of either 3 for a top-level type the file imports or declares in its
+/// own package, 5 for one of the package of the wanted type. A JDK internal
+/// type ranks as a public one.
+fn constructor_relevance(
+    context: &Context<'_>,
+    found: &Found<'_>,
+    qualified: &str,
+    wanted: Option<&WantedType>,
+) -> i32 {
+    use super::super::relevance;
+    /// What every type starts from after `new`, whichever its package.
+    const BASE: i32 = 39;
+    /// What JDT adds for a constructor over the type itself.
+    const CONSTRUCTOR: i32 = 3;
+    /// A type the file imports or declares in its own package.
+    const UNQUALIFIED: i32 = 3;
+    /// A type of the wanted type's package.
+    const WANTED_PACKAGE: i32 = 5;
+    let snapshot = context.snapshot;
+    let name = &found.name.text;
+    let package = snapshot.package(found.file).unwrap_or_default();
+    let top_level = qualified == format!("{package}.{name}") || qualified == *name;
+    let mut relevance = BASE + relevance::case(name, context.prefix) + CONSTRUCTOR;
+    let Some(wanted) = wanted else {
+        return relevance;
+    };
+    let bonus = match wanted.qualified.as_deref() {
+        Some(expected) if expected == qualified => relevance::EXACT_EXPECTED_TYPE,
+        Some(expected)
+            if expected == "java.lang.Object"
+                || snapshot.with_supertypes(found).iter().any(|above| {
+                    snapshot.qualified_type_name(above.file, above.node) == expected
+                }) =>
+        {
+            relevance::EXPECTED_TYPE
+        }
+        _ => return relevance,
+    };
+    let named = top_level && {
+        let imported = imports(context.written).iter().any(|import| {
+            !import.is_static
+                && (import.name == qualified || (import.wildcard && import.name == package))
+        });
+        imported || snapshot.package(context.written).unwrap_or_default() == package
+    };
+    let nearby = if named {
+        UNQUALIFIED
+    } else if top_level && wanted.package.as_deref() == Some(package.as_str()) {
+        WANTED_PACKAGE
+    } else {
+        0
+    };
+    relevance += bonus + nearby;
+    relevance
 }
 
 /// A constructor as jdtls shows it after `new`: `Name(String text)`, its

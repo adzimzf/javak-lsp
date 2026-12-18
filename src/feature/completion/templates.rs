@@ -221,10 +221,10 @@ pub(super) fn statements(context: &Context<'_>) -> Vec<Offer> {
         offers.push(template_offer(template.key, Some(description), body, None));
     }
     offers.retain(|offer| contains(&offer.name, context.prefix));
-    // Where what is typed begins `if`, `while` or `switch`, JDT ranks
+    // Where what is typed begins `if`, `while`, `switch`, `new` or `class`, JDT ranks
     // every template as it ranks that keyword, in their order; otherwise
     // it leaves them unranked, after the rest.
-    let keyword = ["if", "while", "switch"]
+    let keyword = ["if", "while", "switch", "new", "class"]
         .into_iter()
         .find(|keyword| !context.prefix.is_empty() && keyword.starts_with(context.prefix));
     if let Some(keyword) = keyword {
@@ -266,7 +266,9 @@ fn nearest_variable(context: &Context<'_>, references_only: bool) -> Option<Stri
 /// `while` finds `dowhile`), a type's template only by its start.
 pub(super) fn contains(key: &str, typed: &str) -> bool {
     if matches!(key, "class" | "interface" | "enum" | "record") {
-        return starts_with(key, typed);
+        // The first letter's case is as typed (`C` finds no `class`).
+        return starts_with(key, typed) && key.chars().next() == typed.chars().next()
+            || typed.is_empty();
     }
     key.to_lowercase().contains(&typed.to_lowercase())
 }
@@ -457,7 +459,25 @@ pub(super) fn local_class(context: &Context<'_>) -> Vec<Offer> {
     if !code.trim().trim_start_matches(['}', ';']).trim().is_empty() {
         return Vec::new();
     }
-    plain_class(context)
+    // Not inside parentheses left open (`if (c|`): a class is no condition.
+    let before: String = line
+        .chars()
+        .take(context.name.start.column as usize)
+        .collect();
+    if before.matches('(').count() > before.matches(')').count() {
+        return Vec::new();
+    }
+    let mut offers = plain_class(context);
+    // Where what is typed begins `class`, JDT ranks the template as it ranks
+    // that keyword.
+    if !context.prefix.is_empty() && "class".starts_with(context.prefix) {
+        for offer in &mut offers {
+            offer.relevance = Some(
+                super::relevance::BASE + super::relevance::case("class", context.prefix),
+            );
+        }
+    }
+    offers
 }
 
 /// The class template without Javadoc or modifier, wherever it is asked

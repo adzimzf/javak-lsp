@@ -249,7 +249,8 @@ fn items_of(answer: &Value) -> Option<&[Value]> {
 }
 
 struct Shown {
-    /// Each item's first line (its key) and its whole text, best first.
+    /// Each item's identity (its key, see [`identity`]) and its whole text,
+    /// best first.
     items: Vec<(String, String)>,
     /// Each item of `items`: its `sortText` (its label without one), whether
     /// it is a type and whether it is a package.
@@ -298,7 +299,7 @@ impl Shown {
             .filter_map(|item| {
                 let label = item["label"].as_str()?;
                 let text = shown_item(item, defaults, fixture);
-                let key = text.lines().next().unwrap_or_default().to_owned();
+                let key = identity(&text);
                 Some((
                     sort_key_of(item),
                     label.to_owned(),
@@ -502,6 +503,18 @@ impl Shown {
 ///   adds import java.util.List;
 ///   runs editor.action.triggerParameterHints
 /// ```
+/// What tells one item from another that reads alike: its first line and its
+/// `detail` line, which holds the qualified name (`String()` of `java.lang` and
+/// of `com.sun.org.apache.xpath.internal.operations` share the first line).
+fn identity(text: &str) -> String {
+    text.lines()
+        .enumerate()
+        .filter(|(at, line)| *at == 0 || line.starts_with("  detail "))
+        .map(|(_, line)| line)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn shown_item(item: &Value, defaults: &Value, fixture: &Fixture) -> String {
     let (label, description) = presented_label(item);
     let deprecated = item["deprecated"].as_bool() == Some(true)
@@ -1131,6 +1144,37 @@ mod tests {
             false,
         );
         assert!(difference(&jdtls, &snippet, &fixture(), false).is_some());
+    }
+
+    #[test]
+    fn two_items_that_read_alike_are_told_apart_by_their_qualified_name() {
+        let constructor = |detail: &str, sort: &str| {
+            json!({
+                "label": "String", "kind": 4, "sortText": sort, "textEditText": "String()",
+                "detail": detail,
+            })
+        };
+        let list = |items: Vec<Value>, incomplete: bool| {
+            json!({"isIncomplete": incomplete, "itemDefaults": {"editRange": {"insert": range(), "replace": range()}}, "items": items}).to_string()
+        };
+        // jdtls's cut ends with `java.lang.String()`; the other server also
+        // lists the constructor of another `String`, which reads the same on
+        // its first line and which jdtls's cut left out.
+        let jdtls = list(vec![constructor("java.lang.String.String()", "1")], true);
+        let other = list(
+            vec![
+                constructor("java.lang.String.String()", "1"),
+                constructor("com.sun.org.apache.xpath.internal.operations.String.String()", "2"),
+            ],
+            false,
+        );
+        assert_eq!(difference(&jdtls, &other, &fixture(), false), None);
+        // Where jdtls was not cut short, the same extra item is a difference.
+        let whole = list(vec![constructor("java.lang.String.String()", "1")], false);
+        assert!(difference(&whole, &other, &fixture(), false).is_some());
+        // The same name with another detail inside the cut is still seen.
+        let wrong = list(vec![constructor("java.lang.StringX.String()", "1")], false);
+        assert!(difference(&jdtls, &wrong, &fixture(), false).is_some());
     }
 
     const GARBLED: &str = "Returns .`true}if the string is `[empty}or contains\nonly](<library>/java.base/java/lang/String.java)[white space}codepoints,\notherwise](<library>/java.base/java/lang/Character.java)`false`\n\n* **Returns:**\n  * \n* **Since:**\n  * 11";

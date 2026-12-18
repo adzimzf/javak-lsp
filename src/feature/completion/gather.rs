@@ -21,7 +21,7 @@ pub(super) fn describe(
         let import = if offered.replaces.is_some() || offered.no_import {
             None
         } else {
-            described.import.clone()
+            offered.import.clone().or_else(|| described.import.clone())
         };
         proposal.shown = Shown {
             label: offered.label.or(described.label),

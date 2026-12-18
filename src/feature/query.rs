@@ -38,7 +38,12 @@ pub fn camel_case_matches(prefix: &str, name: &str) -> bool {
     }
     for letter in wanted {
         if letter.is_uppercase() {
-            if !offered.any(|other| other == letter) {
+            // A capital of the name the prefix does not name ends the
+            // match: `ME` is not `MILE`.
+            let found = offered
+                .by_ref()
+                .find(|other| *other == letter || other.is_uppercase());
+            if found != Some(letter) {
                 return false;
             }
         } else if offered.next() != Some(letter) {
