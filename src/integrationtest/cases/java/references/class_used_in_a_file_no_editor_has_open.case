@@ -10,4 +10,4 @@ class Main {
     Greeter greeter;
 }
 //= expected
-null
+[]

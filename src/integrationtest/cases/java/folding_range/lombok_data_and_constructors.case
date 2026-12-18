@@ -113,4 +113,4 @@ public final class LoggerFactory {
     }
 }
 //= expected
-[{"endLine":2,"kind":"imports","startLine":2},{"endLine":10,"startLine":5},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4},{"endLine":4,"startLine":4}]
+[{"endLine":2,"kind":"imports","startLine":2},{"endLine":10,"startLine":5}]
