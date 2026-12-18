@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Old.java
+package com.demo;
+
+@Deprecated(forRemoval = true)
+class Old {}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Old old;
+}
+//= expected
+[{"code":"16778616","message":"The type Old has been deprecated and marked for removal","range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"severity":2,"source":"Java"}]

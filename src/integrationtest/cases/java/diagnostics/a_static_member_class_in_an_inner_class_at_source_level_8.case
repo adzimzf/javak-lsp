@@ -1,0 +1,11 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    class Inner {
+        static class Deeper {}
+    }
+}
+//= expected
+[{"code":"16777527","message":"The member type Deeper cannot be declared static; static types can only be declared in static or top level types","range":{"end":{"character":27,"line":4},"start":{"character":21,"line":4}},"severity":1,"source":"Java"}]

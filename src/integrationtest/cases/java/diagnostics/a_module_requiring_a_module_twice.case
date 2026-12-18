@@ -1,0 +1,7 @@
+//- /src/main/java/module-info.java
+$0module com.demo {
+    requires java.base;
+    requires java.base;
+}
+//= expected
+[{"code":"8389909","message":"Duplicate requires entry: java.base","range":{"end":{"character":22,"line":2},"start":{"character":13,"line":2}},"severity":1,"source":"Java"}]

@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        final int count;
+        class Counter {
+            void set() {
+                count = 1;
+            }
+        }
+    }
+}
+//= expected
+[{"code":"536870973","message":"The value of the local variable count is not used","range":{"end":{"character":23,"line":4},"start":{"character":18,"line":4}},"severity":2,"source":"Java"},{"code":"553648135","message":"The type Counter is never used locally","range":{"end":{"character":21,"line":5},"start":{"character":14,"line":5}},"severity":2,"source":"Java"},{"code":"603979894","message":"The method set() from the type Counter is never used locally","range":{"end":{"character":22,"line":6},"start":{"character":17,"line":6}},"severity":2,"source":"Java"},{"code":"536870972","message":"The final local variable count cannot be assigned, since it is defined in an enclosing type","range":{"end":{"character":21,"line":7},"start":{"character":16,"line":7}},"severity":1,"source":"Java"}]

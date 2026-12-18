@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        outer:
+        for (int i = 0; i < 3; i++) {
+            outer:
+            for (int j = 0; j < 3; j++) {
+                break outer;
+            }
+        }
+    }
+}
+//= expected
+[{"code":"536871111","message":"The label outer is never explicitly referenced","range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}},"severity":2,"source":"Java"},{"code":"536871083","message":"Duplicate label outer","range":{"end":{"character":103,"line":6},"start":{"character":12,"line":6}},"severity":1,"source":"Java"},{"code":"536871061","message":"Dead code","range":{"end":{"character":38,"line":7},"start":{"character":35,"line":7}},"severity":2,"source":"Java"}]

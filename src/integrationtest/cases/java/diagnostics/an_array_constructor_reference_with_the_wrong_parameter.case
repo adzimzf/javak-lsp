@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Function;
+
+class Main {
+    Function<String, int[]> make = int[]::new;
+}
+//= expected
+[{"code":"603979901","message":"Incompatible parameter list for array constructor. Expected (int), but found (String)","range":{"end":{"character":45,"line":5},"start":{"character":35,"line":5}},"severity":1,"source":"Java"}]

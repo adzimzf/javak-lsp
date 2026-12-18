@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Main(int count) {}
+
+    Main() {
+        this(size());
+    }
+
+    int size() {
+        return 0;
+    }
+}
+//= expected
+[{"code":"134217864","message":"Cannot refer to an instance method while explicitly invoking a constructor","range":{"end":{"character":17,"line":6},"start":{"character":13,"line":6}},"severity":1,"source":"Java"}]

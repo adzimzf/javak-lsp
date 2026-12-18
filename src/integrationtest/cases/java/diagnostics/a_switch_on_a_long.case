@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int pick(long value) {
+        switch (value) {
+            case 1:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+}
+//= expected
+[{"code":"16778093","message":"Cannot switch on a value of type long. Only convertible int values, strings or enum variables are permitted","range":{"end":{"character":21,"line":4},"start":{"character":16,"line":4}},"severity":1,"source":"Java"}]

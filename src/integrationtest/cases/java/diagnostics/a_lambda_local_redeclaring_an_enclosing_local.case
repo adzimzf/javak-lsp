@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        int count = 0;
+        Runnable task = () -> {
+            int count = 1;
+        };
+    }
+}
+//= expected
+[{"code":"536871010","message":"Lambda expression's local variable count cannot redeclare another local variable defined in an enclosing scope. ","range":{"end":{"character":21,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]

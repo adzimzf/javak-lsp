@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Main {
+    ONE;
+
+    Main() {
+        super();
+    }
+}
+//= expected
+[{"code":"67109621","message":"Cannot invoke super constructor from enum constructor Main()","range":{"end":{"character":16,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

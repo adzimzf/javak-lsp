@@ -16,4 +16,4 @@ class Shape {
     }
 }
 //= expected
-null
+[]

@@ -1,0 +1,12 @@
+//- /src/main/java/com/one/Item.java
+package com.one;
+
+public class Item {}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import com.one;
+
+class Main {}
+//= expected
+[{"code":"268435843","message":"Only a type can be imported. com.one resolves to a package","range":{"end":{"character":14,"line":2},"start":{"character":7,"line":2}},"severity":1,"source":"Java"}]

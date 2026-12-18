@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    native void run() {}
+}
+//= expected
+[{"code":"603979888","message":"Native methods do not specify a body","range":{"end":{"character":21,"line":3},"start":{"character":16,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+public class Main {}
+//- /src/main/java/module-info.java
+$0open module com.demo {
+    opens com.demo;
+}
+//= expected
+[{"code":"8389923","message":"opens statement is not allowed, as module com.demo is declared open","range":{"end":{"character":19,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"Java"}]

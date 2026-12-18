@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(int... counts, String name) {}
+}
+//= expected
+[{"code":"67109279","message":"The variable argument type int of the method run must be the last parameter","range":{"end":{"character":26,"line":3},"start":{"character":20,"line":3}},"severity":1,"source":"Java"}]

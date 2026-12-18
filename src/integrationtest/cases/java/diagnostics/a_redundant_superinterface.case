@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Shape {}
+
+interface Square extends Shape {}
+
+class Main implements Square, Shape {}
+//= expected
+[{"code":"16777547","message":"Redundant superinterface Shape for the type Main, already defined by Square","range":{"end":{"character":35,"line":6},"start":{"character":30,"line":6}},"severity":2,"source":"Java"}]

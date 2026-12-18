@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Config.java
+package com.demo;
+
+class Config {
+    @Deprecated
+    static int limit = 3;
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int limit() {
+        return Config.limit;
+    }
+}
+//= expected
+[{"code":"33554505","message":"The field Config.limit is deprecated","range":{"end":{"character":27,"line":4},"start":{"character":22,"line":4}},"severity":2,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    double value = 1e;
+}
+//= expected
+[{"code":"1610612993","message":"Invalid float literal number","range":{"end":{"character":22,"line":3},"start":{"character":19,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int big = 3000000000;
+}
+//= expected
+[{"code":"536871066","message":"The literal 3000000000 of type int is out of range ","range":{"end":{"character":24,"line":3},"start":{"character":14,"line":3}},"severity":1,"source":"Java"}]

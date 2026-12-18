@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Plain {}
+
+class Main {
+    Plain<String> plain;
+}
+//= expected
+[{"code":"16777740","message":"The type Plain is not generic; it cannot be parameterized with arguments <String>","range":{"end":{"character":9,"line":5},"start":{"character":4,"line":5}},"severity":1,"source":"Java"}]

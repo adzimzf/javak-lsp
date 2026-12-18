@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    native void run();
+}
+//= expected
+[{"code":"16778956","message":"Illegal modifier native for method run; native methods are not allowed in record","range":{"end":{"character":21,"line":3},"start":{"character":16,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    transient class Inner {}
+}
+//= expected
+[{"code":"16777520","message":"Illegal modifier for the member class Inner; only public, protected, private, abstract, static & final are permitted","range":{"end":{"character":25,"line":3},"start":{"character":20,"line":3}},"severity":1,"source":"Java"}]

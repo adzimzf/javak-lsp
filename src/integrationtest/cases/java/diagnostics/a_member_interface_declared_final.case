@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    final interface Callback {}
+}
+//= expected
+[{"code":"16777521","message":"Illegal modifier for the member interface Callback; only public, protected, private, abstract & static are permitted","range":{"end":{"character":28,"line":3},"start":{"character":20,"line":3}},"severity":1,"source":"Java"}]
