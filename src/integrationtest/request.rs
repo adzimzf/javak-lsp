@@ -250,6 +250,9 @@ impl Kind {
         if matches!(self, Self::Diagnostics) {
             strip_kotlin_diagnostic_data(&mut answer);
         }
+        if matches!(self, Self::TypeHierarchy) {
+            strip_type_hierarchy_private(&mut answer);
+        }
         session.masked(&answer).to_string() + "\n"
     }
 
@@ -305,6 +308,9 @@ impl Kind {
             {
                 None
             }
+            // jdtls's `data` handle and its empty `tags` are not compared
+            // ([`strip_type_hierarchy_private`]).
+            Self::TypeHierarchy if same_type_hierarchy(expected, actual) => None,
             // On a real project jdtls answers "nothing" as `[]` (an array's
             // `length`) or `{"contents":""}` where javak-lsp says `null`:
             // the same nothing. The cases keep to the exact answer.
@@ -364,6 +370,49 @@ fn strip_kotlin_diagnostic_data(answer: &mut Value) {
             fields.remove("data");
         }
     }
+}
+
+/// A type hierarchy answer (`{"items", "subtypes", "supertypes"}`) without,
+/// on every item, jdtls's `data` and an empty `tags`. `data` is jdtls's
+/// opaque JDT handle (it embeds the recorder's JDK path and javadoc URL, so
+/// it is not portable and no other server can reproduce it); `"tags":[]` is
+/// sent on every item by jdtls and cannot be written by javak-lsp's
+/// protocol types. Only those two are taken out: a non-empty `tags`, `name`,
+/// `kind`, `detail`, `uri`, `range` and `selectionRange` stay compared. The
+/// call hierarchy keeps its `data`.
+fn strip_type_hierarchy_private(answer: &mut Value) {
+    for key in ["items", "subtypes", "supertypes"] {
+        let Some(items) = answer.get_mut(key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for item in items {
+            let Some(fields) = item.as_object_mut() else {
+                continue;
+            };
+            fields.remove("data");
+            if fields
+                .get("tags")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+            {
+                fields.remove("tags");
+            }
+        }
+    }
+}
+
+/// Whether two written type hierarchy answers are equal once
+/// [`strip_type_hierarchy_private`] has been applied to both.
+fn same_type_hierarchy(expected: &str, actual: &str) -> bool {
+    let (Ok(mut expected), Ok(mut actual)) = (
+        serde_json::from_str::<Value>(expected.trim()),
+        serde_json::from_str::<Value>(actual.trim()),
+    ) else {
+        return false;
+    };
+    strip_type_hierarchy_private(&mut expected);
+    strip_type_hierarchy_private(&mut actual);
+    expected == actual
 }
 
 /// Where the Kotlin LSP has no sources for the stdlib of a Gradle project it
@@ -712,5 +761,23 @@ mod tests {
         assert!(same_locations(Kind::Definition, &[1, 2, 3], &[1, 2, 3]));
         assert!(!same_locations(Kind::Definition, &[1, 2, 3], &[3, 1, 2]));
         assert!(!same_locations(Kind::References, &[1, 2], &[2, 1]));
+    }
+
+    #[test]
+    fn a_type_hierarchy_ignores_only_data_and_empty_tags() {
+        let fixture = Fixture::parse("//- /A.java\nclass A$0 {}\n");
+        let jdtls = r#"{"items":[{"data":{"handle":"/jdk/x"},"kind":5,"name":"A","tags":[],"uri":"file:///A.java"}],"subtypes":[{"data":"h","kind":5,"name":"B","tags":[],"uri":"file:///B.java"}],"supertypes":[]}"#;
+        let javak = r#"{"items":[{"kind":5,"name":"A","uri":"file:///A.java"}],"subtypes":[{"kind":5,"name":"B","uri":"file:///B.java"}],"supertypes":[]}"#;
+        let diff = |kind: Kind, a: &str, b: &str| kind.difference_in(a, b, &fixture, false);
+        assert!(diff(Kind::TypeHierarchy, jdtls, javak).is_none());
+        assert!(diff(Kind::TypeHierarchy, javak, jdtls).is_none());
+        assert!(diff(Kind::TypeHierarchy, jdtls, &javak.replace("\"A\"", "\"C\"")).is_some());
+        assert!(diff(Kind::TypeHierarchy, jdtls, &javak.replace("B.java", "D.java")).is_some());
+        assert!(diff(Kind::TypeHierarchy, jdtls, &javak.replace("\"name\":\"A\"", "\"name\":\"A\",\"tags\":[1]")).is_some());
+        // The call hierarchy still compares `data`.
+        assert!(diff(Kind::CallHierarchy, jdtls, javak).is_some());
+        let mut answer: Value = serde_json::from_str(jdtls).unwrap();
+        strip_type_hierarchy_private(&mut answer);
+        assert_eq!(answer, serde_json::from_str::<Value>(javak).unwrap());
     }
 }
