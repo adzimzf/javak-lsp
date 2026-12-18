@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int first(int value) {
+        return value[0];
+    }
+}
+//= expected
+[{"code":"536871062","message":"The type of the expression must be an array type but it resolved to int","range":{"end":{"character":23,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

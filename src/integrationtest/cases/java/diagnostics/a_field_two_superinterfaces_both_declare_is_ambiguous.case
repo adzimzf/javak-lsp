@@ -1,0 +1,18 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface First {
+    int SIZE = 1;
+}
+
+interface Second {
+    int SIZE = 2;
+}
+
+class Main implements First, Second {
+    int size() {
+        return SIZE;
+    }
+}
+//= expected
+[{"code":"33554504","message":"The field SIZE is ambiguous","range":{"end":{"character":19,"line":12},"start":{"character":15,"line":12}},"severity":1,"source":"Java"}]

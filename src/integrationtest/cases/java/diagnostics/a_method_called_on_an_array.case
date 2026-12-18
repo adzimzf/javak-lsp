@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int size(int[] values) {
+        return values.size();
+    }
+}
+//= expected
+[{"code":"67108980","message":"Cannot invoke size() on the array type int[]","range":{"end":{"character":28,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

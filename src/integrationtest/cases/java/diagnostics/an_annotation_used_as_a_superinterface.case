@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@interface Marker {}
+
+abstract class Main implements Marker {}
+//= expected
+[{"code":"16777842","message":"The annotation type Marker should not be used as a superinterface for Main","range":{"end":{"character":37,"line":4},"start":{"character":31,"line":4}},"severity":2,"source":"Java"}]

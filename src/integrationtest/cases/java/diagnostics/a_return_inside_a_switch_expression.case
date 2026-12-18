@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int run(int value) {
+        int result = switch (value) {
+            case 1 -> {
+                return 1;
+            }
+            default -> 0;
+        };
+        return result;
+    }
+}
+//= expected
+[{"code":"1073743548","message":"Return within switch expressions not permitted","range":{"end":{"character":25,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]

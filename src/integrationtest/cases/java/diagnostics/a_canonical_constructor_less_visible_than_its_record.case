@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+public record Main(int count) {
+    Main(int count) {
+        this.count = count;
+    }
+}
+//= expected
+[{"code":"16778952","message":"Cannot reduce the visibility of a canonical constructor Main from that of the record","range":{"end":{"character":19,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

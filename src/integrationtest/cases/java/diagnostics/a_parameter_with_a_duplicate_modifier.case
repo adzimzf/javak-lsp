@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(final final int count) {}
+}
+//= expected
+[{"code":"67109232","message":"Duplicate modifier for parameter count","range":{"end":{"character":34,"line":3},"start":{"character":29,"line":3}},"severity":1,"source":"Java"}]

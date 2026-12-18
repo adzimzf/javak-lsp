@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@FunctionalInterface
+interface Main {
+    void run();
+    void stop();
+}
+//= expected
+[{"code":"553648792","message":"Invalid '@FunctionalInterface' annotation; Main is not a functional interface","range":{"end":{"character":14,"line":3},"start":{"character":10,"line":3}},"severity":1,"source":"Java"}]

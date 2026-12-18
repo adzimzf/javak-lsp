@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@interface Main extends Runnable {}
+//= expected
+[{"code":"16777528","message":"The type Runnable cannot be the superclass of Main; a superclass must be a class","range":{"end":{"character":32,"line":2},"start":{"character":24,"line":2}},"severity":1,"source":"Java"},{"code":"1610613355","message":"Annotation type declaration cannot have an explicit superclass","range":{"end":{"character":15,"line":2},"start":{"character":11,"line":2}},"severity":1,"source":"Java"}]

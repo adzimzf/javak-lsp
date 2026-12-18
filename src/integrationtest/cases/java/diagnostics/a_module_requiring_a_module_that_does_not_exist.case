@@ -1,0 +1,6 @@
+//- /src/main/java/module-info.java
+$0module com.demo {
+    requires com.missing;
+}
+//= expected
+[{"code":"8389908","message":"com.missing cannot be resolved to a module","range":{"end":{"character":24,"line":1},"start":{"character":13,"line":1}},"severity":1,"source":"Java"}]

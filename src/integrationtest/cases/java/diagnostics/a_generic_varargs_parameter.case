@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.List;
+
+class Main {
+    static void run(List<String>... values) {}
+}
+//= expected
+[{"code":"67109670","message":"Type safety: Potential heap pollution via varargs parameter values","range":{"end":{"character":42,"line":5},"start":{"character":36,"line":5}},"severity":2,"source":"Java"}]

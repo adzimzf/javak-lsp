@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() throws String {}
+}
+//= expected
+[{"code":"16777536","message":"No exception of type String can be thrown; an exception type must be a subclass of Throwable","range":{"end":{"character":28,"line":3},"start":{"character":22,"line":3}},"severity":1,"source":"Java"}]

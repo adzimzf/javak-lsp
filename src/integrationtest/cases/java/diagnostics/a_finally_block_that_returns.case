@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int run() {
+        try {
+            return 1;
+        } finally {
+            return 2;
+        }
+    }
+}
+//= expected
+[{"code":"536871096","message":"finally block does not complete normally","range":{"end":{"character":51,"line":6},"start":{"character":18,"line":6}},"severity":2,"source":"Java"}]

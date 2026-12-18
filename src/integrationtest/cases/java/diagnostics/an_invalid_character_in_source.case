@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int value = 1 # 2;
+}
+//= expected
+[{"code":"1610612971","message":"Syntax error on token \"Invalid Character\", invalid AssignmentOperator","range":{"end":{"character":19,"line":3},"start":{"character":18,"line":3}},"severity":1,"source":"Java"}]

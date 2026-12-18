@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class record {}
+//= expected
+[{"code":"16778958","message":"'record' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16","range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"severity":1,"source":"Java"}]

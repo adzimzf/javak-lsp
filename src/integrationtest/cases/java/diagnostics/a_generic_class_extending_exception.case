@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<T> extends Exception {}
+//= expected
+[{"code":"16777773","message":"The generic class Main<T> may not subclass java.lang.Throwable","range":{"end":{"character":31,"line":2},"start":{"character":22,"line":2}},"severity":1,"source":"Java"}]
