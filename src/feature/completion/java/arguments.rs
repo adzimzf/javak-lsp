@@ -43,6 +43,11 @@ pub(super) fn expected_type(context: &Context<'_>) -> Option<Type> {
 /// Right after another name, only the call. The call is read from the text,
 /// which a half-written argument list leaves to the parser to guess at.
 pub(super) fn argument_offers(context: &Context<'_>) -> Option<Vec<Offer>> {
+    // A name begun is offered as any name in scope is, weighed by what the
+    // call's parameter takes.
+    if !context.prefix.is_empty() {
+        return None;
+    }
     let call = open_call(context)?;
     if let Some(anonymous) = anonymous_in_parentheses(context, &call) {
         return Some(vec![anonymous]);
@@ -921,6 +926,8 @@ pub(super) fn static_factories(context: &Context<'_>, wanted: &[Type]) -> Vec<Of
 
 fn static_members(context: &Context<'_>, wanted: Option<&[Type]>) -> Vec<Offer> {
     let mut offers: Vec<Offer> = Vec::new();
+    // The static members of a type, named once.
+    let mut offered: Vec<(String, String)> = Vec::new();
     for import in imports(context.file)
         .into_iter()
         .filter(|import| import.is_static)
@@ -937,9 +944,13 @@ fn static_members(context: &Context<'_>, wanted: Option<&[Type]>) -> Vec<Offer> 
             .snapshot
             .qualified_type_name(declaration.file, declaration.node);
         for (member, named, owner) in own_members(context, &declaration, Wanted::Static) {
-            if offers.iter().any(|offer| offer.name == named.text) {
+            if offered
+                .iter()
+                .any(|(name, of)| *name == named.text && *of == qualified)
+            {
                 continue;
             }
+            offered.push((named.text.clone(), qualified.clone()));
             let group = if member.kind == "method_declaration" {
                 METHOD
             } else {
@@ -964,6 +975,13 @@ fn static_members(context: &Context<'_>, wanted: Option<&[Type]>) -> Vec<Offer> 
                     }
             });
             let mut offer = member_offer(context, &owner, &found, group);
+            if wanted.is_none() {
+                offer.relevance =
+                    Some(super::super::relevance::BASE + super::super::relevance::spelling(
+                        &named.text,
+                        context.prefix,
+                    ));
+            }
             if let Some(wanted) = wanted {
                 if covered {
                     continue;

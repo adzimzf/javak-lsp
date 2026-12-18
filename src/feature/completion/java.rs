@@ -84,6 +84,7 @@ const SPACED_KEYWORDS: &[&str] = &[
     "private",
     "protected",
     "public",
+    "return",
     "static",
 ];
 
@@ -795,6 +796,11 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
     if let Some(offers) = argument_offers(context) {
         return offers;
     }
+    // A name begun in an argument is wanted as what the call's parameter
+    // takes, in any of its overloads.
+    let wanted_by_call: Vec<Type> = open_call(context)
+        .map(|call| parameter_types(context, &call))
+        .unwrap_or_default();
     let expected = expected_type(context);
     if after_new(context) {
         // `Arr[] ages = new |`: the array the place wants, and nothing else.
@@ -872,7 +878,13 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 }
                 None => true,
             })
-            .map(|value| {
+            .map(|mut value| {
+                let wanted: Vec<Type> = expected
+                    .iter()
+                    .cloned()
+                    .chain(wanted_by_call.iter().cloned())
+                    .collect();
+                value.weigh(context, &wanted);
                 let mut offer = value.offer;
                 // Where a value is wanted, a method returning none comes
                 // after the types that spell the prefix's case, as JDT
@@ -892,6 +904,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         offers.push(expected_offer(context, expected));
     }
     // A name begun may be a package's: `foo|` offers `foo`.
+    let own_package = snapshot.package(context.written);
     if !prefix.is_empty() && !only_values {
         offers.extend(
             super::packages(snapshot, prefix)
@@ -899,6 +912,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 .map(|mut offer| {
                     offer.rank = format!("{PACKAGE}{}", offer.name);
                     offer.shown = super::shown::package(&offer.name);
+                    // The file's own package weighs a point more.
+                    offer.relevance = Some(
+                        super::relevance::BASE
+                            + super::relevance::case(&offer.name, prefix)
+                            + i32::from(own_package.as_deref() == Some(offer.name.as_str())),
+                    );
                     offer
                 }),
         );
@@ -970,8 +989,15 @@ pub(super) fn matches(offer: &Offer, prefix: &str) -> bool {
     if offer.kind == super::OfferKind::Type && is_a_type && !offer.member {
         return names_a_type_by(&offer.name, prefix);
     }
+    // A prefix with a capital after its first letter reads as camel case
+    // (`cOU` finds `Courier`, `gN` finds `getName`): the first letter's
+    // case is no longer asked for.
+    let camel_case = prefix.chars().skip(1).any(char::is_uppercase);
+    if camel_case && crate::feature::query::camel_case_matches(prefix, &offer.name) {
+        return true;
+    }
     starts_with(&offer.name, prefix)
-        && (is_a_type || first_letter(&offer.name) == first_letter(prefix))
+        && (is_a_type || camel_case || first_letter(&offer.name) == first_letter(prefix))
 }
 
 /// The variables in scope, nearest first: the one being declared, the

@@ -155,6 +155,11 @@ pub(super) mod relevance {
         0
     }
 
+    /// A name written without a qualifier, as one in scope is.
+    pub const UNQUALIFIED: i32 = 3;
+    /// A name the prefix matches by its capitals (`gN` for `getName`).
+    pub const CAMEL_CASE: i32 = 5;
+
     /// What JDT adds for how `name` is spelled against `prefix`: the case
     /// (nothing typed matches any), and the whole name.
     pub fn case(name: &str, prefix: &str) -> i32 {
@@ -164,6 +169,16 @@ pub(super) mod relevance {
             CASE
         } else {
             0
+        }
+    }
+
+    /// [`case`], or what the capitals of a camel-case prefix add.
+    pub fn spelling(name: &str, prefix: &str) -> i32 {
+        let spelled = case(name, prefix);
+        if spelled == 0 && crate::feature::query::camel_case_matches(prefix, name) {
+            CAMEL_CASE
+        } else {
+            spelled
         }
     }
 }
@@ -312,7 +327,9 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 postfix: offer.postfix,
                 jdt: offer
                     .relevance
-                    .map(|relevance| jdt_sort_value(relevance, shown_kind, offer.kind)),
+                    .map(|relevance| {
+                        jdt_sort_value(relevance + proposed.relevance, shown_kind, offer.kind)
+                    }),
                 template: shown_kind == Some(ItemKind::Snippet),
             });
         }

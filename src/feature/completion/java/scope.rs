@@ -337,6 +337,32 @@ pub(super) struct Value<'a> {
 }
 
 impl Value<'_> {
+    /// JDT's relevance of the name, as one in scope: written without a
+    /// qualifier, spelled as the prefix is, and giving what the place wants
+    /// (exactly, or as a subtype) where it wants a value of a type.
+    pub(super) fn weigh(&mut self, context: &Context<'_>, expected: &[Type]) {
+        use super::super::relevance;
+        let spelled = self.offer.alias.as_deref().unwrap_or(&self.offer.name);
+        let mut weight =
+            relevance::BASE + relevance::UNQUALIFIED + relevance::spelling(spelled, context.prefix);
+        if !expected.is_empty() {
+            if self.is_void {
+                weight += relevance::VOID;
+            } else if let Some(written) = self
+                .found
+                .as_ref()
+                .and_then(|found| context.snapshot.type_of_declaration(found))
+            {
+                if expected.iter().any(|wanted| written.written() == wanted.written()) {
+                    weight += relevance::EXACT_EXPECTED_TYPE;
+                } else if expected.iter().any(|wanted| assignable(context, &written, wanted)) {
+                    weight += relevance::EXPECTED_TYPE;
+                }
+            }
+        }
+        self.offer.relevance = Some(weight);
+    }
+
     pub(super) fn converts_to(&self, context: &Context<'_>, expected: &Type) -> bool {
         let Some(found) = &self.found else {
             return false;
