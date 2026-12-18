@@ -672,6 +672,11 @@ impl Indexer {
                 found.push(symbol);
             }
         }
+        // In the order of the files, not the one the workspace was read in.
+        found.sort_by(|left, right| {
+            (left.location.uri.as_str(), left.location.range.start.line)
+                .cmp(&(right.location.uri.as_str(), right.location.range.start.line))
+        });
         found
     }
 }
@@ -681,6 +686,11 @@ fn located(uri: Url, entry: &crate::parser::Outline) -> SymbolInformation {
     let start = Position {
         line: entry.selection.line,
         character: entry.selection.column,
+    };
+    // The name's own range, as jdtls and the Kotlin LSP give it.
+    let end = Position {
+        line: start.line,
+        character: start.character + entry.name.encode_utf16().count() as u32,
     };
     SymbolInformation {
         name: entry.name.clone(),
@@ -693,7 +703,7 @@ fn located(uri: Url, entry: &crate::parser::Outline) -> SymbolInformation {
         deprecated: None,
         location: Location {
             uri,
-            range: Range { start, end: start },
+            range: Range { start, end },
         },
         container_name: None,
     }

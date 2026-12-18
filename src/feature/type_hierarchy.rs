@@ -12,6 +12,9 @@
 //!   `null`, and `Object` then not at all.
 //! - A type is named as JDT names it: below its package, nested names
 //!   joined with `$` (`Token$Doctype`), its package as the detail.
+//! - An item's range is JDT's source range: it starts at the declaration's
+//!   Javadoc, if it has one.
+//! - The supertypes of a type are its interfaces, then its class.
 
 use crate::feature::semantic::{
     Bindings, FileView, Found, Snapshot, is_anonymous_class, is_type_declaration, members_of,
@@ -129,7 +132,36 @@ pub fn supertypes<'a>(snapshot: &'a Snapshot, item: &Item<'a>) -> Vec<Item<'a>> 
             above.insert(0, found);
         }
     }
+    // As JDT lists them: the interfaces first, the superclass last.
+    above.sort_by_key(|found| {
+        !matches!(
+            found.node.kind.as_str(),
+            "interface_declaration" | "annotation_type_declaration"
+        )
+    });
     related(snapshot, item, above)
+}
+
+/// Where an item's range starts: at the Javadoc right above the
+/// declaration, else at the declaration, as JDT's source range does.
+pub fn range_start(found: &Found<'_>) -> Position {
+    let path = path_to(&found.file.tree, found.node.start);
+    let documented = path
+        .iter()
+        .position(|node| std::ptr::eq(*node, found.node))
+        .and_then(|index| path.get(index.checked_sub(1)?))
+        .and_then(|parent| {
+            let at = parent
+                .children
+                .iter()
+                .position(|child| std::ptr::eq(child, found.node))?;
+            parent.children[..at]
+                .iter()
+                .rev()
+                .find(|before| before.kind != "line_comment")
+                .filter(|before| before.kind == "block_comment" && before.text.starts_with("/**"))
+        });
+    documented.map_or(found.node.start, |comment| comment.start)
 }
 
 /// The direct subtypes of an item.
@@ -145,6 +177,11 @@ pub fn subtypes<'a>(snapshot: &'a Snapshot, item: &Item<'a>) -> Vec<Item<'a>> {
                 .any(|supertype| (&supertype.file.uri, supertype.name.start) == wanted)
         })
         .collect();
+    // In the order of the files they are in, not the one the workspace was
+    // read in.
+    below.sort_by(|left, right| {
+        (left.file.uri.as_str(), left.name.start).cmp(&(right.file.uri.as_str(), right.name.start))
+    });
     // The libraries' too, as jdtls searches them.
     below.extend(snapshot.library_subtypes_of(&item.of, true));
     related(snapshot, item, below)

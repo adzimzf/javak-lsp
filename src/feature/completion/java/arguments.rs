@@ -1213,12 +1213,12 @@ pub(super) fn package_types(snapshot: &Snapshot, package: &str) -> Vec<String> {
 
 /// A package of the JDK's own implementation, not its API.
 /// JDT's relevance of a type proposal before its spelling is weighed: a
-/// type the file names without an import (`java.lang`'s, its own package's,
-/// an imported one) more, one of the JDK's internals less.
-pub(super) fn type_relevance(package: &str, named: bool, internal: bool) -> i32 {
-    if package == "java.lang" {
+/// type the file imports (`java.lang`'s too) most, one of its own package
+/// less, one of the JDK's internals least.
+pub(super) fn type_relevance(package: &str, own: bool, imported: bool, internal: bool) -> i32 {
+    if package == "java.lang" || imported {
         44
-    } else if named {
+    } else if own {
         42
     } else if internal {
         39

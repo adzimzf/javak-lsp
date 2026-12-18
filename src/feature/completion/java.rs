@@ -823,9 +823,6 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             }];
         }
         let mut offers = ranked_types(context, true);
-        if prefix.chars().count() == 1 {
-            offers = named_by_the_file(context, offers);
-        }
         if let Some(expected) = &expected {
             offers.push(expected_offer(context, expected));
         }
@@ -888,7 +885,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
     );
     offers.extend(statically_imported(context));
     if !only_values {
-        offers.extend(types(context));
+        offers.extend(ranked_types(context, true));
     }
     if let Some(expected) = &expected {
         offers.extend(lambda_offer(context, expected));

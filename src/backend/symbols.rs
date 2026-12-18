@@ -161,7 +161,8 @@ pub(super) fn symbol_now(
                 }
             }),
     );
-    Ok(Some(symbols))
+    // Nothing found is `null`, as jdtls says it.
+    Ok((!symbols.is_empty()).then_some(symbols))
 }
 
 impl Backend {

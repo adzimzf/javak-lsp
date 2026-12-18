@@ -245,7 +245,7 @@ impl Backend {
             return Ok(None);
         };
         let item = crate::feature::type_hierarchy::item_at(&snapshot, file, cursor(at.position));
-        Ok(item.map(|item| vec![type_item(&snapshot, &item, None)]))
+        Ok(item.map(|item| vec![type_item(&self.indexer, &snapshot, &item, None)]))
     }
 
     fn type_hierarchy_related(
@@ -305,7 +305,7 @@ impl Backend {
         Ok(Some(
             related
                 .iter()
-                .map(|related| type_item(&snapshot, related, target.as_ref()))
+                .map(|related| type_item(indexer, &snapshot, related, target.as_ref()))
                 .collect(),
         ))
     }

@@ -9,12 +9,21 @@ use super::*;
 /// method asked about. Its data says where the type (or method) and the
 /// method first asked about are.
 pub(super) fn type_item(
+    indexer: &Indexer,
     snapshot: &Snapshot,
     item: &crate::feature::type_hierarchy::Item<'_>,
     target: Option<&Found<'_>>,
 ) -> TypeHierarchyItem {
     let shown = item.shown();
     let (name, detail) = crate::feature::type_hierarchy::name_and_detail(snapshot, &item.of);
+    // The package is the folder's, as jdtls's package fragment is: a file no
+    // source root holds is in the package its folders below the workspace
+    // say.
+    let detail = if item.of.file.library {
+        detail
+    } else {
+        indexer.implied_package(&item.of.file.uri).unwrap_or(detail)
+    };
     let kind = if item.without_method {
         SymbolKind::NULL
     } else {
@@ -51,7 +60,10 @@ pub(super) fn type_item(
         tags: None,
         detail: Some(detail),
         uri: shown.file.uri.clone(),
-        range: span_range((shown.node.start, shown.node.end)),
+        range: span_range((
+            crate::feature::type_hierarchy::range_start(shown),
+            shown.node.end,
+        )),
         selection_range: span_range((shown.name.start, name_end)),
         data: Some(serde_json::json!({
             "type": place(shown),
