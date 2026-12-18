@@ -43,6 +43,7 @@ use tree_sitter::Node;
 use crate::parser::Position;
 use crate::parser::java::GRAMMAR;
 
+mod align;
 mod comment;
 #[cfg(test)]
 mod tests;
@@ -1228,11 +1229,22 @@ impl<'a, 't> Formatter<'a, 't> {
             };
             column = advance(column, laid_out.as_deref().unwrap_or(source));
             if let Some(text) = laid_out {
-                pieces.push(Piece {
-                    start: token.start_byte(),
-                    end: token.end_byte(),
-                    text,
-                });
+                // Only the whitespace of a comment changes, as jdtls writes it.
+                let edits = align::gap_edits(source, &text, token.kind() == "string_literal");
+                match edits {
+                    Some(edits) => {
+                        pieces.extend(edits.into_iter().map(|(start, end, text)| Piece {
+                            start: token.start_byte() + start,
+                            end: token.start_byte() + end,
+                            text,
+                        }))
+                    }
+                    None => pieces.push(Piece {
+                        start: token.start_byte(),
+                        end: token.end_byte(),
+                        text,
+                    }),
+                }
             }
         }
         if let Some(last) = self

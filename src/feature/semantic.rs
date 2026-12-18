@@ -35,6 +35,7 @@ pub use self::definition::*;
 pub use self::extensions::{ExtensionCandidate, TypeAlias, same_module};
 pub use self::hover::*;
 use self::linker::*;
+pub use self::overrides::ComponentRename;
 use self::overrides::*;
 pub use self::problems::{CallProblem, ReportedCall};
 pub use self::shadowing::ShadowedImplicitParameter;
