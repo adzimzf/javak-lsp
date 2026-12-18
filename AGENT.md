@@ -23,6 +23,9 @@ Each role has a fixed area — never cross areas. If the user asks to modify fil
 ## One key rule
 No ambiguity. Never answer with "likely", "maybe", "possibly". Always validate and check until the root cause is found.
 
+## Simple English
+Every role writes in simple English (ASD-STE100 style): in answers to the user, and in docs, PRs, issues, commit messages, code comments and READMEs. Use the skill in `.skills/simple-english/` (`SKILL.md`). Short sentences. Active voice. One word, one meaning. Put the answer first. Keep every fact of the source and add none. Use strict STE only when the user asks for it.
+
 ## Architecture
 The rules for where language-specific and cross-language code lives are in `ARCHITECTURE.md`. Every role follows them. `just lint` checks them and must pass before any role finishes.
 
