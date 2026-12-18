@@ -59,6 +59,9 @@ pub struct Use {
     pub start: Position,
     pub end: Position,
     pub access: Access,
+    /// Whether a generated constructor makes the use: jdtls lists those
+    /// after the other members of the class.
+    pub constructor: bool,
 }
 
 /// One-line folds jdtls reports for the generated methods and
@@ -604,7 +607,9 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
                     start: annotation.whole.0,
                     end: annotation.whole.1,
                     access: Access::Write,
+                    constructor: false,
                 });
+                plan.uses.push(type_use(field, annotation.name_at));
                 // The parameter's type is the field's own type node,
                 // copied with its place: no use apart from the field's.
                 if field.non_null.is_some() {
@@ -660,6 +665,7 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         }
     }
     let mut arities: Vec<usize> = Vec::new();
+    let before_constructors = plan.uses.len();
     for (annotation, parameters, modifier) in constructors {
         if super_builder.is_some_and(|written| std::ptr::eq(written, annotation)) {
             let declared = class
@@ -687,6 +693,7 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
                     start: annotation.whole.0,
                     end: annotation.whole.1,
                     access: Access::Write,
+                    constructor: false,
                 });
             }
             continue;
@@ -724,6 +731,7 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
                 start: annotation.whole.0,
                 end: annotation.whole.1,
                 access: Access::Write,
+                constructor: false,
             });
             plan.uses.push(type_use(field, annotation.name_at));
             if field.non_null.is_some() {
@@ -732,6 +740,9 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         }
     }
 
+    for used in &mut plan.uses[before_constructors..] {
+        used.constructor = true;
+    }
     if let Some(annotation) = builder {
         plan_builder(
             &mut plan,
@@ -763,6 +774,7 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
             start: annotation.whole.0,
             end: annotation.whole.1,
             access: Access::String,
+            constructor: false,
         });
         for field in &instance {
             plan.uses.push(read(field, annotation.whole));
@@ -1120,6 +1132,7 @@ fn read(field: &Field, at: (Position, Position)) -> Use {
         start: at.0,
         end: at.1,
         access: Access::Read,
+        constructor: false,
     }
 }
 
@@ -1129,6 +1142,7 @@ fn type_use(field: &Field, at: (Position, Position)) -> Use {
         start: at.0,
         end: at.1,
         access: Access::Type,
+        constructor: false,
     }
 }
 

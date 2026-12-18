@@ -111,7 +111,6 @@ impl Syntax for Java {
                         kind: None,
                     }),
             );
-            folds.sort_unstable();
         }
         folds
     }

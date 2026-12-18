@@ -123,14 +123,21 @@ impl Backend {
         // A name the workspace declares can still mean a library's
         // declaration here (`super.read(…)`), which jdtls does not rename.
         // (One overriding a library's method is refused by the rename.)
-        if protocol(language).follows_jdtls()
-            && self
-                .indexer
-                .snapshot()
-                .declaration_at(&uri, at)
-                .is_some_and(|found| found.file.library)
-        {
-            return Ok(None);
+        if protocol(language).follows_jdtls() {
+            let snapshot = self.indexer.snapshot();
+            let found = snapshot.declaration_at(&uri, at);
+            if found.as_ref().is_some_and(|found| found.file.library) {
+                return Ok(None);
+            }
+            // A record component read where it is not declared (the call
+            // of its implicit accessor, the parameter of a compact
+            // constructor) is refused as well.
+            if found.as_ref().is_some_and(|found| {
+                snapshot.is_record_component(found)
+                    && !(found.file.uri == uri && found.name.covers(at))
+            }) {
+                return Ok(None);
+            }
         }
         Ok(Some(PrepareRenameResponse::Range(Range {
             start: lsp_position(name.start),

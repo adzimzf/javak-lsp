@@ -145,6 +145,10 @@ impl Backend {
             return Ok(None);
         };
         if let Some(places) = highlight::special(&snapshot, file, cursor(at.position)) {
+            // jdtls answers null where it has nothing to highlight.
+            if places.is_empty() {
+                return Ok(None);
+            }
             return Ok(Some(places.into_iter().map(highlighted).collect()));
         }
         let found = highlight::var_at(&snapshot, file, cursor(at.position))
@@ -212,9 +216,8 @@ impl Backend {
                     write: false,
                 }),
         );
-        places.extend(highlight::generated(&snapshot, file, &found, names_a_type));
-        places.sort();
-        places.dedup();
+        let generated = highlight::generated(&snapshot, file, &found, names_a_type);
+        let places = highlight::in_member_order(file, places, generated);
         Ok(Some(places.into_iter().map(highlighted).collect()))
     }
 }

@@ -149,7 +149,7 @@ impl Snapshot {
     }
 
     /// Whether a parameter is a record's component, not a method's.
-    pub(super) fn is_record_component(&self, parameter: &Found<'_>) -> bool {
+    pub fn is_record_component(&self, parameter: &Found<'_>) -> bool {
         self.owning_type(parameter).is_some_and(|owner| {
             owner.node.kind == "record_declaration"
                 && components_of(owner.node)
