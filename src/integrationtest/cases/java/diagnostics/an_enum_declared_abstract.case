@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+abstract enum Main { ONE }
+//= expected
+[{"code":"16777966","message":"Illegal modifier for the enum Main; only public is permitted","range":{"end":{"character":18,"line":2},"start":{"character":14,"line":2}},"severity":1,"source":"Java"}]

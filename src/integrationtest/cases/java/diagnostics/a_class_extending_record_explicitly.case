@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+abstract class Main extends Record {}
+//= expected
+[{"code":"16778968","message":"The type Main may not subclass Record explicitly","range":{"end":{"character":34,"line":2},"start":{"character":28,"line":2}},"severity":1,"source":"Java"}]

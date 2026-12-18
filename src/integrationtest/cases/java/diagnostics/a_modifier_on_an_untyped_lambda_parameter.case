@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Function;
+
+class Main {
+    Function<String, String> same = (final text) -> text;
+}
+//= expected
+[{"code":"536871913","message":"Syntax error, modifiers and annotations are not allowed for the lambda parameter text as its type is elided","range":{"end":{"character":47,"line":5},"start":{"character":43,"line":5}},"severity":1,"source":"Java"}]

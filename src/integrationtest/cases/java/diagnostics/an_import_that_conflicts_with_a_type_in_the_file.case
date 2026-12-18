@@ -1,0 +1,12 @@
+//- /src/main/java/com/other/List.java
+package com.other;
+
+public class List {}
+//- /src/main/java/com/demo/List.java
+$0package com.demo;
+
+import com.other.List;
+
+class List {}
+//= expected
+[{"code":"268435841","message":"The import com.other.List conflicts with a type defined in the same file","range":{"end":{"character":21,"line":2},"start":{"character":7,"line":2}},"severity":1,"source":"Java"}]

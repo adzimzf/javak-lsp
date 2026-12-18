@@ -1,0 +1,6 @@
+//- /src/main/java/module-info.java
+$0module com.demo {
+    exports com.missing;
+}
+//= expected
+[{"code":"8389919","message":"The package com.missing does not exist or is empty","range":{"end":{"character":23,"line":1},"start":{"character":12,"line":1}},"severity":1,"source":"Java"}]

@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@interface Named {
+    String value();
+}
+
+@Named(value = "a", value = "b")
+class Main {}
+//= expected
+[{"code":"536871522","message":"Duplicate attribute value in annotation @Named","range":{"end":{"character":25,"line":6},"start":{"character":20,"line":6}},"severity":1,"source":"Java"},{"code":"536871522","message":"Duplicate attribute value in annotation @Named","range":{"end":{"character":12,"line":6},"start":{"character":7,"line":6}},"severity":1,"source":"Java"}]

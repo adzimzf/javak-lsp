@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    static void run() {}
+}
+
+class Main extends Base {
+    void run() {}
+}
+//= expected
+[{"code":"67109270","message":"This instance method cannot override the static method from Base","range":{"end":{"character":14,"line":7},"start":{"character":9,"line":7}},"severity":1,"source":"Java"}]

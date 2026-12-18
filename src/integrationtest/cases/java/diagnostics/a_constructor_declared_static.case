@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static Main() {}
+}
+//= expected
+[{"code":"67109233","message":"Illegal modifier for the constructor in type Main; only public, protected & private are permitted","range":{"end":{"character":17,"line":3},"start":{"character":11,"line":3}},"severity":1,"source":"Java"}]

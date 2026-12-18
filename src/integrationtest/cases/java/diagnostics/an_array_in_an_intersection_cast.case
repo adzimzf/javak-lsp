@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Object run(Object value) {
+        return (Runnable & String[]) value;
+    }
+}
+//= expected
+[{"code":"16777745","message":"The type String[] is not an interface; it cannot be specified as a bounded parameter","range":{"end":{"character":35,"line":4},"start":{"character":27,"line":4}},"severity":1,"source":"Java"}]

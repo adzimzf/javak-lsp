@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box {
+    Box(String text) {}
+    Box(Integer number) {}
+}
+
+class Main {
+    Box make() {
+        return new Box(null);
+    }
+}
+//= expected
+[{"code":"134217860","message":"The constructor Box(String) is ambiguous","range":{"end":{"character":28,"line":9},"start":{"character":15,"line":9}},"severity":1,"source":"Java"}]

@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Main {
+    ONE {
+    };
+
+    abstract void run();
+}
+//= expected
+[{"code":"67109627","message":"The enum constant ONE must implement the abstract method run()","range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

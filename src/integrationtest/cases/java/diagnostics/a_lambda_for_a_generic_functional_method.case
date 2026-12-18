@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Maker {
+    <T> T make();
+}
+
+class Main {
+    Maker maker = () -> null;
+}
+//= expected
+[{"code":"553648787","message":"Illegal lambda expression: Method make of type Maker is generic ","range":{"end":{"character":28,"line":7},"start":{"character":18,"line":7}},"severity":1,"source":"Java"}]

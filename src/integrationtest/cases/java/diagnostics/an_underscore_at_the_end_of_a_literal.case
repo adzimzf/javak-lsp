@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int value = 1_000_;
+}
+//= expected
+[{"code":"1610613004","message":"Underscores have to be located within digits","range":{"end":{"character":22,"line":3},"start":{"character":16,"line":3}},"severity":1,"source":"Java"}]

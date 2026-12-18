@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Function;
+
+class Main {
+    void run() {
+        int count = 0;
+        Function<Integer, Integer> twice = count -> count * 2;
+    }
+}
+//= expected
+[{"code":"536871009","message":"Lambda expression's parameter count cannot redeclare another local variable defined in an enclosing scope. ","range":{"end":{"character":48,"line":7},"start":{"character":43,"line":7}},"severity":1,"source":"Java"}]

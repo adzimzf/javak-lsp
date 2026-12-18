@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    var count = 1;
+}
+//= expected
+[{"code":"1073743335","message":"'var' is not allowed here","range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {}
+
+    void start() {
+        this.<String>run();
+    }
+}
+//= expected
+[{"code":"67109443","message":"Unused type arguments for the non generic method run() of type Main; it should not be parameterized with arguments <String>","range":{"end":{"character":20,"line":6},"start":{"character":14,"line":6}},"severity":2,"source":"Java"}]

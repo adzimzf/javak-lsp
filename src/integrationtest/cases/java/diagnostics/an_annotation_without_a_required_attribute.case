@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@interface Named {
+    String value();
+}
+
+@Named
+class Main {}
+//= expected
+[{"code":"16777825","message":"The annotation @Named must define the attribute value","range":{"end":{"character":6,"line":6},"start":{"character":0,"line":6}},"severity":1,"source":"Java"}]
