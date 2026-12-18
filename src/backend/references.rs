@@ -145,10 +145,6 @@ impl Backend {
             return Ok(None);
         };
         if let Some(places) = highlight::special(&snapshot, file, cursor(at.position)) {
-            // jdtls answers null where it has nothing to highlight.
-            if places.is_empty() {
-                return Ok(None);
-            }
             return Ok(Some(places.into_iter().map(highlighted).collect()));
         }
         let found = highlight::var_at(&snapshot, file, cursor(at.position))
