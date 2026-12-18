@@ -31,6 +31,40 @@ fn is_anonymous(name: &str) -> bool {
         .is_some_and(|(_, last)| !last.is_empty() && last.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+/// The package a Java library source `entry` declares; `None` for a source
+/// of another language.
+fn java_package_of(entry: &str) -> Option<String> {
+    (Language::of_path(entry) == Some(Language::Java))
+        .then(|| layout(Language::Java).library_package(entry, ""))
+}
+
+/// How a type name is matched against what is typed: its start whatever
+/// the case, or, when a capital follows the first letter, its camel-case
+/// humps (`IFo` finds `IllegalFormatException`).
+struct PrefixMatch<'a> {
+    typed: &'a str,
+    lowered: String,
+    camel: bool,
+}
+
+impl<'a> PrefixMatch<'a> {
+    fn of(typed: &'a str) -> Self {
+        Self {
+            typed,
+            lowered: typed.to_lowercase(),
+            camel: typed.chars().skip(1).any(char::is_uppercase),
+        }
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        // Without a lower-cased copy of each name: a request looks at
+        // every type of the JDK.
+        let mut lowered = name.chars().flat_map(char::to_lowercase);
+        self.lowered.chars().all(|typed| lowered.next() == Some(typed))
+            || (self.camel && crate::feature::query::camel_case_matches(self.typed, name))
+    }
+}
+
 /// One source file of a library jar.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LibraryFile {
@@ -86,6 +120,9 @@ pub struct Libraries {
     jars: RwLock<Vec<PathBuf>>,
     /// Each jar's words ([`WordIndex`]), read or built when first asked.
     words: DashMap<PathBuf, Arc<WordIndex>>,
+    /// Held while a word index is read or built, so that a request and the
+    /// background warm-up never build the same one twice.
+    building_words: std::sync::Mutex<()>,
     /// Each jar opened once: opening reads its whole directory, fifteen
     /// thousand entries for the JDK.
     archives: DashMap<PathBuf, Arc<std::sync::Mutex<zip::ZipArchive<std::fs::File>>>>,
@@ -116,6 +153,7 @@ impl Libraries {
             extracted: directory,
             jars: RwLock::default(),
             words: DashMap::new(),
+            building_words: std::sync::Mutex::new(()),
             archives: DashMap::new(),
             unshipped: DashMap::new(),
             resolving: std::sync::atomic::AtomicBool::new(false),
@@ -221,6 +259,13 @@ impl Libraries {
     /// The word index of `jar`: read from the cache, else built and kept
     /// there.
     fn word_index(&self, jar: &Path) -> Option<Arc<WordIndex>> {
+        if let Some(index) = self.words.get(jar) {
+            return Some(index.clone());
+        }
+        let _building = self
+            .building_words
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(index) = self.words.get(jar) {
             return Some(index.clone());
         }
@@ -339,8 +384,10 @@ impl Libraries {
             };
             let mut archive = None;
             for (declared, entry) in index.declared_types() {
-                if Language::of_path(entry) != Some(Language::Java)
-                    || is_anonymous(&declared.name)
+                let Some(package) = java_package_of(entry) else {
+                    continue;
+                };
+                if is_anonymous(&declared.name)
                     || !self.ships(&jar, entry)
                     || !crate::feature::query::matches(query, &declared.name)
                     || entry.contains("/snippet-files/")
@@ -373,7 +420,6 @@ impl Libraries {
                 let Ok(uri) = Url::from_file_path(&path) else {
                     continue;
                 };
-                let package = layout(Language::Java).library_package(entry, "");
                 let container = [package.as_str(), declared.outer.as_str()]
                     .into_iter()
                     .filter(|part| !part.is_empty())
@@ -546,18 +592,11 @@ impl Libraries {
         let Ok(indexed) = self.by_name.read() else {
             return Vec::new();
         };
-        let typed = prefix;
-        // A capital after the first letter may be a camel-case match
-        // (`IFo` finds `IllegalFormatException`).
-        let camel = typed.chars().skip(1).any(char::is_uppercase);
-        let prefix = prefix.to_lowercase();
+        let starts = PrefixMatch::of(prefix);
         let mut found: Vec<(String, Vec<String>)> = indexed
             .types
             .iter()
-            .filter(|(name, _)| {
-                name.to_lowercase().starts_with(&prefix)
-                    || (camel && crate::feature::query::camel_case_matches(typed, name))
-            })
+            .filter(|(name, _)| starts.matches(name))
             .map(|(name, files)| {
                 let mut packages: Vec<String> = Vec::new();
                 for file in files {
@@ -569,6 +608,61 @@ impl Libraries {
             })
             .collect();
         found.sort();
+        found
+    }
+
+    /// The Java types nested in others whose name starts with `prefix`,
+    /// each with the "packages" of what it is a member of (`java.util.Locale`
+    /// for `IsoCountryCode`): jdtls offers a member type by its simple
+    /// name, importing it as `java.util.Locale.IsoCountryCode`. Which of
+    /// them the file may name is for the caller to tell. They come from
+    /// the word indexes, which are built once per jar version, kept on
+    /// disk and in memory for searches for uses, and warmed in the
+    /// background once the jars are indexed ([`Self::warm_word_indexes`]):
+    /// only a completion asked before that is done waits for it.
+    pub fn member_types_starting_in_containers(&self, prefix: &str) -> Vec<(String, Vec<String>)> {
+        let mut found: Vec<(String, Vec<String>)> = Vec::new();
+        let starts = PrefixMatch::of(prefix);
+        let jars = self
+            .jars
+            .read()
+            .map(|jars| jars.clone())
+            .unwrap_or_default();
+        let mut members: Vec<(String, String)> = Vec::new();
+        for jar in jars {
+            let Some(index) = self.word_index(&jar) else {
+                continue;
+            };
+            for (declared, entry) in index.declared_types() {
+                if declared.outer.is_empty()
+                    || !starts.matches(&declared.name)
+                    || is_anonymous(&declared.name)
+                    || entry.contains("/snippet-files/")
+                    || entry.contains("/doc-files/")
+                {
+                    continue;
+                }
+                let Some(package) = java_package_of(entry) else {
+                    continue;
+                };
+                let container = if package.is_empty() {
+                    declared.outer.clone()
+                } else {
+                    format!("{package}.{}", declared.outer)
+                };
+                members.push((declared.name.clone(), container));
+            }
+        }
+        for (name, container) in members {
+            match found.binary_search_by(|(known, _)| known.as_str().cmp(&name)) {
+                Ok(at) => {
+                    if !found[at].1.contains(&container) {
+                        found[at].1.push(container);
+                    }
+                }
+                Err(at) => found.insert(at, (name, vec![container])),
+            }
+        }
         found
     }
 
@@ -1167,4 +1261,25 @@ fn java_string_hash(text: &str) -> u32 {
     text.encode_utf16().fold(0u32, |hash, unit| {
         hash.wrapping_mul(31).wrapping_add(u32::from(unit))
     })
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::PrefixMatch;
+
+    #[test]
+    fn a_name_starts_with_what_is_typed_whatever_the_case() {
+        let typed = PrefixMatch::of("is");
+        assert!(typed.matches("IsoCountryCode"));
+        assert!(typed.matches("isBoolField"));
+        assert!(!typed.matches("Locale"));
+        assert!(!typed.matches("i"));
+    }
+
+    #[test]
+    fn a_capital_after_the_first_letter_matches_camel_case_humps() {
+        let typed = PrefixMatch::of("IFo");
+        assert!(typed.matches("InternationalFormatter"));
+        assert!(!typed.matches("Locale"));
+    }
 }

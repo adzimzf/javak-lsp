@@ -196,6 +196,10 @@ fn jdt_sort_text(value: i32) -> String {
     format!("{:09}", 999_999_999 - i64::from(value.max(0)))
 }
 
+/// What jdtls writes beside a class made by `new` of an interface or an
+/// abstract class.
+pub(super) const ANONYMOUS_TYPE: &str = "Anonymous Inner Type";
+
 /// How many proposals jdtls answers at most
 /// (`java.completion.maxResults`).
 pub const MAX_PROPOSALS: usize = 50;
@@ -288,7 +292,14 @@ pub fn proposals(offers: Vec<Offer>, prefix: &str) -> (Vec<Proposal>, bool) {
                 qualified: offer.qualified.clone(),
                 shown,
             };
-            let shown_kind = proposal.shown.kind;
+            // jdtls ranks an anonymous class as the type it makes, not as
+            // a constructor: a little below the constructors of the same
+            // relevance.
+            let shown_kind = if proposal.shown.description.as_deref() == Some(ANONYMOUS_TYPE) {
+                None
+            } else {
+                proposal.shown.kind
+            };
             ranked.push(Ranked {
                 completion: completion_of(&proposal),
                 proposal,
