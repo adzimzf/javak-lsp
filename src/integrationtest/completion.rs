@@ -34,9 +34,10 @@
 //! the fixture is one no case can be asked about, so it is left out of both
 //! answers ([`World`]). And where jdtls cut its answer short
 //! (`isIncomplete`, `java.completion.maxResults`), an item it did not list is
-//! no difference if it ranks below everything both answers list.
+//! no difference if it ranks below everything both answers list, or if it is a
+//! type that ranks no better than the worst type jdtls lists ([`Shown::drop_unlisted_tail`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use serde_json::{Value, json};
@@ -47,6 +48,16 @@ use super::server::{OnError, Session};
 /// Commands a server runs for itself once an item is chosen, which change
 /// nothing the user sees.
 const BOOKKEEPING_COMMANDS: &[&str] = &["java.completion.onDidSelect"];
+
+/// `CompletionItemKind` of a class, an interface, an enum, a struct and a
+/// constructor (what `new Str` offers for a type).
+const TYPE_KINDS: [u64; 5] = [7, 8, 13, 22, CONSTRUCTOR_KIND];
+
+/// `CompletionItemKind.Constructor`: what `new Str` offers instead of a type.
+const CONSTRUCTOR_KIND: u64 = 4;
+
+/// `CompletionItemKind.Module`, which is how jdtls lists a package.
+const PACKAGE_KIND: u64 = 9;
 
 const NOTHING: &str = "(nothing)";
 
@@ -100,7 +111,14 @@ pub(super) fn difference(
     let mut actual = Shown::of(&actual, fixture, &world);
     if expected.cut_short {
         actual.drop_unlisted_tail(&expected);
+        let mut expected = expected;
+        expected.drop_unlisted_in_cut(&mut actual);
+        return compare(expected, actual);
     }
+    compare(expected, actual)
+}
+
+fn compare(expected: Shown, actual: Shown) -> Option<String> {
     let (expected, actual) = (expected.text(), actual.text());
     (expected != actual).then(|| line_diff(&expected, &actual))
 }
@@ -233,6 +251,12 @@ fn items_of(answer: &Value) -> Option<&[Value]> {
 struct Shown {
     /// Each item's first line (its key) and its whole text, best first.
     items: Vec<(String, String)>,
+    /// Each item of `items`: its `sortText` (its label without one), whether
+    /// it is a type and whether it is a package.
+    ranks: Vec<(String, bool, bool)>,
+    /// The last (lowest) `sortText` of any type the answer lists, the ones the
+    /// harness's cut of the JDK leaves out included.
+    worst_type: Option<String>,
     /// The server said there was more than it listed.
     cut_short: bool,
 }
@@ -242,54 +266,216 @@ impl Shown {
         if let Value::String(unparsed) = answer {
             return Self {
                 items: vec![(unparsed.clone(), unparsed.clone())],
+                ranks: vec![(String::new(), false, false)],
+                worst_type: None,
                 cut_short: false,
             };
         }
         let defaults = &answer["itemDefaults"];
-        let mut ranked: Vec<(String, String, String, String)> = items_of(answer)
+        let is_type = |item: &Value| {
+            item["kind"]
+                .as_u64()
+                .is_some_and(|kind| TYPE_KINDS.contains(&kind))
+        };
+        let sort_key_of = |item: &Value| {
+            item["sortText"]
+                .as_str()
+                .or_else(|| item["label"].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let worst_type = items_of(answer)
+            .unwrap_or_default()
+            .iter()
+            .filter(|item| is_type(item))
+            .map(sort_key_of)
+            .max();
+        let is_package = |item: &Value| item["kind"].as_u64() == Some(PACKAGE_KIND);
+        let mut ranked: Vec<(String, String, String, String, bool, bool)> = items_of(answer)
             .unwrap_or_default()
             .iter()
             .filter(|item| world.holds(item))
             .filter_map(|item| {
                 let label = item["label"].as_str()?;
-                let sort_key = item["sortText"].as_str().unwrap_or(label);
                 let text = shown_item(item, defaults, fixture);
                 let key = text.lines().next().unwrap_or_default().to_owned();
-                Some((sort_key.to_owned(), label.to_owned(), key, text))
+                Some((
+                    sort_key_of(item),
+                    label.to_owned(),
+                    key,
+                    text,
+                    is_type(item),
+                    is_package(item),
+                ))
             })
             .collect();
         ranked.sort();
-        let mut items: Vec<(String, String)> = ranked
-            .into_iter()
-            .map(|(_, _, key, text)| (key, text))
-            .collect();
-        items.dedup();
+        ranked.dedup_by(|a, b| a.2 == b.2 && a.3 == b.3);
+        let mut items = Vec::with_capacity(ranked.len());
+        let mut ranks = Vec::with_capacity(ranked.len());
+        for (sort_key, _, key, text, is_type, is_package) in ranked {
+            items.push((key, text));
+            ranks.push((sort_key, is_type, is_package));
+        }
         Self {
             items,
+            ranks,
+            worst_type,
             cut_short: answer["isIncomplete"].as_bool() == Some(true),
         }
     }
 
-    /// Leaves out the items after the last one `reference` lists too that
-    /// `reference` does not list: what it would have shown had it not been
-    /// cut short.
+    /// Leaves out what `reference` would have listed had it not been cut
+    /// short:
+    ///
+    /// - the items after the last one both list, and
+    /// - the types it does not list that rank no better than the types it
+    ///   does. jdtls keeps the first `maxResults` proposals it finds, types
+    ///   last and in an order only its index knows, so inside the last
+    ///   relevance bucket it reaches nobody else can tell which it kept; and a
+    ///   server reading the smaller JDK has fewer matches, so it reaches
+    ///   further down. Where "no better" starts is read from this answer's own
+    ///   order (`sortText` is each server's own): the worst type both list;
+    ///   with none, the last item both list that jdtls ranks above its worst
+    ///   type; and when jdtls lists no type at all, its cut came before the
+    ///   types and nothing ranks better.
+    ///
+    /// - the packages it does not list when it lists no type: packages are found
+    ///   before types, so its cut came inside them.
+    ///
+    /// A type that ranks better, and anything else it does not list, stays a
+    /// difference.
     fn drop_unlisted_tail(&mut self, reference: &Self) {
         let listed: HashSet<&str> = reference
             .items
             .iter()
             .map(|(key, _)| key.as_str())
             .collect();
-        let Some(last_shared) = self
+        let jdtls_rank: HashMap<&str, &str> = reference
             .items
             .iter()
-            .rposition(|(key, _)| listed.contains(key.as_str()))
+            .zip(&reference.ranks)
+            .map(|((key, _), (sort_key, _, _))| (key.as_str(), sort_key.as_str()))
+            .collect();
+        let shared = |index: usize| listed.contains(self.items[index].0.as_str());
+        let worst_shared_type = (0..self.items.len())
+            .filter(|&index| self.ranks[index].1 && shared(index))
+            .max_by(|&a, &b| self.ranks[a].0.cmp(&self.ranks[b].0));
+        // The sort text from which a type ranks no better, in this answer's
+        // order: by sort text, or, past the item at `after`, by position.
+        enum NoBetter {
+            SortText(String),
+            After(usize),
+            Everywhere,
+            Nowhere,
+        }
+        let no_better = match (worst_shared_type, &reference.worst_type) {
+            (Some(index), _) => NoBetter::SortText(self.ranks[index].0.clone()),
+            (None, None) => NoBetter::Everywhere,
+            (None, Some(worst)) => (0..self.items.len())
+                .rfind(|&index| {
+                    shared(index)
+                        && jdtls_rank
+                            .get(self.items[index].0.as_str())
+                            .is_some_and(|sort_key| sort_key < &worst.as_str())
+                })
+                .map_or(NoBetter::Nowhere, NoBetter::After),
+        };
+        let last_shared = (0..self.items.len()).rfind(|&index| shared(index));
+        let ranks = self.ranks.clone();
+        self.retain_by_index(|at, key, _| {
+            let (sort_key, is_type, is_package) = &ranks[at];
+            if listed.contains(key) {
+                return true;
+            }
+            let after_shared = last_shared.is_some_and(|last| at > last);
+            let beyond = *is_type
+                && match &no_better {
+                    NoBetter::SortText(worst) => sort_key >= worst,
+                    NoBetter::After(anchor) => at > *anchor,
+                    NoBetter::Everywhere => true,
+                    NoBetter::Nowhere => false,
+                };
+            // Packages are found before types: a cut that reached no type
+            // came inside the packages, in an order only jdtls's index knows.
+            let cut_among_packages = *is_package && reference.worst_type.is_none();
+            !(after_shared || beyond || cut_among_packages)
+        });
+    }
+
+    /// Keeps the items `keep(position, key, text)` says, and their ranks.
+    fn retain_by_index(&mut self, mut keep: impl FnMut(usize, &str, &str) -> bool) {
+        let kept: Vec<bool> = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(at, (key, text))| keep(at, key, text))
+            .collect();
+        let mut flags = kept.iter();
+        self.items.retain(|_| *flags.next().expect("a flag per item"));
+        let mut flags = kept.iter();
+        self.ranks.retain(|_| *flags.next().expect("a flag per rank"));
+    }
+
+    /// `self` is cut short. What it lists inside the last relevance bucket it
+    /// reaches is what its index happened to find first, and nothing says
+    /// `other` would find the same: the types in that bucket or below that
+    /// only `other` lists are no difference, and, when `other` is cut short
+    /// too, neither are the ones only `self` lists. `self`
+    /// is jdtls's answer, whose `sortText` names the buckets; `other`'s own
+    /// `sortText` is not comparable, so its order puts the types it lists
+    /// that are not in the bucket first, and what follows them is what its
+    /// cut reached. A type ranked better than that bucket stays a
+    /// difference.
+    fn drop_unlisted_in_cut(&mut self, other: &mut Self) {
+        let in_other: HashSet<String> = other.items.iter().map(|(_, text)| text.clone()).collect();
+        let in_self: HashSet<String> = self.items.iter().map(|(_, text)| text.clone()).collect();
+        let sort_of: HashMap<String, String> = self
+            .items
+            .iter()
+            .zip(&self.ranks)
+            .map(|((_, text), (sort_key, _, _))| (text.clone(), sort_key.clone()))
+            .collect();
+        let Some(bucket) = other
+            .items
+            .iter()
+            .zip(&other.ranks)
+            .filter(|((_, text), (_, is_type, _))| *is_type && in_self.contains(text))
+            .filter_map(|((_, text), _)| sort_of.get(text))
+            .max()
+            .cloned()
         else {
             return;
         };
-        let mut index = 0;
-        self.items.retain(|(key, _)| {
-            index += 1;
-            index <= last_shared + 1 || listed.contains(key.as_str())
+        // In `other`'s order, the last item both list that jdtls ranks better
+        // than the bucket.
+        let anchor = other
+            .items
+            .iter()
+            .enumerate()
+            .rfind(|(_, (_, text))| sort_of.get(text).is_some_and(|sort_key| *sort_key < bucket))
+            .map(|(at, _)| at);
+        let other_ranks = other.ranks.clone();
+        // When `other` words its `sortText` as jdtls does, its own sort text
+        // already says what ranks no better ([`Self::drop_unlisted_tail`]).
+        let same_scheme = other
+            .items
+            .iter()
+            .zip(&other_ranks)
+            .any(|((_, text), (sort_key, _, _))| sort_of.get(text) == Some(sort_key));
+        if !same_scheme {
+            other.retain_by_index(|at, _, text| {
+                in_self.contains(text)
+                    || !other_ranks[at].1
+                    || anchor.is_some_and(|anchor| at <= anchor)
+            });
+        }
+        if !other.cut_short {
+            return;
+        }
+        let self_ranks = self.ranks.clone();
+        self.retain_by_index(|at, _, text| {
+            in_other.contains(text) || !self_ranks[at].1 || self_ranks[at].0 < bucket
         });
     }
 
@@ -610,6 +796,9 @@ impl<'a> World<'a> {
         }
         let qualified = match item["kind"].as_u64() {
             Some(7 | 8 | 13 | 22) => item["detail"].as_str().unwrap_or_default(),
+            // A constructor, `java.lang.StringBuffer.StringBuffer(String str)`
+            // is offered for `new Str`, so it is as far away as its type.
+            Some(CONSTRUCTOR_KIND) => constructed_type(item["detail"].as_str().unwrap_or_default()),
             Some(9) => return self.has_package(item["label"].as_str().unwrap_or_default()),
             _ => return true,
         };
@@ -654,6 +843,19 @@ impl<'a> World<'a> {
                 .match_indices(name)
                 .any(|(at, _)| is_whole_word(&file.text, at, name.len()))
         })
+    }
+}
+
+/// The qualified name of the type a constructor's `detail` builds:
+/// `java.lang.StringBuffer.StringBuffer(String str)` is of `java.lang.StringBuffer`.
+/// Anything else is left as it is.
+fn constructed_type(detail: &str) -> &str {
+    let Some((name, _)) = detail.split_once('(') else {
+        return detail;
+    };
+    match name.rsplit_once('.') {
+        Some((owner, simple)) if owner.ends_with(&format!(".{simple}")) => owner,
+        _ => name,
     }
 }
 
@@ -887,6 +1089,48 @@ mod tests {
             difference(&jdtls, &reordered, &fixture(), false).is_some(),
             "ranked above its end"
         );
+    }
+
+    #[test]
+    fn a_constructor_is_as_far_away_as_its_type() {
+        let fixture = fixture();
+        let world = World::of(&fixture, false);
+        let constructor = |detail: &str| json!({"label": "X", "kind": 4, "detail": detail});
+        assert_eq!(
+            constructed_type("java.lang.StringBuffer.StringBuffer(String str)"),
+            "java.lang.StringBuffer"
+        );
+        assert!(world.holds(&constructor("java.lang.String.String(String original)")));
+        assert!(!world.holds(&constructor("sun.nio.cs.ISO_8859_1.ISO_8859_1()")));
+    }
+
+    #[test]
+    fn a_cut_short_answer_only_misses_types_that_rank_no_better_than_its_worst() {
+        let item = |label: &str, kind: u64, sort: &str| {
+            json!({"label": label, "kind": kind, "sortText": sort, "textEditText": label})
+        };
+        let list = |items: Vec<Value>, incomplete: bool| {
+            json!({"isIncomplete": incomplete, "itemDefaults": {"editRange": {"insert": range(), "replace": range()}}, "items": items}).to_string()
+        };
+        let jdtls = list(vec![item("Ab", 7, "1"), item("snip", 15, "9")], true);
+        // A type that ranks no better than jdtls's worst is what its cut hid.
+        let deeper = list(
+            vec![item("Ab", 7, "1"), item("Ac", 7, "2"), item("snip", 15, "9")],
+            false,
+        );
+        assert_eq!(difference(&jdtls, &deeper, &fixture(), false), None);
+        // A type that ranks better, or a snippet it lacks among what it lists,
+        // is a difference.
+        let before = list(
+            vec![item("Aa", 7, "0"), item("Ab", 7, "1"), item("snip", 15, "9")],
+            false,
+        );
+        assert!(difference(&jdtls, &before, &fixture(), false).is_some());
+        let snippet = list(
+            vec![item("Ab", 7, "1"), item("more", 15, "5"), item("snip", 15, "9")],
+            false,
+        );
+        assert!(difference(&jdtls, &snippet, &fixture(), false).is_some());
     }
 
     const GARBLED: &str = "Returns .`true}if the string is `[empty}or contains\nonly](<library>/java.base/java/lang/String.java)[white space}codepoints,\notherwise](<library>/java.base/java/lang/Character.java)`false`\n\n* **Returns:**\n  * \n* **Since:**\n  * 11";
