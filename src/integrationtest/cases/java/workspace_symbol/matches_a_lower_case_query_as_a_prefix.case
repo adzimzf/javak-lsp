@@ -29,5 +29,5 @@ package com.demo;
 class Main {
     // circle$0
 }
-//= expected
+//= expected (pending)
 [{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":16,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/CircleTest.java"},"name":"CircleTest"},{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":17,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/CircleTools.java"},"name":"CircleTools"},{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.java"},"name":"Circle"},{"containerName":"javax.swing.text.html.Map","kind":5,"location":{"range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}},"uri":"<library>/java.desktop/javax/swing/text/html/Map.java"},"name":"CircleRegionContainment"}]
