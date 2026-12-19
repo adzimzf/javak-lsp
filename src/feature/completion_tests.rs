@@ -345,3 +345,76 @@ fn a_primitive_widens_to_a_wider_one_only() {
     assert!(!widens_to("double", "int"));
     assert!(!widens_to("char", "short"));
 }
+
+/// A Kotlin function, completed in Java, takes and returns the JVM types:
+/// each Kotlin primitive is Java's, or its box where it can be null, and
+/// `Unit`, or no type with a block body, is `void`.
+#[test]
+fn a_kotlin_function_seen_from_java_has_jvm_types() {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let indexer = Indexer::new();
+    let files = [
+        (
+            "file:///work/p/Shape.kt",
+            "package p\n\ninterface Outline {\n    fun draw()\n}\n\nclass Shape : Outline {\n    fun names(): List<String> { return listOf() }\n    fun take(items: List<String>, label: String) {}\n    fun area(): Double = 1.0\n    fun sides(): Int = 3\n    fun big(): Long = 3L\n    fun small(): Short = 1\n    fun tiny(): Byte = 1\n    fun ratio(): Float = 1f\n    fun round(): Boolean = true\n    fun mark(): Char = 'a'\n    fun maybe(): Int? = null\n    fun reset(): Unit {}\n    fun clear() {}\n    fun scale(by: Double, times: Int?): Shape = this\n}\n",
+            Language::Kotlin,
+        ),
+        (
+            "file:///work/p/Use.java",
+            "package p;\nclass Use {\n  void m(Shape s) {\n    s.\n  }\n}\n",
+            Language::Java,
+        ),
+    ];
+    for (uri, text, language) in files {
+        indexer.open(Url::parse(uri).unwrap(), text.to_owned(), language);
+    }
+    let snapshot = indexer.snapshot();
+    let file = snapshot
+        .file(&Url::parse("file:///work/p/Use.java").unwrap())
+        .unwrap();
+    let offers = offers(&snapshot, file, Position { line: 3, column: 6 }, None);
+    let shown = |name: &str| -> (Option<String>, Option<String>) {
+        let proposed = &offers
+            .iter()
+            .find(|offer| offer.name == name)
+            .unwrap_or_else(|| panic!("{name} is offered"))
+            .declarations[0];
+        (proposed.returns.clone(), proposed.shown.detail.clone())
+    };
+    for (name, returns) in [
+        ("area", "double"),
+        ("sides", "int"),
+        ("big", "long"),
+        ("small", "short"),
+        ("tiny", "byte"),
+        ("ratio", "float"),
+        ("round", "boolean"),
+        ("mark", "char"),
+        ("maybe", "Integer"),
+        ("reset", "void"),
+        ("clear", "void"),
+    ] {
+        assert_eq!(
+            shown(name),
+            (
+                Some(returns.to_owned()),
+                Some(format!("Shape.{name}() : {returns}"))
+            )
+        );
+    }
+    // A type Kotlin names as Java does is written as for a Java method.
+    assert_eq!(
+        shown("names").1.as_deref(),
+        Some("Shape.names() : List<String>")
+    );
+    assert_eq!(
+        shown("take").1.as_deref(),
+        Some("Shape.take(List<String> items, String label) : void")
+    );
+    assert_eq!(shown("draw").1.as_deref(), Some("Outline.draw() : void"));
+    assert_eq!(
+        shown("scale").1.as_deref(),
+        Some("Shape.scale(double by, Integer times) : Shape")
+    );
+}

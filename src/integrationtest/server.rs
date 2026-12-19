@@ -20,7 +20,7 @@ use tower_lsp::Server;
 use tower_lsp::lsp_types::Url;
 
 use super::fixture::{Fixture, FixtureFile};
-use super::places::libraries_named;
+use super::places::{libraries_named, percent_decoded, percent_encoded};
 use crate::indexer::Indexer;
 use crate::indexer::library::Libraries;
 
@@ -573,8 +573,10 @@ impl Session {
                 prefixes.push((path, masked.to_owned()));
             }
         }
+        let prefixes = with_encoded_forms(prefixes);
         // Longest first: `/var/folders/x/` is inside `/private/var/folders/x/`,
         // and the project's prefix inside its source root's.
+        let mut prefixes = prefixes;
         prefixes.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
         prefixes.dedup();
         mask(answer, &prefixes)
@@ -897,6 +899,40 @@ fn mask(value: &Value, prefixes: &[(String, String)]) -> Value {
         ),
         other => other.clone(),
     }
+}
+
+/// `prefixes` and, for each URL among them, its percent-encoded form. The
+/// Kotlin LSP writes a place into a hover's `command:` link with the whole
+/// argument URL-encoded (`command:jetbrains.navigateToLocation?%5B%22file%3A
+/// %2F%2F%2Ftmp%2F…`), and a plain prefix does not match it there.
+fn with_encoded_forms(prefixes: Vec<(String, String)>) -> Vec<(String, String)> {
+    let encoded: Vec<(String, String)> = prefixes
+        .iter()
+        .filter(|(from, _)| from.starts_with("file:"))
+        .map(|(from, to)| {
+            (
+                percent_encoded(&percent_decoded(from)),
+                percent_encoded(&percent_decoded(to)),
+            )
+        })
+        .collect();
+    prefixes.into_iter().chain(encoded).collect()
+}
+
+#[test]
+fn a_fixture_place_in_an_encoded_command_link_is_masked() {
+    let prefixes = with_encoded_forms(vec![(
+        "file:///tmp/.case/src/main/kotlin/".to_owned(),
+        "file:///".to_owned(),
+    )]);
+    let link = "[`Point`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Ftmp%2F.case%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fdemo%2FPoint.java%22%2C2%2C13%5D)";
+    assert_eq!(
+        mask(&Value::String(link.to_owned()), &prefixes),
+        Value::String(
+            "[`Point`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FPoint.java%22%2C2%2C13%5D)"
+                .to_owned()
+        )
+    );
 }
 
 #[test]

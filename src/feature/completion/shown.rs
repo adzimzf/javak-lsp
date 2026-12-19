@@ -12,6 +12,7 @@
 use crate::feature::semantic::{
     FileView, Found, Snapshot, Type, imports, is_type_declaration, members_of, parameters, path_to,
 };
+use crate::feature::Parameter;
 use crate::parser::{Position, Syn};
 
 /// The kind a client shows an item with (LSP's `CompletionItemKind`), as
@@ -406,10 +407,99 @@ pub fn accessor(snapshot: &Snapshot, owner: &Found<'_>, member: &Found<'_>) -> S
     }
 }
 
+/// A Kotlin function as Java calls it ([`jvm_method`]).
+pub struct JvmMethod {
+    /// Each parameter as the label writes it: `double by`.
+    pub parameters: Vec<String>,
+    pub shown: Shown,
+    /// The parameter names.
+    pub names: Vec<String>,
+    /// The JVM return type where it is not written as for a Java method
+    /// (`double` of `Double`, `void` of no type and a block body); none
+    /// otherwise.
+    pub returns: Option<String>,
+}
+
+/// A Kotlin function `member` of `owner` as Java calls it: its parameter
+/// and return types are the JVM's where Kotlin names them its own way
+/// (`Double` is `double`, `Int?` is `Integer`, `Unit` is `void`), others as
+/// [`method`] writes them, and a function that writes no return type and
+/// has a block body, or no body, returns `void`.
+pub fn jvm_method(
+    snapshot: &Snapshot,
+    from: &FileView,
+    owner: &Found<'_>,
+    member: &Found<'_>,
+) -> JvmMethod {
+    let language = crate::feature::features(from.language);
+    // `parameters` reads them from `parameters_of`, in its order.
+    let written: Vec<Parameter> = parameters(member.node, &member.bindings);
+    let parameters: Vec<String> = written
+        .into_iter()
+        .zip(crate::feature::semantic::parameters_of(member.node))
+        .map(|(mut parameter, node)| {
+            let jvm = (node.kind == "formal_parameter")
+                .then(|| {
+                    let found = Found {
+                        file: member.file,
+                        node,
+                        name: node.child("name")?,
+                        bindings: member.bindings.clone(),
+                    };
+                    jvm_mapped(&found, &snapshot.type_of_declaration(&found)?)
+                })
+                .flatten();
+            if let Some(jvm) = jvm {
+                jvm.clone_into(&mut parameter.written);
+            }
+            language.parameter(&parameter)
+        })
+        .collect();
+    let (mut shown, names) = method(snapshot, owner, member, &parameters);
+    let returns = match snapshot.type_of_declaration(member) {
+        Some(written) => jvm_mapped(member, &written).map(str::to_owned),
+        // A block body, or none (`fun draw()` of an interface), returns
+        // nothing; an expression body returns what its value is.
+        None => member
+            .node
+            .child("body")
+            .is_none_or(|body| body.text.trim_start().starts_with('{'))
+            .then(|| "void".to_owned()),
+    };
+    // Another type is written as for a Java method.
+    if let Some(returns) = &returns {
+        shown.detail = Some(format!(
+            "{}.{}({}) : {returns}",
+            owner_name(owner, false),
+            member.name.text,
+            parameters.join(", "),
+        ));
+        shown.description = Some(returns.clone());
+        shown.void = returns == "void";
+    }
+    JvmMethod {
+        parameters,
+        shown,
+        names,
+        returns,
+    }
+}
+
 /// A Kotlin property's type as Java writes it: `Int` is `int`, and
-/// `Int?` is `Integer`.
+/// `Int?` is `Integer`. The same for a function's return type or a
+/// parameter's type.
 pub fn jvm_property_type(snapshot: &Snapshot, from: &FileView, member: &Found<'_>) -> Option<String> {
     let written = snapshot.type_of_declaration(member)?;
+    Some(match jvm_mapped(member, &written) {
+        Some(jvm) => jvm.to_owned(),
+        None => jdt_type(snapshot, from, &written),
+    })
+}
+
+/// The Java type of `written`, the type `member` declares, where Kotlin
+/// has a name of its own for it ([`crate::interop::jvm_type_of_kotlin`]):
+/// `Int` is `int`, `Int?` `Integer`, `Unit` `void`.
+fn jvm_mapped(member: &Found<'_>, written: &Type) -> Option<&'static str> {
     let nullable = member.node.child("type").is_some_and(|node| {
         let next = Position {
             line: node.end.line,
@@ -417,13 +507,10 @@ pub fn jvm_property_type(snapshot: &Snapshot, from: &FileView, member: &Found<'_
         };
         member.file.text_between(node.end, next) == "?"
     });
-    if written.dimensions == 0
-        && written.arguments.is_empty()
-        && let Some(jvm) = crate::interop::jvm_type_of_kotlin(&written.name, nullable)
-    {
-        return Some(jvm.to_owned());
+    if written.dimensions > 0 || !written.arguments.is_empty() {
+        return None;
     }
-    Some(jdt_type(snapshot, from, &written))
+    crate::interop::jvm_type_of_kotlin(&written.name, nullable)
 }
 
 /// A Kotlin property `member` of `owner` that Java reads as a field,
