@@ -1,0 +1,16 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    private int hidden() {
+        return 1;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun r$0un(point: Point): Int {
+    return point.hidden()
+}
+//= expected (pending)
+[{"code":"INVISIBLE_REFERENCE","message":"Cannot access 'hidden': it is private in 'Point'.","range":{"end":{"character":23,"line":3},"start":{"character":17,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

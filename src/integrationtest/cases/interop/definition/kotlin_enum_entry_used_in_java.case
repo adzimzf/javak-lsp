@@ -1,0 +1,17 @@
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color {
+    RED,
+    GREEN
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Color pick() {
+        return Color.GR$0EEN;
+    }
+}
+//= expected (pending)
+/com/demo/Color.kt:5:5-10  GREEN

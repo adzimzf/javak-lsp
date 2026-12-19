@@ -1,0 +1,14 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public class Shape {
+    public static class Corner {
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun corner(c: Shape.Cor$0ner) {
+}
+//= expected (pending)
+/com/demo/Shape.java:4:25-31  public static class Corner {

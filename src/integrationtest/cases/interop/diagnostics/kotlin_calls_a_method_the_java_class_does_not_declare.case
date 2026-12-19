@@ -1,0 +1,16 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    public int sum() {
+        return 0;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun r$0un(point: Point): Int {
+    return point.total()
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'total' on receiver of type 'Point'.","range":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

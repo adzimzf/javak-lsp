@@ -1,0 +1,17 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    @JvmField
+    var radius: Double = 1.0
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    double size(Circle circle) {
+        return circle.ra$0dius;
+    }
+}
+//= expected (pending)
+/com/demo/Circle.kt:5:9-15  var radius: Double = 1.0

@@ -1,0 +1,14 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    public int x;
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun r$0un(point: Point): String {
+    return point.x
+}
+//= expected (pending)
+[{"code":"RETURN_TYPE_MISMATCH","message":"Return type mismatch: expected 'String', actual 'Int'.","range":{"end":{"character":18,"line":3},"start":{"character":11,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

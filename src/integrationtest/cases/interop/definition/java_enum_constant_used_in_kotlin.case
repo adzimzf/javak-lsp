@@ -1,0 +1,15 @@
+//- /com/demo/Color.java
+package com.demo;
+
+public enum Color {
+    RED,
+    GREEN
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun pick(): Color {
+    return Color.GR$0EEN
+}
+//= expected (pending)
+/com/demo/Color.java:5:5-10  GREEN

@@ -1,0 +1,16 @@
+//- /com/demo/Limits.kt
+package com.demo
+
+object Limits {
+    const val MAX = 3
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int limit() {
+        return Limits.M$0AX;
+    }
+}
+//= expected (pending)
+/com/demo/Limits.kt:4:15-18  const val MAX = 3

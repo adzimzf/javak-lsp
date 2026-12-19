@@ -1,0 +1,16 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    public Point scale(int factor) {
+        return this;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun r$0un(point: Point): Point {
+    return point.scale("two")
+}
+//= expected (pending)
+[{"code":"ARGUMENT_TYPE_MISMATCH","message":"Argument type mismatch: actual type is 'String', but 'Int' was expected.","range":{"end":{"character":28,"line":3},"start":{"character":23,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

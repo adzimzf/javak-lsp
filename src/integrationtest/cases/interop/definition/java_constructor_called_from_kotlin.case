@@ -1,0 +1,15 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    public Point(int x, int y) {
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun origin(): Point {
+    return Poi$0nt(0, 0)
+}
+//= expected (pending)
+/com/demo/Point.java:4:12-17  public Point(int x, int y) {

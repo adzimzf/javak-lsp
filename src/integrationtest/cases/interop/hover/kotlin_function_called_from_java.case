@@ -1,0 +1,16 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    fun label(): String = "c"
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Circle circle) {
+        return circle.lab$0el();
+    }
+}
+//= expected (pending)
+{"contents":[{"language":"java","value":"String com.demo.Circle.label()"},"Source: *[compat](file:///com/demo/Circle.kt#4)*"]}
