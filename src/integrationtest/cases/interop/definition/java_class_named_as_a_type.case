@@ -11,5 +11,5 @@ class Main {
         return circle
     }
 }
-//= expected (pending)
-/com/demo/Circle.java:3:14-20  public class Circle {
+//= expected
+[{"range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/Circle.java"}]

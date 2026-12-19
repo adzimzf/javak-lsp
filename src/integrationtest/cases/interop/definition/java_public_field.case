@@ -13,5 +13,5 @@ class Main {
         return point.x + point.$0y
     }
 }
-//= expected (pending)
-/com/demo/Point.java:5:16-17  public int y;
+//= expected
+[{"range":{"end":{"character":16,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Point.java"}]
