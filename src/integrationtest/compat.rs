@@ -378,12 +378,23 @@ fn cases_of(language: &str) -> Vec<(PathBuf, Kind)> {
     let only = std::env::var(ONLY_VARIABLE).unwrap_or_default();
     let mut cases = Vec::new();
     for (case_language, request, kind) in RUN_DIRECTORIES {
-        if *case_language != language {
+        // An interop case asked from a Kotlin file is a question for the
+        // Kotlin LSP too: it reads the Java files of the fixture itself.
+        let interop = language == "kotlin" && *case_language == "interop";
+        if *case_language != language && !interop {
             continue;
         }
         for file in case_files(&cases_root().join(case_language).join(request)) {
             let path = file.to_string_lossy();
             if !only.split(',').any(|part| path.contains(part)) {
+                continue;
+            }
+            if interop
+                && !Fixture::parse(&Case::read(&file).fixture)
+                    .cursor
+                    .path
+                    .ends_with(".kt")
+            {
                 continue;
             }
             cases.push((file, *kind));

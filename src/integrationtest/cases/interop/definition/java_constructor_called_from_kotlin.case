@@ -11,5 +11,5 @@ package com.demo
 fun origin(): Point {
     return Poi$0nt(0, 0)
 }
-//= expected (pending)
-/com/demo/Point.java:4:12-17  public Point(int x, int y) {
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Point.java"}]

@@ -10,5 +10,5 @@ package com.demo
 fun limit(): Int {
     return Limits.M$0AX
 }
-//= expected (pending)
-/com/demo/Limits.java:4:29-32  public static final int MAX = 3;
+//= expected
+[{"range":{"end":{"character":31,"line":3},"start":{"character":28,"line":3}},"uri":"file:///com/demo/Limits.java"}]

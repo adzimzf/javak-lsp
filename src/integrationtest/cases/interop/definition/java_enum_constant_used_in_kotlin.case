@@ -11,5 +11,5 @@ package com.demo
 fun pick(): Color {
     return Color.GR$0EEN
 }
-//= expected (pending)
-/com/demo/Color.java:5:5-10  GREEN
+//= expected
+[{"range":{"end":{"character":9,"line":4},"start":{"character":4,"line":4}},"uri":"file:///com/demo/Color.java"}]

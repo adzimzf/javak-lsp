@@ -10,7 +10,5 @@ package com.demo
 
 fun run(corner: Shape.$0) {
 }
-//= expected (pending)
-Corner · Shape.Corner  class
-  inserts Corner over ""
-  detail Shape.Corner
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[23],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":23,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"From package: `com.demo`\n```java\npublic static class Shape.Corner\n```"},"label":"Corner","labelDetails":{"detail":" (com.demo.Shape)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":22,"line":2},"start":{"character":22,"line":2}},"newText":"","replace":{"end":{"character":22,"line":2},"start":{"character":22,"line":2}}}}]}

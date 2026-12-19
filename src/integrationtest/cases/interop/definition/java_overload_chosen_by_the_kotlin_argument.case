@@ -16,5 +16,5 @@ package com.demo
 fun run(printer: Printer): String {
     return printer.sh$0ow("a")
 }
-//= expected (pending)
-/com/demo/Printer.java:8:19-23  public String show(String value) {
+//= expected
+[{"range":{"end":{"character":22,"line":7},"start":{"character":18,"line":7}},"uri":"file:///com/demo/Printer.java"}]
