@@ -94,6 +94,87 @@ pub fn accessor_names(
     }
 }
 
+/// How a Kotlin property is compiled, as Java sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropertyOnJvm {
+    /// Java cannot name it (a companion's property read through `Companion`).
+    Hidden,
+    /// A field of the class.
+    Field { is_static: bool },
+    /// A getter, and a setter when the property is `var`.
+    Accessors { is_static: bool },
+}
+
+/// How the Kotlin property is compiled. `singleton` says it is declared in
+/// an `object`, `in_companion` in a class's companion object. `const val`,
+/// `@JvmField` and `lateinit` make a field; in a singleton that field is
+/// static, and only `@JvmStatic` makes the accessors static. A companion's
+/// other properties are reached through `Companion`.
+pub fn kotlin_property_on_jvm(
+    constant: bool,
+    jvm_field: bool,
+    lateinit: bool,
+    jvm_static: bool,
+    singleton: bool,
+    in_companion: bool,
+) -> PropertyOnJvm {
+    if singleton || in_companion {
+        if constant || jvm_field || lateinit {
+            return PropertyOnJvm::Field { is_static: true };
+        }
+        if jvm_static {
+            return PropertyOnJvm::Accessors { is_static: true };
+        }
+        if in_companion {
+            return PropertyOnJvm::Hidden;
+        }
+        return PropertyOnJvm::Accessors { is_static: false };
+    }
+    if jvm_field || lateinit {
+        PropertyOnJvm::Field { is_static: false }
+    } else {
+        PropertyOnJvm::Accessors { is_static: false }
+    }
+}
+
+/// The names Java calls a Kotlin property's accessors: `getRadius` and
+/// `setRadius` of `radius`; a name that starts with `is` and a capital
+/// keeps it for the getter (`isOpen`) and swaps it for `set` in the setter.
+pub fn property_accessor_names(property: &str) -> (String, String) {
+    if let Some(rest) = property
+        .strip_prefix("is")
+        .filter(|rest| rest.starts_with(char::is_uppercase))
+    {
+        return (property.to_owned(), format!("set{rest}"));
+    }
+    let mut characters = property.chars();
+    let capitalized = characters
+        .next()
+        .map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
+        .unwrap_or_default();
+    (format!("get{capitalized}"), format!("set{capitalized}"))
+}
+
+/// The JVM type of a Kotlin type written by its simple name: `Int` is
+/// `int` (`Integer` when it can be null), `Unit` is `void`, `Any` is
+/// `Object`. A name that is the same in both is `None`.
+pub fn jvm_type_of_kotlin(name: &str, nullable: bool) -> Option<&'static str> {
+    let (primitive, boxed) = match name {
+        "Int" => ("int", "Integer"),
+        "Long" => ("long", "Long"),
+        "Short" => ("short", "Short"),
+        "Byte" => ("byte", "Byte"),
+        "Double" => ("double", "Double"),
+        "Float" => ("float", "Float"),
+        "Boolean" => ("boolean", "Boolean"),
+        "Char" => ("char", "Character"),
+        "Unit" => return Some("void"),
+        "Any" => return Some("Object"),
+        _ => return None,
+    };
+    Some(if nullable { boxed } else { primitive })
+}
+
 /// The Java class a Kotlin collection interface stands for on the JVM,
 /// whose members a Kotlin value of it has beside its own
 /// (`spliterator()` of a `Collection<String>`), and whether the Kotlin
@@ -340,6 +421,21 @@ mod tests {
             kotlin_declares_mapped_member("java.lang", "String", "size"),
             None
         );
+    }
+
+    #[test]
+    fn a_kotlin_property_is_compiled_to_what_java_names() {
+        use PropertyOnJvm::*;
+        assert_eq!(kotlin_property_on_jvm(true, false, false, false, true, false), Field { is_static: true });
+        assert_eq!(kotlin_property_on_jvm(false, false, false, false, true, false), Accessors { is_static: false });
+        assert_eq!(kotlin_property_on_jvm(false, false, false, true, false, true), Accessors { is_static: true });
+        assert_eq!(kotlin_property_on_jvm(false, false, false, false, false, true), Hidden);
+        assert_eq!(kotlin_property_on_jvm(false, false, false, false, false, false), Accessors { is_static: false });
+        assert_eq!(property_accessor_names("radius"), ("getRadius".to_owned(), "setRadius".to_owned()));
+        assert_eq!(property_accessor_names("isOpen"), ("isOpen".to_owned(), "setOpen".to_owned()));
+        assert_eq!(jvm_type_of_kotlin("Int", false), Some("int"));
+        assert_eq!(jvm_type_of_kotlin("Int", true), Some("Integer"));
+        assert_eq!(jvm_type_of_kotlin("String", false), None);
     }
 
     #[test]

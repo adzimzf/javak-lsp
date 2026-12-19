@@ -406,6 +406,68 @@ pub fn accessor(snapshot: &Snapshot, owner: &Found<'_>, member: &Found<'_>) -> S
     }
 }
 
+/// A Kotlin property's type as Java writes it: `Int` is `int`, and
+/// `Int?` is `Integer`.
+pub fn jvm_property_type(snapshot: &Snapshot, from: &FileView, member: &Found<'_>) -> Option<String> {
+    let written = snapshot.type_of_declaration(member)?;
+    let nullable = member.node.child("type").is_some_and(|node| {
+        let next = Position {
+            line: node.end.line,
+            column: node.end.column + 1,
+        };
+        member.file.text_between(node.end, next) == "?"
+    });
+    if written.dimensions == 0
+        && written.arguments.is_empty()
+        && let Some(jvm) = crate::interop::jvm_type_of_kotlin(&written.name, nullable)
+    {
+        return Some(jvm.to_owned());
+    }
+    Some(jdt_type(snapshot, from, &written))
+}
+
+/// A Kotlin property `member` of `owner` that Java reads as a field,
+/// whose type is `written` (see [`jvm_property_type`]).
+pub fn jvm_field(
+    snapshot: &Snapshot,
+    from: &FileView,
+    owner: &Found<'_>,
+    member: &Found<'_>,
+    written: String,
+) -> Shown {
+    let mut shown = field(snapshot, from, owner, member);
+    shown.detail = Some(format!(
+        "{}.{} : {written}",
+        field_owner(snapshot, from, owner),
+        member.name.text
+    ));
+    shown.description = Some(written);
+    shown
+}
+
+/// A getter or setter Java calls for a Kotlin property of `owner`.
+pub fn jvm_accessor(
+    snapshot: &Snapshot,
+    owner: &Found<'_>,
+    property: &Found<'_>,
+    name: &str,
+    parameters: &[String],
+    returns: &str,
+) -> Shown {
+    Shown {
+        kind: Some(ItemKind::Method),
+        description: Some(returns.to_owned()),
+        detail: Some(format!(
+            "{}.{name}({}) : {returns}",
+            owner_name(owner, false),
+            parameters.join(", ")
+        )),
+        documentation: snapshot.javadoc_summary_of(property),
+        void: returns == "void",
+        ..Shown::default()
+    }
+}
+
 /// A package, as jdtls shows one: `com.demo · (package)`.
 pub fn package(name: &str) -> Shown {
     Shown {
