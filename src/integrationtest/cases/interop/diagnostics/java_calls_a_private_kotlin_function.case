@@ -1,10 +1,10 @@
-//- /com/demo/Circle.kt
+//- /src/main/java/com/demo/Circle.kt
 package com.demo
 
 class Circle {
     private fun hidden(): Int = 1
 }
-//- /com/demo/Main.java
+//- /src/main/java/com/demo/Main.java
 package com.demo;
 
 class Ma$0in {

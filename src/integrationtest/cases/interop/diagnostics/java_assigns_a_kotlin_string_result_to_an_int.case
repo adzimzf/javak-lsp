@@ -1,10 +1,10 @@
-//- /com/demo/Circle.kt
+//- /src/main/java/com/demo/Circle.kt
 package com.demo
 
 class Circle {
     fun label(): String = "c"
 }
-//- /com/demo/Main.java
+//- /src/main/java/com/demo/Main.java
 package com.demo;
 
 class Ma$0in {
@@ -13,5 +13,5 @@ class Ma$0in {
         return label;
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"16777233","message":"Type mismatch: cannot convert from String to int","range":{"end":{"character":34,"line":4},"start":{"character":20,"line":4}},"severity":1,"source":"Java"}]

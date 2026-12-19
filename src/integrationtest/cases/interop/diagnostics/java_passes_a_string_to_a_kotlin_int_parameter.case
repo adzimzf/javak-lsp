@@ -1,10 +1,10 @@
-//- /com/demo/Circle.kt
+//- /src/main/java/com/demo/Circle.kt
 package com.demo
 
 class Circle {
     fun scale(factor: Int): Circle = this
 }
-//- /com/demo/Main.java
+//- /src/main/java/com/demo/Main.java
 package com.demo;
 
 class Ma$0in {

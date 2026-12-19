@@ -1,8 +1,8 @@
-//- /com/demo/Circle.kt
+//- /src/main/java/com/demo/Circle.kt
 package com.demo
 
 class Circle(val radius: Double)
-//- /com/demo/Main.java
+//- /src/main/java/com/demo/Main.java
 package com.demo;
 
 class Ma$0in {
@@ -10,5 +10,5 @@ class Ma$0in {
         return circle.getMissing();
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"67108964","message":"The method getMissing() is undefined for the type Circle","range":{"end":{"character":32,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]
