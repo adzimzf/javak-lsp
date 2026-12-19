@@ -266,7 +266,9 @@ impl Snapshot {
             {
                 return None;
             }
-            if self.method_names_of(receiver)?.contains(&name.text) {
+            if self.method_names_of(receiver)?.contains(&name.text)
+                || self.is_kotlin_accessor(receiver, name, call, file)
+            {
                 defined = true;
             }
             // What every enum has, from the compiler and from `Enum`.
@@ -328,6 +330,35 @@ impl Snapshot {
         });
         self.method_names.insert(key, names.clone());
         names
+    }
+
+    /// Whether `name` is the getter, or the setter of a `var`, that the
+    /// Kotlin compiler makes of a property of the receiver's type: `getRadius()`
+    /// of `val radius`, `setLabel(…)` of `var label`.
+    fn is_kotlin_accessor(
+        &self,
+        receiver: &Found<'_>,
+        name: &Syn,
+        call: &Syn,
+        file: &FileView,
+    ) -> bool {
+        if !crate::interop::calls_property_accessors(file.language, receiver.file.language) {
+            return false;
+        }
+        let setter = name.text.starts_with("set");
+        self.member(receiver, &name.text, Some((call, file)))
+            .is_some_and(|property| {
+                super::is_kotlin_property(property.node)
+                    && (!setter || {
+                        let written = property.node.text.trim_start();
+                        written.starts_with("var ")
+                            || property
+                                .node
+                                .children
+                                .iter()
+                                .any(|child| child.text == "var")
+                    })
+            })
     }
 
     /// A type declaration as a message names it from inside: `G<T>` for a

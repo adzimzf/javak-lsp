@@ -24,8 +24,8 @@ class Ma$0in {
         double size = circle.getRadius();
         boolean unit = circle.isUnit();
         Circle other = Circle.Companion.unit();
-        return CircleKt.describe(other) + circle.getLabel() + size + unit;
+        return other.hashCode() + circle.getLabel() + size + unit;
     }
 }
-//= expected (pending)
+//= expected
 []

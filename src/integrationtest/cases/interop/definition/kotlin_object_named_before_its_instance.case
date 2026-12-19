@@ -1,0 +1,28 @@
+//- /src/main/java/com/demo/Shapes.kt
+package com.demo
+
+class Circle {
+    fun area(): Double {
+        return 3.14
+    }
+
+    fun scaled(factor: Double): Circle {
+        return this
+    }
+}
+
+object Registry {
+    fun register(circle: Circle) {
+    }
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Main {
+    double run(Circle circle) {
+        Regi$0stry.INSTANCE.register(circle);
+        return circle.scaled(2.0).area();
+    }
+}
+//= expected
+[{"range":{"end":{"character":15,"line":12},"start":{"character":7,"line":12}},"uri":"file:///src/main/java/com/demo/Shapes.kt"}]
