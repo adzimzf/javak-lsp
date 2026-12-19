@@ -4,28 +4,18 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::super::pins::{self, Pin};
 use super::catalog::{Build, Repo};
 
 /// How long the build tool may take to fetch a project's libraries before
 /// it is stopped and the servers import what is there.
 const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
-/// The jdtls milestone downloaded when none is installed.
-const JDTLS_VERSION: &str = "1.63.0";
-
-/// The Kotlin LSP (JetBrains) release downloaded when none is installed:
-/// the standalone archive of this build, which carries its own JVM.
-const KOTLIN_LSP_VERSION: &str = "271.3588.0";
-
-/// The Lombok jdtls loads as a Java agent, as vscode-java does with the
-/// one it bundles.
-const LOMBOK_VERSION: &str = "1.18.48";
-
 /// A server: the program and the arguments it starts with.
 #[derive(Clone)]
-pub(super) struct ServerCommand {
-    pub(super) program: String,
-    pub(super) arguments: Vec<String>,
+pub(in crate::integrationtest) struct ServerCommand {
+    pub(in crate::integrationtest) program: String,
+    pub(in crate::integrationtest) arguments: Vec<String>,
 }
 
 impl ServerCommand {
@@ -189,18 +179,15 @@ pub(super) fn copy_project(from: &Path, to: &Path) {
         .unwrap_or_else(|error| panic!("copying {}: {error}", from.display()));
 }
 
-/// jdtls: `JDTLS_CMD` as it is, else the `jdtls` on the `PATH` or a
-/// milestone downloaded once into the cache, started with Lombok.
-pub(super) fn jdtls() -> ServerCommand {
-    if let Ok(command) = std::env::var("JDTLS_CMD") {
+/// jdtls of `versions.toml`, downloaded once into the cache and started
+/// with Lombok. `JDTLS_CMD` names another only with `ALLOW_UNPINNED=1`.
+pub(in crate::integrationtest) fn jdtls() -> ServerCommand {
+    if let Ok(command) = std::env::var("JDTLS_CMD")
+        && let Some(command) = pins::command_or_pinned("JDTLS_CMD", &command)
+    {
         return ServerCommand::parse(&command);
     }
     let lombok = format!("--jvm-arg=-javaagent:{}", download_lombok().display());
-    if let Some(found) = on_path("jdtls") {
-        let mut command = ServerCommand::parse(&found.to_string_lossy());
-        command.arguments.push(lombok);
-        return command;
-    }
     let launcher = download_jdtls();
     ServerCommand {
         program: "python3".to_owned(),
@@ -214,30 +201,69 @@ pub(super) fn jdtls() -> ServerCommand {
 /// exist for jdtls as they do for its users: without it jdtls reports a
 /// `@RequiredArgsConstructor` class's final fields as never initialized.
 fn download_lombok() -> PathBuf {
+    let pin = pins::pin("lombok");
     let home = std::env::var("HOME").expect("HOME is set");
     let directory = Path::new(&home)
         .join(".cache/javak-lsp/lombok")
-        .join(LOMBOK_VERSION);
+        .join(&pin.version);
     let jar = directory.join("lombok.jar");
-    if jar.is_file() {
+    if jar.is_file() && pins::sha256_of(&jar) == pin.sha256 {
         return jar;
     }
     std::fs::create_dir_all(&directory).expect("the cache is writable");
     let partial = directory.join("lombok.jar.part");
-    let url = format!(
-        "https://repo.maven.apache.org/maven2/org/projectlombok/lombok/\
-         {LOMBOK_VERSION}/lombok-{LOMBOK_VERSION}.jar"
-    );
     run(
         Command::new("curl")
             .args(["-fsSL", "-o"])
             .arg(&partial)
-            .arg(url),
+            .arg(&pin.url),
         "curl lombok",
     )
     .expect("lombok downloads");
+    pins::check_download(&partial, &pin, "lombok");
     std::fs::rename(&partial, &jar).expect("the cache is writable");
     jar
+}
+
+/// The unpacked archive of `pin` in `~/.cache/javak-lsp/<name>/<version>`:
+/// downloaded, checked against its SHA-256 and unpacked when the cache does
+/// not hold exactly that archive (a `.sha256` file beside it says which one
+/// it was unpacked from). Returns the directory.
+fn unpacked(name: &str, pin: &Pin) -> PathBuf {
+    let home = std::env::var("HOME").expect("HOME is set");
+    let directory = Path::new(&home)
+        .join(".cache/javak-lsp")
+        .join(name)
+        .join(&pin.version);
+    let marker = directory.join(".sha256");
+    if std::fs::read_to_string(&marker).is_ok_and(|text| text.trim() == pin.sha256) {
+        return directory;
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("the cache is writable");
+    let tarball = directory.join("archive.tar.gz");
+    eprintln!("downloading {name} {}", pin.version);
+    run(
+        Command::new("curl")
+            .args(["-fsSL", "-o"])
+            .arg(&tarball)
+            .arg(&pin.url),
+        &format!("curl {name}"),
+    )
+    .unwrap_or_else(|error| panic!("{name} downloads: {error}"));
+    pins::check_download(&tarball, pin, name);
+    run(
+        Command::new("tar")
+            .arg("-xzf")
+            .arg(&tarball)
+            .arg("-C")
+            .arg(&directory),
+        "tar",
+    )
+    .unwrap_or_else(|error| panic!("{name} unpacks: {error}"));
+    let _ = std::fs::remove_file(&tarball);
+    std::fs::write(&marker, &pin.sha256).expect("the cache is writable");
+    directory
 }
 
 /// javak-lsp: `JAVAK_LSP_CMD`, else this checkout's release build, else
@@ -257,120 +283,35 @@ pub(super) fn javak() -> ServerCommand {
     ServerCommand::parse(&binary.to_string_lossy())
 }
 
-/// The Kotlin LSP: `KOTLIN_LSP_CMD` as it is, else the `kotlin-lsp` on the
-/// `PATH`, else the release in the cache, downloaded when it is not there
-/// yet. It speaks LSP over `--stdio`.
-pub(super) fn kotlin_lsp() -> ServerCommand {
-    if let Ok(command) = std::env::var("KOTLIN_LSP_CMD") {
+/// The Kotlin LSP of `versions.toml`, downloaded into the cache when it is
+/// not there yet. `KOTLIN_LSP_CMD` names another only with `ALLOW_UNPINNED=1`. It speaks LSP over `--stdio`.
+pub(in crate::integrationtest) fn kotlin_lsp() -> ServerCommand {
+    if let Ok(command) = std::env::var("KOTLIN_LSP_CMD")
+        && let Some(command) = pins::command_or_pinned("KOTLIN_LSP_CMD", &command)
+    {
         return ServerCommand::parse(&command);
     }
-    let program = on_path("kotlin-lsp").unwrap_or_else(download_kotlin_lsp);
     ServerCommand {
-        program: program.to_string_lossy().into_owned(),
+        program: download_kotlin_lsp().to_string_lossy().into_owned(),
         arguments: vec!["--stdio".to_owned()],
     }
 }
 
-/// `bin/intellij-server` of the Kotlin LSP in
-/// `~/.cache/javak-lsp/kotlin-lsp`, downloaded and unpacked when it is not
-/// there yet.
+/// `bin/intellij-server` of the pinned Kotlin LSP.
 fn download_kotlin_lsp() -> PathBuf {
-    let home = std::env::var("HOME").expect("HOME is set");
-    let directory = Path::new(&home)
-        .join(".cache/javak-lsp/kotlin-lsp")
-        .join(KOTLIN_LSP_VERSION);
-    let launcher = directory
-        .join(format!("kotlin-server-{KOTLIN_LSP_VERSION}"))
+    let pin = pins::pin("kotlin-lsp");
+    let launcher = unpacked("kotlin-lsp", &pin)
+        .join(format!("kotlin-server-{}", pin.version))
         .join("bin/intellij-server");
-    if launcher.is_file() {
-        return launcher;
-    }
-    std::fs::create_dir_all(&directory).expect("the cache is writable");
-    let tarball = directory.join("kotlin-lsp.tar.gz");
-    eprintln!("downloading the Kotlin LSP {KOTLIN_LSP_VERSION}");
-    run(
-        Command::new("curl")
-            .args(["-fsSL", "-o"])
-            .arg(&tarball)
-            .arg(format!(
-                "https://download.jetbrains.com/language-server/kotlin-server/\
-                 {KOTLIN_LSP_VERSION}/kotlin-server-{KOTLIN_LSP_VERSION}.tar.gz"
-            )),
-        "curl kotlin-lsp",
-    )
-    .expect("the Kotlin LSP downloads");
-    run(
-        Command::new("tar")
-            .arg("-xzf")
-            .arg(&tarball)
-            .arg("-C")
-            .arg(&directory),
-        "tar",
-    )
-    .expect("the Kotlin LSP unpacks");
-    let _ = std::fs::remove_file(&tarball);
-    assert!(
-        launcher.is_file(),
-        "{} is in the archive",
-        launcher.display()
-    );
+    assert!(launcher.is_file(), "{} is in the archive", launcher.display());
     make_executable(&launcher);
     launcher
 }
 
-fn on_path(program: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|directory| directory.join(program))
-        .find(|candidate| candidate.is_file())
-}
-
-/// The launcher of the jdtls milestone in `~/.cache/javak-lsp/jdtls`,
-/// downloaded and unpacked when it is not there yet.
+/// `bin/jdtls` of the pinned jdtls.
 fn download_jdtls() -> PathBuf {
-    let home = std::env::var("HOME").expect("HOME is set");
-    let directory = Path::new(&home)
-        .join(".cache/javak-lsp/jdtls")
-        .join(JDTLS_VERSION);
-    let launcher = directory.join("bin/jdtls");
-    if launcher.is_file() {
-        return launcher;
-    }
-    let base = format!("https://download.eclipse.org/jdtls/milestones/{JDTLS_VERSION}");
-    let latest = Command::new("curl")
-        .args(["-fsSL", &format!("{base}/latest.txt")])
-        .output()
-        .expect("curl runs");
-    assert!(
-        latest.status.success(),
-        "jdtls {JDTLS_VERSION}: latest.txt not found"
-    );
-    let archive = String::from_utf8_lossy(&latest.stdout).trim().to_owned();
-    std::fs::create_dir_all(&directory).expect("the cache is writable");
-    eprintln!("downloading jdtls {JDTLS_VERSION} ({archive})");
-    let tarball = directory.join("jdtls.tar.gz");
-    run(
-        Command::new("curl")
-            .args(["-fsSL", "-o"])
-            .arg(&tarball)
-            .arg(format!("{base}/{archive}")),
-        "curl jdtls",
-    )
-    .expect("jdtls downloads");
-    run(
-        Command::new("tar")
-            .arg("-xzf")
-            .arg(&tarball)
-            .arg("-C")
-            .arg(&directory),
-        "tar",
-    )
-    .expect("jdtls unpacks");
-    let _ = std::fs::remove_file(&tarball);
-    assert!(
-        launcher.is_file(),
-        "{} is in the archive",
-        launcher.display()
-    );
+    let launcher = unpacked("jdtls", &pins::pin("jdtls")).join("bin/jdtls");
+    assert!(launcher.is_file(), "{} is in the archive", launcher.display());
     launcher
 }
 

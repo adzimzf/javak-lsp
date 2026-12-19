@@ -930,7 +930,14 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         };
         // Ranked by JDT's relevance, as jdtls ranks them: before the types
         // of the same prefix.
-        offers.extend(keywords(words).into_iter().map(|mut offer| {
+        let in_a_loop = inside_a_loop(&context.path);
+        // `continue` is a word of a loop's body only, as in jdtls.
+        let words: Vec<&str> = words
+            .iter()
+            .copied()
+            .filter(|word| in_a_loop || *word != "continue")
+            .collect();
+        offers.extend(keywords(&words).into_iter().map(|mut offer| {
             if SPACED_KEYWORDS.contains(&offer.name.as_str()) {
                 offer.shown.insert = Some(format!("{} ", offer.name));
             }
@@ -953,6 +960,22 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         offers.extend(super::templates::local_class(context));
     }
     offers
+}
+
+/// Whether the cursor is in the body of a loop of its own method, lambda or
+/// class: what `continue` needs.
+fn inside_a_loop(path: &[&Syn]) -> bool {
+    for node in path.iter().rev() {
+        match node.kind.as_str() {
+            "for_statement" | "enhanced_for_statement" | "while_statement" | "do_statement" => {
+                return true;
+            }
+            "lambda_expression" | "method_declaration" | "constructor_declaration"
+            | "class_body" | "static_initializer" | "initializer" => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether the name being typed at the top of a file follows a type's
@@ -1138,7 +1161,26 @@ pub(super) fn is_internal_package(package: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::holds_one_argument;
+    use super::{holds_one_argument, inside_a_loop};
+    use crate::language::Language;
+    use crate::parser::{Position, Syn, syntax};
+
+    fn path_at<'a>(tree: &'a Syn, marker: &str, text: &str) -> Vec<&'a Syn> {
+        let offset = text.find(marker).unwrap();
+        let line = text[..offset].matches('\n').count();
+        let column = offset - text[..offset].rfind('\n').map_or(0, |at| at + 1);
+        let at = Position { line: line as u32, column: column as u32 };
+        crate::feature::semantic::path_to(tree, at)
+    }
+
+    #[test]
+    fn continue_needs_a_loop_of_the_same_method() {
+        let text = "class A {\n void a() {\n  while (true) { if (x) { c } }\n }\n void b() {\n  c\n }\n void d() {\n  for (;;) { Runnable r = () -> { c }; }\n }\n}\n";
+        let tree = syntax(Language::Java).tree(text);
+        assert!(inside_a_loop(&path_at(&tree, "c } }", text)));
+        assert!(!inside_a_loop(&path_at(&tree, "c\n }\n void d", text)));
+        assert!(!inside_a_loop(&path_at(&tree, "c }; }", text)));
+    }
 
     #[test]
     fn one_written_argument_makes_the_call_the_enclosing_expression() {

@@ -125,6 +125,7 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
     }
     let mut markdown = String::new();
     let mut after_quoted = false;
+    let ends_with_bare_code = matches!(blocks.last(), Some(Block::Bare(_, false)));
     for block in blocks {
         let quoted_now = matches!(block, Block::Quoted(..));
         let (separator, text) = match block {
@@ -175,7 +176,12 @@ pub(crate) fn html_to_markdown(text: &str) -> String {
     // A `</p>` of no `<p>` at the end is an empty paragraph to jdtls's
     // parser: a break of its own.
     if !markdown.is_empty() && ends_with_stray_paragraph_end(text) {
-        markdown.push_str("\n\n<br />");
+        // After the code of a `<pre>{@code` it follows on the next line.
+        markdown.push_str(if ends_with_bare_code {
+            "\n<br />"
+        } else {
+            "\n\n<br />"
+        });
     }
     markdown
 }
@@ -278,6 +284,8 @@ fn code_tag_lines(content: &str) -> Option<Vec<String>> {
             .into_iter()
             .chain(code.split('\n').map(|line| match line {
                 "" => String::new(),
+                // Blank but for spaces: one space is left after the indent.
+                line if line.trim().is_empty() => "     ".to_owned(),
                 line => format!("    {line}"),
             }))
             .collect(),

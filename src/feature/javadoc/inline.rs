@@ -181,8 +181,12 @@ pub(super) fn spaced_before_punctuation(text: &str) -> String {
                     || rest.contains("](")
                     || rest.contains('\u{e002}');
                 // The full stop ends the paragraph, not just its line, where
-                // nothing but space follows it.
-                let text_follows = rest.chars().skip(1).any(|after| !after.is_whitespace());
+                // nothing but space or a closing `)` follows it
+                // (`<i>coded character set</i>.)`).
+                let text_follows = rest
+                    .chars()
+                    .skip(1)
+                    .any(|after| !after.is_whitespace() && after != ')');
                 if text_follows {
                     !sentence_end || element_follows
                 } else {

@@ -10,15 +10,15 @@
 //!
 //! ```text
 //! JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 \
-//!     JDTLS_CMD="jdtls --jvm-arg=-javaagent:lombok.jar" \
-//!     cargo test compat -- --ignored --nocapture
-//! KOTLIN_LSP_CMD="kotlin-lsp --stdio" cargo test compat -- --ignored --nocapture
+//!     JDTLS_CMD=pinned cargo test compat -- --ignored --nocapture
+//! KOTLIN_LSP_CMD=pinned cargo test compat -- --ignored --nocapture
 //! git diff src/integrationtest/cases
 //! ```
 //!
-//! jdtls reads the JDK of `JAVA_HOME`, which must be the build the
-//! harness's JDK of that version was cut from (its `release` file says
-//! which) and must have its `lib/src.zip`: without the sources jdtls
+//! The servers are the ones `versions.toml` pins: `pinned` downloads them
+//! and checks their SHA-256 (another command needs `ALLOW_UNPINNED=1`).
+//! jdtls reads the JDK of `JAVA_HOME`, whose source files must be the same
+//! bytes as the harness JDK's (checked: a run stops if one differs) and which must have its `lib/src.zip`: without the sources jdtls
 //! answers from class files (`arg0` for a parameter name, no Javadoc),
 //! which no case should expect. Only the cases read against that version
 //! (`//- jdk:`, [`super::fixture`]) are recorded; run again with another
@@ -85,8 +85,20 @@ fn compat() {
             eprintln!("{suffix}: skipped, set {variable} to the command that runs it");
             continue;
         }
-        let command = std::env::var(variable).expect("asked_for read it");
-        runtime.block_on(record(&command, suffix, language));
+        // The pinned download of `versions.toml` (`JDTLS_CMD=pinned`), or
+        // another command only with ALLOW_UNPINNED=1.
+        let value = std::env::var(variable).expect("asked_for read it");
+        let (program, arguments) = match super::pins::command_or_pinned(variable, &value) {
+            Some(command) => split_command(&command),
+            None => {
+                let server = match *language {
+                    "kotlin" => super::benchmark::prepare::kotlin_lsp(),
+                    _ => super::benchmark::prepare::jdtls(),
+                };
+                (server.program, server.arguments)
+            }
+        };
+        runtime.block_on(record(program, arguments, suffix, language));
         asked += 1;
     }
     assert!(
@@ -112,8 +124,7 @@ fn ready_markers(language: &str) -> &'static [(&'static str, std::time::Duration
 
 /// Asks `command` every case of `language` and writes each answer to its
 /// sidecar.
-async fn record(command: &str, suffix: &str, language: &str) {
-    let (program, arguments) = split_command(command);
+async fn record(program: String, arguments: Vec<String>, suffix: &str, language: &str) {
     let jdk = recording_jdk();
     let cases: Vec<(PathBuf, Kind)> = cases_of(language)
         .into_iter()
@@ -330,10 +341,14 @@ fn recording_jdk() -> String {
             .find(|line| line.starts_with("JAVA_RUNTIME_VERSION="))
             .map(str::to_owned)
     };
+    if !super::pins::unpinned_allowed()
+        && let Some(problem) = super::pins::jdk_problem(&home, &super::server::jdk_home(&major))
+    {
+        panic!("{problem}");
+    }
     if version(&release) != version(&harness) {
         eprintln!(
-            "warning: JAVA_HOME is {:?}, the harness's JDK {major} is {:?}; \
-             rebuild it (`rebuild_jdk`) or record with that build",
+            "note: JAVA_HOME is {:?}, the harness's JDK {major} is {:?}",
             version(&release),
             version(&harness)
         );

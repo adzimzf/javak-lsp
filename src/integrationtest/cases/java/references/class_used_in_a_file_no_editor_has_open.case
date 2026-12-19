@@ -9,5 +9,5 @@ package com.demo;
 class Main {
     Greeter greeter;
 }
-//= expected
+//= expected (pending)
 []

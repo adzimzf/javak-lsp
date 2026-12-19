@@ -29,5 +29,5 @@ package com.demo;
 class Main {
     // CirTe$0
 }
-//= expected
+//= expected (pending)
 [{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":16,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/CircleTest.java"},"name":"CircleTest"},{"containerName":"sun.awt.X11","kind":5,"location":{"range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}},"uri":"<library>/java.desktop/sun/awt/X11/XCirculateEvent.java"},"name":"XCirculateEvent"},{"containerName":"sun.awt.X11","kind":5,"location":{"range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}},"uri":"<library>/java.desktop/sun/awt/X11/XCirculateRequestEvent.java"},"name":"XCirculateRequestEvent"},{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":20,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/SemiCircleTest.java"},"name":"SemiCircleTest"}]

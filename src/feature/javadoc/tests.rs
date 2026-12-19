@@ -225,6 +225,15 @@ fn a_full_stop_after_bold_is_spaced_except_in_a_paragraph_element() {
 }
 
 #[test]
+fn a_full_stop_and_bracket_ending_a_paragraph_element_after_emphasis_is_not_spaced() {
+    let comment = "/**\n * Opening.\n * <p>\n * Is defined (some call it\n * <i>charset</i> a synonym for <i>coded character set</i>.)\n * <p>\n * Next.\n */";
+    assert_eq!(
+        markdown(comment),
+        "Opening.\n\n\nIs defined (some call it\n*charset* a synonym for *coded character set*.)\n\n\nNext."
+    );
+}
+
+#[test]
 fn the_block_tags_are_lines_one_under_another_after_the_description() {
     let comment = "/**\n * Text.\n * @since 9\n * @uses java.sql.Driver\n * @see String\n * @jls 9.6 Target\n * @moduleGraph\n */";
     assert_eq!(
@@ -365,5 +374,17 @@ fn text_after_a_snippet_follows_its_last_line_break() {
     assert_eq!(
         markdown(comment),
         "For example,\n\nin = new R();  \n  \n\nwill buffer."
+    );
+}
+
+/// A `<pre>{@code` of a comment with no `*` keeps the indentation of its
+/// lines (jsoup `Cleaner.isValidBodyHtml`); a blank last line is five
+/// spaces and the `<br />` of the stray `</p>` follows on the next line.
+#[test]
+fn a_code_tag_of_a_comment_with_no_stars_keeps_its_indentation() {
+    let comment = "/**\n     <p>Example:\n     <pre>{@code\n     Document a = b;\n     c(a);\n     }</pre>\n     </p>\n     */";
+    assert_eq!(
+        markdown(comment),
+        "Example:\n\n\n         Document a = b;\n         c(a);\n     \n<br />"
     );
 }

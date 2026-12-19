@@ -1,0 +1,24 @@
+//- /src/main/java/com/demo/Entities.java
+package com.demo;
+
+class Entities {
+    enum CoreCharset {
+        ASCII, UTF;
+
+        static CoreCharset byName(final String name) {
+            return ASCII;
+        }
+    }
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    Entities.CoreCharset coreCharset;
+
+    void run(String name) {
+        coreCharset = Entities.CoreCharset.byNameMissing(name);
+    }
+}
+//= expected
+[{"code":"67108964","message":"The method byNameMissing(String) is undefined for the type Entities.CoreCharset","range":{"end":{"character":56,"line":6},"start":{"character":43,"line":6}},"severity":1,"source":"Java"}]

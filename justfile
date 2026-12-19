@@ -91,20 +91,24 @@ benchmark-kotlin repos="" seed="" priority="":
 
 #   just jdtls                      every Java case
 #   just jdtls definition           only the cases whose path contains it
-#   just jdtls definition jdtls 1   only the cases with no `//= jdtls` block yet
+#   just jdtls definition pinned 1  only the cases with no `//= jdtls` block yet
+#
+# `pinned` is the jdtls of `src/integrationtest/versions.toml`, downloaded and
+# checked by SHA-256. Another command needs ALLOW_UNPINNED=1. JAVA_HOME must
+# hold the same JDK sources as `src/integrationtest/jdk` (checked).
 #
 # `git diff src/integrationtest/cases` is the report.
 # Records what jdtls answers each Java case, under `//= jdtls`.
-jdtls only="" cmd="jdtls" skip="0":
+jdtls only="" cmd="pinned" skip="0":
     JDTLS_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" COMPAT_SKIP_RECORDED="{{skip}}" \
         cargo test --lib compat -- --ignored --nocapture
 
 #   just kotlin                                    every Kotlin case
 #   just kotlin definition                         only the cases whose path contains it
-#   just kotlin "" "/path/to/kotlin-lsp --stdio"
-#   just kotlin "" "kotlin-lsp --stdio" 1          only the cases with no `//= kotlinlsp` block yet
+#   just kotlin "" "/path/to/kotlin-lsp --stdio"   (needs ALLOW_UNPINNED=1)
+#   just kotlin "" pinned 1                        only the cases with no `//= kotlinlsp` block yet
 #
 # Records what the Kotlin LSP answers each Kotlin case, under `//= kotlinlsp`.
-kotlin only="" cmd="kotlin-lsp --stdio" skip="0":
+kotlin only="" cmd="pinned" skip="0":
     KOTLIN_LSP_CMD="{{cmd}}" COMPAT_ONLY="{{only}}" COMPAT_SKIP_RECORDED="{{skip}}" \
         cargo test --lib compat -- --ignored --nocapture
