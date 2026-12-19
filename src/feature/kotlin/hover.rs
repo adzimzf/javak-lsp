@@ -7,7 +7,7 @@
 //! a modifier or an annotation is written as the source has it.
 
 use super::kdoc;
-use crate::feature::semantic::{Found, Snapshot};
+use crate::feature::semantic::{Bindings, Found, Snapshot, path_to};
 use crate::language::Language;
 use crate::parser::Syn;
 use crate::parser::kotlin::raw_tree;
@@ -912,8 +912,9 @@ fn property(
         .and_then(|declared| declared.children.iter().find(|child| is_type_node(child)))
         .map(|written| nested(type_text(written)))
         .or_else(|| {
+            let whole = whole_property(found);
             snapshot
-                .type_of_declaration(found)
+                .type_of_declaration(whole.as_ref().unwrap_or(found))
                 .map(|inferred| inferred.written())
         });
     let receiver = node
@@ -935,6 +936,13 @@ fn property(
         .map(|written| format!(": {written}"))
         .unwrap_or_default();
     let mut text = format!("{binding} {generic}{owner}{name}{typed}");
+    // The Kotlin LSP writes the value of a `const val`, not of other
+    // properties.
+    if modifiers.words.iter().any(|word| word == "const")
+        && let Some(value) = constant_value(node)
+    {
+        text.push_str(&format!(" = {value}"));
+    }
     // An accessor with annotations or modifiers is written under the
     // property: `inline get()`.
     for accessor in node
@@ -983,6 +991,36 @@ fn property(
         text.push_str("\n    inline get()");
     }
     with_lines(&modifiers.annotations, words_then(words, text))
+}
+
+/// A property found on its own name is its declarator, which holds no
+/// type. The type is read from the whole declaration around it.
+fn whole_property<'a>(found: &Found<'a>) -> Option<Found<'a>> {
+    if found.node.kind != "variable_declarator" {
+        return None;
+    }
+    let path = path_to(&found.file.tree, found.node.start);
+    let at = path
+        .iter()
+        .position(|node| std::ptr::eq(*node, found.node))?;
+    Some(Found {
+        file: found.file,
+        node: path.get(at.checked_sub(1)?)?,
+        name: found.name,
+        bindings: Bindings::new(),
+    })
+}
+
+/// The value of a constant as the Kotlin LSP writes it. Only a plain
+/// decimal number is read, since its source text is its value. Any other
+/// initializer gives no value: no case shows yet how the Kotlin LSP writes
+/// it.
+fn constant_value(property: &Syn) -> Option<&str> {
+    let after = property.children.iter().position(|child| child.kind == "=")?;
+    let value = property.children.get(after + 1)?;
+    let plain = value.kind == "number_literal"
+        && value.text.bytes().all(|byte| byte.is_ascii_digit());
+    plain.then_some(value.text.as_str())
 }
 
 fn class(

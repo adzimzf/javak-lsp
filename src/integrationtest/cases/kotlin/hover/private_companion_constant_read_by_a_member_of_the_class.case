@@ -1,0 +1,19 @@
+//- /com/demo/Reader.kt
+package com.demo
+
+class Reader {
+    private var peeked = PEEKED_NONE
+
+    fun endArray() {
+        if (peeked == PEEKED_END$0_ARRAY) {
+            peeked = PEEKED_NONE
+        }
+    }
+
+    companion object {
+        private const val PEEKED_NONE = 0
+        private const val PEEKED_END_ARRAY = 4
+    }
+}
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nprivate const val PEEKED_END_ARRAY: Int = 4\n````\n"},"range":{"end":{"character":38,"line":6},"start":{"character":22,"line":6}}}

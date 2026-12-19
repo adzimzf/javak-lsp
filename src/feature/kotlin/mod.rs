@@ -10,6 +10,7 @@ mod java_hover;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+pub mod scope;
 
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
