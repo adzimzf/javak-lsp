@@ -337,6 +337,40 @@ impl Snapshot {
         })
     }
 
+    /// A Java call of a Kotlin `private` function: Java cannot see it.
+    fn private_kotlin_call(&self, file: &FileView, call: &Syn, name: &Syn) -> Option<Report> {
+        if file.language != crate::language::Language::Java {
+            return None;
+        }
+        let chosen = self.invoked(call, file)?;
+        if chosen.file.language != crate::language::Language::Kotlin
+            || chosen.file.library
+            || chosen.node.kind != "method_declaration"
+            || !modifiers_say(chosen.node, "private")
+        {
+            return None;
+        }
+        let owner = self.owning_type(&chosen)?;
+        let mut shown_parameters = Vec::new();
+        for parameter in parameters(chosen.node, &Bindings::new()) {
+            let written = super::super::checks::java_type_of_kotlin(&parameter.written);
+            if written.is_empty() {
+                return None;
+            }
+            shown_parameters.push(written);
+        }
+        Some(error(
+            name.start,
+            name.end,
+            format!(
+                "The method {}({}) from the type {} is not visible",
+                name.text,
+                shown_parameters.join(", "),
+                owner.name.text
+            ),
+        ))
+    }
+
     /// A call: no overload takes its arguments, or two do alike; a method
     /// called on a primitive; one used where it cannot be.
     pub(super) fn call_rules(
@@ -376,6 +410,10 @@ impl Snapshot {
             return reports;
         }
         if super::super::checks::OBJECT_METHOD_NAMES.contains(&name.text.as_str()) {
+            return reports;
+        }
+        if let Some(hidden) = self.private_kotlin_call(file, call, name) {
+            reports.push(hidden);
             return reports;
         }
         let Some((candidates, owner, through_value)) = self.call_candidates(file, call) else {

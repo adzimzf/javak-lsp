@@ -7,6 +7,7 @@ mod diagnostics;
 mod hover;
 mod inference;
 mod java_hover;
+mod java_view;
 mod jdk_annotations;
 mod kdoc;
 
@@ -46,6 +47,16 @@ impl LanguageFeatures for Kotlin {
     fn parameter(&self, parameter: &Parameter) -> String {
         let spread = if parameter.spread { "vararg " } else { "" };
         format!("{spread}{}: {}", parameter.name, parameter.written)
+    }
+
+    /// The declaration as the class file has it, as a Java file reads it.
+    fn hover_seen_from_java(
+        &self,
+        snapshot: &Snapshot,
+        found: &Found<'_>,
+        written: &str,
+    ) -> Option<String> {
+        java_view::signature(snapshot, found, written)
     }
 
     /// The header and the KDoc, as the Kotlin LSP writes them.

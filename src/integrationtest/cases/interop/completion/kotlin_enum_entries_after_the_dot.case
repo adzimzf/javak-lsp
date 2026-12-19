@@ -1,0 +1,22 @@
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color {
+    RED,
+    GREEN
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Color run() {
+        return Color.$0
+    }
+}
+//= expected (pending)
+GREEN · Color  enum constant
+  inserts GREEN over ""
+  detail Color.GREEN
+RED · Color  enum constant
+  inserts RED over ""
+  detail Color.RED

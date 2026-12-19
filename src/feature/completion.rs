@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 mod gather;
 mod java;
+mod jvm_view;
 mod members;
 mod shown;
 mod templates;

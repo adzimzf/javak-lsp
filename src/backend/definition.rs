@@ -329,6 +329,12 @@ impl Backend {
                 }
             }));
         };
+                // A declaration read as another language has it is worded by the
+        // language of the file asked from.
+        let shown = match snapshot.file(&at.text_document.uri) {
+            Some(asking) if hover.in_asking_language => asking.language,
+            _ => hover.found.file.language,
+        };
         // A Kotlin file reads a Java declaration as the Kotlin LSP writes it.
         if hover.found.file.language == crate::language::Language::Java
             && let Some(requesting) = snapshot.file(&at.text_document.uri)
@@ -347,7 +353,7 @@ impl Backend {
                 range,
             }));
         }
-        if let Some(markup) = protocol(hover.found.file.language)
+        if let Some(markup) = protocol(shown)
             .hover_markup(&hover.signature, hover.documentation.as_deref())
         {
             let range = snapshot
@@ -362,10 +368,10 @@ impl Backend {
             }));
         }
         let signature = MarkedString::LanguageString(LanguageString {
-            language: protocol(hover.found.file.language).language_id().to_owned(),
+            language: protocol(shown).language_id().to_owned(),
             value: hover.signature,
         });
-        if !protocol(hover.found.file.language).follows_jdtls() {
+        if !protocol(shown).follows_jdtls() {
             return Ok(Some(Hover {
                 contents: HoverContents::Scalar(signature),
                 range: None,

@@ -318,7 +318,21 @@ impl Snapshot {
                 if method.node.child("type_parameters").is_some() {
                     return None;
                 }
-                self.type_of_expression(expression, file)?
+                let returned = self.type_of_expression(expression, file)?;
+                if method.file.language != crate::language::Language::Kotlin {
+                    returned
+                } else {
+                    // Java sees a Kotlin result as it compiles: `Int` is
+                    // `int`. A type with no such form is not certain.
+                    if returned.dimensions > 0 || returned.name == "Unit" {
+                        return None;
+                    }
+                    let java = super::checks::java_type_of_kotlin(&returned.written());
+                    if java.is_empty() {
+                        return None;
+                    }
+                    named(&java)
+                }
             }
             "field_access" | "array_access" => self.type_of_expression(expression, file)?,
             "binary_expression" => {

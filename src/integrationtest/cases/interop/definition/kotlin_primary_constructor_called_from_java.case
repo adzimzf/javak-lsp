@@ -1,0 +1,14 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Circle make() {
+        return new Cir$0cle(2.0);
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"}]

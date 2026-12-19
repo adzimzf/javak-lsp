@@ -1,0 +1,15 @@
+//- /com/demo/Color.java
+package com.demo;
+
+public enum Color {
+    RED,
+    GREEN
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun pick(): Color {
+    return Color.GR$0EEN
+}
+//= expected
+[{"range":{"end":{"character":9,"line":4},"start":{"character":4,"line":4}},"uri":"file:///com/demo/Color.java"}]

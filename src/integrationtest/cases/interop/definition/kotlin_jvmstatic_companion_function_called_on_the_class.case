@@ -1,0 +1,19 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double) {
+    companion object {
+        @JvmStatic
+        fun unit(): Circle = Circle(1.0)
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Circle make() {
+        return Circle.un$0it();
+    }
+}
+//= expected
+[{"range":{"end":{"character":16,"line":5},"start":{"character":12,"line":5}},"uri":"file:///com/demo/Circle.kt"}]

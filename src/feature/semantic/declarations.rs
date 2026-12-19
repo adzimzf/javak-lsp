@@ -62,7 +62,7 @@ pub(super) fn kotlin_properties_of_accessor(name: &str) -> Vec<String> {
 
 /// A Kotlin property, lowered: a field of a class body, or a `val`/`var`
 /// parameter of a primary constructor.
-pub(super) fn is_kotlin_property(node: &Syn) -> bool {
+pub fn is_kotlin_property(node: &Syn) -> bool {
     match node.kind.as_str() {
         "field_declaration" => true,
         "formal_parameter" | "class_parameter" => {

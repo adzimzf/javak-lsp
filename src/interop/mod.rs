@@ -94,6 +94,173 @@ pub fn accessor_names(
     }
 }
 
+/// How a Kotlin property is compiled, as Java sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropertyOnJvm {
+    /// Java cannot name it (a companion's property read through `Companion`).
+    Hidden,
+    /// A field of the class.
+    Field { is_static: bool },
+    /// A getter, and a setter when the property is `var`.
+    Accessors { is_static: bool },
+}
+
+/// How the Kotlin property is compiled. `singleton` says it is declared in
+/// an `object`, `in_companion` in a class's companion object. `const val`,
+/// `@JvmField` and `lateinit` make a field; in a singleton that field is
+/// static, and only `@JvmStatic` makes the accessors static. A companion's
+/// other properties are reached through `Companion`.
+pub fn kotlin_property_on_jvm(
+    constant: bool,
+    jvm_field: bool,
+    lateinit: bool,
+    jvm_static: bool,
+    singleton: bool,
+    in_companion: bool,
+) -> PropertyOnJvm {
+    if singleton || in_companion {
+        if constant || jvm_field || lateinit {
+            return PropertyOnJvm::Field { is_static: true };
+        }
+        if jvm_static {
+            return PropertyOnJvm::Accessors { is_static: true };
+        }
+        if in_companion {
+            return PropertyOnJvm::Hidden;
+        }
+        return PropertyOnJvm::Accessors { is_static: false };
+    }
+    if jvm_field || lateinit {
+        PropertyOnJvm::Field { is_static: false }
+    } else {
+        PropertyOnJvm::Accessors { is_static: false }
+    }
+}
+
+/// What a declaration is on the JVM, whichever language wrote it.
+pub enum JvmKind {
+    /// A type, shown by its qualified name.
+    Class,
+    Field,
+    Method,
+}
+
+/// A member of a class as the class file has it: where a Java file sees a
+/// Kotlin declaration. Built on demand for the one symbol asked about.
+pub struct JvmMember {
+    pub kind: JvmKind,
+    /// The qualified name of the class that holds it (the type itself for
+    /// [`JvmKind::Class`]).
+    pub owner: String,
+    pub name: String,
+    /// The type of a field, the return type of a method.
+    pub returns: String,
+    /// `(type, name)` of each parameter of a method.
+    pub parameters: Vec<(String, String)>,
+    /// Modifier words a field shows (`static final`).
+    pub modifiers: Vec<&'static str>,
+    /// The value of a constant field.
+    pub constant: Option<String>,
+}
+
+/// What a Java file's name for a Kotlin property stands for.
+pub enum AccessorUse {
+    /// The property's own field (`@JvmField`, `const`).
+    Field,
+    Getter,
+    Setter,
+}
+
+/// How a Java file reads the property `property` by the name `written`:
+/// `getRadius` and `isEmpty` are the getter, `setRadius` the setter, the
+/// property's own name its field.
+pub fn accessor_use(property: &str, written: &str) -> AccessorUse {
+    if written == property {
+        return AccessorUse::Field;
+    }
+    if written.starts_with("set") {
+        AccessorUse::Setter
+    } else {
+        AccessorUse::Getter
+    }
+}
+
+/// The accessor names a Kotlin property `name` is compiled to: the getter,
+/// and the setter written as Java does.
+pub fn accessor_method_names(name: &str) -> (String, String) {
+    let mut characters = name.chars();
+    let capitalized = characters
+        .next()
+        .map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
+        .unwrap_or_default();
+    match name
+        .strip_prefix("is")
+        .filter(|rest| rest.starts_with(char::is_uppercase))
+    {
+        Some(rest) => (name.to_owned(), format!("set{rest}")),
+        None => (format!("get{capitalized}"), format!("set{capitalized}")),
+    }
+}
+
+/// What hover of a Java file shows of a member, as JDT writes a class file
+/// member: `double com.demo.Circle.getRadius()`,
+/// `static final int com.demo.Limits.MAX = 3`.
+pub fn java_hover_signature(member: &JvmMember) -> String {
+    match member.kind {
+        JvmKind::Class => member.owner.clone(),
+        JvmKind::Field => {
+            let modifiers: String = member
+                .modifiers
+                .iter()
+                .map(|word| format!("{word} "))
+                .collect();
+            let value = member
+                .constant
+                .as_ref()
+                .map(|value| format!(" = {value}"))
+                .unwrap_or_default();
+            format!(
+                "{modifiers}{} {}.{}{value}",
+                member.returns, member.owner, member.name
+            )
+        }
+        JvmKind::Method => {
+            let parameters: Vec<String> = member
+                .parameters
+                .iter()
+                .map(|(written, name)| format!("{written} {name}"))
+                .collect();
+            format!(
+                "{} {}.{}({})",
+                member.returns,
+                member.owner,
+                member.name,
+                parameters.join(", ")
+            )
+        }
+    }
+}
+
+/// The JVM type of a Kotlin type written by its simple name: `Int` is
+/// `int` (`Integer` when it can be null), `Unit` is `void`, `Any` is
+/// `Object`. A name that is the same in both is `None`.
+pub fn jvm_type_of_kotlin(name: &str, nullable: bool) -> Option<&'static str> {
+    let (primitive, boxed) = match name {
+        "Int" => ("int", "Integer"),
+        "Long" => ("long", "Long"),
+        "Short" => ("short", "Short"),
+        "Byte" => ("byte", "Byte"),
+        "Double" => ("double", "Double"),
+        "Float" => ("float", "Float"),
+        "Boolean" => ("boolean", "Boolean"),
+        "Char" => ("char", "Character"),
+        "Unit" => return Some("void"),
+        "Any" => return Some("Object"),
+        _ => return None,
+    };
+    Some(if nullable { boxed } else { primitive })
+}
+
 /// The Java class a Kotlin collection interface stands for on the JVM,
 /// whose members a Kotlin value of it has beside its own
 /// (`spliterator()` of a `Collection<String>`), and whether the Kotlin
@@ -168,7 +335,10 @@ pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String>
         // at the start go lower, but the last one when a lower case
         // letter follows it.
         let letters: Vec<char> = rest.chars().collect();
-        let capitals = letters.iter().take_while(|letter| letter.is_uppercase()).count();
+        let capitals = letters
+            .iter()
+            .take_while(|letter| letter.is_uppercase())
+            .count();
         let lowered = if capitals == letters.len() || capitals == 1 {
             capitals
         } else {
@@ -301,13 +471,33 @@ mod tests {
             mapped_java_collection("kotlin", "CharSequence"),
             Some(("java.lang.CharSequence", false))
         );
-        assert!(shows_mapped_java_member("java.lang.CharSequence", "chars", false));
-        assert!(shows_mapped_java_member("java.lang.CharSequence", "codePoints", false));
-        assert!(!shows_mapped_java_member("java.lang.CharSequence", "length", false));
+        assert!(shows_mapped_java_member(
+            "java.lang.CharSequence",
+            "chars",
+            false
+        ));
+        assert!(shows_mapped_java_member(
+            "java.lang.CharSequence",
+            "codePoints",
+            false
+        ));
+        assert!(!shows_mapped_java_member(
+            "java.lang.CharSequence",
+            "length",
+            false
+        ));
         assert!(!shows_mapped_java_member("java.util.List", "toArray", true));
         assert!(lists_mapped_java_member("java.lang", "Iterable", "forEach"));
-        assert!(lists_mapped_java_member("java.util", "Iterator", "forEachRemaining"));
-        assert!(!lists_mapped_java_member("java.lang", "Iterable", "spliterator"));
+        assert!(lists_mapped_java_member(
+            "java.util",
+            "Iterator",
+            "forEachRemaining"
+        ));
+        assert!(!lists_mapped_java_member(
+            "java.lang",
+            "Iterable",
+            "spliterator"
+        ));
     }
 
     #[test]
@@ -343,12 +533,57 @@ mod tests {
     }
 
     #[test]
+    fn a_kotlin_property_is_compiled_to_what_java_names() {
+        use PropertyOnJvm::*;
+        assert_eq!(
+            kotlin_property_on_jvm(true, false, false, false, true, false),
+            Field { is_static: true }
+        );
+        assert_eq!(
+            kotlin_property_on_jvm(false, false, false, false, true, false),
+            Accessors { is_static: false }
+        );
+        assert_eq!(
+            kotlin_property_on_jvm(false, false, false, true, false, true),
+            Accessors { is_static: true }
+        );
+        assert_eq!(
+            kotlin_property_on_jvm(false, false, false, false, false, true),
+            Hidden
+        );
+        assert_eq!(
+            kotlin_property_on_jvm(false, false, false, false, false, false),
+            Accessors { is_static: false }
+        );
+        assert_eq!(
+            accessor_method_names("radius"),
+            ("getRadius".to_owned(), "setRadius".to_owned())
+        );
+        assert_eq!(
+            accessor_method_names("isOpen"),
+            ("isOpen".to_owned(), "setOpen".to_owned())
+        );
+        assert_eq!(jvm_type_of_kotlin("Int", false), Some("int"));
+        assert_eq!(jvm_type_of_kotlin("Int", true), Some("Integer"));
+        assert_eq!(jvm_type_of_kotlin("String", false), None);
+    }
+
+    #[test]
     fn a_getter_reads_as_the_property_kotlin_names() {
-        assert_eq!(synthetic_property("getAbsolutePath", false).as_deref(), Some("absolutePath"));
+        assert_eq!(
+            synthetic_property("getAbsolutePath", false).as_deref(),
+            Some("absolutePath")
+        );
         assert_eq!(synthetic_property("getId", false).as_deref(), Some("id"));
         assert_eq!(synthetic_property("getURL", false).as_deref(), Some("url"));
-        assert_eq!(synthetic_property("getURLString", false).as_deref(), Some("urlString"));
-        assert_eq!(synthetic_property("isArray", true).as_deref(), Some("isArray"));
+        assert_eq!(
+            synthetic_property("getURLString", false).as_deref(),
+            Some("urlString")
+        );
+        assert_eq!(
+            synthetic_property("isArray", true).as_deref(),
+            Some("isArray")
+        );
         assert_eq!(synthetic_property("isArray", false), None);
         assert_eq!(synthetic_property("get", false), None);
         assert_eq!(synthetic_property("getaway", false), None);

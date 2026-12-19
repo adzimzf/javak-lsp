@@ -22,5 +22,5 @@ class Main {
         return square.area() + circle.ar$0ea();
     }
 }
-//= expected (pending)
-/com/demo/Circle.kt:4:9-13  fun area(): Double {
+//= expected
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Circle.kt"}]

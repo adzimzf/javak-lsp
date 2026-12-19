@@ -13,5 +13,5 @@ class Main {
         Registry.INSTANCE.regis$0ter("main");
     }
 }
-//= expected (pending)
-/com/demo/Registry.kt:4:9-17  fun register(name: String) {
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Registry.kt"}]

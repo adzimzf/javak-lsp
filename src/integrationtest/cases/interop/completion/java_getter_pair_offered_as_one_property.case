@@ -1,0 +1,16 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    private int size;
+    public int getSize() { return size; }
+    public void setSize(int size) { this.size = size; }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(point: Point): Int {
+    return point.si$0
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[1],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":1,"configurationEntryId":"KotlinCompletionProvider"},"label":"size","labelDetails":{"description":"Int","detail":" (from getSize()/setSize())"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":19,"line":3},"start":{"character":19,"line":3}},"newText":"","replace":{"end":{"character":19,"line":3},"start":{"character":19,"line":3}}}}]}

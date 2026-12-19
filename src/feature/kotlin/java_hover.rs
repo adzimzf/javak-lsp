@@ -35,7 +35,15 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
             } else {
                 annotated_jdk_method(snapshot, found, &owner)?
             };
-            (header, kotlin, from_class(snapshot, &home, &owner)?)
+            (header, kotlin, owner_origin(snapshot, &owner)?)
+        }
+        "field_declaration" => {
+            let owner = snapshot.owner_of(found)?;
+            (
+                field_header(found.node, found.name)?,
+                field_kotlin(found.node, found.name)?,
+                owner_origin(snapshot, &owner)?,
+            )
         }
         "class_declaration"
         | "interface_declaration"
@@ -66,7 +74,10 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     // to show.
     if !jar && let Some(comment) = snapshot.javadoc_comment(found) {
         let scope = if found.node.kind.ends_with("_declaration")
-            && found.node.kind != "method_declaration"
+            && !matches!(
+                found.node.kind.as_str(),
+                "method_declaration" | "field_declaration"
+            )
         {
             Some(found.clone())
         } else {
@@ -267,6 +278,20 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
         _ => return None,
     };
     Some(format!("{origin}\n```java\n{header}\n```"))
+}
+
+/// A Java field as Kotlin shows it: `var x: Int`, `val` for a `final` one.
+fn field_kotlin(node: &Syn, name: &Syn) -> Option<String> {
+    let keyword = if modifier_words(node).iter().any(|word| word == "final") {
+        "val"
+    } else {
+        "var"
+    };
+    Some(format!(
+        "{keyword} {}: {}",
+        name.text,
+        kotlin_type(&node.child("type")?.text)
+    ))
 }
 
 /// `From class: [`com.demo.Checks`](…)`: the class a member is from, linked

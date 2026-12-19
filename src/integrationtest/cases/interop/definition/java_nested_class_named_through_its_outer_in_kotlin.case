@@ -1,0 +1,14 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public class Shape {
+    public static class Corner {
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun corner(c: Shape.Cor$0ner) {
+}
+//= expected
+[{"range":{"end":{"character":30,"line":3},"start":{"character":24,"line":3}},"uri":"file:///com/demo/Shape.java"}]

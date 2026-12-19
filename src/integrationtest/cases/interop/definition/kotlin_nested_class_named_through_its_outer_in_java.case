@@ -1,0 +1,15 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+class Shape {
+    class Corner
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Shape.Cor$0ner corner) {
+    }
+}
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":10,"line":3}},"uri":"file:///com/demo/Shape.kt"}]

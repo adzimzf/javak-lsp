@@ -1,0 +1,13 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Cir$0cle circle) {
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"com.demo.Circle"},"Source: *[compat](file:///com/demo/Circle.kt#3)*"]}

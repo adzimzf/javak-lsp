@@ -1,0 +1,19 @@
+//- /com/demo/Limits.kt
+package com.demo
+
+object Limits {
+    const val MAX = 3
+    val soft = 2
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run() {
+        return Limits.MA$0
+    }
+}
+//= expected
+MAX · int  field
+  inserts MAX over "MA"
+  detail Limits.MAX : int

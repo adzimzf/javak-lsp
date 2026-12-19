@@ -1,0 +1,16 @@
+//- /com/demo/Limits.kt
+package com.demo
+
+object Limits {
+    const val MAX = 3
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int limit() {
+        return Limits.M$0AX;
+    }
+}
+//= expected
+[{"range":{"end":{"character":17,"line":3},"start":{"character":14,"line":3}},"uri":"file:///com/demo/Limits.kt"}]

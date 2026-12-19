@@ -1,0 +1,22 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double) {
+    var label: String = ""
+    fun area(): Double = 3.14
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Circle circle) {
+        return circle.get$0
+    }
+}
+//= expected (pending)
+getLabel() · String  method
+  inserts getLabel() over "get"
+  detail Circle.getLabel() : String
+getRadius() · double  method
+  inserts getRadius() over "get"
+  detail Circle.getRadius() : double

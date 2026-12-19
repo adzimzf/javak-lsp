@@ -30,6 +30,7 @@ mod uses;
 pub use tokens::{MODIFIERS as TOKEN_MODIFIERS, TYPES as TOKEN_TYPES, Token as SemanticToken};
 pub mod compiler;
 
+pub use self::checks::java_type_of_kotlin;
 pub use self::declarations::*;
 pub use self::definition::*;
 pub use self::extensions::{ExtensionCandidate, TypeAlias, same_module};
