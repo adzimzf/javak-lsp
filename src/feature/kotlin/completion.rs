@@ -32,6 +32,8 @@ pub enum Kind {
     Method,
     Function,
     Property,
+    /// A `const val`.
+    Constant,
     Operator,
 }
 
@@ -52,7 +54,7 @@ pub struct Item {
 
 /// How well what is typed matches a name: its start, the humps of its camel
 /// case, or its letters spread over it.
-fn match_tier(label: &str, prefix: &str) -> Option<u8> {
+pub(super) fn match_tier(label: &str, prefix: &str) -> Option<u8> {
     if prefix.is_empty() {
         return Some(0);
     }
@@ -1074,7 +1076,7 @@ fn lambda_variant(
 
 /// The item of a function or property declaration, `None` where it is
 /// neither.
-fn render(
+pub(super) fn render(
     snapshot: &Snapshot,
     found: &Found<'_>,
     declaration: &Declaration<'_>,
@@ -1150,7 +1152,11 @@ fn render(
                 label,
                 detail: String::new(),
                 description: aliases::with_expansion(snapshot, found.file, &substitute(&returns, written)),
-                kind: Some(Kind::Property),
+                kind: Some(if words.iter().any(|word| word == "const") {
+                    Kind::Constant
+                } else {
+                    Kind::Property
+                }),
                 declaration: origin.clone(),
                 documented,
             })
@@ -1275,7 +1281,7 @@ fn static_items(
 pub fn insert_text(item: &Item) -> String {
     match item.kind {
         None if item.detail.starts_with('(') => format!("{}()", item.label),
-        Some(Kind::Property | Kind::Operator) | None => item.label.clone(),
+        Some(Kind::Property | Kind::Constant | Kind::Operator) | None => item.label.clone(),
         Some(Kind::Method | Kind::Function) if item.detail.starts_with(" {") => {
             format!("{} {{  }}", item.label)
         }

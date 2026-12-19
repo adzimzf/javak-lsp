@@ -408,8 +408,10 @@ impl Backend {
                 items,
             })));
         }
+        let at_cursor = cursor(at.position);
         if let Some(items) =
-            crate::feature::kotlin::completion::member_items(&snapshot, file, cursor(at.position))
+            crate::feature::kotlin::completion::member_items(&snapshot, file, at_cursor)
+                .or_else(|| crate::feature::kotlin::scope::items(&snapshot, file, at_cursor))
         {
             if let Ok(mut applies) = self.kotlin_applies.lock() {
                 *applies = Some((
@@ -485,6 +487,7 @@ fn kotlin_completion_items(
                 Kind::Method => CompletionItemKind::METHOD,
                 Kind::Function => CompletionItemKind::FUNCTION,
                 Kind::Property => CompletionItemKind::PROPERTY,
+                Kind::Constant => CompletionItemKind::CONSTANT,
                 Kind::Operator => CompletionItemKind::OPERATOR,
             }),
             sort_text: Some(format!("{index:010}")),
