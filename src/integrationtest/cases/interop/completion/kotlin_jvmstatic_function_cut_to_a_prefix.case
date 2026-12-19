@@ -16,7 +16,7 @@ class Main {
         return Circle.un$0
     }
 }
-//= expected (pending)
+//= expected
 unit() · Circle  method
   inserts unit() over "un"
   detail Circle.unit() : Circle

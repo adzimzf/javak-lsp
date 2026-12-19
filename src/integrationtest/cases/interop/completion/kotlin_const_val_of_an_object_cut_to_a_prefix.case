@@ -13,7 +13,7 @@ class Main {
         return Limits.MA$0
     }
 }
-//= expected (pending)
+//= expected
 MAX · int  field
   inserts MAX over "MA"
   detail Limits.MAX : int

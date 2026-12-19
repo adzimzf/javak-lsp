@@ -1,4 +1,5 @@
 use super::*;
+use crate::interop;
 
 /// The members of a type and its supertypes that this file may name,
 /// nearest first and in source order.
@@ -64,9 +65,32 @@ pub(super) fn visible(
         owners.insert(1, base);
     }
     for (depth, type_of) in owners.into_iter().enumerate() {
-        let members = members_of(type_of.node);
-        for (index, (member, named)) in members.iter().enumerate() {
-            let is_static = member.text.contains("static") || member.kind == "enum_constant";
+        // A Kotlin type read from Java is what it compiles to: properties are
+        // accessors or fields, and what an `object` or a companion holds is
+        // static where Kotlin says so.
+        let jvm = interop::calls_property_accessors(from.language, type_of.file.language);
+        let singleton = jvm && jvm_view::is_object(type_of.node);
+        let mut members: Vec<(&Syn, &Syn, bool)> = members_of(type_of.node)
+            .into_iter()
+            .map(|(member, named)| (member, named, false))
+            .collect();
+        if jvm && wanted == Wanted::Static {
+            for companion in jvm_view::companions(type_of.node) {
+                members.extend(
+                    members_of(companion)
+                        .into_iter()
+                        .map(|(member, named)| (member, named, true)),
+                );
+            }
+        }
+        for (index, (member, named, in_companion)) in members.iter().enumerate() {
+            let view = jvm.then(|| jvm_view::view(member, singleton, *in_companion));
+            if view == Some(jvm_view::View::Hidden) {
+                continue;
+            }
+            let is_static = member.text.contains("static")
+                || member.kind == "enum_constant"
+                || view.is_some_and(jvm_view::View::is_static);
             // A constructor is named as its type is, not as a member.
             if matches!(
                 member.kind.as_str(),
@@ -154,6 +178,27 @@ pub(super) fn visible(
                 {
                     continue;
                 }
+            }
+            // A Kotlin property is its accessors or its field.
+            if let Some(view @ (jvm_view::View::Field { .. } | jvm_view::View::Accessors { .. })) =
+                view
+            {
+                let found = Found {
+                    file: type_of.file,
+                    node: member,
+                    name: named,
+                    bindings: type_of.bindings.clone(),
+                };
+                let pushed = jvm_property_offers(
+                    snapshot, from, &type_of, &found, view, wanted, depth, index, &seen,
+                );
+                for (offer, callable) in pushed {
+                    seen.push((offer.name.clone(), callable));
+                    signatures.push(vec![Vec::new()]);
+                    hidden.push(vec![false]);
+                    offers.push(offer);
+                }
+                continue;
             }
             // Each overload is offered, an override once: as the nearest
             // type declares it.
@@ -764,4 +809,124 @@ pub(super) fn scope(snapshot: &Snapshot, file: &FileView, at: Position) -> Vec<O
 
 pub(super) fn enclosing_kind<'a>(path: &[&'a Syn], kind: &str) -> Option<&'a Syn> {
     path.iter().rev().find(|node| node.kind == kind).copied()
+}
+
+/// The offers a Kotlin property makes to Java: its getter and, for a
+/// `var`, its setter, or its field. Each comes with whether it is a method;
+/// a name already offered is left out.
+#[allow(clippy::too_many_arguments)]
+fn jvm_property_offers(
+    snapshot: &Snapshot,
+    from: &FileView,
+    owner: &Found<'_>,
+    property: &Found<'_>,
+    view: jvm_view::View,
+    wanted: Wanted,
+    depth: usize,
+    index: usize,
+    seen: &[(String, bool)],
+) -> Vec<(Offer, bool)> {
+    let Some(written) = shown::jvm_property_type(snapshot, from, property) else {
+        return Vec::new();
+    };
+    let name = property.name.text.as_str();
+    let is_static = view.is_static();
+    let relevance = if wanted == Wanted::Instance && !is_static {
+        relevance::NON_STATIC
+    } else if wanted == Wanted::Static && depth == 0 {
+        relevance::NON_INHERITED
+    } else {
+        0
+    };
+    let proposal = |shown: Shown, parameters: Option<Vec<String>>, returns: &str, names: Vec<String>| {
+        Proposed {
+            parameters,
+            returns: Some(returns.to_owned()),
+            own: depth == 0,
+            is_static,
+            deprecated: property
+                .node
+                .first("modifiers")
+                .is_some_and(|modifiers| modifiers.text.contains("@Deprecated")),
+            index,
+            relevance,
+            names,
+            shown,
+        }
+    };
+    // Each name with whether it is a method, its proposal, and the kind of
+    // declaration its rank follows.
+    let mut made: Vec<(String, bool, Proposed, &str)> = Vec::new();
+    match view {
+        jvm_view::View::Field { .. } => made.push((
+            name.to_owned(),
+            false,
+            proposal(
+                shown::jvm_field(snapshot, from, owner, property, written.clone()),
+                None,
+                &written,
+                Vec::new(),
+            ),
+            "field_declaration",
+        )),
+        jvm_view::View::Accessors { mutable, .. } => {
+            let (getter, setter) = interop::accessor_method_names(name);
+            made.push((
+                getter.clone(),
+                true,
+                proposal(
+                    shown::jvm_accessor(snapshot, owner, property, &getter, &[], &written),
+                    Some(Vec::new()),
+                    &written,
+                    Vec::new(),
+                ),
+                "method_declaration",
+            ));
+            if mutable {
+                let parameter = format!("{written} {name}");
+                made.push((
+                    setter.clone(),
+                    true,
+                    proposal(
+                        shown::jvm_accessor(
+                            snapshot,
+                            owner,
+                            property,
+                            &setter,
+                            std::slice::from_ref(&parameter),
+                            "void",
+                        ),
+                        Some(vec![parameter]),
+                        "void",
+                        vec![name.to_owned()],
+                    ),
+                    "method_declaration",
+                ));
+            }
+        }
+        _ => {}
+    }
+    made.into_iter()
+        .filter(|(made, callable, ..)| {
+            !seen
+                .iter()
+                .any(|(known, method)| known == made && method == callable)
+        })
+        .map(|(made, callable, proposed, kind)| {
+            let rank = features(from.language).member_rank(depth, index, &made, kind);
+            let offer = Offer {
+                name: made,
+                rank,
+                kind: if callable {
+                    OfferKind::Method
+                } else {
+                    OfferKind::Field
+                },
+                declarations: vec![proposed],
+                member: wanted != Wanted::Everything,
+                ..Offer::default()
+            };
+            (offer, callable)
+        })
+        .collect()
 }
