@@ -1,0 +1,22 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    companion object {
+        @JvmStatic
+        fun unit(): Circle = Circle()
+        fun hidden(): Circle = Circle()
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Circle run() {
+        return Circle.un$0
+    }
+}
+//= expected (pending)
+unit() · Circle  method
+  inserts unit() over "un"
+  detail Circle.unit() : Circle

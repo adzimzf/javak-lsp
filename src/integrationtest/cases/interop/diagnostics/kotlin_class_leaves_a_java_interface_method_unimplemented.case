@@ -1,0 +1,12 @@
+//- /com/demo/Task.java
+package com.demo;
+
+public interface Task {
+    int run();
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Ma$0in : Task
+//= expected (pending)
+[{"code":"ABSTRACT_MEMBER_NOT_IMPLEMENTED","message":"Class 'Main' is not abstract and does not implement abstract member 'run'.","range":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

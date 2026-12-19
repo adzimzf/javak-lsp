@@ -1,0 +1,16 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    fun scale(factor: Int): Circle = this
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    Circle run(Circle circle) {
+        return circle.scale("two");
+    }
+}
+//= expected (pending)
+[{"code":"67108979","message":"The method scale(int) in the type Circle is not applicable for the arguments (String)","range":{"end":{"character":27,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

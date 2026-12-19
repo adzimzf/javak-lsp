@@ -1,0 +1,16 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public class Shape {
+    public static class Corner {
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(corner: Shape.$0) {
+}
+//= expected (pending)
+Corner · Shape.Corner  class
+  inserts Corner over ""
+  detail Shape.Corner

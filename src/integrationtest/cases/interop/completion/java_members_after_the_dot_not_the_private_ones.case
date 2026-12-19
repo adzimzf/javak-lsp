@@ -1,0 +1,21 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    public int x;
+    public int sum() { return x; }
+    private int hidden() { return 0; }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(point: Point): Int {
+    return point.$0
+}
+//= expected (pending)
+sum() · Int  method
+  inserts sum() over ""
+  detail Point.sum(): Int
+x · Int  field
+  inserts x over ""
+  detail Point.x: Int

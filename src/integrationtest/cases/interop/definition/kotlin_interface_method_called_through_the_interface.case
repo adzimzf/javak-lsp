@@ -1,0 +1,16 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+interface Greeter {
+    fun greet(name: String): String
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Greeter greeter) {
+        return greeter.gre$0et("a");
+    }
+}
+//= expected (pending)
+/com/demo/Greeter.kt:4:9-14  fun greet(name: String): String

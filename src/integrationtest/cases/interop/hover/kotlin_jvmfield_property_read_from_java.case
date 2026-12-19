@@ -1,0 +1,17 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    @JvmField
+    var radius: Double = 1.0
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    double run(Circle circle) {
+        return circle.rad$0ius;
+    }
+}
+//= expected (pending)
+{"contents":[{"language":"java","value":"double com.demo.Circle.radius"},"Source: *[compat](file:///com/demo/Circle.kt#5)*"]}

@@ -1,0 +1,15 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+class Shape {
+    class Corner
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Shape.Cor$0ner corner) {
+    }
+}
+//= expected (pending)
+/com/demo/Shape.kt:4:11-17  class Corner

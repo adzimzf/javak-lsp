@@ -1,0 +1,16 @@
+//- /com/demo/Point.java
+package com.demo;
+
+public class Point {
+    public int sum() {
+        return 0;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(point: Point): Int {
+    return point.su$0m()
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From class: [`com.demo.Point`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FPoint.java%22%2C2%2C13%5D)\n```java\npublic int sum()\n```\n````kotlin\nopen fun sum(): Int\n````\n"},"range":{"end":{"character":20,"line":3},"start":{"character":17,"line":3}}}

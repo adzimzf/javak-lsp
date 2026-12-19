@@ -1,0 +1,14 @@
+//- /com/demo/Limits.java
+package com.demo;
+
+public class Limits {
+    public static final int MAX = 3;
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun limit(): Int {
+    return Limits.M$0AX
+}
+//= expected (pending)
+/com/demo/Limits.java:4:29-32  public static final int MAX = 3;

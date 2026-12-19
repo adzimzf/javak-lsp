@@ -1,0 +1,20 @@
+//- /com/demo/Printer.java
+package com.demo;
+
+public class Printer {
+    public String show(int value) {
+        return "";
+    }
+
+    public String show(String value) {
+        return value;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(printer: Printer): String {
+    return printer.sh$0ow("a")
+}
+//= expected (pending)
+/com/demo/Printer.java:8:19-23  public String show(String value) {

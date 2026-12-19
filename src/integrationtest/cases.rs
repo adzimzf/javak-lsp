@@ -153,6 +153,7 @@ suites! {
         implementation => Implementation,
         references => References,
         completion => Completion,
+        hover => Hover,
         rename => Rename,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
