@@ -700,12 +700,22 @@ fn unicode_escapes(text: &str) -> String {
 fn javadoc_parts(comment: &str) -> (String, Vec<(String, String)>) {
     let comment = unicode_escapes(comment);
     let body = comment.trim_start_matches("/**").trim_end_matches("*/");
+    // The lines of a `<pre>` with no `*` keep their indentation, as JDT
+    // keeps it: it only drops what comes before a `*`.
+    let mut pre_depth = 0i32;
     let lines: Vec<&str> = body
         .lines()
         .map(|line| {
             let trimmed = line.trim_start();
-            // The space after the `*` is the text's, as JDT keeps it.
-            trimmed.strip_prefix('*').unwrap_or(trimmed).trim_end()
+            let kept = if pre_depth > 0 && !trimmed.starts_with('*') {
+                line
+            } else {
+                // The space after the `*` is the text's, as JDT keeps it.
+                trimmed.strip_prefix('*').unwrap_or(trimmed)
+            };
+            pre_depth += line.matches("<pre").count() as i32 - line.matches("</pre").count() as i32;
+            pre_depth = pre_depth.max(0);
+            kept.trim_end()
         })
         .collect();
     let mut description = String::new();

@@ -900,7 +900,8 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         suggested_name(
             context,
             receiver,
-            in_call_argument(context) && !call.is_some_and(|call| call.names_taken),
+            (in_call_argument(context) && !call.is_some_and(|call| call.names_taken))
+                || in_condition(context),
         )
     };
     let fits = |wants: Wants| -> bool {
@@ -1047,6 +1048,30 @@ fn in_call_argument(context: &Context<'_>) -> bool {
             kind if kind.ends_with("_statement") || kind.ends_with("_declaration") => {
                 return false;
             }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the completed expression stands in the condition of an `if`,
+/// `while` or `do`: jdtls keeps the receiver's name there, as it does in a
+/// call's argument (`if (!(node.var` writes `Node node = node;`).
+fn in_condition(context: &Context<'_>) -> bool {
+    let path = &context.path;
+    for (index, node) in path.iter().enumerate().rev() {
+        match node.kind.as_str() {
+            "parenthesized_expression" => {
+                if index > 0
+                    && matches!(
+                        path[index - 1].kind.as_str(),
+                        "if_statement" | "while_statement" | "do_statement"
+                    )
+                {
+                    return true;
+                }
+            }
+            "block" | "class_body" | "variable_declarator" => return false,
             _ => {}
         }
     }

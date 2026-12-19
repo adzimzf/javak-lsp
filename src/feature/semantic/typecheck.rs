@@ -38,6 +38,18 @@ const OBJECT_METHODS: &[&str] = &[
     "wait",
 ];
 
+/// Methods every enum has, beyond `Object`'s: those the compiler adds and
+/// those of `java.lang.Enum`.
+const ENUM_METHODS: &[&str] = &[
+    "values",
+    "valueOf",
+    "name",
+    "ordinal",
+    "compareTo",
+    "getDeclaringClass",
+    "describeConstable",
+];
+
 impl Snapshot {
     /// What the compiler says of a Java file that takes types to know.
     pub fn type_reports(&self, file: &FileView) -> Vec<Report> {
@@ -245,13 +257,20 @@ impl Snapshot {
         };
         let mut defined = false;
         for receiver in &receivers {
-            if !matches!(
-                receiver.node.kind.as_str(),
-                "class_declaration" | "interface_declaration"
-            ) {
+            let is_enum = receiver.node.kind == "enum_declaration";
+            if !is_enum
+                && !matches!(
+                    receiver.node.kind.as_str(),
+                    "class_declaration" | "interface_declaration"
+                )
+            {
                 return None;
             }
             if self.method_names_of(receiver)?.contains(&name.text) {
+                defined = true;
+            }
+            // What every enum has, from the compiler and from `Enum`.
+            if is_enum && ENUM_METHODS.contains(&name.text.as_str()) {
                 defined = true;
             }
         }
@@ -352,7 +371,9 @@ impl Snapshot {
             let shown = plain_name(&found);
             return certain.then_some((found, shown));
         }
-        let (written, written_in, spread) = self.where_type_is_written(object, file)?;
+        let Some((written, written_in, spread)) = self.where_type_is_written(object, file) else {
+            return self.nested_type_named(object, file);
+        };
         if spread {
             return None;
         }
@@ -367,6 +388,52 @@ impl Snapshot {
         // Type variables of another file's declaration stand for what the
         // call binds them to there: not said here.
         let shown = self.rendered(written, written_in, written_in.uri == file.uri)?;
+        Some((found, shown))
+    }
+
+    /// A member type named in front of a static call
+    /// (`Entities.CoreCharset.byName`), where Java's rules alone say which
+    /// type it is, and the type as a message names it.
+    fn nested_type_named<'a>(
+        &'a self,
+        object: &'a Syn,
+        file: &'a FileView,
+    ) -> Option<(Found<'a>, String)> {
+        if !matches!(object.kind.as_str(), "field_access" | "scoped_identifier") {
+            return None;
+        }
+        let written: String = object.text.split_whitespace().collect();
+        let (owner_name, member_name) = written.rsplit_once('.')?;
+        if !written.split('.').all(|part| {
+            !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+        }) {
+            return None;
+        }
+        // A variable of the first name's, not a type, hides it.
+        let first = written.split('.').next()?;
+        if self
+            .name_in_scope(first, file, object.start)
+            .is_some_and(|found| !is_type_declaration(found.node))
+        {
+            return None;
+        }
+        let found = self
+            .type_named(&written, file)
+            .filter(|found| is_type_declaration(found.node))?;
+        if !self.is_written_as(&found, &written, file) {
+            return None;
+        }
+        // A field of the same name in the type in front wins over a type.
+        let owner = self
+            .type_named(owner_name, file)
+            .filter(|found| is_type_declaration(found.node))?;
+        if self
+            .member(&owner, member_name, None)
+            .is_some_and(|member| !is_type_declaration(member.node))
+        {
+            return None;
+        }
+        let shown = plain_name(&found);
         Some((found, shown))
     }
 
@@ -1145,6 +1212,45 @@ mod tests {
         assert_eq!(
             messages,
             ["The method evalMissing(String) is undefined for the type Expr"]
+        );
+    }
+
+    #[test]
+    fn a_static_call_on_a_nested_enum_names_the_enum_with_its_outer_type() {
+        let indexer = Indexer::new();
+        let files = [
+            (
+                "file:///work/java/lang/Object.java",
+                "package java.lang;\npublic class Object {}\n",
+            ),
+            (
+                "file:///work/java/lang/String.java",
+                "package java.lang;\npublic final class String {}\n",
+            ),
+            (
+                "file:///work/a/Outer.java",
+                "package a;\npublic class Outer {\n  public enum Kind {\n    one, two;\n    public static Kind byName(String n) { return one; }\n  }\n}\n",
+            ),
+            (
+                "file:///work/b/Use.java",
+                "package b;\nimport a.Outer;\nclass Use {\n  void m(String s) {\n    Outer.Kind.byNameMissing(s);\n    Outer.Kind.byName(s);\n    Outer.Kind.values();\n    Outer.Kind.valueOf(s);\n  }\n}\n",
+            ),
+        ];
+        for (uri, text) in files {
+            indexer.open(Url::parse(uri).unwrap(), text.to_owned(), Language::Java);
+        }
+        let snapshot = indexer.snapshot();
+        let file = snapshot
+            .file(&Url::parse("file:///work/b/Use.java").unwrap())
+            .unwrap();
+        let messages: Vec<String> = snapshot
+            .type_reports(file)
+            .into_iter()
+            .map(|report| report.finding.message)
+            .collect();
+        assert_eq!(
+            messages,
+            ["The method byNameMissing(String) is undefined for the type Outer.Kind"]
         );
     }
 

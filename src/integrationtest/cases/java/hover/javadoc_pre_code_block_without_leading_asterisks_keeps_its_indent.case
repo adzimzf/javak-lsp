@@ -1,0 +1,29 @@
+//- /com/demo/Cleaner.java
+package com.demo;
+
+public class Cleaner {
+    /**
+     Determines if the input is valid.
+     <p>Example:
+     <pre>{@code
+     Document inputDoc = Jsoup.parse(inputHtml);
+     Cleaner cleaner = new Cleaner(Safelist.relaxed());
+     }</pre>
+     </p>
+     @param bodyHtml HTML fragment to test
+     @return true if no tags need to be removed
+     */
+    public boolean isValidBodyHtml(String bodyHtml) {
+        return true;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    boolean run(Cleaner cleaner) {
+        return cleaner.isValid$0BodyHtml("");
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"boolean com.demo.Cleaner.isValidBodyHtml(String bodyHtml)"},"Determines if the input is valid.\n\nExample:\n\n\n         Document inputDoc = Jsoup.parse(inputHtml);\n         Cleaner cleaner = new Cleaner(Safelist.relaxed());\n     \n<br />\n\n* **Parameters:**\n  * **bodyHtml** HTML fragment to test\n* **Returns:**\n  * true if no tags need to be removed","Source: *[compat](file:///com/demo/Cleaner.java#15)*"]}

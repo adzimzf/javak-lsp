@@ -1,0 +1,24 @@
+//- /com/demo/Names.java
+package com.demo;
+
+public class Names {
+    /**
+     * A name is defined here. (Some systems define
+     * <i>charset</i> as a synonym for <i>coded character set</i>.)
+     * Every name has a <i>canonical form</i> and may have one or more
+     * <i>aliases</i>.  The form is unique.
+     */
+    public String name() {
+        return "";
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Names names) {
+        return names.na$0me();
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"String com.demo.Names.name()"},"A name is defined here. (Some systems define *charset* as a synonym for *coded character set* .) Every name has a *canonical form* and may have one or more *aliases*. The form is unique.","Source: *[compat](file:///com/demo/Names.java#10)*"]}

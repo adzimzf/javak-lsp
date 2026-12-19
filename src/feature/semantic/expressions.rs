@@ -896,10 +896,15 @@ impl Snapshot {
                 }
                 // Whatever stands in a condition is wanted as a `boolean`,
                 // as JDT reads it: `if (text.c|(…) == c)` ranks `contains`
-                // first.
+                // first. JDT reads only the text before the cursor: a
+                // parenthesis opened inside the condition (`if (!(x.|`)
+                // ends this rule.
                 "parenthesized_expression"
                     if expression.kind != "lambda_expression"
                         && index > 0
+                        && !path[index + 1..]
+                            .iter()
+                            .any(|inner| inner.kind == "parenthesized_expression")
                         && matches!(
                             path[index - 1].kind.as_str(),
                             "if_statement" | "while_statement" | "do_statement"
