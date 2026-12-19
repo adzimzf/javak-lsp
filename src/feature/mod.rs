@@ -266,6 +266,19 @@ pub trait LanguageFeatures: Send + Sync {
     fn java_hover(&self, _snapshot: &Snapshot, _found: &Found) -> Option<String> {
         None
     }
+
+    /// What hover shows, in a Java file, of a declaration of this language,
+    /// the declaration as the JVM has it. `written` is the name the Java
+    /// file uses (`getRadius` for the property `radius`). `None` where the
+    /// declaration is shown as this language writes it.
+    fn hover_seen_from_java(
+        &self,
+        _snapshot: &Snapshot,
+        _found: &Found<'_>,
+        _written: &str,
+    ) -> Option<String> {
+        None
+    }
 }
 
 /// A problem of the code the compiler reports.
