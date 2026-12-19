@@ -12,5 +12,5 @@ class Ma$0in {
         return circle.hidden();
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"67108965","message":"The method hidden() from the type Circle is not visible","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

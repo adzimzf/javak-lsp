@@ -12,5 +12,5 @@ class Ma$0in {
         return circle.scale("two");
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"67108979","message":"The method scale(int) in the type Circle is not applicable for the arguments (String)","range":{"end":{"character":27,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]
