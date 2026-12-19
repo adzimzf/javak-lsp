@@ -14,5 +14,5 @@ class Main {
         return circle.rad$0ius
     }
 }
-//= expected (pending)
-/com/demo/Circle.java:4:19-28  public double getRadius() {
+//= expected
+[{"range":{"end":{"character":27,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Circle.java"}]

@@ -10,5 +10,5 @@ class Main {
         return circle.getRa$0dius();
     }
 }
-//= expected (pending)
-/com/demo/Circle.kt:3:18-24  class Circle(val radius: Double)
+//= expected
+[{"range":{"end":{"character":23,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Circle.kt"}]

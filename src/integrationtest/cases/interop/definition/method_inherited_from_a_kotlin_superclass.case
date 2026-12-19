@@ -19,5 +19,5 @@ class Main {
         return circle.descr$0ibe();
     }
 }
-//= expected (pending)
-/com/demo/Shape.kt:4:9-17  fun describe(): String {
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Shape.kt"}]

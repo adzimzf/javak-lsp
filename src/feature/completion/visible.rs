@@ -34,6 +34,14 @@ pub(super) fn visible(
     // the same method instead (`CharSequence.length()` of a `StringBuilder`).
     let mut hidden: Vec<Vec<bool>> = Vec::new();
     let java = features(from.language).offers_jdt_completion_extras() && at.is_some();
+    let place = Place {
+        snapshot,
+        from,
+        java,
+        expected,
+        cast,
+        request,
+    };
     let inside = |declaration: &Found<'_>| {
         at.is_some_and(|at| {
             declaration.file.uri == from.uri
@@ -192,7 +200,10 @@ pub(super) fn visible(
                 let pushed = jvm_property_offers(
                     snapshot, from, &type_of, &found, view, wanted, depth, index, &seen,
                 );
-                for (offer, callable) in pushed {
+                for (mut offer, callable) in pushed {
+                    for proposed in &mut offer.declarations {
+                        place.weigh(&type_of, member, &offer.name, callable, proposed);
+                    }
                     seen.push((offer.name.clone(), callable));
                     signatures.push(vec![Vec::new()]);
                     hidden.push(vec![false]);
@@ -270,16 +281,27 @@ pub(super) fn visible(
             } else {
                 parameters
             };
-            let (shown, names) = match &parameters {
-                Some(_) if accessor => (shown::accessor(snapshot, &type_of, &found), Vec::new()),
-                Some(written) => shown::method(snapshot, &type_of, &found, written),
-                None => (shown::field(snapshot, from, &type_of, &found), Vec::new()),
+            // A Kotlin function, called from Java, takes and returns the
+            // JVM types (`Double` is `double`, `Unit` is `void`).
+            let on_jvm = (jvm && is_method).then(|| shown::jvm_method(snapshot, from, &type_of, &found));
+            let (parameters, (shown, names), jvm_returns) = match on_jvm {
+                Some(on_jvm) => (Some(on_jvm.parameters), (on_jvm.shown, on_jvm.names), on_jvm.returns),
+                None => {
+                    let shown = match &parameters {
+                        Some(_) if accessor => {
+                            (shown::accessor(snapshot, &type_of, &found), Vec::new())
+                        }
+                        Some(written) => shown::method(snapshot, &type_of, &found, written),
+                        None => (shown::field(snapshot, from, &type_of, &found), Vec::new()),
+                    };
+                    (parameters, shown, None)
+                }
             };
             let proposed = Proposed {
                 names,
                 shown,
                 parameters,
-                returns: snapshot.return_written(&found).or_else(|| {
+                returns: jvm_returns.or_else(|| snapshot.return_written(&found)).or_else(|| {
                     (!is_method)
                         .then(|| {
                             snapshot
@@ -312,73 +334,7 @@ pub(super) fn visible(
                 },
             };
             let mut proposed = proposed;
-            if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected))
-                || request.is_some_and(|request| {
-                    request
-                        .also_expected
-                        .iter()
-                        .any(|also| proposed.returns.as_deref() == Some(also.as_str()))
-                })
-            {
-                proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
-            } else if java
-                && expected == Some("Object")
-                && proposed
-                    .returns
-                    .as_deref()
-                    .is_some_and(|returns| returns != "void")
-            {
-                // Everything but a void method is an `Object`; JDT weighs a
-                // type that names no type variable a little more.
-                proposed.relevance += relevance::EXPECTED_TYPE
-                    + if names_a_plain_type(&type_of, member) {
-                        relevance::PLAIN_EXPECTED_TYPE
-                    } else {
-                        0
-                    };
-            } else if java
-                && !cast
-                && let Some(expected) = expected
-                && let Some(returns) = proposed.returns.as_deref()
-                && below_type(snapshot, from, returns, expected)
-            {
-                // A subtype of what the place wants (`Node node = x.|`
-                // for a `Document`), weighed as JDT weighs a type that
-                // is not a type variable's.
-                proposed.relevance += relevance::EXPECTED_TYPE
-                    + if names_a_plain_type(&type_of, member) {
-                        relevance::PLAIN_EXPECTED_TYPE
-                    } else {
-                        0
-                    };
-            } else if java
-                && !cast
-                && let Some(expected) = expected
-                && let Some(returns) = proposed.returns.as_deref()
-                && widens_to(returns, expected)
-            {
-                // A primitive that converts to the wanted one without a
-                // cast (`double d = x.hashCode()`).
-                proposed.relevance += relevance::EXPECTED_TYPE;
-            } else if cast
-                && let Some(expected) = expected
-                && let Some(returns) = proposed.returns.as_deref()
-                && castable(snapshot, from, expected, returns)
-            {
-                proposed.relevance += relevance::EXPECTED_TYPE;
-            }
-            if let Some(parameter) = request.and_then(|request| request.parameter_name) {
-                proposed.relevance += relevance::name_against_parameter(&named.text, parameter);
-            }
-            // Where a value is wanted, JDT ranks a method returning none
-            // lower.
-            if java
-                && expected.is_some()
-                && is_method
-                && proposed.returns.as_deref() == Some("void")
-            {
-                proposed.relevance += relevance::VOID;
-            }
+            place.weigh(&type_of, member, &named.text, is_method, &mut proposed);
             if let Some(at) = known_at {
                 let offer: &mut Offer = &mut offers[at];
                 // An override of a generic method (`setValue(String)` of
@@ -475,9 +431,6 @@ pub(super) fn jdt_hierarchy<'a>(snapshot: &'a Snapshot, of: &Found<'a>) -> Vec<F
 /// written without a type variable of its own, its type's or its method's
 /// (`String`, `Class<?>`, `Object[]`; not `int`, `E`, `List<E>`, `T[]`).
 pub(super) fn names_a_plain_type(owner: &Found<'_>, member: &Syn) -> bool {
-    const PRIMITIVES: [&str; 8] = [
-        "boolean", "byte", "char", "short", "int", "long", "float", "double",
-    ];
     let Some(written) = member.child("type").map(|written| written.text.as_str()) else {
         return false;
     };
@@ -930,3 +883,107 @@ fn jvm_property_offers(
         })
         .collect()
 }
+
+/// What a member completion weighs each member against: the type the
+/// place expects, and the parameter it is an argument for.
+struct Place<'a> {
+    snapshot: &'a Snapshot,
+    from: &'a FileView,
+    /// The completion is in a Java file, with jdtls' ranking.
+    java: bool,
+    expected: Option<&'a str>,
+    cast: bool,
+    request: Option<&'a Request<'a>>,
+}
+
+impl Place<'_> {
+    /// Adds to `proposed`'s relevance as JDT weighs a member `name`
+    /// (declared by `member` of `owner`) against the expected type: a
+    /// member that returns it, a subtype of it or a primitive that widens to
+    /// it ranks higher, a method that returns nothing lower.
+    fn weigh(
+        &self,
+        owner: &Found<'_>,
+        member: &Syn,
+        name: &str,
+        is_method: bool,
+        proposed: &mut Proposed,
+    ) {
+        let Self {
+            snapshot,
+            from,
+            java,
+            expected,
+            cast,
+            request,
+        } = *self;
+        // JDT weighs a type that names no type variable a little more; a
+        // primitive is no such type (a Kotlin `Double` is Java's `double`).
+        let plain_bonus = |returns: Option<&str>| {
+            if names_a_plain_type(owner, member)
+                && !returns.is_some_and(|returns| PRIMITIVES.contains(&returns))
+            {
+                relevance::PLAIN_EXPECTED_TYPE
+            } else {
+                0
+            }
+        };
+        if expected.is_some_and(|expected| proposed.returns.as_deref() == Some(expected))
+            || request.is_some_and(|request| {
+                request
+                    .also_expected
+                    .iter()
+                    .any(|also| proposed.returns.as_deref() == Some(also.as_str()))
+            })
+        {
+            proposed.relevance += relevance::EXACT_EXPECTED_TYPE;
+        } else if java
+            && expected == Some("Object")
+            && proposed
+                .returns
+                .as_deref()
+                .is_some_and(|returns| returns != "void")
+        {
+            // Everything but a void method is an `Object`.
+            proposed.relevance +=
+                relevance::EXPECTED_TYPE + plain_bonus(proposed.returns.as_deref());
+        } else if java
+            && !cast
+            && let Some(expected) = expected
+            && let Some(returns) = proposed.returns.as_deref()
+            && below_type(snapshot, from, returns, expected)
+        {
+            // A subtype of what the place wants (`Node node = x.|` for a
+            // `Document`).
+            proposed.relevance +=
+                relevance::EXPECTED_TYPE + plain_bonus(proposed.returns.as_deref());
+        } else if java
+            && !cast
+            && let Some(expected) = expected
+            && let Some(returns) = proposed.returns.as_deref()
+            && widens_to(returns, expected)
+        {
+            // A primitive that converts to the wanted one without a cast
+            // (`double d = x.hashCode()`).
+            proposed.relevance += relevance::EXPECTED_TYPE;
+        } else if cast
+            && let Some(expected) = expected
+            && let Some(returns) = proposed.returns.as_deref()
+            && castable(snapshot, from, expected, returns)
+        {
+            proposed.relevance += relevance::EXPECTED_TYPE;
+        }
+        if let Some(parameter) = request.and_then(|request| request.parameter_name) {
+            proposed.relevance += relevance::name_against_parameter(name, parameter);
+        }
+        // Where a value is wanted, JDT ranks a method returning none lower.
+        if java && expected.is_some() && is_method && proposed.returns.as_deref() == Some("void") {
+            proposed.relevance += relevance::VOID;
+        }
+    }
+}
+
+/// Java's primitive types.
+const PRIMITIVES: [&str; 8] = [
+    "boolean", "byte", "char", "short", "int", "long", "float", "double",
+];

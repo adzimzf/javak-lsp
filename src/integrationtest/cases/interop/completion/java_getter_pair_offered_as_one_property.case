@@ -12,5 +12,5 @@ package com.demo
 fun run(point: Point): Int {
     return point.si$0
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[{"command":{"arguments":[1],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":1,"configurationEntryId":"KotlinCompletionProvider"},"label":"size","labelDetails":{"description":"Int","detail":" (from getSize()/setSize())"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":19,"line":3},"start":{"character":19,"line":3}},"newText":"","replace":{"end":{"character":19,"line":3},"start":{"character":19,"line":3}}}}]}

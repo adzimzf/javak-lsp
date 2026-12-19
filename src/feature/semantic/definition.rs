@@ -347,6 +347,12 @@ impl Snapshot {
                 // `org.demo.Shape.ORIGIN`: a type named in full.
                 member
                     .or_else(referenced)
+                    // `Registry.INSTANCE` of Java: the Kotlin object itself.
+                    .or_else(|| {
+                        interop::reads_singleton_fields(file.language)
+                            .then(|| self.kotlin_singleton(parent, file))
+                            .flatten()
+                    })
                     .or_else(|| self.dotted_type(parent, file))
                     .or_else(|| {
                         let means = self.name_in_scope(&name.text, file, name.start)?;

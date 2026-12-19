@@ -22,5 +22,5 @@ class Main {
         return square.area() + circle.ar$0ea()
     }
 }
-//= expected (pending)
-/com/demo/Circle.java:4:19-23  public double area() {
+//= expected
+[{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Circle.java"}]

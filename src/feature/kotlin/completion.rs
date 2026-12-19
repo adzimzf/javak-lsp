@@ -557,7 +557,58 @@ fn java_class_members(
     // A class file has no parameter names (`p0`), and what it declares of
     // `equals` is listed, not what `Any` declares.
     let class_file = java_hover::is_jar_source(class.file);
-    for (order, (member, _)) in members_of(class.node).into_iter().enumerate() {
+    let shown = |words: &[String]| {
+        let has = |word: &str| words.iter().any(|written| written == word);
+        let public = has("public") || in_interface;
+        !(has("static") || has("private") || has("protected") || !public && !same_package)
+    };
+    let paired = paired_setters(class, class_file, &written, &shown);
+    for (order, (member, named)) in members_of(class.node).into_iter().enumerate() {
+        // A public field is a property of its name and type (`x: Int`).
+        if member.kind == "field_declaration" {
+            let Some(description) = java_hover::kotlin_fields(member).and_then(|fields| {
+                fields
+                    .into_iter()
+                    .find(|(field, _)| field.start == named.start)
+                    .map(|(_, description)| description)
+            }) else {
+                continue;
+            };
+            let Some(tier) = match_tier(&named.text, prefix) else {
+                continue;
+            };
+            if !shown(&java_hover::modifiers_of(member)) {
+                continue;
+            }
+            let description = substitute(&description, &written)
+                .replace(">!", ">")
+                .trim_end_matches('!')
+                .to_owned();
+            listed.entries.push(Entry {
+                key: Key {
+                    group: 0,
+                    unwanted: false,
+                    rank: class_index * 2,
+                    deprecated: false,
+                    tier,
+                    order,
+                    label: named.text.clone(),
+                    arity: 0,
+                    lambda: 0,
+                    width: 0,
+                },
+                item: Item {
+                    label: named.text.clone(),
+                    detail: String::new(),
+                    description,
+                    kind: None,
+                    declaration: Some((class.file.uri.clone(), named.start)),
+                    documented: false,
+                },
+                matched: vec![named.text.clone()],
+            });
+            continue;
+        }
         if member.kind != "method_declaration" {
             continue;
         }
@@ -566,9 +617,7 @@ fn java_class_members(
         else {
             continue;
         };
-        let has = |word: &str| words.iter().any(|written| written == word);
-        let public = has("public") || in_interface;
-        if has("static") || has("private") || has("protected") || !public && !same_package {
+        if !shown(&words) {
             continue;
         }
         let arity = java_arity(member);
@@ -584,6 +633,10 @@ fn java_class_members(
             continue;
         }
         listed.member_names.push((name.text.clone(), arity));
+        // A setter is part of the property of its getter, not listed alone.
+        if arity == 1 && paired.contains(&name.text) {
+            continue;
+        }
         let description = substitute(&description, &written)
             .replace(">!", ">")
             .trim_end_matches('!')
@@ -593,6 +646,14 @@ fn java_class_members(
             .flatten();
         if let Some(property) = property {
             let matched = vec![property.clone(), name.text.clone()];
+            // `size (from getSize()/setSize())` where a setter pairs with it.
+            let mut detail = format!(" (from {}()", name.text);
+            if let Some(setter) = interop::setter_of_getter(&name.text)
+                .filter(|setter| paired.contains(setter))
+            {
+                detail.push_str(&format!("/{setter}()"));
+            }
+            detail.push(')');
             if !matched.iter().any(|name| match_tier(name, prefix).is_some()) {
                 continue;
             }
@@ -616,7 +677,7 @@ fn java_class_members(
                 },
                 item: Item {
                     label: property,
-                    detail: format!(" (from {}())", name.text),
+                    detail,
                     description,
                     kind: None,
                     declaration: None,
@@ -642,6 +703,72 @@ fn java_class_members(
         }
         push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
     }
+}
+
+/// The setters of a Java class that Kotlin pairs with one of its getters
+/// into one property: the setter of the getter's name
+/// ([`interop::setter_of_getter`]) that takes one value of the type the
+/// getter returns and returns nothing. Only the members `shown` keeps (by
+/// their modifiers) count.
+fn paired_setters(
+    class: &Found<'_>,
+    class_file: bool,
+    written: &Written,
+    shown: &dyn Fn(&[String]) -> bool,
+) -> Vec<String> {
+    let kotlin = |text: &str| {
+        substitute(text, written)
+            .replace(">!", ">")
+            .trim_end_matches('!')
+            .to_owned()
+    };
+    // Each getter's setter name with the type it returns, and each
+    // one-value setter's name with the type it takes.
+    let mut getters: Vec<(String, String)> = Vec::new();
+    let mut setters: Vec<(String, String)> = Vec::new();
+    for (member, named) in members_of(class.node) {
+        if member.kind != "method_declaration" {
+            continue;
+        }
+        let text = named.text.as_str();
+        let arity = if text.starts_with("set") {
+            1
+        } else if text.starts_with("get") || text.starts_with("is") {
+            0
+        } else {
+            continue;
+        };
+        if java_arity(member) != arity {
+            continue;
+        }
+        let Some((name, detail, description, words)) = java_hover::kotlin_view(member, class_file)
+        else {
+            continue;
+        };
+        if !shown(&words) {
+            continue;
+        }
+        let description = kotlin(&description);
+        if arity == 1 {
+            let taken = detail
+                .strip_prefix('(')
+                .and_then(|detail| detail.strip_suffix(')'))
+                .and_then(|parameter| parameter.split_once(": "))
+                .map(|(_, taken)| kotlin(taken));
+            if let Some(taken) = taken.filter(|_| description == "Unit") {
+                setters.push((name.text.clone(), taken));
+            }
+        } else if interop::synthetic_property(&name.text, description == "Boolean").is_some()
+            && let Some(setter) = interop::setter_of_getter(&name.text)
+        {
+            getters.push((setter, description));
+        }
+    }
+    setters
+        .into_iter()
+        .filter(|setter| getters.contains(setter))
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// `{ action: (JsonNode) -> Unit }` for `forEach(action: Consumer<in JsonNode>)`.

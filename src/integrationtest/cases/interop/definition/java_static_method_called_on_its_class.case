@@ -19,5 +19,5 @@ class Main {
         return Circles.un$0it()
     }
 }
-//= expected (pending)
-/com/demo/Circles.java:4:26-30  public static Circle unit() {
+//= expected
+[{"range":{"end":{"character":29,"line":3},"start":{"character":25,"line":3}},"uri":"file:///com/demo/Circles.java"}]

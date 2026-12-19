@@ -365,6 +365,19 @@ pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String>
     .then(|| method.to_owned())
 }
 
+/// The setter that makes the property of a Java getter (see
+/// [`synthetic_property`]) one Kotlin can also write: `setSize` of
+/// `getSize`, `setEmpty` of `isEmpty`. Kotlin pairs the two only when the
+/// setter takes one value of the type the getter returns and returns
+/// nothing; the caller checks that.
+pub fn setter_of_getter(getter: &str) -> Option<String> {
+    let rest = getter
+        .strip_prefix("get")
+        .or_else(|| getter.strip_prefix("is"))?;
+    rest.starts_with(char::is_uppercase)
+        .then(|| format!("set{rest}"))
+}
+
 /// Whether Kotlin maps the Java class `package.name` to a type of its own,
 /// whose members are not the Java class's: a Kotlin value of it has what
 /// the Kotlin type declares (`String.plus`, `Number.toInt`, `Iterator.next`),
@@ -587,5 +600,39 @@ mod tests {
         assert_eq!(synthetic_property("isArray", false), None);
         assert_eq!(synthetic_property("get", false), None);
         assert_eq!(synthetic_property("getaway", false), None);
+    }
+
+    #[test]
+    fn a_setter_pairs_with_the_getter_of_its_name() {
+        assert_eq!(setter_of_getter("getSize").as_deref(), Some("setSize"));
+        assert_eq!(setter_of_getter("isEmpty").as_deref(), Some("setEmpty"));
+        assert_eq!(setter_of_getter("getaway"), None);
+        assert_eq!(setter_of_getter("size"), None);
+    }
+
+    #[test]
+    fn every_kotlin_primitive_is_the_java_one_or_its_box() {
+        for (kotlin, primitive, boxed) in [
+            ("Int", "int", "Integer"),
+            ("Long", "long", "Long"),
+            ("Short", "short", "Short"),
+            ("Byte", "byte", "Byte"),
+            ("Double", "double", "Double"),
+            ("Float", "float", "Float"),
+            ("Boolean", "boolean", "Boolean"),
+            ("Char", "char", "Character"),
+        ] {
+            assert_eq!(jvm_type_of_kotlin(kotlin, false), Some(primitive));
+            assert_eq!(jvm_type_of_kotlin(kotlin, true), Some(boxed));
+            // Hover reads the same type the same way.
+            assert_eq!(crate::feature::semantic::java_type_of_kotlin(kotlin), primitive);
+            assert_eq!(
+                crate::feature::semantic::java_type_of_kotlin(&format!("{kotlin}?")),
+                boxed
+            );
+        }
+        assert_eq!(jvm_type_of_kotlin("Unit", false), Some("void"));
+        assert_eq!(jvm_type_of_kotlin("Any", false), Some("Object"));
+        assert_eq!(jvm_type_of_kotlin("String", false), None);
     }
 }
