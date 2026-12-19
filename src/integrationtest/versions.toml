@@ -1,0 +1,28 @@
+# The servers and libraries the recordings, the cases and the benchmark are
+# made against. Read by `pins.rs`. A change needs a `needs-human` review:
+# record the whole corpus again, read the diff, then change the pin.
+#
+# jdtls and the Kotlin LSP are always the download named here. The check
+# is the SHA-256 of the archive. To use another build, set ALLOW_UNPINNED=1
+# (the answers are then not a reference).
+
+[jdtls]
+version = "1.63.0"
+archive = "jdt-language-server-1.63.0-202610191322.tar.gz"
+url = "https://download.eclipse.org/jdtls/milestones/1.63.0/jdt-language-server-1.63.0-202610191322.tar.gz"
+sha256 = "b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4"
+
+[lombok]
+version = "1.18.48"
+url = "https://repo.maven.apache.org/maven2/org/projectlombok/lombok/1.18.48/lombok-1.18.48.jar"
+sha256 = "85477a4655ebb2c074a9099cfb749be454449fee564d4282610df1b85f7c508b"
+
+[kotlin-lsp]
+version = "271.3588.0"
+url = "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0.tar.gz"
+sha256 = "0232cf959ff59e138c7ce2e8665018ca4622cad1088d63aa727e5b4f6ce73717"
+
+# The JDK sources and the Kotlin stdlib sources are committed:
+# `jdk/<major>/lib/src.zip` and `kotlin-stdlib/*-sources.jar`. A recording
+# JDK must hold the same bytes for every entry of those files
+# (`pins::jdk_problem`).

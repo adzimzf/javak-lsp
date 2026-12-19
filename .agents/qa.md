@@ -37,7 +37,7 @@ prefix and scenario. A near-duplicate fails review.
 ## Harness contract
 The harness must:
 - Launch **pinned versions** of JDTLS and Kotlin-LSP, declared in
-  `harness/versions.toml`. Upgrades require a `needs-human` issue.
+  `src/integrationtest/versions.toml` (SHA-256 checked; `pins.rs`). Upgrades require a `needs-human` issue.
 - Use an isolated workspace per test; bounded temp-dir cleanup.
 - Support **record** mode (capture raw server response) and **replay** mode
   (compare javak against recorded snapshot). CI runs replay by default.

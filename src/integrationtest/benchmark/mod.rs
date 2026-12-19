@@ -59,7 +59,7 @@
 
 mod catalog;
 mod jdk;
-mod prepare;
+pub(super) mod prepare;
 mod probe;
 pub(super) mod record;
 mod report;
