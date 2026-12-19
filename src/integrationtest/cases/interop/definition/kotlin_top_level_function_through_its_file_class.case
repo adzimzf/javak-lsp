@@ -14,5 +14,5 @@ class Main {
         return ShapesKt.unitCi$0rcle();
     }
 }
-//= expected (pending)
-/com/demo/Shapes.kt:3:5-15  fun unitCircle(): Circle {
+//= expected
+[{"range":{"end":{"character":14,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Shapes.kt"}]

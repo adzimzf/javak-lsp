@@ -15,5 +15,5 @@ class Main {
         return Circle.un$0it();
     }
 }
-//= expected (pending)
-/com/demo/Circle.kt:6:13-17  fun unit(): Circle = Circle(1.0)
+//= expected
+[{"range":{"end":{"character":16,"line":5},"start":{"character":12,"line":5}},"uri":"file:///com/demo/Circle.kt"}]

@@ -12,5 +12,5 @@ class Main {
         return greeter.gre$0et("a");
     }
 }
-//= expected (pending)
-/com/demo/Greeter.kt:4:9-14  fun greet(name: String): String
+//= expected
+[{"range":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Greeter.kt"}]
