@@ -326,7 +326,7 @@ fn declaring_body(file: &FileView, name: &Syn) -> usize {
 /// A Kotlin type as Java sees it: `Int` is `int`, `Int?` `Integer`,
 /// `Any` `Object`; another type as written. A function type or one Java
 /// writes otherwise is `""`, which no message is made of.
-pub(super) fn java_type_of_kotlin(written: &str) -> String {
+pub fn java_type_of_kotlin(written: &str) -> String {
     let written = written.trim();
     let (base, nullable) = match written.strip_suffix('?') {
         Some(base) => (base.trim(), true),

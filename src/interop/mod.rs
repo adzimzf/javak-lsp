@@ -94,6 +94,106 @@ pub fn accessor_names(
     }
 }
 
+/// What a declaration is on the JVM, whichever language wrote it.
+pub enum JvmKind {
+    /// A type, shown by its qualified name.
+    Class,
+    Field,
+    Method,
+}
+
+/// A member of a class as the class file has it: where a Java file sees a
+/// Kotlin declaration. Built on demand for the one symbol asked about.
+pub struct JvmMember {
+    pub kind: JvmKind,
+    /// The qualified name of the class that holds it (the type itself for
+    /// [`JvmKind::Class`]).
+    pub owner: String,
+    pub name: String,
+    /// The type of a field, the return type of a method.
+    pub returns: String,
+    /// `(type, name)` of each parameter of a method.
+    pub parameters: Vec<(String, String)>,
+    /// Modifier words a field shows (`static final`).
+    pub modifiers: Vec<&'static str>,
+    /// The value of a constant field.
+    pub constant: Option<String>,
+}
+
+/// What a Java file's name for a Kotlin property stands for.
+pub enum AccessorUse {
+    /// The property's own field (`@JvmField`, `const`).
+    Field,
+    Getter,
+    Setter,
+}
+
+/// How a Java file reads the property `property` by the name `written`:
+/// `getRadius` and `isEmpty` are the getter, `setRadius` the setter, the
+/// property's own name its field.
+pub fn accessor_use(property: &str, written: &str) -> AccessorUse {
+    if written == property {
+        return AccessorUse::Field;
+    }
+    if written.starts_with("set") {
+        AccessorUse::Setter
+    } else {
+        AccessorUse::Getter
+    }
+}
+
+/// The accessor names a Kotlin property `name` is compiled to: the getter,
+/// and the setter written as Java does.
+pub fn accessor_method_names(name: &str) -> (String, String) {
+    let mut characters = name.chars();
+    let capitalized = characters
+        .next()
+        .map(|first| format!("{}{}", first.to_uppercase(), characters.as_str()))
+        .unwrap_or_default();
+    match name
+        .strip_prefix("is")
+        .filter(|rest| rest.starts_with(char::is_uppercase))
+    {
+        Some(rest) => (name.to_owned(), format!("set{rest}")),
+        None => (format!("get{capitalized}"), format!("set{capitalized}")),
+    }
+}
+
+/// What hover of a Java file shows of a member, as JDT writes a class file
+/// member: `double com.demo.Circle.getRadius()`,
+/// `static final int com.demo.Limits.MAX = 3`.
+pub fn java_hover_signature(member: &JvmMember) -> String {
+    match member.kind {
+        JvmKind::Class => member.owner.clone(),
+        JvmKind::Field => {
+            let modifiers: String = member.modifiers.iter().map(|word| format!("{word} ")).collect();
+            let value = member
+                .constant
+                .as_ref()
+                .map(|value| format!(" = {value}"))
+                .unwrap_or_default();
+            format!(
+                "{modifiers}{} {}.{}{value}",
+                member.returns, member.owner, member.name
+            )
+        }
+        JvmKind::Method => {
+            let parameters: Vec<String> = member
+                .parameters
+                .iter()
+                .map(|(written, name)| format!("{written} {name}"))
+                .collect();
+            format!(
+                "{} {}.{}({})",
+                member.returns,
+                member.owner,
+                member.name,
+                parameters.join(", ")
+            )
+        }
+    }
+}
+
 /// The Java class a Kotlin collection interface stands for on the JVM,
 /// whose members a Kotlin value of it has beside its own
 /// (`spliterator()` of a `Collection<String>`), and whether the Kotlin

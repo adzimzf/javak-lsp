@@ -8,6 +8,9 @@ pub struct HoverText<'a> {
     pub signature: String,
     /// The declaration's javadoc as markdown, if it has one.
     pub documentation: Option<String>,
+    /// The signature is how the file asked from reads the declaration of
+    /// another language, so that file's language words the answer.
+    pub in_asking_language: bool,
 }
 
 impl Snapshot {
@@ -29,13 +32,31 @@ impl Snapshot {
         java_level: &dyn Fn(&Url) -> Option<u32>,
     ) -> Option<HoverText<'_>> {
         let found = self.declaration_at(uri, at)?;
-        if let Some((signature, documentation)) =
-            features(found.file.language).hover_parts(self, &found)
+        // A file of another language reads the declaration as its own
+        // language writes it, not as the language it is declared in does.
+        let asking = self.file(uri);
+        let same_language = asking.is_none_or(|asking| asking.language == found.file.language);
+        if !same_language
+            && let Some(written) = self.identifier_in(uri, at)
+            && let Some(signature) =
+                features(found.file.language).hover_seen_from_java(self, &found, &written.text)
+        {
+            return Some(HoverText {
+                found,
+                signature,
+                documentation: None,
+                in_asking_language: true,
+            });
+        }
+        if same_language
+            && let Some((signature, documentation)) =
+                features(found.file.language).hover_parts(self, &found)
         {
             return Some(HoverText {
                 found,
                 signature,
                 documentation,
+                in_asking_language: false,
             });
         }
         // A type of the workspace in a `java` package (one only the JDK may
@@ -101,6 +122,7 @@ impl Snapshot {
             found,
             signature,
             documentation,
+            in_asking_language: false,
         })
     }
 }
