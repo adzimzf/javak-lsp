@@ -179,10 +179,13 @@ impl Snapshot {
         } else {
             passed.len() == declared.len()
         };
-        if fits || method.node.child("type_parameters").is_some() {
+        let kotlin = method.file.language == Language::Kotlin;
+        // Right in number: only a Kotlin function's types are compared.
+        if method.node.child("type_parameters").is_some()
+            || fits && (!kotlin || takes_more)
+        {
             return None;
         }
-        let kotlin = method.file.language == Language::Kotlin;
         // A Kotlin default value or `@JvmOverloads` gives Java more than one
         // signature, a `vararg` or an extension another one.
         if kotlin
@@ -217,6 +220,14 @@ impl Snapshot {
         if wanted
             .iter()
             .any(|written| written.contains('<') || written.is_empty())
+        {
+            return None;
+        }
+        if fits
+            && !wanted
+                .iter()
+                .zip(&given)
+                .any(|(wanted, given)| clearly_unfit(wanted, given))
         {
             return None;
         }
@@ -315,7 +326,7 @@ fn declaring_body(file: &FileView, name: &Syn) -> usize {
 /// A Kotlin type as Java sees it: `Int` is `int`, `Int?` `Integer`,
 /// `Any` `Object`; another type as written. A function type or one Java
 /// writes otherwise is `""`, which no message is made of.
-fn java_type_of_kotlin(written: &str) -> String {
+pub(super) fn java_type_of_kotlin(written: &str) -> String {
     let written = written.trim();
     let (base, nullable) = match written.strip_suffix('?') {
         Some(base) => (base.trim(), true),
@@ -348,6 +359,17 @@ fn java_type_of_kotlin(written: &str) -> String {
         }
         _ => String::new(),
     }
+}
+
+/// Whether a value of Java type `given` can never go where `wanted` is
+/// taken: a `String` for a number, boolean or char, or the reverse.
+fn clearly_unfit(wanted: &str, given: &str) -> bool {
+    const SCALARS: &[&str] = &[
+        "int", "long", "short", "byte", "double", "float", "boolean", "char", "Integer", "Long",
+        "Short", "Byte", "Double", "Float", "Boolean", "Character",
+    ];
+    (given == "String" && SCALARS.contains(&wanted))
+        || (wanted == "String" && SCALARS[..8].contains(&given))
 }
 
 /// The expressions an argument list passes.
