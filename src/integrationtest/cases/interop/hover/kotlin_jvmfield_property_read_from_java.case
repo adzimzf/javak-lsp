@@ -13,5 +13,5 @@ class Main {
         return circle.rad$0ius;
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"double com.demo.Circle.radius"},"Source: *[compat](file:///com/demo/Circle.kt#5)*"]}

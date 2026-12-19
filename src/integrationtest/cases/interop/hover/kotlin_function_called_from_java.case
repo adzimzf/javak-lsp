@@ -12,5 +12,5 @@ class Main {
         return circle.lab$0el();
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"String com.demo.Circle.label()"},"Source: *[compat](file:///com/demo/Circle.kt#4)*"]}

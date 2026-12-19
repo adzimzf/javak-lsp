@@ -9,5 +9,5 @@ class Main {
     void run(Cir$0cle circle) {
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"com.demo.Circle"},"Source: *[compat](file:///com/demo/Circle.kt#3)*"]}

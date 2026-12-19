@@ -12,5 +12,5 @@ class Main {
         return Limits.M$0AX;
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"static final int com.demo.Limits.MAX = 3"},"Source: *[compat](file:///com/demo/Limits.kt#4)*"]}
