@@ -16,5 +16,5 @@ fun <T> compound(): Compound<T> =
         val allFailed: Boolean
             get() = children.$0allMissing { true }
     }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'allMissing' on receiver of type 'List<Group<*>>'.","range":{"end":{"character":39,"line":15},"start":{"character":29,"line":15}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

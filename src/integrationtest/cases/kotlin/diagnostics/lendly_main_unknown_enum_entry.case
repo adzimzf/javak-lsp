@@ -160,7 +160,7 @@ inline fun <T> List<T>.countWhere(predicate: (T) -> Boolean): Int {
     for (item in this) if (predicate(item)) count++
     return count
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'POETRY'.","range":{"end":{"character":80,"line":11},"start":{"character":74,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'POETRY'.","range":{"end":{"character":80,"line":11},"start":{"character":74,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
