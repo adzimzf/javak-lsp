@@ -14,6 +14,7 @@ mod kdoc;
 mod ranking;
 pub mod scope;
 mod text;
+mod when_exhaustive;
 
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
