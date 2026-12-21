@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+annotation class Mark
+
+class Box @Ma$0rk constructor(val text: String)
+//= expected (pending)
+[{"range":{"end":{"character":21,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":21,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Main.kt"}]
