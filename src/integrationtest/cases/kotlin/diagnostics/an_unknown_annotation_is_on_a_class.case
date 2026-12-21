@@ -3,7 +3,7 @@ package com.demo
 
 @Unk$0nown
 class Box
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'Unknown'.","range":{"end":{"character":8,"line":2},"start":{"character":1,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'Unknown'.","range":{"end":{"character":8,"line":2},"start":{"character":1,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

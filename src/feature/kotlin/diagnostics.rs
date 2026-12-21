@@ -10,6 +10,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
         .call_problems(file)
         .into_iter()
+        .chain(snapshot.unresolved_annotations(file))
         .map(|reported| {
             let (code, message) = match reported.problem {
                 CallProblem::UnresolvedOn { receiver } => {

@@ -2,7 +2,7 @@
 package com.demo
 
 fun r$0un(@Unknown text: String) {}
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'Unknown'.","range":{"end":{"character":16,"line":2},"start":{"character":9,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'Unknown'.","range":{"end":{"character":16,"line":2},"start":{"character":9,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
