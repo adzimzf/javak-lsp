@@ -767,7 +767,7 @@ pub struct MemberSite {
 /// The value whose members are being completed at `at`, if a value's are.
 pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<MemberSite> {
     let prefix = typed_prefix(&file.text, at);
-    if in_comment_or_string(&file.text, at) {
+    if in_comment_or_string(file.language, &file.text, at) {
         return None;
     }
     let probed = probe(&file.text, at, &prefix);

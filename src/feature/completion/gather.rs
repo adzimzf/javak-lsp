@@ -168,7 +168,7 @@ pub(super) fn gather(
     implied_package: Option<&str>,
 ) -> Option<(Snapshot, Vec<Offer>)> {
     let prefix = typed_prefix(&file.text, at);
-    if in_comment_or_string(&file.text, at) {
+    if in_comment_or_string(file.language, &file.text, at) {
         return None;
     }
     // `import module java.|`, which the parser does not read: jdtls offers

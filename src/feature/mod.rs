@@ -123,6 +123,12 @@ pub trait LanguageFeatures: Send + Sync {
         None
     }
 
+    /// Whether `at` is in a comment or in the text of a string, where the
+    /// language reads it its own way; `None` where the generic reading stands.
+    fn in_comment_or_string(&self, _text: &str, _at: crate::parser::Position) -> Option<bool> {
+        None
+    }
+
     /// Whether an array's size is read as the field `length`.
     fn has_array_length_field(&self) -> bool {
         false
