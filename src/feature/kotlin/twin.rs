@@ -1,0 +1,99 @@
+//! Which declaration the Kotlin LSP documents a library extension from. The
+//! standard library writes most collection extensions once for each receiver.
+//! Where the function parameter of one names its own parameters
+//! (`transform: (index: Int, T) -> R`), the Kotlin LSP shows the KDoc of the
+//! `Array<out T>` declaration for `Iterable`, `Collection` and `List` too
+//! ("in the original array"). Without such names (`(T) -> R`) it shows the
+//! receiver's own.
+
+use super::hover::Snippet;
+use crate::feature::semantic::{Found, Snapshot, package_of, type_of_node};
+use crate::parser::Syn;
+
+/// The `Array` declaration whose KDoc stands for that of `found`.
+pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Option<Found<'a>> {
+    if !found.file.library || found.node.kind != "method_declaration" {
+        return None;
+    }
+    let receiver = found.node.child("receiver").map(type_of_node)?;
+    if !matches!(receiver.name.as_str(), "Iterable" | "Collection" | "List") {
+        return None;
+    }
+    let (types, parameters) = signature(found, found.node)?;
+    if !names_lambda_parameters(&parameters) {
+        return None;
+    }
+    let package = package_of(snapshot, found.file)?;
+    let name = &found.name.text;
+    snapshot
+        .library_extension_files("Array", name, &package)
+        .into_iter()
+        .find_map(|file| {
+            file.tree.children.iter().find_map(|node| {
+                let declared = node.child("name").filter(|declared| declared.text == *name)?;
+                if node.kind != "method_declaration" || type_of_node(node.child("receiver")?).name != "Array" {
+                    return None;
+                }
+                let twin = Found {
+                    file,
+                    node,
+                    name: declared,
+                    bindings: found.bindings.clone(),
+                };
+                let (their_types, their_parameters) = signature(&twin, node)?;
+                (their_types == types && their_parameters == parameters).then_some(twin)
+            })
+        })
+}
+
+/// The type parameters and the value parameters of a declaration, as written.
+fn signature(found: &Found<'_>, node: &Syn) -> Option<(String, String)> {
+    let lines: Vec<&str> = found.file.text.lines().collect();
+    let snippet = Snippet::of(&lines, node)?;
+    let declaration = snippet.declaration(found.name.start)?;
+    let written = |kind: &str| {
+        declaration
+            .node
+            .first(kind)
+            .map(|node| node.text.clone())
+            .unwrap_or_default()
+    };
+    Some((written("type_parameters"), written("function_value_parameters")))
+}
+
+/// Whether a function type among `parameters` names a parameter of its own:
+/// a second `:` in one parameter, after the one before its type.
+fn names_lambda_parameters(parameters: &str) -> bool {
+    parameters.match_indices("->").any(|(arrow, _)| {
+        let before = &parameters[..arrow];
+        let Some(close) = before.rfind(')') else {
+            return false;
+        };
+        let mut depth = 0;
+        for (at, character) in before[..=close].char_indices().rev() {
+            match character {
+                ')' => depth += 1,
+                '(' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                return before[at..close].contains(':');
+            }
+        }
+        false
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_lambda_parameters;
+
+    #[test]
+    fn a_named_lambda_parameter_is_told_from_a_parameter() {
+        assert!(names_lambda_parameters("(transform: (index: Int, T) -> R)"));
+        assert!(names_lambda_parameters("(initial: R, operation: (acc: R, T) -> R)"));
+        assert!(!names_lambda_parameters("(destination: C, transform: (T) -> R)"));
+        assert!(!names_lambda_parameters("(index: Int, defaultValue: (Int) -> T)"));
+        assert!(!names_lambda_parameters("(other: Iterable<T>)"));
+    }
+}

@@ -39,6 +39,28 @@ impl Snapshot {
                 file.text.lines().find_map(|line| alias_on(line, name))
             })
     }
+    /// The library files of `package` that declare the extension `name` of
+    /// a `receiver`, each read and parsed once.
+    pub fn library_extension_files(
+        &self,
+        receiver: &str,
+        name: &str,
+        package: &str,
+    ) -> Vec<&FileView> {
+        let Some(libraries) = &self.libraries else {
+            return Vec::new();
+        };
+        let key = extension_key(receiver, name);
+        libraries
+            .functions_starting(&key)
+            .into_iter()
+            .filter(|(known, _)| *known == key)
+            .flat_map(|(_, files)| files)
+            .filter(|file| file.package == package)
+            .filter_map(|file| self.library_file(&file))
+            .collect()
+    }
+
     /// The type of `receiver` and what it extends. `Array` of a Kotlin file
     /// is the language's own, never `java.lang.reflect.Array`.
     pub fn builtin_family<'a>(&'a self, receiver: &Type, from: &'a FileView) -> Vec<Found<'a>> {
