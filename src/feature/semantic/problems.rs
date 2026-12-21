@@ -92,6 +92,28 @@ impl<'a> Words<'a> {
         })
     }
 
+    /// How many top-level extension functions called `name` the workspace
+    /// declares in files other than `except`. Each writes the name once, so a name written only by the
+    /// calls of a file and by these declarations declares nothing else.
+    fn extensions_named(&self, name: &str, except: &FileView) -> u32 {
+        self.at
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter(|(index, _)| self.files[*index].uri != except.uri)
+            .map(|(index, _)| {
+                top_level_functions(self.files[*index])
+                    .filter(|function| {
+                        function.child("receiver").is_some()
+                            && function
+                                .child("name")
+                                .is_some_and(|named| named.text == name)
+                    })
+                    .count() as u32
+            })
+            .sum()
+    }
+
     /// The declarations of a function or a type called `name`, with what
     /// each takes.
     fn takes(&self, name: &str, here: &FileView) -> Vec<Takes> {
@@ -276,7 +298,10 @@ impl Snapshot {
                 }
                 continue;
             }
-            if written != here
+            // An extension of another package the file does not import is
+            // written elsewhere, yet declares nothing this call can reach:
+            // `invoked` below tells whether the file sees it.
+            if written != here + words.extensions_named(&name.text, file)
                 || words.in_libraries(&name.text)
                 || self.invoked(call, file).is_some()
             {

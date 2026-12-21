@@ -5,9 +5,12 @@
 
 use super::abstract_members;
 use super::inference::kotlin_written;
+use super::redeclared;
 use super::when_exhaustive;
 use crate::feature::Problem;
-use crate::feature::semantic::{CallProblem, FileView, Snapshot, ValueMismatch};
+use crate::feature::semantic::{
+    CallProblem, FileView, INT_PLUS, NoApplicable, Snapshot, ValueMismatch,
+};
 
 pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
@@ -85,6 +88,28 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         )
         .chain(
             snapshot
+                .assignment_mismatches(file)
+                .into_iter()
+                .map(|found| Problem {
+                    at: found.at,
+                    end: found.end,
+                    code: "ASSIGNMENT_TYPE_MISMATCH",
+                    message: format!(
+                        "Assignment type mismatch: actual type is '{}', but '{}' was expected.",
+                        kotlin_written(&found.actual),
+                        without_packages(&found.expected)
+                    ),
+                    warning: false,
+                }),
+        )
+        .chain(
+            snapshot
+                .plus_assign_mismatches(file)
+                .into_iter()
+                .map(none_applicable),
+        )
+        .chain(
+            snapshot
                 .shadowed_implicit_parameters(file)
                 .into_iter()
                 .map(|shadowed| Problem {
@@ -96,8 +121,32 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 }),
         )
         .chain(abstract_members::problems(snapshot, file))
+        .chain(redeclared::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .collect()
+}
+
+/// The `plus` candidates of `Int`, each with the argument it cannot take.
+fn none_applicable(found: NoApplicable) -> Problem {
+    let actual = kotlin_written(&found.actual);
+    let candidates: Vec<String> = INT_PLUS
+        .iter()
+        .map(|(parameter, result)| {
+            format!(
+                "fun plus(other: {parameter}): {result}:\n  Argument type mismatch: actual type is '{actual}', but '{parameter}' was expected."
+            )
+        })
+        .collect();
+    Problem {
+        at: found.at,
+        end: found.end,
+        code: "NONE_APPLICABLE",
+        message: format!(
+            "None of the following candidates is applicable:\n\n{}",
+            candidates.join("\n\n")
+        ),
+        warning: false,
+    }
 }
 
 /// `Return type mismatch: expected 'Int', actual 'String'.`
@@ -520,6 +569,40 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             "fun run(books: Pile<Book>): Pile<Isbn> {\n    return books.same()\n}",
         ] {
             assert!(mismatches_of(functions).is_empty(), "{functions}");
+        }
+    }
+
+    #[test]
+    fn a_number_assigned_to_a_class_it_is_not_is_an_assignment_type_mismatch() {
+        let found = problems_of(&format!(
+            "{SHELF}class Loan {{\n    var made: Book? = null\n    fun run() {{\n        made = 5\n    }}\n}}\n"
+        ));
+        let line = SHELF.lines().count() as u32 + 3;
+        let made_at = 13;
+        let expected = (
+            "ASSIGNMENT_TYPE_MISMATCH".to_owned(),
+            "Assignment type mismatch: actual type is 'Int', but 'Book?' was expected.".to_owned(),
+            line,
+            made_at,
+        );
+        assert_eq!(found, vec![expected]);
+    }
+
+    #[test]
+    fn a_number_assigned_to_a_type_that_may_hold_it_is_not_reported() {
+        for declaration in [
+            "var made: Int = 0",
+            "var made: Long = 0",
+            "var made: Number = 0",
+            "var made: Any? = null",
+            "var made: Comparable<Int>? = null",
+            "val made: Book? = null",
+        ] {
+            let found = problems_of(&format!(
+                "{SHELF}class Loan {{\n    {declaration}\n    fun run() {{\n        made = 5\n    }}\n}}\n"
+            ));
+            let mismatched = found.iter().any(|(code, ..)| code == "ASSIGNMENT_TYPE_MISMATCH");
+            assert!(!mismatched, "{declaration}: {found:?}");
         }
     }
 }

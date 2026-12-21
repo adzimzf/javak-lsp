@@ -66,6 +66,76 @@ impl Snapshot {
         self.value_mismatch(written, value, file)
     }
 
+    /// Each `name = 5` of `file` (the `=` is underlined) that gives a number to a `var` of a class
+    /// no number is. The type may be a Java one: an `Int` is no
+    /// `LocalDate` whichever language declares it.
+    pub fn assignment_mismatches(&self, file: &FileView) -> Vec<ValueMismatch> {
+        file.tree
+            .walk()
+            .into_iter()
+            .filter(|node| node.kind == "assignment_expression")
+            .filter_map(|assignment| self.assignment_mismatch(assignment, file))
+            .collect()
+    }
+
+    fn assignment_mismatch(&self, assignment: &Syn, file: &FileView) -> Option<ValueMismatch> {
+        let (left, right) = (assignment.child("left")?, assignment.child("right")?);
+        let operator = assignment.child("operator")?;
+        if operator.text != "="
+            || left.kind != "identifier"
+            || right.kind != "decimal_integer_literal"
+        {
+            return None;
+        }
+        let declaration = self.name_in_scope(&left.text, file, left.start)?;
+        // A `val` is another error; a lambda or catch parameter has no type
+        // written here.
+        if !matches!(
+            declaration.node.kind.as_str(),
+            "field_declaration" | "local_variable_declaration"
+        ) || !declaration.node.children.iter().any(|part| part.kind == "var")
+        {
+            return None;
+        }
+        let written = declaration.node.child("type").filter(|written| {
+            matches!(
+                written.kind.as_str(),
+                "type_identifier" | "generic_type" | "scoped_type_identifier"
+            )
+        })?;
+        let expected = type_of_node(written);
+        // A class, not an interface (`Comparable`) or a type variable, and
+        // none that a number is or is below.
+        let class = self.of_type(&expected, declaration.file)?;
+        if expected.dimensions > 0
+            || !matches!(
+                class.node.kind.as_str(),
+                "class_declaration" | "enum_declaration"
+            )
+            || class.name.text != expected.name
+            || NUMBERS.contains(&expected.name.as_str())
+            || ["Number", "Any", "Object"].contains(&expected.name.as_str())
+        {
+            return None;
+        }
+        let mut actual = self.type_of_expression(right, file)?;
+        if !NUMBERS.contains(&actual.name.as_str()) {
+            return None;
+        }
+        unqualified(&mut actual);
+        let nullable = if after(declaration.file, written).starts_with('?') {
+            "?"
+        } else {
+            ""
+        };
+        Some(ValueMismatch {
+            at: operator.start,
+            end: operator.end,
+            expected: format!("{}{nullable}", written.text),
+            actual,
+        })
+    }
+
     /// Each parameter of `file` whose default is not of its type.
     pub fn default_mismatches(&self, file: &FileView) -> Vec<ValueMismatch> {
         file.tree
