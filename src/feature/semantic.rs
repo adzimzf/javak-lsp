@@ -2,6 +2,7 @@
 //! requests. It reads `Syn` trees only, so it holds for any parser that
 //! names its nodes the way the Java grammar does.
 
+mod annotations;
 mod calls;
 mod checks;
 mod contracts;

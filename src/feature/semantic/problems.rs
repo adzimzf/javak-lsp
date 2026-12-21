@@ -115,13 +115,7 @@ impl<'a> Words<'a> {
     /// dependency is still being resolved: else a call of a function a
     /// library declares (`println`) would look declared nowhere.
     fn reads_kotlin_stdlib(&self) -> bool {
-        let Some(libraries) = &self.libraries else {
-            return false;
-        };
-        !libraries.is_resolving()
-            && libraries.declaring("String").iter().any(|file| {
-                file.package == "kotlin" && file.language == crate::language::Language::Kotlin
-            })
+        reads_kotlin_stdlib(self.libraries.as_deref())
     }
 
     /// Whether a library declares a function or a type called `name`.
@@ -142,6 +136,18 @@ impl<'a> Words<'a> {
                 })
                 .contains(name)
     }
+}
+
+/// Whether the Kotlin standard library is read from its sources and no
+/// dependency is still being resolved.
+pub(super) fn reads_kotlin_stdlib(libraries: Option<&Libraries>) -> bool {
+    let Some(libraries) = libraries else {
+        return false;
+    };
+    !libraries.is_resolving()
+        && libraries.declaring("String").iter().any(|file| {
+            file.package == "kotlin" && file.language == crate::language::Language::Kotlin
+        })
 }
 
 /// The functions and types called `name` below `node`, those inside bodies

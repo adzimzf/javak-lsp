@@ -1,0 +1,8 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Box @Unk$0nown constructor(val text: String)
+//= expected
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'Unknown'.","range":{"end":{"character":18,"line":2},"start":{"character":11,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'Unknown'.","range":{"end":{"character":18,"line":2},"start":{"character":11,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
