@@ -240,14 +240,17 @@ fn parameter_type<'a>(name: &str, above: &[&'a Syn]) -> Option<Written<'a>> {
 }
 
 /// The direct subclasses of `sealed`. Kotlin lets them be only in its
-/// package. `None` when a file of the package did not parse, or a companion
-/// object has a supertype: then the list can be short.
+/// package. `None` when a file of the package that writes its name did not
+/// parse, or a companion object there has a supertype: then the list can be short.
 fn subclasses<'a>(snapshot: &'a Snapshot, sealed: &Found<'a>) -> Option<Vec<Found<'a>>> {
     let package = snapshot.package(sealed.file);
     let mut found = Vec::new();
     for file in &snapshot.files {
+        // A subclass writes the name of the sealed type. The text is much
+        // faster to search than the tree.
         if file.library
             || file.language != sealed.file.language
+            || !file.text.contains(&sealed.name.text)
             || snapshot.package(file) != package
         {
             continue;
