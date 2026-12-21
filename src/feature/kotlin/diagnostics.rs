@@ -3,6 +3,7 @@
 //! `No value passed for parameter 'p'.`, and the inspection that warns of an
 //! implicit `it` hiding the one of an enclosing lambda.
 
+use super::inference::kotlin_written;
 use crate::feature::Problem;
 use crate::feature::semantic::{CallProblem, FileView, Snapshot};
 
@@ -68,6 +69,22 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 warning: false,
             }
         })
+        .chain(
+            snapshot
+                .return_mismatches(file)
+                .into_iter()
+                .map(|found| Problem {
+                    at: found.at,
+                    end: found.end,
+                    code: "RETURN_TYPE_MISMATCH",
+                    message: format!(
+                        "Return type mismatch: expected '{}', actual '{}'.",
+                        without_packages(&found.expected),
+                        kotlin_written(&found.actual)
+                    ),
+                    warning: false,
+                }),
+        )
         .chain(
             snapshot
                 .shadowed_implicit_parameters(file)
@@ -408,5 +425,42 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             "{BOX}fun run(box: Box) {{\n    box.open {{ size -> size > 1 }}\n}}\n"
         ));
         assert!(resolved.is_empty(), "{resolved:?}");
+    }
+
+    const SHELF: &str = "package demo\n\nclass Isbn\n\nclass Book\n\nopen class Item\n\nclass Disc : Item()\n\nclass Pile<T> {\n    fun same(): Pile<T> = this\n}\n\n";
+
+    fn mismatches_of(functions: &str) -> Vec<String> {
+        problems_of(&format!("{SHELF}{functions}\n"))
+            .into_iter()
+            .filter(|(code, ..)| code == "RETURN_TYPE_MISMATCH")
+            .map(|(_, message, ..)| message)
+            .collect()
+    }
+
+    #[test]
+    fn a_body_of_an_unrelated_class_is_a_return_type_mismatch() {
+        assert_eq!(
+            mismatches_of("fun ids(books: Pile<Book>): Pile<Isbn> = books.same()"),
+            vec!["Return type mismatch: expected 'Pile<Isbn>', actual 'Pile<Book>'."]
+        );
+        assert_eq!(
+            mismatches_of("fun id(): Isbn? = Book()"),
+            vec!["Return type mismatch: expected 'Isbn?', actual 'Book'."]
+        );
+    }
+
+    #[test]
+    fn a_body_that_may_be_of_the_return_type_is_not_reported() {
+        for functions in [
+            "fun item(): Item = Disc()",
+            "fun disc(items: Pile<Item>): Pile<Disc> = items.same()",
+            "fun <Isbn> any(books: Pile<Book>): Pile<Isbn> = books.same()",
+            "fun found(): Book? = null\nfun id(): Isbn = found()",
+            "fun <T> make(): T = TODO()\nfun id(): Isbn = make()",
+            "fun pick(a: Int): Book = Book()\nfun pick(a: String): Isbn = Isbn()\nfun id(): Isbn = pick(\"\")",
+            "fun run(books: Pile<Book>): Pile<Isbn> {\n    return books.same()\n}",
+        ] {
+            assert!(mismatches_of(functions).is_empty(), "{functions}");
+        }
     }
 }
