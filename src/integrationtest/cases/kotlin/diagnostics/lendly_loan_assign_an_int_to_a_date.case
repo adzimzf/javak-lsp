@@ -160,7 +160,7 @@ inline fun <T> List<T>.countWhere(predicate: (T) -> Boolean): Int {
     for (item in this) if (predicate(item)) count++
     return count
 }
-//= expected (pending)
+//= expected
 [{"code":"ASSIGNMENT_TYPE_MISMATCH","message":"Assignment type mismatch: actual type is 'Int', but 'LocalDate?' was expected.","range":{"end":{"character":20,"line":15},"start":{"character":19,"line":15}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"ASSIGNMENT_TYPE_MISMATCH","message":"Assignment type mismatch: actual type is 'Int', but 'LocalDate?' was expected.","range":{"end":{"character":20,"line":15},"start":{"character":19,"line":15}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
