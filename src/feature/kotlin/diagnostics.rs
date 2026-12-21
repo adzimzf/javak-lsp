@@ -3,14 +3,18 @@
 //! `No value passed for parameter 'p'.`, and the inspection that warns of an
 //! implicit `it` hiding the one of an enclosing lambda.
 
+use super::abstract_members;
+use super::inference::kotlin_written;
+use super::when_exhaustive;
 use crate::feature::Problem;
-use crate::feature::semantic::{CallProblem, FileView, Snapshot};
+use crate::feature::semantic::{CallProblem, FileView, Snapshot, ValueMismatch};
 
 pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
         .call_problems(file)
         .into_iter()
         .chain(snapshot.unresolved_annotations(file))
+        .chain(snapshot.unknown_enum_entries(file))
         .map(|reported| {
             let (code, message) = match reported.problem {
                 CallProblem::UnresolvedOn { receiver } => {
@@ -69,6 +73,18 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         })
         .chain(
             snapshot
+                .return_mismatches(file)
+                .into_iter()
+                .map(|found| mismatch("RETURN_TYPE_MISMATCH", "Return type", found)),
+        )
+        .chain(
+            snapshot
+                .default_mismatches(file)
+                .into_iter()
+                .map(|found| mismatch("INITIALIZER_TYPE_MISMATCH", "Initializer type", found)),
+        )
+        .chain(
+            snapshot
                 .shadowed_implicit_parameters(file)
                 .into_iter()
                 .map(|shadowed| Problem {
@@ -79,7 +95,24 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     warning: true,
                 }),
         )
+        .chain(abstract_members::problems(snapshot, file))
+        .chain(when_exhaustive::problems(snapshot, file))
         .collect()
+}
+
+/// `Return type mismatch: expected 'Int', actual 'String'.`
+fn mismatch(code: &'static str, what: &str, found: ValueMismatch) -> Problem {
+    Problem {
+        at: found.at,
+        end: found.end,
+        code,
+        message: format!(
+            "{what} mismatch: expected '{}', actual '{}'.",
+            without_packages(&found.expected),
+            kotlin_written(&found.actual)
+        ),
+        warning: false,
+    }
 }
 
 /// A type as the Kotlin compiler words it in a message: `java.io.File` is
@@ -407,5 +440,86 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             "{BOX}fun run(box: Box) {{\n    box.open {{ size -> size > 1 }}\n}}\n"
         ));
         assert!(resolved.is_empty(), "{resolved:?}");
+    }
+
+    const SHELF: &str = "package demo\n\nclass Isbn\n\nclass Book\n\nopen class Item\n\nclass Disc : Item()\n\nclass Pile<T> {\n    fun same(): Pile<T> = this\n}\n\n";
+
+    fn mismatches_of(functions: &str) -> Vec<String> {
+        problems_of(&format!("{SHELF}{functions}\n"))
+            .into_iter()
+            .filter(|(code, ..)| code == "RETURN_TYPE_MISMATCH")
+            .map(|(_, message, ..)| message)
+            .collect()
+    }
+
+    #[test]
+    fn a_default_of_an_unrelated_class_is_an_initializer_type_mismatch() {
+        for parameters in [
+            "class Shelf(val id: Isbn = Book())",
+            "fun shelve(id: Isbn = Book()) {}",
+            "fun shelve(first: Book, id: Isbn = Book(), last: Book) {}",
+        ] {
+            let found = problems_of(&format!("{SHELF}{parameters}\n"));
+            let line = SHELF.lines().count() as u32;
+            let column = parameters.find('=').expect("a default") as u32;
+            let expected = (
+                "INITIALIZER_TYPE_MISMATCH".to_owned(),
+                "Initializer type mismatch: expected 'Isbn', actual 'Book'.".to_owned(),
+                line,
+                column,
+            );
+            assert_eq!(found, vec![expected], "{parameters}");
+        }
+    }
+
+    #[test]
+    fn a_default_that_may_be_of_the_parameter_type_is_not_reported() {
+        for parameters in [
+            "class Shelf(val item: Item = Disc(), val id: Isbn? = null)",
+            "fun <Isbn> shelve(id: Isbn = Book()) {}",
+            "fun <T> make(): T = TODO()\nfun shelve(id: Isbn = make()) {}",
+            "fun shelve(vararg ids: Isbn = arrayOf()) {}",
+            "fun shelve(id: Isbn, book: Book = Book()) {}",
+            "fun shelve(id: Isbn, vararg books: Book = Book()) {}",
+        ] {
+            let found = problems_of(&format!("{SHELF}{parameters}\n"));
+            let mismatched = found.iter().any(|(code, ..)| code.ends_with("MISMATCH"));
+            assert!(!mismatched, "{parameters}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_default_may_read_an_earlier_parameter() {
+        let found = problems_of(&format!("{SHELF}fun shelve(a: Book, b: Book = a) {{}}\n"));
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_body_of_an_unrelated_class_is_a_return_type_mismatch() {
+        assert_eq!(
+            mismatches_of("fun ids(books: Pile<Book>): Pile<Isbn> = books.same()"),
+            vec!["Return type mismatch: expected 'Pile<Isbn>', actual 'Pile<Book>'."]
+        );
+        assert_eq!(
+            mismatches_of("fun id(): Isbn? = Book()"),
+            vec!["Return type mismatch: expected 'Isbn?', actual 'Book'."]
+        );
+    }
+
+    #[test]
+    fn a_body_that_may_be_of_the_return_type_is_not_reported() {
+        for functions in [
+            "operator fun Book.plus(other: Book): Isbn = Isbn()\nfun <T, R> Pile<T>.convert(block: (T) -> R): Pile<R> = Pile()\nfun ids(books: Pile<Book>): Pile<Isbn> = books.convert { it + it }",
+            "fun <R> wrap(value: Any): Pile<R> = Pile()\nfun ids(): Pile<Isbn> = wrap(Book())",
+            "fun item(): Item = Disc()",
+            "fun disc(items: Pile<Item>): Pile<Disc> = items.same()",
+            "fun <Isbn> any(books: Pile<Book>): Pile<Isbn> = books.same()",
+            "fun found(): Book? = null\nfun id(): Isbn = found()",
+            "fun <T> make(): T = TODO()\nfun id(): Isbn = make()",
+            "fun pick(a: Int): Book = Book()\nfun pick(a: String): Isbn = Isbn()\nfun id(): Isbn = pick(\"\")",
+            "fun run(books: Pile<Book>): Pile<Isbn> {\n    return books.same()\n}",
+        ] {
+            assert!(mismatches_of(functions).is_empty(), "{functions}");
+        }
     }
 }

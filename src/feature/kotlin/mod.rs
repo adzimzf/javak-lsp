@@ -2,6 +2,7 @@
 //! answer of the reference server they were taken from, this follows it.
 
 pub mod completion;
+mod abstract_members;
 mod aliases;
 mod diagnostics;
 mod hover;
@@ -10,8 +11,11 @@ mod java_hover;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+mod ranking;
 pub mod scope;
 mod text;
+mod twin;
+mod when_exhaustive;
 
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};

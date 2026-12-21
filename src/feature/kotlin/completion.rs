@@ -18,6 +18,8 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
+use super::ranking::{self, Key};
+pub(super) use super::ranking::match_tier;
 use super::kdoc;
 use crate::feature::features;
 use crate::feature::completion::member_site;
@@ -52,80 +54,6 @@ pub struct Item {
     pub declaration: Option<(Url, Position)>,
     /// Whether a comment is written above it.
     pub documented: bool,
-}
-
-/// How well what is typed matches a name: its start, the humps of its camel
-/// case, or its letters spread over it.
-pub(super) fn match_tier(label: &str, prefix: &str) -> Option<u8> {
-    if prefix.is_empty() {
-        return Some(0);
-    }
-    let lowered = label.to_lowercase();
-    let wanted = prefix.to_lowercase();
-    if lowered.starts_with(&wanted) {
-        return Some(0);
-    }
-    let letters: Vec<char> = label.chars().collect();
-    // Where what is typed is written in the name, its first place decides:
-    // `i` of `filterIndexed` matches inside `filter`, not at `Indexed`.
-    if let Some(at) = lowered.find(&wanted) {
-        let at = lowered[..at].chars().count();
-        let begins_hump = letters.get(at).is_some_and(|letter| letter.is_uppercase());
-        return Some(if begins_hump { 1 } else { 2 });
-    }
-    let pattern: Vec<char> = wanted.chars().collect();
-    humps_match(&letters, 0, &pattern).then_some(1)
-}
-
-/// Whether `pattern` is the start of a hump of `label` (a capital) followed
-/// by letters that go on in it or begin a later hump.
-fn humps_match(label: &[char], from: usize, pattern: &[char]) -> bool {
-    let Some((first, rest)) = pattern.split_first() else {
-        return true;
-    };
-    (from..label.len()).any(|at| {
-        let begins_hump = at == 0 || label[at].is_uppercase();
-        if !begins_hump || label[at].to_lowercase().next() != Some(*first) {
-            return false;
-        }
-        // How many of the letters that follow go on in this hump.
-        let run = rest
-            .iter()
-            .enumerate()
-            .take_while(|(offset, letter)| {
-                label.get(at + 1 + offset).is_some_and(|next| {
-                    !next.is_uppercase() && next.to_lowercase().next() == Some(**letter)
-                })
-            })
-            .count();
-        (0..=run)
-            .rev()
-            .any(|taken| humps_match(label, at + 1 + taken, &rest[taken..]))
-    })
-}
-
-/// The ordering key of an item: what the Kotlin LSP files it under.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Key {
-    group: u8,
-    /// A member whose type is not the one the place wants comes after
-    /// those whose type is (`isEmpty()` before `iterator()` in a function
-    /// returning `Boolean`).
-    unwanted: bool,
-    rank: usize,
-    /// An extension marked `@Deprecated` comes after the others of its
-    /// receiver.
-    deprecated: bool,
-    tier: u8,
-    /// Of members of one tier that are not told apart by name: where the
-    /// class writes them (the synthetic properties of its getters).
-    order: usize,
-    label: String,
-    /// Of overloads of one name: fewer parameters first, then every
-    /// `{ … }` variant before the `( … )` ones, then the shorter.
-    arity: usize,
-    lambda: u8,
-    width: usize,
 }
 
 struct Entry {
@@ -325,7 +253,16 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         push(&mut entries, 1, family.len() * 2, &site.prefix, item, (0, 0), 0);
     }
     let scope_parameters = type_parameters_at(probe_file, at);
+    let unbounded = unbounded_type_parameters(probe_file, at);
     let candidates = world.extension_candidates(&receiver, probe_file, at);
+    // The place of a type parameter or `Any` receiver in a candidate's rank.
+    let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
+    let wanted = site.expected.as_ref().map(kotlin_written);
+    // Inside a lambda the type of the enclosing declaration is not what
+    // the value is wanted as.
+    let in_lambda = crate::feature::semantic::path_to(&probe_file.tree, at)
+        .iter()
+        .any(|node| matches!(node.kind.as_str(), "lambda_literal" | "lambda_expression"));
     for candidate in candidates {
         let ExtensionCandidate {
             found,
@@ -364,13 +301,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             continue;
         }
         if !receiver_bound_holds(&declaration, &family)
-            || !argument_bounds_hold(world, probe_file, at, &declaration, &found.bindings)
+            || !argument_bounds_hold(world, probe_file, at, &declaration, &found.bindings, &unbounded)
         {
             continue;
         }
         let mut written = inference::call_site(&declaration, &found.bindings, &family);
         if let Some(receiver) = receiver_text(&declaration) {
-            inference::definitely_non_null(&mut written, &receiver, &scope_parameters);
+            inference::definitely_non_null(&mut written, &inference::bounds(&declaration), &receiver, &scope_parameters);
         }
         let Some(mut item) = render(world, &found, &declaration, &written, true) else {
             continue;
@@ -378,7 +315,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let unfixed = inference::unfixed(&declaration, &written);
         item.detail = inference::unfixed_results(&item.detail, &unfixed);
         let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
-        let rank = rank * 2 + usize::from(nullable);
+        let distance = rank;
+        let rank = ranking::receiver_rank(rank, family_size) * 2 + usize::from(nullable);
+        // The place's type ranks the extensions of a class. `Unit` wants
+        // nothing, and an extension of any value (`let`) is not weighed.
+        let fit = match wanted.as_deref().filter(|wanted| !in_lambda && *wanted != "Unit" && rank < 4) {
+            Some(wanted) => ranking::fit(world, probe_file, at, &declaration, &found.bindings, &item.description, wanted),
+            None => 0,
+        };
         let package = crate::feature::semantic::package_of(world, found.file).unwrap_or_default();
         let receiver = receiver_text(&declaration).unwrap_or_default();
         let suffix = format!(" for {receiver} in {package}");
@@ -400,16 +344,23 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             push(&mut entries, 2, rank, &site.prefix, variant, length, 0);
         }
         push(&mut entries, 2, rank, &site.prefix, item, length, 1);
+        for entry in &mut entries[first..] {
+            entry.key.fit = fit;
+            entry.key.distance = distance;
+        }
         if is_deprecated(&declaration) {
             for entry in &mut entries[first..] {
                 entry.key.deprecated = true;
             }
         }
     }
-    if let Some(wanted) = &site.expected {
-        let wanted = kotlin_written(wanted);
+    if let Some(wanted) = &wanted {
         for entry in &mut entries {
-            entry.key.unwanted = entry.key.group == 1 && aliases::without_expansion(&entry.item.description) != wanted;
+            entry.key.unwanted = entry.key.group == 1 && aliases::without_expansion(&entry.item.description) != *wanted;
+            // The rank of a member of group 1 is how its name matches.
+            entry.key.unwanted_operator = entry.key.unwanted
+                && entry.key.rank == 2
+                && entry.item.kind == Some(Kind::Operator);
         }
     }
     entries.retain(|entry| {
@@ -418,6 +369,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             .iter()
             .any(|name| match_tier(name, &site.prefix).is_some())
     });
+    for entry in &mut entries {
+        entry.key.weigh_name(&site.prefix);
+    }
     entries.sort_by(|left, right| left.key.cmp(&right.key));
     let mut seen: Vec<(String, String, String)> = Vec::new();
     let mut items: Vec<Item> = Vec::new();
@@ -608,15 +562,11 @@ fn java_class_members(
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
-                    unwanted: false,
                     rank: class_index * 2,
-                    deprecated: false,
                     tier,
                     order,
                     label: named.text.clone(),
-                    arity: 0,
-                    lambda: 0,
-                    width: 0,
+                    ..Key::default()
                 },
                 item: Item {
                     label: named.text.clone(),
@@ -686,15 +636,11 @@ fn java_class_members(
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
-                    unwanted: false,
                     rank: class_index * 2,
-                    deprecated: false,
                     tier,
                     order,
                     label: property.clone(),
-                    arity: 0,
-                    lambda: 0,
-                    width: 0,
+                    ..Key::default()
                 },
                 item: Item {
                     label: property,
@@ -880,15 +826,13 @@ fn push(
     entries.push(Entry {
         key: Key {
             group,
-            unwanted: false,
             rank,
-            deprecated: false,
             tier,
-            order: 0,
             label: item.label.clone(),
             arity: length.0,
             lambda,
             width: length.1,
+            ..Key::default()
         },
         matched: vec![item.label.clone()],
         item,
@@ -946,10 +890,35 @@ fn visible(
 fn type_parameters_at(file: &FileView, at: Position) -> Vec<String> {
     crate::feature::semantic::path_to(&file.tree, at)
         .into_iter()
-        .filter_map(|node| node.first("type_parameters"))
-        .flat_map(|parameters| parameters.all("type_parameter"))
-        .filter_map(|parameter| parameter.first("identifier").map(|name| name.text.clone()))
+        .flat_map(type_parameter_names)
         .collect()
+}
+
+/// The type parameters in scope at `at` with no bound, inline or in a
+/// `where` clause.
+fn unbounded_type_parameters(file: &FileView, at: Position) -> Vec<String> {
+    let mut unbounded = Vec::new();
+    for node in crate::feature::semantic::path_to(&file.tree, at) {
+        let Some(parameters) = node.first("type_parameters") else {
+            continue;
+        };
+        let constraints: Vec<&str> = node
+            .first("type_constraints")
+            .into_iter()
+            .flat_map(|constraints| constraints.all("type_constraint"))
+            .filter_map(|constraint| constraint.children.first())
+            .map(|name| name.text.as_str())
+            .collect();
+        unbounded.extend(
+            parameters
+                .all("type_parameter")
+                .filter(|parameter| parameter.first("type_bound").is_none())
+                .filter_map(|parameter| parameter.first("type_identifier"))
+                .filter(|name| !constraints.contains(&name.text.as_str()))
+                .map(|name| name.text.clone()),
+        );
+    }
+    unbounded
 }
 
 /// The type an extension is declared on, as written.
@@ -1017,15 +986,16 @@ fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> 
 /// Whether the types the receiver's arguments fix for the extension's own
 /// type parameters meet the bounds written for them (`T : Comparable<T>` of
 /// `Iterable<T>.max()` is not met by a `List<Node>`). A type whose supertypes
-/// are not known (a type parameter without a bound, an unresolved name)
-/// meets every bound; the parameter that is the receiver itself is checked
-/// by [`receiver_bound_holds`].
+/// are not known (an unresolved name) meets every bound; a type parameter of
+/// the code calling, written without a bound, meets `Any` only. The parameter
+/// that is the receiver itself is checked by [`receiver_bound_holds`].
 fn argument_bounds_hold(
     world: &Snapshot,
     probe_file: &FileView,
     at: Position,
     declaration: &Declaration<'_>,
     bindings: &crate::feature::semantic::Bindings,
+    unbounded: &[String],
 ) -> bool {
     let receiver = receiver_text(declaration).unwrap_or_default();
     let receiver = receiver.trim_end_matches('?');
@@ -1038,7 +1008,7 @@ fn argument_bounds_hold(
             return true;
         };
         let family = world.family_at(actual, probe_file, at);
-        if family.is_empty() {
+        if family.is_empty() && !unbounded.contains(&actual.name) {
             return true;
         }
         bounds.iter().all(|bound| {
@@ -1339,9 +1309,10 @@ pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<Str
     if !features(file.language).has_top_level_functions() {
         return java_hover::completion_markup(snapshot, &found);
     }
-    let lines: Vec<&str> = file.text.lines().collect();
+    let found = super::twin::documented(snapshot, &found).unwrap_or(found);
+    let lines: Vec<&str> = found.file.text.lines().collect();
     let snippet = Snippet::of(&lines, found.node)?;
-    let declaration = snippet.declaration(at)?;
+    let declaration = snippet.declaration(found.name.start)?;
     let comment = declaration.comment()?;
     Some(kdoc::markdown(
         snapshot,
@@ -1387,4 +1358,26 @@ fn declaration_named_at<'a>(
         None
     }
     descend(file, &file.tree, at)
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_lsp::lsp_types::Url;
+
+    use super::unbounded_type_parameters;
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    #[test]
+    fn a_bound_in_a_where_clause_is_a_bound() {
+        let source = "fun <A, B : Any, C> f(a: A) where C : Comparable<C> {\n    a\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 1, column: 4 };
+        assert_eq!(unbounded_type_parameters(file, at), ["A"]);
+    }
 }
