@@ -253,6 +253,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         push(&mut entries, 1, family.len() * 2, &site.prefix, item, (0, 0), 0);
     }
     let scope_parameters = type_parameters_at(probe_file, at);
+    let unbounded = unbounded_type_parameters(probe_file, at);
     let candidates = world.extension_candidates(&receiver, probe_file, at);
     // The place of a type parameter or `Any` receiver in a candidate's rank.
     let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
@@ -300,7 +301,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             continue;
         }
         if !receiver_bound_holds(&declaration, &family)
-            || !argument_bounds_hold(world, probe_file, at, &declaration, &found.bindings, &scope_parameters)
+            || !argument_bounds_hold(world, probe_file, at, &declaration, &found.bindings, &unbounded)
         {
             continue;
         }
@@ -893,6 +894,33 @@ fn type_parameters_at(file: &FileView, at: Position) -> Vec<String> {
         .collect()
 }
 
+/// The type parameters in scope at `at` with no bound, inline or in a
+/// `where` clause.
+fn unbounded_type_parameters(file: &FileView, at: Position) -> Vec<String> {
+    let mut unbounded = Vec::new();
+    for node in crate::feature::semantic::path_to(&file.tree, at) {
+        let Some(parameters) = node.first("type_parameters") else {
+            continue;
+        };
+        let constraints: Vec<&str> = node
+            .first("type_constraints")
+            .into_iter()
+            .flat_map(|constraints| constraints.all("type_constraint"))
+            .filter_map(|constraint| constraint.children.first())
+            .map(|name| name.text.as_str())
+            .collect();
+        unbounded.extend(
+            parameters
+                .all("type_parameter")
+                .filter(|parameter| parameter.first("type_bound").is_none())
+                .filter_map(|parameter| parameter.first("type_identifier"))
+                .filter(|name| !constraints.contains(&name.text.as_str()))
+                .map(|name| name.text.clone()),
+        );
+    }
+    unbounded
+}
+
 /// The type an extension is declared on, as written.
 fn receiver_text(declaration: &Declaration<'_>) -> Option<String> {
     let node = declaration.node;
@@ -959,15 +987,15 @@ fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> 
 /// type parameters meet the bounds written for them (`T : Comparable<T>` of
 /// `Iterable<T>.max()` is not met by a `List<Node>`). A type whose supertypes
 /// are not known (an unresolved name) meets every bound; a type parameter of
-/// the code calling, written without a bound, meets `Any` only; the parameter that is the receiver itself is checked
-/// by [`receiver_bound_holds`].
+/// the code calling, written without a bound, meets `Any` only. The parameter
+/// that is the receiver itself is checked by [`receiver_bound_holds`].
 fn argument_bounds_hold(
     world: &Snapshot,
     probe_file: &FileView,
     at: Position,
     declaration: &Declaration<'_>,
     bindings: &crate::feature::semantic::Bindings,
-    in_scope: &[String],
+    unbounded: &[String],
 ) -> bool {
     let receiver = receiver_text(declaration).unwrap_or_default();
     let receiver = receiver.trim_end_matches('?');
@@ -980,7 +1008,7 @@ fn argument_bounds_hold(
             return true;
         };
         let family = world.family_at(actual, probe_file, at);
-        if family.is_empty() && !in_scope.contains(&actual.name) {
+        if family.is_empty() && !unbounded.contains(&actual.name) {
             return true;
         }
         bounds.iter().all(|bound| {
@@ -1329,4 +1357,26 @@ fn declaration_named_at<'a>(
         None
     }
     descend(file, &file.tree, at)
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_lsp::lsp_types::Url;
+
+    use super::unbounded_type_parameters;
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    #[test]
+    fn a_bound_in_a_where_clause_is_a_bound() {
+        let source = "fun <A, B : Any, C> f(a: A) where C : Comparable<C> {\n    a\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 1, column: 4 };
+        assert_eq!(unbounded_type_parameters(file, at), ["A"]);
+    }
 }
