@@ -11,6 +11,12 @@ use super::abstract_members::{has_error, text_after};
 use crate::feature::Problem;
 use crate::feature::semantic::{Bindings, FileView, Found, Snapshot, type_of_node};
 use crate::parser::Syn;
+use std::collections::HashMap;
+use tower_lsp::lsp_types::Url;
+
+/// The direct subclasses of each sealed type that was asked about, by the
+/// place of its name: a file can have many `when`s on one type.
+type Listed<'a> = HashMap<(&'a Url, u32, u32), Option<Vec<Found<'a>>>>;
 
 pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     let mut reported = Vec::new();
@@ -18,7 +24,8 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         return reported;
     };
     if file.text.contains("when") {
-        visit(snapshot, file, &file.tree, &mut Vec::new(), &mut reported);
+        let mut listed = Listed::new();
+        visit(snapshot, file, &file.tree, &mut Vec::new(), &mut listed, &mut reported);
     }
     reported
 }
@@ -28,14 +35,15 @@ fn visit<'a>(
     file: &'a FileView,
     node: &'a Syn,
     above: &mut Vec<&'a Syn>,
+    listed: &mut Listed<'a>,
     reported: &mut Vec<Problem>,
 ) {
     if node.kind == "when_expression" {
-        reported.extend(problem(snapshot, file, node, above));
+        reported.extend(problem(snapshot, file, node, above, listed));
     }
     above.push(node);
     for child in &node.children {
-        visit(snapshot, file, child, above, reported);
+        visit(snapshot, file, child, above, listed, reported);
     }
     above.pop();
 }
@@ -46,6 +54,7 @@ fn problem<'a>(
     file: &'a FileView,
     when: &'a Syn,
     above: &[&'a Syn],
+    listed: &mut Listed<'a>,
 ) -> Option<Problem> {
     // Only a `when` whose value is used: no recorded answer shows what the
     // Kotlin LSP says of a statement.
@@ -70,7 +79,10 @@ fn problem<'a>(
             }
         }
     }
-    let subclasses = subclasses(snapshot, &sealed)?;
+    let subclasses = listed
+        .entry((&sealed.file.uri, sealed.name.start.line, sealed.name.start.column))
+        .or_insert_with(|| subclasses(snapshot, &sealed))
+        .as_ref()?;
     for condition in conditions {
         let named = match condition.kind.as_str() {
             "type_test" => {
