@@ -39,6 +39,8 @@ pub enum Kind {
     /// A `const val`.
     Constant,
     Operator,
+    /// A class, interface or object nested in a Kotlin type.
+    Struct,
 }
 
 /// One item of the list, in the order it is listed.
@@ -1207,15 +1209,18 @@ fn static_items(
     let world = &site.world;
     let probe_file = world.file(&file.uri)?;
     let owner = world.type_named(&site.receiver.name, probe_file)?;
-    if owner.file.language == probe_file.language {
-        return None;
-    }
+    // Kotlin names a nested type through its outer type (`Member.Staff`);
+    // the rest of a Kotlin type is not listed after its name here.
+    let kotlin_owner = owner.file.language == probe_file.language;
     let same_package = world.package(owner.file) == world.package(probe_file);
     let body = owner.node.child("body")?;
     // Members of an interface are public and static without saying so.
     let in_interface = owner.node.kind == "interface_declaration";
     let mut listed: Vec<(u8, Item)> = Vec::new();
     for member in &body.children {
+        if kotlin_owner && !java_hover::is_type_declaration(member.kind.as_str()) {
+            continue;
+        }
         let entries: Vec<(&Syn, String, String, Vec<String>)> = match member.kind.as_str() {
             "method_declaration" => {
                 let Some((name, detail, description, words)) =
@@ -1257,7 +1262,7 @@ fn static_items(
         let is_method = member.kind == "method_declaration";
         for (name, detail, description, words) in entries {
             let has = |word: &str| words.iter().any(|written| written == word);
-            let is_static = has("static") || in_interface && !is_method;
+            let is_static = kotlin_owner || has("static") || in_interface && !is_method;
             let public = has("public") || in_interface;
             if !is_static || has("private") || has("protected") || !public && !same_package {
                 continue;
@@ -1271,7 +1276,7 @@ fn static_items(
                     label: name.text.clone(),
                     detail,
                     description,
-                    kind: None,
+                    kind: kotlin_owner.then_some(Kind::Struct),
                     declaration: Some((owner.file.uri.clone(), name.start)),
                     documented: false,
                 },
@@ -1279,7 +1284,14 @@ fn static_items(
         }
     }
     // Stable: the class's own order within a tier.
-    listed.sort_by_key(|(tier, _)| *tier);
+    // The Kotlin LSP lists nested Kotlin types by name within a tier.
+    if kotlin_owner {
+        listed.sort_by(|(left_tier, left), (right_tier, right)| {
+            (left_tier, &left.label).cmp(&(right_tier, &right.label))
+        });
+    } else {
+        listed.sort_by_key(|(tier, _)| *tier);
+    }
     Some(listed.into_iter().map(|(_, item)| item).collect())
 }
 
@@ -1290,7 +1302,7 @@ fn static_items(
 pub fn insert_text(item: &Item) -> String {
     match item.kind {
         None if item.detail.starts_with('(') => format!("{}()", item.label),
-        Some(Kind::Property | Kind::Variable | Kind::Constant | Kind::Operator) | None => item.label.clone(),
+        Some(Kind::Property | Kind::Variable | Kind::Constant | Kind::Operator | Kind::Struct) | None => item.label.clone(),
         Some(Kind::Method | Kind::Function) if item.detail.starts_with(" {") => {
             format!("{} {{  }}", item.label)
         }
