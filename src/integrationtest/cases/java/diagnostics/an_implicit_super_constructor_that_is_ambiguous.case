@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    Base(String... texts) {}
+    Base(Integer... numbers) {}
+}
+
+class Main extends Base {
+}
+//= expected
+[{"code":"134217870","message":"Implicit super constructor Base(String[]) is ambiguous for default constructor. Must define an explicit constructor","range":{"end":{"character":10,"line":7},"start":{"character":6,"line":7}},"severity":1,"source":"Java"}]

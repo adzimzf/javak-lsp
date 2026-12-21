@@ -1,0 +1,11 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    class Inner {
+        static void run() {}
+    }
+}
+//= expected
+[{"code":"67109225","message":"The method run cannot be declared static; static methods can only be declared in a static or top level type","range":{"end":{"character":25,"line":4},"start":{"character":20,"line":4}},"severity":1,"source":"Java"}]

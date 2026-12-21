@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        unused:
+        for (int i = 0; i < 3; i++) {
+        }
+    }
+}
+//= expected
+[{"code":"536871111","message":"The label unused is never explicitly referenced","range":{"end":{"character":14,"line":4},"start":{"character":8,"line":4}},"severity":2,"source":"Java"}]

@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int... counts, String name) {}
+//= expected
+[{"code":"16778970","message":"The variable argument type int of the record Main must be the last parameter","range":{"end":{"character":25,"line":2},"start":{"character":19,"line":2}},"severity":1,"source":"Java"}]

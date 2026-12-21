@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    public static int count() {
+        return 0;
+    }
+}
+//= expected
+[{"code":"16778967","message":"The accessor method must not be static","range":{"end":{"character":29,"line":3},"start":{"character":22,"line":3}},"severity":1,"source":"Java"}]

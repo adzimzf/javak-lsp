@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    static int count;
+
+    int read(Main other) {
+        return other.count;
+    }
+}
+//= expected
+[{"code":"570425420","message":"The static field Main.count should be accessed in a static way","range":{"end":{"character":26,"line":6},"start":{"character":21,"line":6}},"severity":2,"source":"Java"}]

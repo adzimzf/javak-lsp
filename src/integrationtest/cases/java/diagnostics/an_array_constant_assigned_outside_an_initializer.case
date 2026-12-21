@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        int[] values;
+        values = { 1, 2 };
+    }
+}
+//= expected
+[{"code":"1610612944","message":"Array constants can only be used in initializers","range":{"end":{"character":25,"line":5},"start":{"character":17,"line":5}},"severity":1,"source":"Java"}]

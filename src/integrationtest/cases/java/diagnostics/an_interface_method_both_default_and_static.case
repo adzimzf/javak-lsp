@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Main {
+    default static void run() {}
+}
+//= expected
+[{"code":"67109920","message":"Illegal combination of modifiers for the interface method run; only one of abstract, default, or static permitted","range":{"end":{"character":29,"line":3},"start":{"character":24,"line":3}},"severity":1,"source":"Java"}]

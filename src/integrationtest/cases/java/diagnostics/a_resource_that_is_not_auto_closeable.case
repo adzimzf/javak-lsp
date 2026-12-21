@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        try (String text = "a") {
+        }
+    }
+}
+//= expected
+[{"code":"16778087","message":"The resource type String does not implement java.lang.AutoCloseable","range":{"end":{"character":19,"line":4},"start":{"character":13,"line":4}},"severity":1,"source":"Java"}]

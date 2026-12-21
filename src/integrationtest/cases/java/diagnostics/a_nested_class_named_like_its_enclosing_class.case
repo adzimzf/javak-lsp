@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    class Main {}
+}
+//= expected
+[{"code":"16777534","message":"The nested type Main cannot hide an enclosing type","range":{"end":{"character":14,"line":3},"start":{"character":10,"line":3}},"severity":1,"source":"Java"}]

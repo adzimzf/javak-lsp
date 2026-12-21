@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(void nothing) {}
+}
+//= expected
+[{"code":"67109228","message":"Cannot bind message for problem (id: 364) \"void is an invalid type for the parameter {1} of a method\" with arguments: {nothing}","range":{"end":{"character":26,"line":3},"start":{"character":9,"line":3}},"severity":1,"source":"Java"}]

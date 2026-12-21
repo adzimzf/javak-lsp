@@ -1,0 +1,11 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    class Inner {
+        static int count;
+    }
+}
+//= expected
+[{"code":"33554778","message":"The field count cannot be declared static in a non-static inner type, unless initialized with a constant expression","range":{"end":{"character":24,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.IntFunction;
+
+class Main {
+    IntFunction<String[]> make = int[]::new;
+}
+//= expected
+[{"code":"603979902","message":"Constructed array int[] cannot be assigned to String[] as required in the interface descriptor  ","range":{"end":{"character":43,"line":5},"start":{"character":33,"line":5}},"severity":1,"source":"Java"}]

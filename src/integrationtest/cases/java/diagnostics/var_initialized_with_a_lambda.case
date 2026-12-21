@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        var task = () -> {};
+    }
+}
+//= expected
+[{"code":"553648781","message":"The target type of this expression must be a functional interface","range":{"end":{"character":24,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"}]

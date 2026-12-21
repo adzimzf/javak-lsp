@@ -1,0 +1,17 @@
+//- /src/main/java/com/one/Item.java
+package com.one;
+
+public class Item {}
+//- /src/main/java/com/two/Item.java
+package com.two;
+
+public class Item {}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import com.one.Item;
+import com.two.Item;
+
+class Main {}
+//= expected
+[{"code":"268435842","message":"The import com.two.Item collides with another import statement","range":{"end":{"character":19,"line":3},"start":{"character":7,"line":3}},"severity":1,"source":"Java"}]
