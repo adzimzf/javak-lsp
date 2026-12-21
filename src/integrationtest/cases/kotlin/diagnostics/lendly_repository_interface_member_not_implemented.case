@@ -160,7 +160,7 @@ inline fun <T> List<T>.countWhere(predicate: (T) -> Boolean): Int {
     for (item in this) if (predicate(item)) count++
     return count
 }
-//= expected (pending)
+//= expected
 [{"code":"ABSTRACT_MEMBER_NOT_IMPLEMENTED","message":"Class 'MemoryRepository' is not abstract and does not implement abstract member:\nfun all(): List<V>","range":{"end":{"character":22,"line":8},"start":{"character":0,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"ABSTRACT_MEMBER_NOT_IMPLEMENTED","message":"Class 'MemoryRepository' is not abstract and does not implement abstract member:\nfun all(): List<V>","range":{"end":{"character":22,"line":8},"start":{"character":0,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
