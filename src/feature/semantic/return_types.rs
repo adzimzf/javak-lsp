@@ -1,17 +1,20 @@
-//! An expression body whose value cannot be of the return type written for
-//! its function (`fun ids(): List<Isbn> = books.filter { … }`).
+//! A value that cannot be of the type written for it: an expression body
+//! (`fun ids(): List<Isbn> = books.filter { … }`) or a parameter's default
+//! (`pages: Int = "none"`).
 //!
-//! Only what the sources prove is reported. The value is a call or a string.
+//! Only what the sources prove is reported. The value is a call, a string or,
+//! as a default, another literal.
 //! The two types that differ are unrelated Kotlin classes: no value is both,
 //! so no smart cast can make the body valid. Anything else is not judged.
 
 use super::*;
 
 /// A value of `actual` where `expected` is written.
-pub struct ReturnMismatch {
+pub struct ValueMismatch {
+    /// What is underlined: a returned value, or the `=` before a default.
     pub at: Position,
     pub end: Position,
-    /// The return type as it is written, `?` and all.
+    /// The type as it is written, `?` and all.
     pub expected: String,
     pub actual: Type,
 }
@@ -23,9 +26,15 @@ const IMPLICITLY_RELATED: [&str; 4] = ["Any", "Nothing", "Unit", "Enum"];
 /// of the call, so two of them do not prove a mismatch.
 const INTEGERS: [&str; 4] = ["Byte", "Short", "Int", "Long"];
 
+/// The types a number literal may take from what is expected of it, or is
+/// reported against in other words.
+const NUMBERS: [&str; 10] = [
+    "Byte", "Short", "Int", "Long", "Float", "Double", "UByte", "UShort", "UInt", "ULong",
+];
+
 impl Snapshot {
     /// Each expression body of `file` that is not of its function's type.
-    pub fn return_mismatches(&self, file: &FileView) -> Vec<ReturnMismatch> {
+    pub fn return_mismatches(&self, file: &FileView) -> Vec<ValueMismatch> {
         file.tree
             .walk()
             .into_iter()
@@ -34,7 +43,7 @@ impl Snapshot {
             .collect()
     }
 
-    fn return_mismatch(&self, function: &Syn, file: &FileView) -> Option<ReturnMismatch> {
+    fn return_mismatch(&self, function: &Syn, file: &FileView) -> Option<ValueMismatch> {
         let written = function.child("type").filter(|written| {
             matches!(
                 written.kind.as_str(),
@@ -52,6 +61,59 @@ impl Snapshot {
             return None;
         }
         if !matches!(value.kind.as_str(), "method_invocation" | "string_literal") {
+            return None;
+        }
+        self.value_mismatch(written, value, file)
+    }
+
+    /// Each parameter of `file` whose default is not of its type.
+    pub fn default_mismatches(&self, file: &FileView) -> Vec<ValueMismatch> {
+        file.tree
+            .walk()
+            .into_iter()
+            .filter(|node| node.kind == "formal_parameters")
+            .flat_map(defaults)
+            .filter_map(|(written, equals, value)| {
+                self.default_mismatch(written, equals, value, file)
+            })
+            .collect()
+    }
+
+    fn default_mismatch(
+        &self,
+        written: &Syn,
+        equals: &Syn,
+        value: &Syn,
+        file: &FileView,
+    ) -> Option<ValueMismatch> {
+        let judged = match value.kind.as_str() {
+            "method_invocation" => true,
+            // `name: String = ""`, the usual default, is not looked up.
+            "string_literal" => written.text != "String",
+            "character_literal" => written.text != "Char",
+            "true" | "false" => written.text != "Boolean",
+            "decimal_integer_literal" | "decimal_floating_point_literal" => {
+                !NUMBERS.contains(&written.text.as_str())
+            }
+            _ => false,
+        };
+        if !judged {
+            return None;
+        }
+        let found = self.value_mismatch(written, value, file)?;
+        Some(ValueMismatch {
+            at: equals.start,
+            end: equals.end,
+            ..found
+        })
+    }
+
+    /// Why `value` cannot be of the type `written`, if that is proven.
+    fn value_mismatch(&self, written: &Syn, value: &Syn, file: &FileView) -> Option<ValueMismatch> {
+        if !matches!(
+            written.kind.as_str(),
+            "type_identifier" | "generic_type" | "scoped_type_identifier"
+        ) {
             return None;
         }
         let expected = type_of_node(written);
@@ -87,7 +149,7 @@ impl Snapshot {
         } else {
             ""
         };
-        Some(ReturnMismatch {
+        Some(ValueMismatch {
             at: value.start,
             end: value.end,
             expected: format!("{}{nullable}", written.text),
@@ -228,6 +290,30 @@ impl Snapshot {
             })
             .all(|other| result(other).as_ref() == Some(&own))
     }
+}
+
+/// The written type, the `=` and the value of each parameter with a default.
+fn defaults(list: &Syn) -> Vec<(&Syn, &Syn, &Syn)> {
+    let mut found = Vec::new();
+    for (index, parameter) in list.children.iter().enumerate() {
+        // A `vararg` is another kind: its default is not of the type written.
+        if parameter.kind != "formal_parameter" {
+            continue;
+        }
+        // A constructor parameter holds its default; a function's default
+        // comes right after its parameter in the list.
+        let (rest, from) = match parameter.children.iter().position(|part| part.kind == "=") {
+            Some(equals) => (&parameter.children, equals),
+            None => (&list.children, index + 1),
+        };
+        if let (Some(written), Some([equals, value])) =
+            (parameter.child("type"), rest.get(from..from + 2))
+            && equals.kind == "="
+        {
+            found.push((written, equals, value));
+        }
+    }
+    found
 }
 
 /// Whether the result names a type parameter of the function that its
