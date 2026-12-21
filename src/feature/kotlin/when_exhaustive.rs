@@ -195,8 +195,9 @@ enum Written<'a> {
 fn this_type<'a>(above: &[&'a Syn]) -> Option<Written<'a>> {
     for node in above.iter().rev() {
         match node.kind.as_str() {
-            "lambda_literal" | "lambda_expression" | "object_literal"
-            | "object_creation_expression" | "companion_object" => return None,
+            "lambda_literal" | "anonymous_function" | "object_literal" | "companion_object" => {
+                return None;
+            }
             "method_declaration" | "field_declaration" => {
                 if let Some(receiver) = node.child("receiver") {
                     return Some(Written::Type(receiver));

@@ -97,3 +97,19 @@ fn an_object_branch_covers_the_object() {
     assert_eq!(reported.len(), 1);
     assert!(reported[0].message.contains("'is A'"));
 }
+
+#[test]
+fn this_in_a_lambda_or_an_anonymous_function_is_not_judged() {
+    let types = "package demo\n\nclass X\n";
+    for open in ["o.run {", "run(o) {", "o.run(fun X.() {"] {
+        let close = if open.ends_with("() {") { "})" } else { "}" };
+        let body = |subject: &str| {
+            format!("{types}fun Member.f(o: X, m: Member) {{\n    {open}\n        val x = when ({subject}) {{ is Member.Student -> 1 }}\n    {close}\n}}")
+        };
+        let code = body("this").replace("package demo\n\n", "");
+        assert!(messages(&code).is_empty(), "{code}");
+        // The same `when` is judged when the subject is not `this`.
+        let code = body("m").replace("package demo\n\n", "");
+        assert_eq!(messages(&code), vec![STAFF], "{code}");
+    }
+}
