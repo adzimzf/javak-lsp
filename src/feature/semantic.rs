@@ -5,6 +5,7 @@
 mod annotations;
 mod calls;
 mod checks;
+mod compound_assign;
 mod contracts;
 mod declarations;
 mod definition;
@@ -34,6 +35,7 @@ pub use tokens::{MODIFIERS as TOKEN_MODIFIERS, TYPES as TOKEN_TYPES, Token as Se
 pub mod compiler;
 
 pub use self::checks::java_type_of_kotlin;
+pub use self::compound_assign::{INT_PLUS, NoApplicable};
 pub use self::declarations::*;
 pub use self::definition::*;
 pub use self::extensions::{ExtensionCandidate, TypeAlias, same_module};
@@ -42,8 +44,8 @@ use self::linker::*;
 pub use self::overrides::ComponentRename;
 use self::overrides::*;
 pub use self::problems::{CallProblem, ReportedCall};
-pub use self::shadowing::ShadowedImplicitParameter;
 pub use self::return_types::ValueMismatch;
+pub use self::shadowing::ShadowedImplicitParameter;
 pub use self::signature::*;
 pub use self::subtypes::*;
 use self::uses::*;

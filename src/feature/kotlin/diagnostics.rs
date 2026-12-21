@@ -8,7 +8,9 @@ use super::inference::kotlin_written;
 use super::redeclared;
 use super::when_exhaustive;
 use crate::feature::Problem;
-use crate::feature::semantic::{CallProblem, FileView, Snapshot, ValueMismatch};
+use crate::feature::semantic::{
+    CallProblem, FileView, INT_PLUS, NoApplicable, Snapshot, ValueMismatch,
+};
 
 pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
@@ -86,6 +88,12 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         )
         .chain(
             snapshot
+                .plus_assign_mismatches(file)
+                .into_iter()
+                .map(none_applicable),
+        )
+        .chain(
+            snapshot
                 .shadowed_implicit_parameters(file)
                 .into_iter()
                 .map(|shadowed| Problem {
@@ -100,6 +108,29 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .chain(redeclared::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .collect()
+}
+
+/// The `plus` candidates of `Int`, each with the argument it cannot take.
+fn none_applicable(found: NoApplicable) -> Problem {
+    let actual = kotlin_written(&found.actual);
+    let candidates: Vec<String> = INT_PLUS
+        .iter()
+        .map(|(parameter, result)| {
+            format!(
+                "fun plus(other: {parameter}): {result}:\n  Argument type mismatch: actual type is '{actual}', but '{parameter}' was expected."
+            )
+        })
+        .collect();
+    Problem {
+        at: found.at,
+        end: found.end,
+        code: "NONE_APPLICABLE",
+        message: format!(
+            "None of the following candidates is applicable:\n\n{}",
+            candidates.join("\n\n")
+        ),
+        warning: false,
+    }
 }
 
 /// `Return type mismatch: expected 'Int', actual 'String'.`
