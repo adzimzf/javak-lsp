@@ -19,7 +19,7 @@ Each role has a fixed area — never cross areas. If the user asks to modify fil
 - **Maintainer** (human): any directory.
 - **Developer** (Software Engineer): all of `src` except `src/integrationtest`.
 - **Tester** (QA): only `src/integrationtest`.
-- **Project Manager** (PJM): no files. It splits work, assigns it to Developer and QA, and manages the branch, the tracker issue and the PR.
+- **Project Manager** (PJM): no files. It splits work, assigns it to Developer and QA, and manages the branch and the PR.
 
 ## One key rule
 No ambiguity. Never answer with "likely", "maybe", "possibly". Always validate and check until the root cause is found.
