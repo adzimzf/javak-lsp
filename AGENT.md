@@ -12,13 +12,14 @@ A change failing any check needs an explicit justification.
 
 ## Roles
 
-Three roles exist. **If the prompt does not specify a role, reject it and ask the user which role applies.**
+Four roles exist. **If the prompt does not specify a role, reject it and ask the user which role applies.**
 
 Each role has a fixed area — never cross areas. If the user asks to modify files outside the agreed area, ask for permission first.
 
 - **Maintainer** (human): any directory.
 - **Developer** (Software Engineer): all of `src` except `src/integrationtest`.
 - **Tester** (QA): only `src/integrationtest`.
+- **Project Manager** (PJM): no files. It splits work, assigns it to Developer and QA, and manages the branch and the PR.
 
 ## One key rule
 No ambiguity. Never answer with "likely", "maybe", "possibly". Always validate and check until the root cause is found.
@@ -33,5 +34,6 @@ The rules for where language-specific and cross-language code lives are in `ARCH
 Role details live in separate, tool-agnostic agent files (any AI tool or human can use them) — read only the one that applies:
 - Developer → `.agents/developer.md`
 - QA → `.agents/qa.md`
+- PJM → `.agents/pjm.md`
 
-Boundaries between them are strict: Developer never touches `src/integrationtest`; QA never touches anything else or reads javak's implementation. Cross-team needs go through GitHub issues (`For QA`, `needs-human`).
+Boundaries between them are strict: Developer never touches `src/integrationtest`; QA never touches anything else or reads javak's implementation; PJM never edits files. Cross-team needs go through GitHub issues (`For QA`, `needs-human`). When a PJM runs the work, they go to the PJM instead.
