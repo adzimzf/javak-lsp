@@ -83,9 +83,16 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
         } else {
             snapshot.owner_of(found)
         };
-        let doc = javadoc(comment, &|reference| {
-            link_of(snapshot, &home, found, scope.as_ref(), reference)
-        });
+        let doc = javadoc(
+            comment,
+            &Links {
+                target: &|reference| link_of(snapshot, &home, found, scope.as_ref(), reference),
+                imported: &|name| {
+                    let import = format!("import {name};");
+                    found.file.text.lines().any(|line| line.trim() == import)
+                },
+            },
+        );
         text.push_str(&format!("\n---\n\n{doc}\n"));
     }
     text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
@@ -496,14 +503,27 @@ fn link_of(
     scope: Option<&Found>,
     reference: &str,
 ) -> Option<String> {
+    // `{@docRoot}` is the folder of the file's package in the sources jar,
+    // as the Kotlin LSP reads it.
+    if reference.starts_with("{@docRoot}") {
+        let module = crate::feature::inlay::jdk_module(&found.file.uri)?;
+        let segments: Vec<&str> = found.file.uri.path_segments()?.collect();
+        let at = segments.iter().position(|segment| *segment == module)?;
+        let folder = segments[at..segments.len() - 1].join("/");
+        return Some(format!("jar:file:///{home}/lib/src.zip!/{folder}/{reference}"));
+    }
     let (class, member) = match reference.split_once('#') {
         Some((class, member)) => (class, Some(member)),
         None => (reference, None),
     };
     // `Type##anchor` names a place inside the type's documentation.
-    let member = member
-        .filter(|member| !member.starts_with('#'))
-        .map(|member| member.split('(').next().unwrap_or(member).trim());
+    let member = member.filter(|member| !member.starts_with('#'));
+    // `name(Type, Type)`: the overload with that many parameters.
+    let arity = member.and_then(|member| {
+        let list = member.split_once('(')?.1.trim_end().strip_suffix(')')?;
+        Some(if list.trim().is_empty() { 0 } else { top_level_commas(list) + 1 })
+    });
+    let member = member.map(|member| member.split('(').next().unwrap_or(member).trim());
     let class = class.trim();
     let class_found = if class.is_empty() {
         scope?.clone()
@@ -515,7 +535,10 @@ fn link_of(
         Some(member) => {
             let mut members = Vec::new();
             snapshot.members_of_named(&class_found, member, &mut members);
-            members.into_iter().next()?
+            let by_arity = members
+                .iter()
+                .position(|candidate| arity.is_none_or(|wanted| parameter_count(candidate.node) == Some(wanted)));
+            members.into_iter().nth(by_arity.unwrap_or(0))?
         }
     };
     place(
@@ -524,6 +547,53 @@ fn link_of(
         target.file,
         target.name.start.line,
         target.name.start.column,
+    )
+}
+
+/// `text` cut at the commas that are not inside `<>` or `()`.
+fn split_top_level(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (at, character) in text.char_indices() {
+        match character {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&text[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+/// The commas of `text` that are not inside `<>` or `()`.
+fn top_level_commas(text: &str) -> usize {
+    let mut depth = 0i32;
+    let mut commas = 0;
+    for character in text.chars() {
+        match character {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth -= 1,
+            ',' if depth == 0 => commas += 1,
+            _ => {}
+        }
+    }
+    commas
+}
+
+/// How many parameters a method or constructor declares.
+fn parameter_count(node: &Syn) -> Option<usize> {
+    let parameters = node.first("formal_parameters").or_else(|| node.child("parameters"))?;
+    Some(
+        parameters
+            .children
+            .iter()
+            .filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter"))
+            .count(),
     )
 }
 
@@ -595,6 +665,19 @@ fn method_header_in(node: &Syn, written: &dyn Fn(&str) -> String, stacked: bool)
     ))
 }
 
+/// `text` with a space after each comma that has none.
+fn spaced_commas(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        out.push(character);
+        if character == ',' && characters.peek().is_some_and(|next| !next.is_whitespace()) {
+            out.push(' ');
+        }
+    }
+    out
+}
+
 /// The header of a type, `name` as it is written there (`Checks.Options`
 /// for a nested one in a completion).
 fn class_header(node: &Syn, name: &str) -> Option<String> {
@@ -603,6 +686,8 @@ fn class_header(node: &Syn, name: &str) -> Option<String> {
 
 /// [`class_header`] with each written type passed through `written`.
 fn class_header_in(node: &Syn, name: &str, written: &dyn Fn(&str) -> String) -> Option<String> {
+    // The Kotlin LSP writes a class file's header: `<K, V>`, not the source's `<K,V>`.
+    let written = |text: &str| spaced_commas(&written(text));
     let mut words = modifier_words(node);
     words.push(
         match node.kind.as_str() {
@@ -887,7 +972,11 @@ fn class_kotlin(node: &Syn) -> Option<String> {
     }
     let mut head = format!("{words}{keyword} {}", node.child("name")?.text);
     if let Some(parameters) = node.first("type_parameters") {
-        head.push_str(&collapsed(&parameters.text));
+        // A type parameter with no bound has the platform bound `Any!`.
+        match kotlin_type_parameters(parameters) {
+            Some(written) => head.push_str(&format!("<{written}>")),
+            None => head.push_str(&collapsed(&parameters.text)),
+        }
     }
     let mut supertypes = Vec::new();
     if let Some(superclass) = node
@@ -897,31 +986,60 @@ fn class_kotlin(node: &Syn) -> Option<String> {
         let name = collapsed(superclass.text.trim_start_matches("extends"));
         supertypes.push(format!("{}()", kotlin_type(&name).trim_end_matches('!')));
     }
+    // The interfaces as written, each by its raw text.
+    let mut written: Vec<&str> = Vec::new();
     for part in ["interfaces", "extends_interfaces"] {
         if let Some(interfaces) = node.first(part).or_else(|| node.child(part)) {
             let list = interfaces
                 .text
                 .trim_start_matches("implements")
                 .trim_start_matches("extends");
-            for interface in list.split(',') {
-                let interface = kotlin_type(interface);
-                // Kotlin sees the Java `Iterable` as its mutable one.
-                let interface = match interface.strip_prefix("Iterable<") {
-                    Some(arguments) => format!("MutableIterable<{arguments}"),
-                    None => interface,
-                };
-                supertypes.push(interface.trim_end_matches('!').to_owned());
-            }
+            written.extend(split_top_level(list));
         }
     }
+    // The collections Kotlin maps (`List` is `MutableList`) come after the
+    // other interfaces, and without platform marks when there are others.
+    let mut mapped = Vec::new();
+    let alone = written.len() == 1;
+    for interface in written {
+        let raw = interface.trim();
+        let (name, arguments) = raw.split_once('<').unwrap_or((raw, ""));
+        let name = name.trim().trim_start_matches("java.util.");
+        if matches!(name, "List" | "Map" | "Collection") && !arguments.is_empty() {
+            let arguments = spaced_commas(&collapsed(arguments.trim_end_matches('>')));
+            mapped.push(if alone {
+                let marked = kotlin_type(&format!("{name}<{arguments}>"));
+                format!("Mutable{}", marked.trim_end_matches('!'))
+            } else {
+                format!("Mutable{name}<{arguments}>")
+            });
+            continue;
+        }
+        let interface = kotlin_type(interface);
+        // Kotlin sees the Java `Iterable` as its mutable one.
+        let interface = match interface.strip_prefix("Iterable<") {
+            Some(arguments) => format!("MutableIterable<{arguments}"),
+            None => interface,
+        };
+        supertypes.push(interface.trim_end_matches('!').to_owned());
+    }
+    supertypes.extend(mapped);
     if !supertypes.is_empty() {
         head.push_str(&format!(" : {}", supertypes.join(", ")));
     }
     Some(head)
 }
 
+/// What a Javadoc reference needs from the file it is written in.
+struct Links<'a> {
+    /// The place a reference points at, as a link target.
+    target: &'a dyn Fn(&str) -> Option<String>,
+    /// Whether the file imports the type of that full name.
+    imported: &'a dyn Fn(&str) -> bool,
+}
+
 /// The Javadoc `comment` as the Kotlin LSP writes it as Markdown.
-fn javadoc(comment: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
+fn javadoc(comment: &str, link: &Links) -> String {
     let body = comment.trim_start_matches("/**").trim_end_matches("*/");
     let mut lines: Vec<&str> = body.lines().collect();
     if lines.first().is_some_and(|line| line.trim().is_empty()) {
@@ -990,7 +1108,24 @@ fn javadoc(comment: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
             last.push_str(line);
         }
     }
-    let rendered: Vec<String> = entries
+    // `@param <T>` tags make one block, a line for each type parameter.
+    let (type_parameters, entries): (Vec<_>, Vec<_>) = entries
+        .into_iter()
+        .partition(|(name, content)| name == "param" && content.starts_with('<'));
+    let type_block = (!type_parameters.is_empty()).then(|| {
+        let lines: Vec<String> = type_parameters
+            .iter()
+            .map(|(_, content)| {
+                let (name, description) = content.split_once(char::is_whitespace).unwrap_or((content, ""));
+                format!(
+                    "`{name}` &ndash;  {}",
+                    inline(description.trim_start().trim_end(), link)
+                )
+            })
+            .collect();
+        format!("**Type parameters:**\n{}", lines.join("  \n"))
+    });
+    let mut rendered: Vec<String> = entries
         .iter()
         .map(|(name, content)| {
             let label = match name.as_str() {
@@ -1007,17 +1142,40 @@ fn javadoc(comment: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
             format!("**{label}:**\n{}", inline(content.trim_end(), link))
         })
         .collect();
+    rendered.extend(type_block);
     text.push_str(&rendered.join("  \n\n"));
     text
 }
 
-/// `{@link …}`, `{@code …}` and `<p>` of a Javadoc text as Markdown.
-fn inline(text: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
-    let text = text.replace("<p>", "");
+/// `{@link …}`, `{@code …}`, `<p>`, `<em>`, `<ul>` and `<a>` of a Javadoc
+/// text as Markdown.
+fn inline(text: &str, link: &Links) -> String {
+    let text = lists(&text.replace("<p>", ""));
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
-    while let Some(at) = rest.find("{@") {
-        out.push_str(&rest[..at]);
+    loop {
+        let tag = rest.find("{@");
+        let anchor = rest.find(ANCHOR);
+        let (at, is_anchor) = match (tag, anchor) {
+            (Some(tag), Some(anchor)) if anchor < tag => (anchor, true),
+            (Some(tag), _) => (tag, false),
+            (None, Some(anchor)) => (anchor, true),
+            (None, None) => break,
+        };
+        out.push_str(&plain(&rest[..at]));
+        if is_anchor {
+            match anchor_at(&rest[at..], link) {
+                Some((written, used)) => {
+                    out.push_str(&written);
+                    rest = &rest[at + used..];
+                }
+                None => {
+                    out.push_str(ANCHOR);
+                    rest = &rest[at + ANCHOR.len()..];
+                }
+            }
+            continue;
+        }
         let after = &rest[at + 2..];
         let Some(end) = after.find('}') else {
             out.push_str(&rest[at..]);
@@ -1030,8 +1188,21 @@ fn inline(text: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
             .map_or((inside, ""), |(tag, _)| (tag, &inside[tag.len()..]));
         match tag {
             "code" | "literal" => {
-                let content = content.strip_prefix(' ').unwrap_or(content);
+                // Whitespace that breaks the line stays outside the quotes.
+                let broken = content
+                    .chars()
+                    .take_while(|c| c.is_whitespace())
+                    .any(|c| c == '\n');
+                let lead = &content[..content.len() - content.trim_start().len()];
+                let content = if broken {
+                    content.trim_start()
+                } else {
+                    content.strip_prefix(' ').unwrap_or(content)
+                };
                 if tag == "code" {
+                    if broken {
+                        out.push_str(lead);
+                    }
                     out.push_str(&format!("`{content}`"));
                 } else {
                     out.push_str(content);
@@ -1055,18 +1226,28 @@ fn inline(text: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
                     Some((at, _)) => (&content[..at], Some(content[at..].trim())),
                     None => (content, None),
                 };
-                let display = label.map_or_else(
-                    || format!("`{}`", reference.trim_start_matches('#').replace('#', ".")),
-                    str::to_owned,
-                );
+                // `{@link}` is in code font, `{@linkplain}` with a label is not.
+                let display = match label {
+                    Some(label) if tag == "link" => format!("`{label}`"),
+                    Some(label) => label.to_owned(),
+                    None => {
+                        let written = reference.trim_start_matches('#').replace('#', ".");
+                        // A type the file imports is named by its simple name.
+                        match written.rsplit_once('.') {
+                            Some((_, simple)) if (link.imported)(&written) => format!("`{simple}`"),
+                            _ => format!("`{written}`"),
+                        }
+                    }
+                };
                 out.push_str(&spacing);
-                match link(reference) {
+                match (link.target)(reference) {
                     Some(target) => out.push_str(&format!("[{display}]({target})")),
-                    None if label.is_some() => out.push_str(&display),
                     None => out.push_str(&display),
                 }
-                // A line that ends with a link goes on after a space.
-                if let Some(following) = after[end + 1..].strip_prefix('\n') {
+                // A line that ends with a `{@linkplain}` goes on after a space.
+                if tag == "linkplain"
+                    && let Some(following) = after[end + 1..].strip_prefix('\n')
+                {
                     out.push(' ');
                     rest = following;
                     continue;
@@ -1076,8 +1257,67 @@ fn inline(text: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
         }
         rest = &after[end + 1..];
     }
-    out.push_str(rest);
+    out.push_str(&plain(rest));
     out
+}
+
+const ANCHOR: &str = "<a href=\"";
+
+/// Text outside any tag: an underscore is escaped, `<em>` is emphasis.
+fn plain(text: &str) -> String {
+    text.replace('_', "\\_")
+        .replace("<em>", "_")
+        .replace("</em>", "_")
+}
+
+/// `<a href="target">label</a>` at the start of `text` as `[label](target)`,
+/// and how many bytes it takes. A `{@docRoot}` target is read as the Kotlin
+/// LSP reads it, from the file's place.
+fn anchor_at(text: &str, link: &Links) -> Option<(String, usize)> {
+    let after = &text[ANCHOR.len()..];
+    let quote = after.find('"')?;
+    let target = &after[..quote];
+    let open_end = after.find('>')?;
+    let close = after.find("</a>")?;
+    if open_end > close {
+        return None;
+    }
+    let label = &after[open_end + 1..close];
+    let target = if target.starts_with("{@docRoot}") {
+        (link.target)(target)?
+    } else {
+        target.to_owned()
+    };
+    Some((
+        format!("[{label}]({target})"),
+        ANCHOR.len() + close + "</a>".len(),
+    ))
+}
+
+/// `<ul>` and `<ol>` items of a Javadoc text as Markdown bullets: four
+/// spaces deeper for each list inside another, the lines of an item below
+/// its bullet, no blank line between items.
+fn lists(text: &str) -> String {
+    if !text.contains("<ul>") {
+        return text.to_owned();
+    }
+    let mut depth = 0usize;
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let trimmed = line.trim();
+        if trimmed == "<ul>" {
+            depth += 1;
+        } else if trimmed == "</ul>" {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 {
+            lines.push(line.to_owned());
+        } else if let Some(item) = trimmed.strip_prefix("<li>") {
+            lines.push(format!("{}- {}", " ".repeat(3 + 4 * (depth - 1)), item.trim_start()));
+        } else if !trimmed.is_empty() {
+            lines.push(format!("{}{trimmed}", " ".repeat(5 + 4 * (depth - 1))));
+        }
+    }
+    lines.join("\n")
 }
 
 #[cfg(test)]
