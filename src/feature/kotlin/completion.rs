@@ -356,7 +356,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     }
     if let Some(wanted) = &wanted {
         for entry in &mut entries {
-            entry.key.unwanted = entry.key.group == 1 && aliases::without_expansion(&entry.item.description) != *wanted;
+            // A Java method of the wanted platform type (`LocalDate!`) is
+            // wanted too, and comes before one of the plain type.
+            let java = entry.item.kind.is_none() && entry.item.detail.starts_with('(');
+            entry.key.exact_java = java && entry.item.description == *wanted;
+            entry.key.unwanted = entry.key.group == 1
+                && aliases::without_expansion(&entry.item.description) != *wanted
+                && !(java && entry.item.description.strip_suffix('!') == Some(wanted.as_str()));
             // The rank of a member of group 1 is how its name matches.
             entry.key.unwanted_operator = entry.key.unwanted
                 && entry.key.rank == 2
@@ -608,10 +614,8 @@ fn java_class_members(
         if arity == 1 && paired.contains(&name.text) {
             continue;
         }
-        let description = substitute(&description, &written)
-            .replace(">!", ">")
-            .trim_end_matches('!')
-            .to_owned();
+        let substituted = substitute(&description, &written).replace(">!", ">");
+        let description = substituted.trim_end_matches('!').to_owned();
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
             .flatten();
@@ -654,6 +658,12 @@ fn java_class_members(
             });
             continue;
         }
+        // A JDK method the external annotations do not list keeps its `!`.
+        let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
+            java_hover::jdk_return_type(world, class, member, &substituted)
+        } else {
+            description
+        };
         let item = Item {
             label: name.text.clone(),
             detail: substitute(&platform_variances(&detail, &written), &written),
