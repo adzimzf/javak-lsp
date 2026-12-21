@@ -962,15 +962,20 @@ fn property(
             accessor.kind == "getter" && modifiers.words.iter().any(|word| word == "open");
         // A library's class files tell a property with an accessor of its
         // own from one with the default: the Kotlin LSP lists the first.
-        let written_in_library = library
-            && accessor
-                .children
-                .iter()
-                .any(|child| child.kind == "function_body");
+        let has_body = accessor
+            .children
+            .iter()
+            .any(|child| child.kind == "function_body");
+        let written_in_library = library && has_body;
+        // The getter an `override` property writes itself is listed too.
+        let written_override = has_body
+            && accessor.kind == "getter"
+            && modifiers.words.iter().any(|word| word == "override");
         if own.annotations.is_empty()
             && accessor_words.is_empty()
             && !open_getter
             && !written_in_library
+            && !written_override
         {
             continue;
         }
