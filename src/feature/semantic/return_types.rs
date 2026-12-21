@@ -51,18 +51,24 @@ impl Snapshot {
         if returned.kind != "return_statement" || returned.start != value.start {
             return None;
         }
-        let callee = match value.kind.as_str() {
-            "method_invocation" => Some(self.invoked(value, file)?),
-            "string_literal" => None,
-            _ => return None,
-        };
+        if !matches!(value.kind.as_str(), "method_invocation" | "string_literal") {
+            return None;
+        }
         let expected = type_of_node(written);
         // Cheap: a type with no Kotlin class in it ends here.
         if !self.may_differ(&expected, file) {
             return None;
         }
+        let callee = match value.kind.as_str() {
+            "method_invocation" => Some(self.invoked(value, file)?),
+            _ => None,
+        };
+        // A Java result is a platform type, which is worded another way.
         if let Some(callee) = &callee
-            && (is_safe_call(value) || !self.has_one_non_null_result(callee))
+            && (callee.file.language != file.language
+                || is_safe_call(value)
+                || has_free_result(callee)
+                || !self.has_one_non_null_result(callee))
         {
             return None;
         }
@@ -222,6 +228,19 @@ impl Snapshot {
             })
             .all(|other| result(other).as_ref() == Some(&own))
     }
+}
+
+/// Whether the result names a type parameter of the function that its
+/// receiver does not fix. The compiler may infer it from the expected type,
+/// which the arguments and the lambda read here do not do.
+fn has_free_result(callee: &Found<'_>) -> bool {
+    let mut free = type_parameter_names(callee.node);
+    free.retain(|name| !callee.bindings.contains_key(name));
+    callee.node.kind == "method_declaration"
+        && callee
+            .node
+            .child("type")
+            .is_some_and(|written| mentions(&type_of_node(written), &free))
 }
 
 /// Whether the call, or what it is called on, has a `?.` before its name.

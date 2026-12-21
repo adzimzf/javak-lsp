@@ -452,6 +452,8 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
     #[test]
     fn a_body_that_may_be_of_the_return_type_is_not_reported() {
         for functions in [
+            "operator fun Book.plus(other: Book): Isbn = Isbn()\nfun <T, R> Pile<T>.convert(block: (T) -> R): Pile<R> = Pile()\nfun ids(books: Pile<Book>): Pile<Isbn> = books.convert { it + it }",
+            "fun <R> wrap(value: Any): Pile<R> = Pile()\nfun ids(): Pile<Isbn> = wrap(Book())",
             "fun item(): Item = Disc()",
             "fun disc(items: Pile<Item>): Pile<Disc> = items.same()",
             "fun <Isbn> any(books: Pile<Book>): Pile<Isbn> = books.same()",
