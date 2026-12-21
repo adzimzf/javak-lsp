@@ -3,6 +3,7 @@
 //! `No value passed for parameter 'p'.`, and the inspection that warns of an
 //! implicit `it` hiding the one of an enclosing lambda.
 
+use super::abstract_members;
 use super::inference::kotlin_written;
 use crate::feature::Problem;
 use crate::feature::semantic::{CallProblem, FileView, Snapshot, ValueMismatch};
@@ -93,6 +94,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     warning: true,
                 }),
         )
+        .chain(abstract_members::problems(snapshot, file))
         .collect()
 }
 

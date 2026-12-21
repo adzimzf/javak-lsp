@@ -2,6 +2,7 @@
 //! answer of the reference server they were taken from, this follows it.
 
 pub mod completion;
+mod abstract_members;
 mod aliases;
 mod diagnostics;
 mod hover;
