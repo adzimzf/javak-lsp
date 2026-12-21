@@ -11,6 +11,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .call_problems(file)
         .into_iter()
         .chain(snapshot.unresolved_annotations(file))
+        .chain(snapshot.unknown_enum_entries(file))
         .map(|reported| {
             let (code, message) = match reported.problem {
                 CallProblem::UnresolvedOn { receiver } => {

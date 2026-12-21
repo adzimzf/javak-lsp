@@ -403,7 +403,9 @@ impl Snapshot {
                 .split_once(&format!("{}: ", at.text))?;
             header = format!("{}: {}", at.text, written.trim());
         }
-        let declared = header.split_once(&format!("{}: ", at.text))?.1.trim();
+        let declared = header.split_once(&format!("{}: ", at.text))?.1;
+        // An initializer or a default value is not part of the type.
+        let declared = declared.split('=').next()?.trim().trim_end_matches(',');
         // `value?.name()` is judged on the type without its `?`; a plain
         // `value.name()` on a nullable is another error and is not judged.
         let safe = call
@@ -419,8 +421,9 @@ impl Snapshot {
         // Only a type the declaration writes is the one the receiver has: a
         // type it is inferred as may be another of the same name.
         let written = format!("{}: {declared}", at.text);
+        // A delegate (`by`) is not part of a type either, and is not judged.
         let plain = !declared.contains(['?', '!', '(', '&'])
-            && !declared.contains(" = ")
+            && !declared.contains(" by ")
             && squeezed(&declaration.node.text).contains(&squeezed(&written));
         if !(plain && base == named) {
             return None;
@@ -1040,6 +1043,13 @@ mod tests {
     fn a_call_of_a_java_class_the_sources_lack_is_not_judged() {
         let found = reported(&[KOTLIN], RUN);
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_default_value_is_not_part_of_the_receiver_type() {
+        let text = "package demo\n\ninterface Shelf\n\nclass Empty : Shelf\n\nclass Library(private val books: Shelf = Empty()) {\n    fun run() {\n        books.finde()\n    }\n}\n";
+        let found = reported(&[KOTLIN], text);
+        assert_eq!(found, vec![("finde".to_owned(), 8, 14)]);
     }
 
     #[test]
