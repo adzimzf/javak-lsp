@@ -9,7 +9,7 @@ class Person : Named {
     override val na$0me: String?
         get() = "Ada"
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\noverride val name: String?\n    get()\n````\n"},"range":{"end":{"character":21,"line":7},"start":{"character":17,"line":7}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\noverride val name: String?\n    get()\n````\n"},"range":{"end":{"character":21,"line":7},"start":{"character":17,"line":7}}}
