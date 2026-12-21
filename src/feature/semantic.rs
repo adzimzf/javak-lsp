@@ -9,6 +9,7 @@ mod contracts;
 mod declarations;
 mod definition;
 mod enclosing;
+mod enum_entries;
 mod expressions;
 mod extensions;
 mod hover;
