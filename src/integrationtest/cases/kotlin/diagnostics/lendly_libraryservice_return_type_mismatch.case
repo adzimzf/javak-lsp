@@ -160,7 +160,7 @@ inline fun <T> List<T>.countWhere(predicate: (T) -> Boolean): Int {
     for (item in this) if (predicate(item)) count++
     return count
 }
-//= expected (pending)
+//= expected
 [{"code":"RETURN_TYPE_MISMATCH","message":"Return type mismatch: expected 'List<Isbn>', actual 'List<Book>'.","range":{"end":{"character":84,"line":29},"start":{"character":44,"line":29}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"RETURN_TYPE_MISMATCH","message":"Return type mismatch: expected 'List<Isbn>', actual 'List<Book>'.","range":{"end":{"character":84,"line":29},"start":{"character":44,"line":29}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
