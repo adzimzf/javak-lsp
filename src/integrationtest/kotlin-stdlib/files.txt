@@ -41,3 +41,4 @@ commonMain/kotlin/collections/AbstractMutableCollection.kt
 jvmMain/kotlin/Primitives.kt
 commonMain/kotlin/Boolean.kt
 jvmMain/kotlin/Boolean.kt
+jvmMain/kotlin/io/Console.kt

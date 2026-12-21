@@ -160,7 +160,7 @@ inline fun <T> List<T>.countWhere(predicate: (T) -> Boolean): Int {
     for (item in this) if (predicate(item)) count++
     return count
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":32,"line":78},"start":{"character":25,"line":78}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Console.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":32,"line":78},"start":{"character":25,"line":78}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Console.kt"}]
