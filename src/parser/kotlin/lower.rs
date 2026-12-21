@@ -195,6 +195,15 @@ fn class(node: &Syn) -> Syn {
         match child.kind.as_str() {
             "primary_constructor" => {
                 if let Some(parameters) = child.first("class_parameters") {
+                    // `class Box @Mark constructor(…)`: the annotations of
+                    // the constructor come before its parameters, in a node
+                    // of their own: they are not the class's modifiers.
+                    if let Some(mut annotations) =
+                        child.first("modifiers").and_then(annotations_of)
+                    {
+                        "constructor_modifiers".clone_into(&mut annotations.kind);
+                        lowered.children.push(annotations);
+                    }
                     lowered.children.push(class_parameters(parameters));
                 }
             }
@@ -215,6 +224,19 @@ fn class(node: &Syn) -> Syn {
         }
     }
     lowered
+}
+
+/// The annotations among a node's modifiers (`@Mark` of `@Mark constructor`
+/// or of `@Mark value: String`), as a `modifiers` node that holds only them.
+fn annotations_of(modifiers: &Syn) -> Option<Syn> {
+    let annotations: Vec<Syn> = modifiers
+        .all("annotation")
+        .map(|annotation| lower_node(annotation, Context::File))
+        .collect();
+    let mut lowered = leaf(modifiers, "modifiers");
+    lowered.field = None;
+    lowered.children = annotations;
+    (!lowered.children.is_empty()).then_some(lowered)
 }
 
 /// The parameters of a primary constructor: the class's components.
@@ -536,6 +558,8 @@ fn function_parameters(node: &Syn) -> Syn {
         match child.kind.as_str() {
             "parameter_modifiers" => {
                 spread = child.text.contains("vararg");
+                // `@Mark value: String`: the annotations stay in the tree.
+                lowered.children.extend(annotations_of(child));
             }
             "parameter" => {
                 let mut parameter = parameter(child);
@@ -920,6 +944,26 @@ mod tests {
             .into_iter()
             .filter(|node| node.kind == "identifier" && node.text == name)
             .collect()
+    }
+
+    #[test]
+    fn the_annotations_of_a_constructor_and_of_a_parameter_stay_in_the_tree() {
+        let tree = lowered(
+            "class Ctl @Autowired constructor(val a: A)\nfun hi(@RequestParam(\"q\") q: String, @Mark vararg r: String) {}\n",
+        );
+        let names: Vec<&str> = tree
+            .walk()
+            .into_iter()
+            .filter(|node| node.kind == "annotation")
+            .filter_map(|annotation| {
+                annotation
+                    .walk()
+                    .into_iter()
+                    .find(|inner| inner.kind == "type_identifier")
+            })
+            .map(|name| name.text.as_str())
+            .collect();
+        assert_eq!(names, ["Autowired", "RequestParam", "Mark"]);
     }
 
     #[test]
