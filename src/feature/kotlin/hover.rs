@@ -81,9 +81,8 @@ fn name_of(node: &Syn) -> Option<&Syn> {
             node.child("name").or_else(|| node.first("identifier"))
         }
         "companion_object" => node.child("name"),
-        "class_parameter" | "parameter" | "type_parameter" | "enum_entry" => {
-            node.first("identifier")
-        }
+        "class_parameter" | "parameter" | "type_parameter" | "enum_entry"
+        | "variable_declaration" => node.first("identifier"),
         _ => None,
     }
 }
@@ -95,7 +94,9 @@ pub(super) fn declaration_at(root: &Syn, at: crate::parser::Position) -> Option<
         at: crate::parser::Position,
         parents: &mut Vec<&'t Syn>,
     ) -> Option<Declaration<'t>> {
-        if DECLARATIONS.contains(&node.kind.as_str())
+        let loop_variable = node.kind == "variable_declaration"
+            && parents.last().is_some_and(|parent| parent.kind == "for_statement");
+        if (DECLARATIONS.contains(&node.kind.as_str()) || loop_variable)
             && name_of(node).is_some_and(|name| name.start == at)
         {
             return Some(Declaration {
@@ -255,11 +256,32 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
         }
         "class_parameter" => Some(class_parameter(node, false)),
         "parameter" => Some(parameter(node, &[])),
+        "variable_declaration" => loop_variable(snapshot, found, node),
         "type_parameter" => Some(type_parameter(node)),
         "enum_entry" => Some(name_of(node)?.text.clone()),
         "type_alias" => Some(type_alias(node)),
         _ => None,
     }
+}
+
+/// `val item: T` of the variable of `for (item in items)`: the type it is
+/// written with, or the one the iterated value gives it.
+fn loop_variable(snapshot: &Snapshot, found: &Found<'_>, node: &Syn) -> Option<String> {
+    let name = name_of(node)?;
+    let written = node
+        .children
+        .iter()
+        .find(|child| is_type_node(child))
+        .map(type_text)
+        .or_else(|| {
+            snapshot
+                .type_of_declaration(found)
+                .map(|inferred| inferred.written())
+        });
+    Some(match written {
+        Some(written) => format!("val {}: {written}", name.text),
+        None => format!("val {}", name.text),
+    })
 }
 
 /// Annotations and modifiers written in front of a declaration.

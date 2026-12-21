@@ -23,7 +23,25 @@ impl Snapshot {
                 };
                 self.type_of_declaration(&declaration)
             }
-            "this" => Some(Type::named(&enclosing_type(&from.tree, at)?.0)),
+            "this" => {
+                // In an extension, `this` is the receiver it extends.
+                let extended = path_to(&from.tree, at)
+                    .into_iter()
+                    .rev()
+                    .find_map(|ancestor| match ancestor.kind.as_str() {
+                        "method_declaration" | "field_declaration" => {
+                            ancestor.child("receiver").map(type_of_node)
+                        }
+                        _ if is_type_declaration(ancestor) => Some(Type::named(
+                            &ancestor.child("name")?.text,
+                        )),
+                        _ => None,
+                    });
+                match extended {
+                    Some(extended) => Some(extended),
+                    None => Some(Type::named(&enclosing_type(&from.tree, at)?.0)),
+                }
+            }
             "named_argument" => self.type_of_expression(expression.child("value")?, from),
             // `String.class` is a `Class<String>`.
             "class_literal" => {
