@@ -301,17 +301,13 @@ fn defaults(list: &Syn) -> Vec<(&Syn, &Syn, &Syn)> {
             continue;
         }
         // A constructor parameter holds its default; a function's default
-        // follows its parameter in the list.
-        let rest = if parameter.first("=").is_some() {
-            &parameter.children[..]
-        } else {
-            &list.children[index + 1..]
+        // comes right after its parameter in the list.
+        let (rest, from) = match parameter.children.iter().position(|part| part.kind == "=") {
+            Some(equals) => (&parameter.children, equals),
+            None => (&list.children, index + 1),
         };
-        let mut rest = rest
-            .iter()
-            .skip_while(|part| !matches!(part.kind.as_str(), "=" | "formal_parameter"));
-        if let (Some(written), Some(equals), Some(value)) =
-            (parameter.child("type"), rest.next(), rest.next())
+        if let (Some(written), Some([equals, value])) =
+            (parameter.child("type"), rest.get(from..from + 2))
             && equals.kind == "="
         {
             found.push((written, equals, value));

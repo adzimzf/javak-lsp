@@ -476,11 +476,18 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             "fun <T> make(): T = TODO()\nfun shelve(id: Isbn = make()) {}",
             "fun shelve(vararg ids: Isbn = arrayOf()) {}",
             "fun shelve(id: Isbn, book: Book = Book()) {}",
+            "fun shelve(id: Isbn, vararg books: Book = Book()) {}",
         ] {
             let found = problems_of(&format!("{SHELF}{parameters}\n"));
             let mismatched = found.iter().any(|(code, ..)| code.ends_with("MISMATCH"));
             assert!(!mismatched, "{parameters}: {found:?}");
         }
+    }
+
+    #[test]
+    fn a_default_may_read_an_earlier_parameter() {
+        let found = problems_of(&format!("{SHELF}fun shelve(a: Book, b: Book = a) {{}}\n"));
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
