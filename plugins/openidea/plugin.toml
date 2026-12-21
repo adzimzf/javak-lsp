@@ -1,0 +1,28 @@
+id = "javak.javak-lsp"
+name = "javak-lsp (Java and Kotlin)"
+version = "0.1.0"
+description = "Language server for Java and Kotlin with full interop between the two: one project index, so a symbol in one language is visible from the other."
+authors = ["javak-lsp maintainers"]
+homepage = "https://github.com/adzimzf/javak-lsp"
+license = "GPL-3.0-only"
+change-notes = "0.1.0 — first release: starts javak-lsp for Java and Kotlin files."
+categories = ["languages"]
+engines.openidea = "^1.24"        # [[contributes.languageServers]] is new in API 1.24
+
+[capabilities]
+required = ["process:javak-lsp"]
+
+# Data-only plugin: no code. javak-lsp speaks LSP over stdio and takes no arguments.
+[[contributes.languageServers]]
+name = "javak-lsp"
+command = "javak-lsp"
+languages = ["java", "kotlin"]
+root-markers = [
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "workspace.json",
+]
+install-hint = "Install javak-lsp: curl -fsSL https://raw.githubusercontent.com/adzimzf/javak-lsp/main/scripts/install.sh | sh (puts it in ~/.local/bin; make sure that folder is on PATH)"
