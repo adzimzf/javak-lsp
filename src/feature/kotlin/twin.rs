@@ -5,10 +5,13 @@
 //! `Array<out T>` declaration for `Iterable`, `Collection` and `List` too
 //! ("in the original array"). Without such names (`(T) -> R`) it shows the
 //! receiver's own.
+//!
+//! Not covered: the Kotlin LSP also takes the `Array` KDoc for some
+//! extensions with no such name (`intersect`, `union`, `maxWith`).
 
 use super::hover::Snippet;
 use crate::feature::semantic::{Found, Snapshot, package_of, type_of_node};
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 
 /// The `Array` declaration whose KDoc stands for that of `found`.
 pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Option<Found<'a>> {
@@ -19,7 +22,8 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
     if !matches!(receiver.name.as_str(), "Iterable" | "Collection" | "List") {
         return None;
     }
-    let (types, parameters) = signature(found, found.node)?;
+    let lines: Vec<&str> = found.file.text.lines().collect();
+    let (types, parameters) = signature(&lines, found.node, found.name.start)?;
     if !names_lambda_parameters(&parameters) {
         return None;
     }
@@ -29,6 +33,7 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
         .library_extension_files("Array", name, &package)
         .into_iter()
         .find_map(|file| {
+            let lines: Vec<&str> = file.text.lines().collect();
             file.tree.children.iter().find_map(|node| {
                 let declared = node.child("name").filter(|declared| declared.text == *name)?;
                 if node.kind != "method_declaration" || type_of_node(node.child("receiver")?).name != "Array" {
@@ -40,17 +45,16 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
                     name: declared,
                     bindings: found.bindings.clone(),
                 };
-                let (their_types, their_parameters) = signature(&twin, node)?;
+                let (their_types, their_parameters) = signature(&lines, node, declared.start)?;
                 (their_types == types && their_parameters == parameters).then_some(twin)
             })
         })
 }
 
 /// The type parameters and the value parameters of a declaration, as written.
-fn signature(found: &Found<'_>, node: &Syn) -> Option<(String, String)> {
-    let lines: Vec<&str> = found.file.text.lines().collect();
-    let snippet = Snippet::of(&lines, node)?;
-    let declaration = snippet.declaration(found.name.start)?;
+fn signature(lines: &[&str], node: &Syn, name: Position) -> Option<(String, String)> {
+    let snippet = Snippet::of(lines, node)?;
+    let declaration = snippet.declaration(name)?;
     let written = |kind: &str| {
         declaration
             .node
