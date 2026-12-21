@@ -70,7 +70,7 @@ fn a_constructor_parameter_without_val_implements_nothing() {
 fn a_class_that_implements_all_members_is_not_reported() {
     for code in [
         "class Books<K, V> : Repository<K, V> {\n    override fun find(key: K): V? = null\n    override fun all(): List<V> = listOf()\n}",
-        "sealed interface Member {\n    val id: Int\n    val name: String\n    data class Student(override val id: Int, override val name: String, val school: String) : Member\n}",
+        "sealed interface Member {\n    val id: Int\n    val name: String\n    class Student(override val id: Int, override val name: String, val school: String) : Member\n}",
         "interface Named {\n    val name: String\n}\nclass Person(override val name: String) : Named",
         "interface Named {\n    val name: String\n}\nclass Person(override val name: String) : Named {\n    fun greet() {}\n}",
         "interface Named {\n    val name: String\n        get() = \"x\"\n    fun greet() {}\n    fun shout() = name\n}\nclass Person : Named",
@@ -98,6 +98,14 @@ fn a_class_that_cannot_be_judged_is_not_reported() {
     ] {
         assert!(messages(code).is_empty(), "{code}: {:?}", messages(code));
     }
+}
+
+#[test]
+fn a_nested_class_is_judged_against_the_interface_around_it() {
+    assert_eq!(
+        messages("sealed interface Member {\n    fun id(): Int\n    class Student : Member\n}"),
+        missing("Student", "fun id(): Int")
+    );
 }
 
 #[test]
