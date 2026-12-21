@@ -254,11 +254,57 @@ impl Snapshot {
         if !mentions(returned, &type_parameter_names(method.node)) {
             return None;
         }
-        let bindings = self.bound_by_arguments(method, call, from)?;
+        let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
+        if let Some(trailing) = call.first("annotated_lambda") {
+            self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
+        }
         if bindings.is_empty() {
             return None;
         }
         Some(substituted(returned.clone(), &bindings))
+    }
+
+    /// The type a Kotlin trailing lambda gives to the result of its function
+    /// type: `map { it.name }` binds the `R` of `(T) -> R` to `String`.
+    fn bind_trailing_lambda_result(
+        &self,
+        method: &Found<'_>,
+        trailing: &Syn,
+        from: &FileView,
+        bindings: &mut Bindings,
+    ) {
+        let introduced = type_parameter_names(method.node);
+        let Some(function) = parameters_of(method.node)
+            .last()
+            .and_then(|parameter| parameter.child("type"))
+            .filter(|written| written.kind == "function_type")
+        else {
+            return;
+        };
+        let after_parameters = function
+            .children
+            .iter()
+            .skip_while(|child| child.kind != "function_type_parameters")
+            .skip(1);
+        let Some(result) = after_parameters
+            .filter(|child| {
+                matches!(
+                    child.kind.as_str(),
+                    "type_identifier" | "generic_type" | "scoped_type_identifier"
+                )
+            })
+            .last()
+            .map(type_of_node)
+        else {
+            return;
+        };
+        let Some(given) = trailing
+            .first("lambda_literal")
+            .and_then(|lambda| self.lambda_result(lambda, from))
+        else {
+            return;
+        };
+        unify(&result, &given, &introduced, bindings);
     }
 
     /// The type parameters of a generic method that the arguments of a
@@ -522,6 +568,11 @@ impl Snapshot {
                 && child.child("name").is_some_and(|name| name.text == "lazy")
         })?;
         let lambda = lazy.first("annotated_lambda")?.first("lambda_literal")?;
+        self.lambda_result(lambda, declaration.file)
+    }
+
+    /// The type of the last expression of a Kotlin lambda.
+    pub(super) fn lambda_result(&self, lambda: &Syn, from: &FileView) -> Option<Type> {
         let last = lambda.children.iter().rfind(|child| {
             !matches!(child.kind.as_str(), "{" | "}" | "->" | "lambda_parameters")
         })?;
@@ -530,7 +581,7 @@ impl Snapshot {
         } else {
             last
         };
-        self.type_of_expression(last, declaration.file)
+        self.type_of_expression(last, from)
     }
 
     /// What an enhanced `for` takes out of a value of type `iterated`: an
