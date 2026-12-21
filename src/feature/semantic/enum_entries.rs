@@ -9,6 +9,7 @@ impl Snapshot {
     /// Each `Enum.name` of `file` where `Enum` declares no `name`.
     pub fn unknown_enum_entries(&self, file: &FileView) -> Vec<ReportedCall> {
         let mut reported = Vec::new();
+        let mut judged: HashMap<&str, bool> = HashMap::new();
         for access in file.tree.walk() {
             if access.kind != "field_access" {
                 continue;
@@ -24,18 +25,25 @@ impl Snapshot {
             {
                 continue;
             }
+            // Each name is looked up as a type once: most are not enums.
+            let judged = *judged.entry(&object.text).or_insert_with(|| {
+                self.type_named(&object.text, file)
+                    .is_some_and(|found| is_judged_enum(&found, &object.text, file))
+            });
+            if !judged {
+                continue;
+            }
+            // Only here can a local or a property hide the enum's name.
             let Some(found) = self.name_in_scope(&object.text, file, object.start) else {
                 continue;
             };
-            if found.node.kind != "enum_declaration"
-                || found.file.library
-                || found.file.language != file.language
-                || found.name.text != object.text
+            if !is_judged_enum(&found, &object.text, file)
                 // A name the enum writes anywhere may be one it declares.
-                || found.node.walk().iter().any(|node| {
-                    node.kind == "companion_object"
-                        || (node.text == name.text && node.kind.ends_with("identifier"))
-                })
+                || found
+                    .node
+                    .walk()
+                    .iter()
+                    .any(|node| node.text == name.text && node.kind.ends_with("identifier"))
             {
                 continue;
             }
@@ -48,6 +56,20 @@ impl Snapshot {
         }
         reported
     }
+}
+
+/// Whether `found` is the enum `name`, one of the workspace written in the
+/// language of `file` with no companion object.
+fn is_judged_enum(found: &Found<'_>, name: &str, file: &FileView) -> bool {
+    found.node.kind == "enum_declaration"
+        && !found.file.library
+        && found.file.language == file.language
+        && found.name.text == name
+        && !found
+            .node
+            .walk()
+            .iter()
+            .any(|node| node.kind == "companion_object")
 }
 
 #[cfg(test)]
