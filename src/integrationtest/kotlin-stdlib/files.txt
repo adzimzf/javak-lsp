@@ -43,3 +43,7 @@ commonMain/kotlin/Boolean.kt
 jvmMain/kotlin/Boolean.kt
 jvmMain/kotlin/io/Console.kt
 jvmMain/generated/_CollectionsJvm.kt
+commonMain/kotlin/collections/Maps.kt
+jvmMain/kotlin/collections/ArraysJVM.kt
+jvmMain/kotlin/collections/TypeAliases.kt
+commonMain/kotlin/collections/HashSet.kt
