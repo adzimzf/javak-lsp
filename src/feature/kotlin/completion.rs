@@ -1309,9 +1309,10 @@ pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<Str
     if !features(file.language).has_top_level_functions() {
         return java_hover::completion_markup(snapshot, &found);
     }
-    let lines: Vec<&str> = file.text.lines().collect();
+    let found = super::twin::documented(snapshot, &found).unwrap_or(found);
+    let lines: Vec<&str> = found.file.text.lines().collect();
     let snippet = Snippet::of(&lines, found.node)?;
-    let declaration = snippet.declaration(at)?;
+    let declaration = snippet.declaration(found.name.start)?;
     let comment = declaration.comment()?;
     Some(kdoc::markdown(
         snapshot,
