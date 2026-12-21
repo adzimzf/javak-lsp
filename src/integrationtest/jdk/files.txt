@@ -3,6 +3,7 @@
 java.base/java/io/IOException.java
 java.base/java/io/PrintStream.java
 java.base/java/time/LocalDate.java
+java.base/java/time/temporal/ChronoUnit.java
 java.base/java/lang/AssertionError.java
 java.base/java/lang/AutoCloseable.java
 java.base/java/lang/CharSequence.java
