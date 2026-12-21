@@ -218,7 +218,12 @@ pub(super) fn call_site(
 /// calling it as `P & Any`, as the Kotlin LSP writes it: what is left of `P`
 /// when `null` is taken away. `in_scope` names the type parameters the call
 /// site sees.
-pub(super) fn definitely_non_null(known: &mut Written, receiver: &str, in_scope: &[String]) {
+pub(super) fn definitely_non_null(
+    known: &mut Written,
+    declared: &[(String, Vec<String>)],
+    receiver: &str,
+    in_scope: &[String],
+) {
     let (_, arguments) = split_type(receiver);
     for argument in arguments {
         let Some(name) = without_variance(argument).strip_suffix('?') else {
@@ -228,6 +233,17 @@ pub(super) fn definitely_non_null(known: &mut Written, receiver: &str, in_scope:
             && in_scope.contains(text)
         {
             *text = format!("{text} & Any");
+            // What a bound fixed from it says it too
+            // (`C : MutableCollection<in T>`).
+            for (other, bounds) in declared {
+                if let [bound] = bounds.as_slice()
+                    && words(bound).any(|word| word == name)
+                    && known.contains_key(other)
+                {
+                    let text = substitute(bound, known);
+                    known.insert(other.clone(), text);
+                }
+            }
         }
     }
 }
@@ -334,11 +350,11 @@ mod tests {
             ("A".to_owned(), "L".to_owned()),
             ("B".to_owned(), "R".to_owned()),
         ]);
-        definitely_non_null(&mut known, "Either<A, B?>", &["L".to_owned(), "R".to_owned()]);
+        definitely_non_null(&mut known, &[], "Either<A, B?>", &["L".to_owned(), "R".to_owned()]);
         assert_eq!(known["A"], "L");
         assert_eq!(known["B"], "R & Any");
         let mut known = Written::from([("B".to_owned(), "String".to_owned())]);
-        definitely_non_null(&mut known, "Either<A, B?>", &["R".to_owned()]);
+        definitely_non_null(&mut known, &[], "Either<A, B?>", &["R".to_owned()]);
         assert_eq!(known["B"], "String");
     }
 

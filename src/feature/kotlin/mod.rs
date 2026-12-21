@@ -10,6 +10,7 @@ mod java_hover;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+mod ranking;
 pub mod scope;
 mod text;
 

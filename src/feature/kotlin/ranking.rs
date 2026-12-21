@@ -1,0 +1,229 @@
+//! The order of the items after a `.`, as the Kotlin LSP has it.
+
+use crate::feature::semantic::{Bindings, FileView, Snapshot, Type};
+use crate::parser::{Position, Syn};
+
+use super::hover::Declaration;
+use super::inference;
+
+/// How well what is typed matches a name: its start, the humps of its camel
+/// case, or its letters spread over it.
+pub(super) fn match_tier(label: &str, prefix: &str) -> Option<u8> {
+    if prefix.is_empty() {
+        return Some(0);
+    }
+    let lowered = label.to_lowercase();
+    let wanted = prefix.to_lowercase();
+    if lowered.starts_with(&wanted) {
+        return Some(0);
+    }
+    let letters: Vec<char> = label.chars().collect();
+    // Where what is typed is written in the name, its first place decides:
+    // `i` of `filterIndexed` matches inside `filter`, not at `Indexed`.
+    if let Some(at) = lowered.find(&wanted) {
+        let at = lowered[..at].chars().count();
+        let begins_hump = letters.get(at).is_some_and(|letter| letter.is_uppercase());
+        return Some(if begins_hump { 1 } else { 2 });
+    }
+    let pattern: Vec<char> = wanted.chars().collect();
+    humps_skipped(&letters, 0, &pattern).map(|_| 1)
+}
+
+/// The fewest humps passed over where `pattern` is the start of a hump of
+/// `label` (a capital) followed by letters that go on in it or begin a later
+/// hump; `None` where it is not.
+fn humps_skipped(label: &[char], from: usize, pattern: &[char]) -> Option<usize> {
+    let Some((first, rest)) = pattern.split_first() else {
+        return Some(0);
+    };
+    let mut passed = 0;
+    let mut best: Option<usize> = None;
+    for at in from..label.len() {
+        let begins_hump = at == 0 || label[at].is_uppercase();
+        if !begins_hump {
+            continue;
+        }
+        if label[at].to_lowercase().next() == Some(*first) {
+            // How many of the letters that follow go on in this hump.
+            let run = rest
+                .iter()
+                .enumerate()
+                .take_while(|(offset, letter)| {
+                    label.get(at + 1 + offset).is_some_and(|next| {
+                        !next.is_uppercase() && next.to_lowercase().next() == Some(**letter)
+                    })
+                })
+                .count();
+            let after = (0..=run)
+                .rev()
+                .filter_map(|taken| humps_skipped(label, at + 1 + taken, &rest[taken..]))
+                .min();
+            if let Some(after) = after {
+                best = Some(best.map_or(passed + after, |known| known.min(passed + after)));
+            }
+        }
+        passed += 1;
+    }
+    best
+}
+
+/// The ordering key of an item: what the Kotlin LSP files it under. The
+/// fields are compared in the order written.
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Key {
+    /// Whether the name is not exactly what is typed: `to` comes first for
+    /// `.to`, before any member.
+    pub(super) inexact: bool,
+    pub(super) group: u8,
+    /// A member whose type is not the one the place wants comes after
+    /// those whose type is (`isEmpty()` before `iterator()` in a function
+    /// returning `Boolean`).
+    pub(super) unwanted: bool,
+    pub(super) rank: usize,
+    /// An unwanted operator member matched inside its name comes after the
+    /// other such members (`spliterator()` before `iterator()` for `to`).
+    pub(super) unwanted_operator: bool,
+    /// An extension marked `@Deprecated` comes after the others of its
+    /// receiver.
+    pub(super) deprecated: bool,
+    pub(super) tier: u8,
+    /// Of names matched from their start by their humps, how many humps are
+    /// passed over (`foldIndexed` before `flatMapIndexed` for `fi`).
+    pub(super) skipped: usize,
+    /// How an extension's result fits the type the place wants ([`fit`]).
+    pub(super) fit: u8,
+    /// Of members of one tier that are not told apart by name: where the
+    /// class writes them (the synthetic properties of its getters).
+    pub(super) order: usize,
+    pub(super) label: String,
+    /// Of one name, the extension of the nearer receiver first.
+    pub(super) distance: usize,
+    /// Of overloads of one name: fewer parameters first, then every
+    /// `{ … }` variant before the `( … )` ones, then the shorter.
+    pub(super) arity: usize,
+    pub(super) lambda: u8,
+    pub(super) width: usize,
+}
+
+impl Key {
+    /// Fills what follows from the name and what is typed.
+    pub(super) fn weigh_name(&mut self, prefix: &str) {
+        self.inexact = self.label != prefix;
+        let letters: Vec<char> = self.label.chars().collect();
+        let pattern: Vec<char> = prefix.to_lowercase().chars().collect();
+        let from_start = letters.first().and_then(|letter| letter.to_lowercase().next())
+            == pattern.first().copied();
+        self.skipped = match match_tier(&self.label, prefix) {
+            Some(1) if from_start => humps_skipped(&letters, 0, &pattern).unwrap_or(usize::MAX),
+            Some(1) => usize::MAX,
+            _ => 0,
+        };
+    }
+}
+
+/// The place of an extension's receiver: the value's own class, then any
+/// supertype of it (all alike: `Collection` and `Iterable` for a
+/// `MutableCollection`), then a type parameter or `Any` (`family_size`).
+pub(super) fn receiver_rank(distance: usize, family_size: usize) -> usize {
+    match distance {
+        0 => 0,
+        _ if distance < family_size => 1,
+        _ => 2,
+    }
+}
+
+/// How what a function returns fits `wanted`: `0` it is a subtype of it,
+/// `1` it is a type parameter the receiver leaves open, so it may be one,
+/// `2` neither.
+pub(super) fn fit(
+    world: &Snapshot,
+    from: &FileView,
+    at: Position,
+    declaration: &Declaration<'_>,
+    bindings: &Bindings,
+    returned: &str,
+    wanted: &str,
+) -> u8 {
+    let open = declared_result(declaration.node).is_some_and(|result| {
+        !bindings.contains_key(result.trim_end_matches('?'))
+            && inference::bounds(declaration)
+                .iter()
+                .any(|(name, _)| name == result.trim_end_matches('?'))
+    });
+    if open {
+        return 1;
+    }
+    let base = |text: &str| text.split(['<', ' ']).next().unwrap_or(text).to_owned();
+    if returned.ends_with('?') && !wanted.ends_with('?') {
+        return 2;
+    }
+    let returned = base(returned.trim_end_matches('?'));
+    let wanted = base(wanted.trim_end_matches('?'));
+    if returned == wanted {
+        return 0;
+    }
+    let value = Type {
+        name: returned,
+        arguments: Vec::new(),
+        dimensions: 0,
+        wildcard: None,
+        qualifier: None,
+    };
+    let subtype = world
+        .family_at(&value, from, at)
+        .iter()
+        .any(|class| class.name.text == wanted);
+    if subtype { 0 } else { 2 }
+}
+
+/// The result type a function declaration writes.
+fn declared_result(node: &Syn) -> Option<String> {
+    node.children
+        .iter()
+        .skip_while(|child| child.kind != "function_value_parameters")
+        .skip(1)
+        .find(|child| super::hover::is_type_node(child))
+        .map(super::hover::type_text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sorted(prefix: &str, names: &[&str]) -> Vec<String> {
+        let mut keys: Vec<Key> = names
+            .iter()
+            .map(|name| {
+                let mut key = Key {
+                    tier: match_tier(name, prefix).expect("the name matches"),
+                    label: (*name).to_owned(),
+                    ..Key::default()
+                };
+                key.weigh_name(prefix);
+                key
+            })
+            .collect();
+        keys.sort();
+        keys.into_iter().map(|key| key.label).collect()
+    }
+
+    #[test]
+    fn a_name_that_passes_over_fewer_humps_comes_first() {
+        assert_eq!(
+            sorted("fi", &["forEachIndexed", "flatMapIndexed", "foldIndexed"]),
+            ["foldIndexed", "flatMapIndexed", "forEachIndexed"]
+        );
+    }
+
+    #[test]
+    fn the_name_typed_comes_first() {
+        assert_eq!(sorted("to", &["toList", "to"]), ["to", "toList"]);
+    }
+
+    #[test]
+    fn every_supertype_ranks_alike() {
+        assert_eq!(receiver_rank(0, 5), 0);
+        assert_eq!(receiver_rank(1, 5), receiver_rank(3, 5));
+        assert_eq!(receiver_rank(5, 5), 2);
+    }
+}
