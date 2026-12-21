@@ -55,9 +55,9 @@ Make each task as small as possible, so that an agent can finish it with the sma
 - Do not put details of the javak implementation in a QA prompt. QA must know only the public LSP behavior.
 
 ## Time limit
-An agent has 30 minutes for its task. If it needs more time, the task is too big or too complex, and you must split it.
+An agent has 20 minutes for its task. If it needs more time, the task is too big or too complex, and you must split it.
 
-Start a 30-minute timer each time you spawn an agent, because an agent does not tell you that it is late. When the timer ends and the agent still runs:
+Start a 20-minute timer each time you spawn an agent, because an agent does not tell you that it is late. When the timer ends and the agent still runs:
 1. Tell the agent to stop, to commit its work on its task branch, and to return what is done, what is left and what it found. If it does not answer, stop it and read its branch and worktree.
 2. If the finished part passes its checks, merge it.
 3. Split the part that is left into smaller tasks, and replace the old task in the tracker with them. Do not give the same task to a new agent without a change.
