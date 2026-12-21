@@ -12,6 +12,7 @@ mod java_view;
 mod jdk_annotations;
 mod kdoc;
 mod ranking;
+mod redeclared;
 pub mod scope;
 mod text;
 mod twin;
