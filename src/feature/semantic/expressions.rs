@@ -1006,6 +1006,9 @@ impl Snapshot {
                         .find(|node| node.kind == "method_declaration")?;
                     return method.child("type").map(type_of_node);
                 }
+                // A default value (`val dueOn: LocalDate = borrowedOn.|`) is
+                // wanted as the type of its parameter.
+                "formal_parameter" => return ancestor.child("type").map(type_of_node),
                 "variable_declarator" => {
                     let declaration = path.iter().rev().find(|node| {
                         matches!(

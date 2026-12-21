@@ -148,6 +148,45 @@ fn annotated_jdk_method(
     Some((header, kotlin))
 }
 
+/// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
+/// of a method of a JDK class in a completion list: `@NotNull` in the
+/// external annotations makes it `String`, `@Nullable` `String?`, and a
+/// method they do not list keeps its `!` (`LocalDate!`).
+pub(super) fn jdk_return_type(
+    snapshot: &Snapshot,
+    owner: &Found,
+    method: &Syn,
+    written: &str,
+) -> String {
+    let Some(bare) = written.strip_suffix('!').filter(|bare| !bare.ends_with('>')) else {
+        return written.to_owned();
+    };
+    if !owner.file.library || is_jar_source(owner.file) {
+        return written.to_owned();
+    }
+    let parameters: Vec<String> = method
+        .child("parameters")
+        .map(|parameters| {
+            parameters
+                .children
+                .iter()
+                .filter(|parameter| parameter.kind == "formal_parameter")
+                .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let Some(name) = method.child("name") else {
+        return written.to_owned();
+    };
+    let annotations = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters));
+    match annotations.and_then(|found| found.nullness) {
+        Some("@Nullable") => format!("{bare}?"),
+        Some(_) => bare.to_owned(),
+        None => written.to_owned(),
+    }
+}
+
 /// Whether a method is `return field;` (or `return this.field;`) of a field
 /// the class declares.
 fn returns_a_field(method: &Syn, class: &Syn) -> bool {
