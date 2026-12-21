@@ -54,6 +54,17 @@ Make each task as small as possible, so that an agent can finish it with the sma
 - Tell each agent to return a blocker to you and not to create a GitHub issue for it. This replaces the issue rules in `developer.md` and `qa.md`.
 - Do not put details of the javak implementation in a QA prompt. QA must know only the public LSP behavior.
 
+## Time limit
+An agent has 20 minutes for its task. If it needs more time, the task is too big or too complex, and you must split it.
+
+Start a 20-minute timer each time you spawn an agent, because an agent does not tell you that it is late. When the timer ends and the agent still runs:
+1. Tell the agent to stop, to commit its work on its task branch, and to return what is done, what is left and what it found. If it does not answer, stop it and read its branch and worktree.
+2. If the finished part passes its checks, merge it.
+3. Split the part that is left into smaller tasks, and replace the old task in the tracker with them. Do not give the same task to a new agent without a change.
+4. Spawn a new agent for each new task. Put the findings that the task needs in the prompt, so that the agent does not repeat the work. If the task continues work that is not merged, name the old task branch.
+
+If a new task also reaches the limit, split it again. If you cannot split a task, mark it as blocked and ask the user.
+
 ## Branches
 - Name the goal branch after the result, in 3 to 6 plain words with hyphens, for example `fix-kotlin-hover-on-loop-variable`. Do not use a random ID, an agent name or a session name.
 - Merge one task branch at a time. After each merge, run `just lint` and the integration suites that the task affects.
@@ -65,6 +76,7 @@ Make each task as small as possible, so that an agent can finish it with the sma
 - Run `cargo clean` in the main checkout two times: before the first agent starts, and after the pull request is ready. Do not run it while a build or a test runs there.
 - When an agent finished and its branch is merged, remove its worktree with `git worktree remove <path>`. This also deletes the build files in that worktree.
 - Before you remove a worktree, make sure that all its changes are committed and merged. If git refuses to remove it, do not use `--force`. Find the reason first.
+- Exception: if you split a late task, you can remove the old worktree when all its changes are committed. The old task branch keeps the work that is not merged.
 - If a task is blocked or its merge failed, keep the worktree until the task is done.
 - If you made a worktree for the goal branch, remove it after the pull request is ready and the goal branch is pushed.
 - Remove only the worktrees that you or your agents made for this goal. Other worktrees can hold the work of another person or session.
@@ -100,7 +112,7 @@ When every task is done:
 Merge the pull request only when the user asks for it.
 
 ## Reports
-Report only when progress changes: a task is done, a task is blocked, or the pull request is open or ready. Do not report what an agent does, what you plan, or that you wait. If nothing changed, send no message.
+Report only when progress changes: a task is done, a task is blocked or split, or the pull request is open or ready. Do not report what an agent does, what you plan, or that you wait. If nothing changed, send no message.
 
 Use this format, and leave out a line that has no content:
 
@@ -108,6 +120,7 @@ Use this format, and leave out a line that has no content:
 3/8 done
 Done: hover on a loop variable
 Blocked: links in KDoc (QA adds the missing stdlib file)
+Split: type mismatch diagnostics (now 3 tasks)
 PR: <link>
 ```
 
