@@ -487,6 +487,7 @@ fn kotlin_completion_items(
                 Kind::Method => CompletionItemKind::METHOD,
                 Kind::Function => CompletionItemKind::FUNCTION,
                 Kind::Property => CompletionItemKind::PROPERTY,
+                Kind::Variable => CompletionItemKind::VARIABLE,
                 Kind::Constant => CompletionItemKind::CONSTANT,
                 Kind::Operator => CompletionItemKind::OPERATOR,
             }),

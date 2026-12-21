@@ -38,3 +38,6 @@ commonMain/kotlin/collections/AbstractList.kt
 commonMain/kotlin/collections/AbstractCollection.kt
 commonMain/kotlin/collections/AbstractMutableList.kt
 commonMain/kotlin/collections/AbstractMutableCollection.kt
+jvmMain/kotlin/Primitives.kt
+commonMain/kotlin/Boolean.kt
+jvmMain/kotlin/Boolean.kt

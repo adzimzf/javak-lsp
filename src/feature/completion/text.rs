@@ -1,3 +1,4 @@
+use crate::language::Language;
 use super::*;
 
 /// The identifier characters written just before the cursor.
@@ -138,7 +139,10 @@ pub(super) fn probe_node(tree: &Syn) -> Option<&Syn> {
 
 /// Whether the cursor is in a comment or in a string: nothing is offered
 /// in text.
-pub(super) fn in_comment_or_string(text: &str, at: Position) -> bool {
+pub(super) fn in_comment_or_string(language: Language, text: &str, at: Position) -> bool {
+    if let Some(answer) = features(language).in_comment_or_string(text, at) {
+        return answer;
+    }
     let Some(line) = text.lines().nth(at.line as usize) else {
         return false;
     };

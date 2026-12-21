@@ -32,6 +32,8 @@ pub enum Kind {
     Method,
     Function,
     Property,
+    /// A `val` or `var` of the primary constructor.
+    Variable,
     /// A `const val`.
     Constant,
     Operator,
@@ -198,11 +200,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let operators = operators_of(&family, &mut sources);
     let mut entries: Vec<Entry> = Vec::new();
     let mut member_names: Vec<(String, usize)> = Vec::new();
+    // Java members that take a functional interface: an extension of the
+    // same name that takes a Kotlin function stays listed beside them.
+    let mut sam_names: Vec<(String, usize)> = Vec::new();
     for (class_index, class) in family.iter().enumerate() {
         if class.file.language == Language::Java {
             let mut listed = JavaMembers {
                 entries: &mut entries,
                 member_names: &mut member_names,
+                sam_names: &mut sam_names,
             };
             java_class_members(world, probe_file, class, class_index, bound_group, &site.prefix, &mut listed);
             continue;
@@ -210,7 +216,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         for (member, name) in members_of(class.node) {
             let property = match member.kind.as_str() {
                 "method_declaration" => false,
-                "field_declaration" => true,
+                // A `val` of the primary constructor is a property too.
+                "field_declaration" | "formal_parameter" => true,
                 _ => continue,
             };
             let Some(snippet) = sources.snippet(class.file, member) else {
@@ -233,6 +240,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             };
             if property {
+                if member.kind == "formal_parameter" {
+                    item.kind = Some(Kind::Variable);
+                }
                 push(&mut entries, 0, class_index * 2, &site.prefix, item, (0, 0), 0);
                 continue;
             }
@@ -296,7 +306,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .iter()
         .position(|class| class.name.text == "Any")
         .unwrap_or(family.len());
-    for item in mapped_java_members(world, probe_file, &family, &mut member_names) {
+    for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names) {
         push(&mut entries, bound_group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
@@ -379,7 +389,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         // A member of the same name and arity hides the extension.
         let count = parameter_count(&declaration);
-        if member_names.contains(&(item.label.clone(), count)) {
+        let key = (item.label.clone(), count);
+        if member_names.contains(&key) && !sam_names.contains(&key) {
             continue;
         }
         let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
@@ -458,6 +469,7 @@ fn mapped_java_members(
     from: &FileView,
     family: &[Found<'_>],
     member_names: &mut Vec<(String, usize)>,
+    sam_names: &mut Vec<(String, usize)>,
 ) -> Vec<Item> {
     let mut items = Vec::new();
     for class in family {
@@ -497,15 +509,20 @@ fn mapped_java_members(
             if member_names.contains(&key) {
                 continue;
             }
-            member_names.push(key);
-            items.push(Item {
+            member_names.push(key.clone());
+            let item = Item {
                 label: name.text.clone(),
-                detail: substitute(&detail, &standing),
+                detail: substitute(&platform_variances(&detail, &standing), &standing),
                 description: substitute(&description, &standing).replace(">!", ">"),
                 kind: None,
                 declaration: Some((java_class.file.uri.clone(), name.start)),
                 documented: false,
-            });
+            };
+            if let Some(variant) = sam_variant(world, from, &item, arity) {
+                sam_names.push(key);
+                items.push(variant);
+            }
+            items.push(item);
         }
     }
     items
@@ -529,6 +546,8 @@ struct JavaMembers<'l> {
     entries: &'l mut Vec<Entry>,
     /// The name and arity of the members listed so far.
     member_names: &'l mut Vec<(String, usize)>,
+    /// Those of them that take a functional interface.
+    sam_names: &'l mut Vec<(String, usize)>,
 }
 
 /// The members of a Java class of the receiver's family as the Kotlin LSP
@@ -691,7 +710,7 @@ fn java_class_members(
         }
         let item = Item {
             label: name.text.clone(),
-            detail: substitute(&detail, &written),
+            detail: substitute(&platform_variances(&detail, &written), &written),
             description,
             kind: None,
             declaration: Some((class.file.uri.clone(), name.start)),
@@ -701,6 +720,7 @@ fn java_class_members(
         // A method whose one parameter is a Java functional interface is
         // listed as the `{ … }` call too, before the one with parentheses.
         if let Some(variant) = sam_variant(world, from, &item, arity) {
+            listed.sam_names.push((name.text.clone(), arity));
             push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
         }
         push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
@@ -773,6 +793,25 @@ fn paired_setters(
         .collect()
 }
 
+/// `Consumer<in T>` of a Java method as `Consumer<in T!>`, where `T` is a
+/// type parameter `standing` gives a type: the type that stands for it is a
+/// platform type, as `Iterator<T!>` has it. A bound written as a class stays
+/// as it is.
+fn platform_variances(detail: &str, standing: &Written) -> String {
+    let mut text = detail.to_owned();
+    for parameter in standing.keys() {
+        for variance in ["in", "out"] {
+            for end in ['>', ','] {
+                text = text.replace(
+                    &format!("{variance} {parameter}{end}"),
+                    &format!("{variance} {parameter}!{end}"),
+                );
+            }
+        }
+    }
+    text
+}
+
 /// `{ action: (JsonNode) -> Unit }` for `forEach(action: Consumer<in JsonNode>)`.
 fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity: usize) -> Option<Item> {
     if arity != 1 || item.detail.starts_with("(vararg ") {
@@ -782,7 +821,7 @@ fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity: usize) -> 
     let (name, written) = parameter.split_once(": ")?;
     let function = aliases::function_type_of(world, from, written.trim_end_matches('!'))?;
     Some(Item {
-        detail: format!(" {{ {name}: {function} }}"),
+        detail: format!(" {{ {name}: {} }}", function.replace("!!", "!")),
         ..item.clone()
     })
 }
@@ -1177,7 +1216,7 @@ pub(super) fn render(
                 label,
                 detail: String::new(),
                 description: aliases::with_expansion(snapshot, found.file, &substitute(&returns, written)),
-                kind: Some(Kind::Property),
+                kind: Some(Kind::Variable),
                 declaration: origin.clone(),
                 documented,
             })
@@ -1281,7 +1320,7 @@ fn static_items(
 pub fn insert_text(item: &Item) -> String {
     match item.kind {
         None if item.detail.starts_with('(') => format!("{}()", item.label),
-        Some(Kind::Property | Kind::Constant | Kind::Operator) | None => item.label.clone(),
+        Some(Kind::Property | Kind::Variable | Kind::Constant | Kind::Operator) | None => item.label.clone(),
         Some(Kind::Method | Kind::Function) if item.detail.starts_with(" {") => {
             format!("{} {{  }}", item.label)
         }

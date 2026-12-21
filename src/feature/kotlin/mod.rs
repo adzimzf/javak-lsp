@@ -11,6 +11,7 @@ mod java_view;
 mod jdk_annotations;
 mod kdoc;
 pub mod scope;
+mod text;
 
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
@@ -194,6 +195,11 @@ impl LanguageFeatures for Kotlin {
     /// Whether a call without a receiver is made on an implicit one: a lambda's receiver, the type an extension extends, the class.
     fn has_implicit_receivers(&self) -> bool {
         true
+    }
+
+    /// Where the code of a string template is not text.
+    fn in_comment_or_string(&self, text: &str, at: crate::parser::Position) -> Option<bool> {
+        Some(text::in_comment_or_string(text, at))
     }
 
     fn semantic_problems(&self, snapshot: &Snapshot, file: &FileView) -> Vec<super::Problem> {

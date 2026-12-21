@@ -160,7 +160,7 @@ inline fun <T> List<T>.countWhere(predicate: (T) -> Boolean): Int {
     for (item in this) if (predicate(item)) count++
     return count
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[{"command":{"arguments":[29],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":29,"configurationEntryId":"KotlinCompletionProvider"},"kind":10,"label":"name","labelDetails":{"description":"String"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":72,"line":33},"start":{"character":72,"line":33}},"newText":"","replace":{"end":{"character":72,"line":33},"start":{"character":72,"line":33}}}}]}
 //= kotlinlsp
 {"isIncomplete":true,"items":[{"command":{"arguments":[29],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":29,"configurationEntryId":"KotlinCompletionProvider"},"kind":10,"label":"name","labelDetails":{"description":"String"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":72,"line":33},"start":{"character":72,"line":33}},"newText":"","replace":{"end":{"character":72,"line":33},"start":{"character":72,"line":33}}}}]}

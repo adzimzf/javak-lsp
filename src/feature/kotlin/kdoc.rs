@@ -3,7 +3,7 @@
 //! it names, as `file:///…#line,column` (both counted from 1).
 
 use super::hover::Declaration;
-use crate::feature::semantic::{Found, Snapshot};
+use crate::feature::semantic::{Found, Snapshot, is_type_declaration, path_to};
 use crate::parser::{Position, Syn};
 
 /// One block tag: `@param name text`.
@@ -292,13 +292,29 @@ impl Resolver<'_, '_> {
         };
         let wanted = &found.name.text;
         let kind = &found.node.kind;
+        // The types around a declaration, outermost first: two classes of
+        // a file may each declare a `MAX_VALUE`.
+        let owners = |file: &crate::feature::semantic::FileView, at: Position| -> Vec<String> {
+            path_to(&file.tree, at)
+                .into_iter()
+                .filter(|node| is_type_declaration(node))
+                .filter_map(|node| node.child("name").map(|name| name.text.clone()))
+                .collect()
+        };
+        let own_owners = owners(found.file, found.name.start);
         file.tree
             .walk()
             .into_iter()
-            .find(|node| {
-                &node.kind == kind && node.child("name").is_some_and(|name| &name.text == wanted)
+            .filter(|node| &node.kind == kind)
+            .filter_map(|node| {
+                node.child("name")
+                    .or_else(|| {
+                        node.all("variable_declarator")
+                            .find_map(|declarator| declarator.child("name"))
+                    })
+                    .filter(|name| &name.text == wanted)
             })
-            .and_then(|node| node.child("name"))
+            .find(|name| owners(file, name.start) == own_owners)
             .map_or(own, |name| self.href(common.as_str(), name.start))
     }
 

@@ -72,6 +72,7 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
             lowered
         }
         "assignment" => assignment(node),
+        "for_statement" if node.first("variable_declaration").is_some() => for_each(node),
         "this_expression" => leaf(node, "this"),
         "number_literal" => leaf(node, "decimal_integer_literal"),
         "float_literal" => leaf(node, "decimal_floating_point_literal"),
@@ -622,6 +623,53 @@ fn block(node: &Syn) -> Syn {
             }
         })
         .collect();
+    lowered
+}
+
+/// `for (item in items) body` as Java's enhanced `for`: the variable has
+/// the type it is written with, or the one the iterated value gives it.
+fn for_each(node: &Syn) -> Syn {
+    let mut lowered = leaf(node, "enhanced_for_statement");
+    let declared = node.first("variable_declaration");
+    let name = declared.and_then(|declared| declared.first("identifier"));
+    let written = declared.and_then(|declared| {
+        declared
+            .children
+            .iter()
+            .find(|child| child.kind != "identifier" && !is_punctuation(child))
+    });
+    let (Some(declared), Some(name)) = (declared, name) else {
+        return renamed(node, "for_statement", Context::Block);
+    };
+    let typed = match written {
+        Some(written) => written_type(written),
+        None => {
+            let mut inferred = leaf(declared, "inferred_type");
+            inferred.text = "var".to_owned();
+            inferred
+        }
+    };
+    lowered.children.push(with_field(typed, "type"));
+    lowered
+        .children
+        .push(with_field(leaf(name, "identifier"), "name"));
+    let after_in = node.children.iter().position(|child| child.kind == "in");
+    let rest = after_in.map_or(&[][..], |at| &node.children[at + 1..]);
+    let mut parts = rest.iter().filter(|child| child.kind != ")");
+    if let Some(value) = parts.next() {
+        lowered
+            .children
+            .push(with_field(lower_node(value, Context::Block), "value"));
+    }
+    if let Some(body) = parts.next() {
+        let statement = if body.kind == "block" {
+            block(body)
+        } else {
+            let inner = lower_node(body, Context::Block);
+            spanning("expression_statement", None, body, vec![inner])
+        };
+        lowered.children.push(with_field(statement, "body"));
+    }
     lowered
 }
 

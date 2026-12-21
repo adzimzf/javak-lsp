@@ -2,6 +2,8 @@
 # A case may name only what is here; add a file, then rebuild every version.
 java.base/java/io/IOException.java
 java.base/java/io/PrintStream.java
+java.base/java/time/LocalDate.java
+java.base/java/time/temporal/ChronoUnit.java
 java.base/java/lang/AssertionError.java
 java.base/java/lang/AutoCloseable.java
 java.base/java/lang/CharSequence.java
