@@ -490,6 +490,7 @@ fn kotlin_completion_items(
                 Kind::Variable => CompletionItemKind::VARIABLE,
                 Kind::Constant => CompletionItemKind::CONSTANT,
                 Kind::Operator => CompletionItemKind::OPERATOR,
+                Kind::Struct => CompletionItemKind::STRUCT,
             }),
             sort_text: Some(format!("{index:010}")),
             text_edit: Some(CompletionTextEdit::InsertAndReplace(InsertReplaceEdit {

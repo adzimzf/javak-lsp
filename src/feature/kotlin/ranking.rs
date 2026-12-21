@@ -92,6 +92,10 @@ pub(super) struct Key {
     pub(super) skipped: usize,
     /// How an extension's result fits the type the place wants ([`fit`]).
     pub(super) fit: u8,
+    /// A Java method written as the type the place wants, with no `!`
+    /// (`LocalDate` where `LocalDate` is wanted), comes after the Java
+    /// methods of a platform type (`plusDays` before `plus`).
+    pub(super) exact_java: bool,
     /// Of members of one tier that are not told apart by name: where the
     /// class writes them (the synthetic properties of its getters).
     pub(super) order: usize,
