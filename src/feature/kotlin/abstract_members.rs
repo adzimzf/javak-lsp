@@ -122,7 +122,7 @@ fn family<'a>(snapshot: &'a Snapshot, class: Found<'a>) -> Option<Vec<Found<'a>>
     Some(family)
 }
 
-fn has_error(node: &Syn) -> bool {
+pub(super) fn has_error(node: &Syn) -> bool {
     node.kind == "ERROR" || node.children.iter().any(has_error)
 }
 
@@ -208,7 +208,7 @@ fn is_abstract(file: &FileView, interface: bool, member: &Syn) -> bool {
 }
 
 /// The text of the file from `at` on.
-fn text_after(text: &str, at: crate::parser::Position) -> &str {
+pub(super) fn text_after(text: &str, at: crate::parser::Position) -> &str {
     let mut line_start = 0;
     for _ in 0..at.line {
         line_start += text[line_start..].find('\n').map_or(0, |end| end + 1);

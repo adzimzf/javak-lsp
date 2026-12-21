@@ -5,6 +5,7 @@
 
 use super::abstract_members;
 use super::inference::kotlin_written;
+use super::when_exhaustive;
 use crate::feature::Problem;
 use crate::feature::semantic::{CallProblem, FileView, Snapshot, ValueMismatch};
 
@@ -95,6 +96,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 }),
         )
         .chain(abstract_members::problems(snapshot, file))
+        .chain(when_exhaustive::problems(snapshot, file))
         .collect()
 }
 
