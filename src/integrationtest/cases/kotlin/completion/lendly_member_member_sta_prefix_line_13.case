@@ -160,7 +160,7 @@ inline fun <T> List<T>.countWhere(predicate: (T) -> Boolean): Int {
     for (item in this) if (predicate(item)) count++
     return count
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[{"command":{"arguments":[44],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":44,"configurationEntryId":"KotlinCompletionProvider"},"kind":22,"label":"Staff","labelDetails":{"detail":" (com.lendly.model.Member)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":17,"line":12},"start":{"character":17,"line":12}},"newText":"","replace":{"end":{"character":17,"line":12},"start":{"character":17,"line":12}}}}]}
 //= kotlinlsp
 {"isIncomplete":true,"items":[{"command":{"arguments":[44],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":44,"configurationEntryId":"KotlinCompletionProvider"},"kind":22,"label":"Staff","labelDetails":{"detail":" (com.lendly.model.Member)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":17,"line":12},"start":{"character":17,"line":12}},"newText":"","replace":{"end":{"character":17,"line":12},"start":{"character":17,"line":12}}}}]}
