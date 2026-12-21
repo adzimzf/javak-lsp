@@ -43,7 +43,7 @@ pub use self::overrides::ComponentRename;
 use self::overrides::*;
 pub use self::problems::{CallProblem, ReportedCall};
 pub use self::shadowing::ShadowedImplicitParameter;
-pub use self::return_types::ReturnMismatch;
+pub use self::return_types::ValueMismatch;
 pub use self::signature::*;
 pub use self::subtypes::*;
 use self::uses::*;

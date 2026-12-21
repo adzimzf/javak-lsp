@@ -570,7 +570,8 @@ fn function_parameters(node: &Syn) -> Syn {
                 }
                 lowered.children.push(parameter);
             }
-            _ => lowered.children.push(leaf(child, &child.kind)),
+            // `(`, `,`, `=`, and the default value that follows its `=`.
+            _ => lowered.children.push(lower_node(child, Context::File)),
         }
     }
     lowered

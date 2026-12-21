@@ -5,7 +5,7 @@
 
 use super::inference::kotlin_written;
 use crate::feature::Problem;
-use crate::feature::semantic::{CallProblem, FileView, Snapshot};
+use crate::feature::semantic::{CallProblem, FileView, Snapshot, ValueMismatch};
 
 pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
@@ -73,17 +73,13 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
             snapshot
                 .return_mismatches(file)
                 .into_iter()
-                .map(|found| Problem {
-                    at: found.at,
-                    end: found.end,
-                    code: "RETURN_TYPE_MISMATCH",
-                    message: format!(
-                        "Return type mismatch: expected '{}', actual '{}'.",
-                        without_packages(&found.expected),
-                        kotlin_written(&found.actual)
-                    ),
-                    warning: false,
-                }),
+                .map(|found| mismatch("RETURN_TYPE_MISMATCH", "Return type", found)),
+        )
+        .chain(
+            snapshot
+                .default_mismatches(file)
+                .into_iter()
+                .map(|found| mismatch("INITIALIZER_TYPE_MISMATCH", "Initializer type", found)),
         )
         .chain(
             snapshot
@@ -98,6 +94,21 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 }),
         )
         .collect()
+}
+
+/// `Return type mismatch: expected 'Int', actual 'String'.`
+fn mismatch(code: &'static str, what: &str, found: ValueMismatch) -> Problem {
+    Problem {
+        at: found.at,
+        end: found.end,
+        code,
+        message: format!(
+            "{what} mismatch: expected '{}', actual '{}'.",
+            without_packages(&found.expected),
+            kotlin_written(&found.actual)
+        ),
+        warning: false,
+    }
 }
 
 /// A type as the Kotlin compiler words it in a message: `java.io.File` is
@@ -435,6 +446,41 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             .filter(|(code, ..)| code == "RETURN_TYPE_MISMATCH")
             .map(|(_, message, ..)| message)
             .collect()
+    }
+
+    #[test]
+    fn a_default_of_an_unrelated_class_is_an_initializer_type_mismatch() {
+        for parameters in [
+            "class Shelf(val id: Isbn = Book())",
+            "fun shelve(id: Isbn = Book()) {}",
+            "fun shelve(first: Book, id: Isbn = Book(), last: Book) {}",
+        ] {
+            let found = problems_of(&format!("{SHELF}{parameters}\n"));
+            let line = SHELF.lines().count() as u32;
+            let column = parameters.find('=').expect("a default") as u32;
+            let expected = (
+                "INITIALIZER_TYPE_MISMATCH".to_owned(),
+                "Initializer type mismatch: expected 'Isbn', actual 'Book'.".to_owned(),
+                line,
+                column,
+            );
+            assert_eq!(found, vec![expected], "{parameters}");
+        }
+    }
+
+    #[test]
+    fn a_default_that_may_be_of_the_parameter_type_is_not_reported() {
+        for parameters in [
+            "class Shelf(val item: Item = Disc(), val id: Isbn? = null)",
+            "fun <Isbn> shelve(id: Isbn = Book()) {}",
+            "fun <T> make(): T = TODO()\nfun shelve(id: Isbn = make()) {}",
+            "fun shelve(vararg ids: Isbn = arrayOf()) {}",
+            "fun shelve(id: Isbn, book: Book = Book()) {}",
+        ] {
+            let found = problems_of(&format!("{SHELF}{parameters}\n"));
+            let mismatched = found.iter().any(|(code, ..)| code.ends_with("MISMATCH"));
+            assert!(!mismatched, "{parameters}: {found:?}");
+        }
     }
 
     #[test]
