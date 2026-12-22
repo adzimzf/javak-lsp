@@ -1,0 +1,18 @@
+//- /com/demo/Greeter.java
+package com.demo;
+
+public interface Greeter {
+    String greet();
+}
+//- /com/demo/Main.kt
+package com.demo
+
+object Main : Gre$0eter {
+    override fun greet(): String {
+        return "hi"
+    }
+}
+//= expected
+[{"range":{"end":{"character":24,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Greeter.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":24,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Greeter.java"}]
