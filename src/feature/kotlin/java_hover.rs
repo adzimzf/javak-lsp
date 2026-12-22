@@ -43,6 +43,11 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
             };
             (header, kotlin, owner_origin(snapshot, &owner)?)
         }
+        "constructor_declaration" => {
+            let owner = snapshot.owner_of(found)?;
+            let (header, kotlin) = super::java_constructor::view(found, &owner)?;
+            (header, kotlin, owner_origin(snapshot, &owner)?)
+        }
         "field_declaration" => {
             let owner = snapshot.owner_of(found)?;
             (
@@ -82,7 +87,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
         let scope = if found.node.kind.ends_with("_declaration")
             && !matches!(
                 found.node.kind.as_str(),
-                "method_declaration" | "field_declaration"
+                "method_declaration" | "field_declaration" | "constructor_declaration"
             )
         {
             Some(found.clone())
@@ -666,11 +671,11 @@ fn parameter_count(node: &Syn) -> Option<usize> {
     )
 }
 
-fn collapsed(text: &str) -> String {
+pub(super) fn collapsed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn modifier_words(node: &Syn) -> Vec<String> {
+pub(super) fn modifier_words(node: &Syn) -> Vec<String> {
     node.first("modifiers")
         .map(|modifiers| {
             modifiers
@@ -846,7 +851,7 @@ fn qualified_types(snapshot: &Snapshot, declaration: &Found, class: &Found, text
 }
 
 /// A Java type as Kotlin writes the platform type of it.
-fn kotlin_type(text: &str) -> String {
+pub(super) fn kotlin_type(text: &str) -> String {
     let text = text.trim();
     if let Some(element) = text.strip_suffix("[]") {
         return match element {
@@ -1029,7 +1034,7 @@ fn kotlin_type_parameters(declared: &Syn) -> Option<String> {
         .map(|parameters| parameters.join(", "))
 }
 
-fn class_kotlin(node: &Syn) -> Option<String> {
+pub(super) fn class_kotlin(node: &Syn) -> Option<String> {
     let modifiers = modifier_words(node);
     let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
     let mut words = String::new();
