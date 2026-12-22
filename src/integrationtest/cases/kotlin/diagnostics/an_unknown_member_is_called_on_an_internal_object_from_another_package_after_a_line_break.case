@@ -12,7 +12,7 @@ import com.demo.util.Provider
 fun r$0un(count: Int): List<String> =
     Provider
         .itemsMissing(count)
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'itemsMissing'.","range":{"end":{"character":21,"line":6},"start":{"character":9,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'itemsMissing'.","range":{"end":{"character":21,"line":6},"start":{"character":9,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
