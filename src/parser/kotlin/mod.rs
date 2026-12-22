@@ -84,6 +84,7 @@ impl Syntax for Kotlin {
 
     fn tree(&self, text: &str) -> Syn {
         let text = constructor_lines(text, false);
+        let text = bodiless_class_lines(&text);
         if text.len() >= LARGE_FILE
             && let Some(tree) = chunked_tree(&text)
         {
@@ -108,6 +109,96 @@ impl Syntax for Kotlin {
     fn folds(&self, text: &str) -> Vec<Fold> {
         GRAMMAR.folds(text)
     }
+}
+
+/// The text with the annotations above a top-level `actual annotation class`
+/// without a body blanked out, and a `;` ended its header (`@Target(FIELD)` /
+/// `@MustBeDocumented` / `public actual annotation class Volatile`, as the
+/// standard library writes them): the grammar reads such a header together
+/// with what follows as one call and leaves no class in the tree. The
+/// annotations of a library's platform class tell no definition anything.
+/// Every position stays where it is.
+fn bodiless_class_lines(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("class ") && !text.contains("interface ") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut ended: Vec<usize> = Vec::new();
+    for (index, line) in lines.iter().enumerate().skip(1) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let keyword = words
+            .iter()
+            .position(|word| matches!(*word, "class" | "interface"));
+        let plain = keyword.is_some_and(|at| {
+            words[..at].iter().all(|word| {
+                matches!(
+                    *word,
+                    "public"
+                        | "internal"
+                        | "private"
+                        | "protected"
+                        | "actual"
+                        | "expect"
+                        | "annotation"
+                        | "open"
+                        | "abstract"
+                        | "sealed"
+                )
+            }) && words.len() == at + 2
+                && words[at + 1]
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_')
+        });
+        if !plain
+            || !words.contains(&"actual")
+            || !words.contains(&"annotation")
+            || line.starts_with(char::is_whitespace)
+            || !lines[index - 1].starts_with('@')
+        {
+            continue;
+        }
+        // Another declaration follows: the next line of text is a comment,
+        // an annotation or a declaration at the margin.
+        let next = lines[index + 1..]
+            .iter()
+            .find(|next| !next.trim().is_empty());
+        if next.is_none_or(|next| {
+            !next.starts_with(char::is_whitespace) && !next.starts_with(['{', ':', ')'])
+        }) {
+            ended.push(index);
+        }
+    }
+    if ended.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let blanked: Vec<usize> = ended
+        .iter()
+        .flat_map(|end| {
+            let first = (0..*end)
+                .rev()
+                .take_while(|above| lines[*above].starts_with('@'))
+                .last()
+                .unwrap_or(*end);
+            first..*end
+        })
+        .collect();
+    let lines: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            if blanked.contains(&index) {
+                " ".repeat(line.len())
+            } else if ended.contains(&index) {
+                format!(
+                    "{};",
+                    line.trim_end().replacen("annotation", "          ", 1)
+                )
+            } else {
+                (*line).to_owned()
+            }
+        })
+        .collect();
+    std::borrow::Cow::Owned(lines.join("\n"))
 }
 
 /// The text with an annotation of a primary constructor written on a line of
@@ -254,6 +345,31 @@ mod tests {
         let mut functions = Vec::new();
         kinds(&tree, "function_declaration", &mut functions);
         assert_eq!(functions, vec!["fun find() {}"]);
+    }
+
+    #[test]
+    fn actual_annotation_classes_of_the_stdlib_are_classes_in_the_tree() {
+        let text = "package kotlin.jvm\n\n@Target(FIELD)\n@Retention(AnnotationRetention.SOURCE)\n@MustBeDocumented\npublic actual annotation class Volatile\n\n/** doc */\n@Target(FIELD)\n@Retention(AnnotationRetention.SOURCE)\n@MustBeDocumented\npublic actual annotation class Transient\n";
+        let tree = Kotlin.tree(text);
+        let mut names = Vec::new();
+        for class in tree
+            .children
+            .iter()
+            .filter(|c| c.kind == "class_declaration")
+        {
+            names.push(
+                class
+                    .child("name")
+                    .map(|name| (name.text.clone(), name.start.line)),
+            );
+        }
+        assert_eq!(
+            names,
+            vec![
+                Some(("Volatile".to_owned(), 5)),
+                Some(("Transient".to_owned(), 11))
+            ]
+        );
     }
 
     #[test]
