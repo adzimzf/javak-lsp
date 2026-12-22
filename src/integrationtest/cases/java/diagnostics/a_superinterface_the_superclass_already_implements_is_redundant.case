@@ -16,7 +16,7 @@ public class Not$0ice extends Base implements Serializable {
 
     private String title;
 }
-//= expected (pending)
+//= expected
 [{"code":"16777547","message":"Redundant superinterface Serializable for the type Notice, already defined by Base","range":{"end":{"character":56,"line":4},"start":{"character":44,"line":4}},"severity":2,"source":"Java"},{"code":"570425421","message":"The value of the field Notice.title is not used","range":{"end":{"character":24,"line":8},"start":{"character":19,"line":8}},"severity":2,"source":"Java"}]
 //= jdtls
 [{"code":"16777547","message":"Redundant superinterface Serializable for the type Notice, already defined by Base","range":{"end":{"character":56,"line":4},"start":{"character":44,"line":4}},"severity":2,"source":"Java"},{"code":"570425421","message":"The value of the field Notice.title is not used","range":{"end":{"character":24,"line":8},"start":{"character":19,"line":8}},"severity":2,"source":"Java"}]
