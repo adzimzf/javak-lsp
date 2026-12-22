@@ -1,0 +1,16 @@
+//- /com/demo/Main.kt
+package com.demo
+
+interface Node {
+    val allowChain: Boolean
+        get() = true
+}
+
+fun run(context: Node) {
+    if (context.allow$0Chain) {
+    }
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"````kotlin\nval allowChain: Boolean\n    get()\n````\n"},"range":{"end":{"character":26,"line":8},"start":{"character":16,"line":8}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nval allowChain: Boolean\n    get()\n````\n"},"range":{"end":{"character":26,"line":8},"start":{"character":16,"line":8}}}
