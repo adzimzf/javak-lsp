@@ -87,6 +87,9 @@ pub(super) struct Key {
     /// receiver.
     pub(super) deprecated: bool,
     pub(super) tier: u8,
+    /// Of names that hold what is typed inside a word: one that ends with it
+    /// (`count` for `t`) comes before one that goes on after it (`contains`).
+    pub(super) goes_on: bool,
     /// Of names matched from their start by their humps, how many humps are
     /// passed over (`foldIndexed` before `flatMapIndexed` for `fi`).
     pub(super) skipped: usize,
@@ -117,6 +120,10 @@ impl Key {
         let pattern: Vec<char> = prefix.to_lowercase().chars().collect();
         let from_start = letters.first().and_then(|letter| letter.to_lowercase().next())
             == pattern.first().copied();
+        let wanted = prefix.to_lowercase();
+        self.goes_on = self.label.to_lowercase().find(&wanted).is_some_and(|at| {
+            at > 0 && at + wanted.len() < self.label.len()
+        });
         self.skipped = match match_tier(&self.label, prefix) {
             Some(1) if from_start => humps_skipped(&letters, 0, &pattern).unwrap_or(usize::MAX),
             Some(1) => usize::MAX,
