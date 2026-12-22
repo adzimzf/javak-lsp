@@ -310,8 +310,11 @@ impl Snapshot {
             "field_access" if names_it("field") => {
                 let object = parent.child("object")?;
                 let receiver = self.type_of_expression(object, file);
+                // An array has no member of its element type: `names.length`
+                // of a `String[]` is not `String.length()`.
                 let member = receiver
                     .as_ref()
+                    .filter(|receiver| receiver.dimensions == 0)
                     .and_then(|receiver| self.members_holder(receiver, file, object.start))
                     .and_then(|owner| {
                         self.member(&owner, &name.text, None)
