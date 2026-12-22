@@ -94,6 +94,14 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
         } else {
             snapshot.owner_of(found)
         };
+        let inherited: Vec<String> = if found.node.kind == "method_declaration" {
+            [inherited_block(snapshot, &home, "Specified by", snapshot.specified_by(found))]
+                .into_iter()
+                .flatten()
+                .collect()
+        } else {
+            Vec::new()
+        };
         let doc = javadoc(
             comment,
             &Links {
@@ -107,6 +115,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     link_of(snapshot, &home, found, scope.as_ref(), &class)
                 },
                 owner: scope.as_ref().map(|owner| owner.name.text.as_str()),
+                inherited: &inherited,
             },
         );
         text.push_str(&format!("\n---\n\n{doc}\n"));
@@ -193,32 +202,54 @@ fn declares_field(body: &Syn, name: &str) -> bool {
     })
 }
 
+/// A link to the place `found` is written at: in the JDK's sources or a
+/// library's jar, else where the file is.
+fn link_to(snapshot: &Snapshot, home: &str, found: &Found) -> Option<String> {
+    place(
+        snapshot,
+        home,
+        found.file,
+        found.name.start.line,
+        found.name.start.column,
+    )
+    .or_else(|| {
+        let json = format!(
+            "[\"{}\",{},{}]",
+            found.file.uri, found.name.start.line, found.name.start.column
+        );
+        Some(format!(
+            "command:jetbrains.navigateToLocation?{}",
+            encode(&json)
+        ))
+    })
+}
+
+/// `**Specified by:**` or `**Overrides:**`, a link to the method of
+/// `overridden` and to its type, as the Kotlin LSP writes them.
+fn inherited_block(snapshot: &Snapshot, home: &str, label: &str, overridden: Option<Found>) -> Option<String> {
+    let overridden = overridden?;
+    let owner = snapshot.owner_of(&overridden)?;
+    let kind = if owner.node.kind == "interface_declaration" {
+        "interface"
+    } else {
+        "class"
+    };
+    Some(format!(
+        "**{label}:**\n[`{}`]({}) in {kind} [`{}`]({})",
+        overridden.name.text,
+        link_to(snapshot, home, &overridden)?,
+        owner.name.text,
+        link_to(snapshot, home, &owner)?
+    ))
+}
+
 /// `**Specified by:**` and a link to the interface method a method of a
 /// library implements, and to the interface, as the Kotlin LSP writes them
 /// under the Java header.
 fn specified_section(snapshot: &Snapshot, home: &str, method: &Found) -> String {
-    let Some(specified) = snapshot.specified_by(method) else {
-        return String::new();
-    };
-    let Some(owner) = snapshot.owner_of(&specified) else {
-        return String::new();
-    };
-    let at = |found: &Found| {
-        place(
-            snapshot,
-            home,
-            found.file,
-            found.name.start.line,
-            found.name.start.column,
-        )
-    };
-    let (Some(method_link), Some(owner_link)) = (at(&specified), at(&owner)) else {
-        return String::new();
-    };
-    format!(
-        "\n**Specified by:**\n[`{}`]({method_link}) in interface [`{}`]({owner_link})\n",
-        specified.name.text, owner.name.text
-    )
+    inherited_block(snapshot, home, "Specified by", snapshot.specified_by(method))
+        .map(|block| format!("\n{block}\n"))
+        .unwrap_or_default()
 }
 
 /// `**Throws:**` and a link to each exception a method of a library
@@ -1072,6 +1103,8 @@ pub(super) struct Links<'a> {
     pub(super) relative: &'a dyn Fn(&str) -> Option<String>,
     /// The simple name of the type that declares the documented member.
     owner: Option<&'a str>,
+    /// Blocks the Kotlin LSP writes before the tags: `**Specified by:**`.
+    inherited: &'a [String],
 }
 
 /// The Javadoc `comment` as the Kotlin LSP writes it as Markdown.
@@ -1135,7 +1168,7 @@ fn javadoc(comment: &str, link: &Links) -> String {
     }
     let ends_blank = description.ends_with('\n') || description.is_empty();
     let mut text = inline(&description, link);
-    if tags.is_empty() && returned.is_none() {
+    if tags.is_empty() && returned.is_none() && link.inherited.is_empty() {
         return text;
     }
     text.push_str(if ends_blank { "\n \n\n" } else { "\n\n" });
@@ -1221,6 +1254,9 @@ fn javadoc(comment: &str, link: &Links) -> String {
         blocks.push((format!("**{label}:**\n{body}"), "  \n\n"));
     }
     blocks.extend(type_block.map(|block| (block, "  \n\n")));
+    for (index, block) in link.inherited.iter().enumerate() {
+        blocks.insert(index, (block.clone(), "  \n\n"));
+    }
     for (index, (block, separator)) in blocks.iter().enumerate() {
         text.push_str(block);
         if index + 1 < blocks.len() {
