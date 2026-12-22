@@ -892,7 +892,7 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         {
             "$missing$".to_owned()
         } else {
-            field.to_lowercase()
+            variable_name_of_field(field)
         }
     } else if as_a_type {
         decapitalized(expression)
@@ -1242,6 +1242,28 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
         }
     }
     None
+}
+
+/// The variable named after a field: all lower case (`xmlKeyValid` is
+/// `xmlkeyvalid`), but a constant (`NTH_AB`) is camel case without its
+/// underscores (`nthAb`), as jdtls writes it.
+fn variable_name_of_field(field: &str) -> String {
+    if field.contains(char::is_lowercase) {
+        return field.to_lowercase();
+    }
+    let mut name = String::with_capacity(field.len());
+    for word in field.split('_').filter(|word| !word.is_empty()) {
+        let mut characters = word.chars();
+        if let Some(first) = characters.next() {
+            if name.is_empty() {
+                name.extend(first.to_lowercase());
+            } else {
+                name.extend(first.to_uppercase());
+            }
+            name.push_str(&characters.as_str().to_lowercase());
+        }
+    }
+    name
 }
 
 pub(super) fn decapitalized(name: &str) -> String {
