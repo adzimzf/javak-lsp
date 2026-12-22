@@ -673,9 +673,14 @@ impl Snapshot {
         }) {
             return Some(type_of_node(written));
         }
-        self.lambda_signature(lambda, declaration.file)?
-            .into_iter()
-            .nth(at)
+        let Some(types) = self.lambda_signature(lambda, declaration.file) else {
+            // `writer` in `StringWriter().use { writer -> … }`: a function
+            // of the standard library that no source declares.
+            return (at == 0)
+                .then(|| self.stdlib_lambda_parameter(lambda, declaration.file))
+                .flatten();
+        };
+        types.into_iter().nth(at)
     }
 
     /// `it` in a Kotlin lambda written without parameters: the one
@@ -818,7 +823,7 @@ impl Snapshot {
             None => self.implicit_receiver(from, call.start)?,
         };
         match name.text.as_str() {
-            "let" | "also" | "takeIf" | "takeUnless" => Some(receiver),
+            "let" | "also" | "takeIf" | "takeUnless" | "use" => Some(receiver),
             "filter" | "filterNot" | "map" | "mapNotNull" | "flatMap" | "forEach" | "onEach"
             | "any" | "all" | "none" | "count" | "first" | "firstOrNull" | "last"
             | "lastOrNull" | "find" | "findLast" | "takeWhile" | "dropWhile" | "partition"
