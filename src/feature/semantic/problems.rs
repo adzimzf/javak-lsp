@@ -410,7 +410,7 @@ impl Snapshot {
             || (receiver.name == "Array"
                 && receiver.dimensions == 0
                 && receiver.arguments.len() == 1
-                && receiver.arguments[0].wildcard == Some("out "))
+                && receiver.arguments[0].wildcard == Some("? extends "))
         {
             return self.unresolved_on_vararg(call, object, file, words, &receiver);
         }

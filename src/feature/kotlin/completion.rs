@@ -243,7 +243,17 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     if let Some(head) = family.first()
         && head.name.text.ends_with("Array")
     {
-        let written = receiver.written();
+        // Read through an `out` projection, the element is the type
+        // captured for it.
+        let projected = receiver
+            .arguments
+            .first()
+            .map(kotlin_written)
+            .filter(|element| element.starts_with("out ") && receiver.arguments.len() == 1);
+        let written = projected.map_or_else(
+            || receiver.written(),
+            |element| format!("{}<Captured({element})>", receiver.name),
+        );
         let item = Item {
             label: "clone".to_owned(),
             detail: "()".to_owned(),
