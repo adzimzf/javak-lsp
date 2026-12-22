@@ -430,6 +430,10 @@ impl Snapshot {
         {
             return Some(problem);
         }
+        if let Some(problem) = self.on_concrete_lambda_parameter(&declaration, at, &receiver, file)
+        {
+            return Some(problem);
+        }
         let hovered = self.hover_at(&file.uri, at.start)?.signature;
         let mut header = hovered.lines().next()?.to_owned();
         let squeezed = |text: &str| text.split_whitespace().collect::<String>();
@@ -597,6 +601,48 @@ impl Snapshot {
         Some(CallProblem::UnresolvedOn {
             receiver: named.name,
         })
+    }
+
+    /// `value.name(…)` where `value` is a lambda parameter written without a
+    /// type, and the function type of the lambda gives it a type no type
+    /// variable is part of (`ArrayList<String>` of `block: (T) -> Unit`
+    /// called on a `Builder<ArrayList<String>>`): the message names that type.
+    fn on_concrete_lambda_parameter(
+        &self,
+        declaration: &Found<'_>,
+        at: &Syn,
+        receiver: &Type,
+        file: &FileView,
+    ) -> Option<CallProblem> {
+        let untyped = declaration.file.uri == file.uri
+            && declaration.node.kind == "variable_declaration"
+            && declaration.node.text == at.text
+            && path_to(&file.tree, declaration.node.start)
+                .iter()
+                .any(|node| node.kind == "lambda_parameters");
+        if !untyped
+            || receiver.nullable
+            || smart_cast(self, at, file).is_some()
+            || !self.is_concrete(receiver, file)
+        {
+            return None;
+        }
+        Some(CallProblem::UnresolvedOn {
+            receiver: receiver.written(),
+        })
+    }
+
+    /// Whether `written` and every argument of it name a class, not a type
+    /// variable or a type nothing declares.
+    fn is_concrete(&self, written: &Type, file: &FileView) -> bool {
+        written.wildcard.is_none()
+            && self
+                .of_type(written, file)
+                .is_some_and(|found| found.node.kind != "type_parameter")
+            && written
+                .arguments
+                .iter()
+                .all(|argument| self.is_concrete(argument, file))
     }
 
     /// `value.name(…)` where `value` is a lambda parameter written without a
