@@ -30,6 +30,9 @@ pub enum CallProblem {
     /// The type parameter `R` of a scope function (`let`) whose lambda ends
     /// with a call that is unresolved: nothing says what the lambda returns.
     CannotInferResult,
+    /// A type parameter (`T`) of a call that nothing gives a type: its
+    /// receiver or the result of its lambda has no type.
+    CannotInferType { parameter: String },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
 }
@@ -47,7 +50,7 @@ type Takes = Vec<(String, bool)>;
 /// Where each word is written in the workspace's files of a language: read
 /// once for all the calls of a file, so that a call is looked at closely
 /// only where its name leaves something to report.
-struct Words<'a> {
+pub(super) struct Words<'a> {
     files: Vec<&'a FileView>,
     /// The files a word is in and how often.
     at: HashMap<&'a str, Vec<(usize, u32)>>,
@@ -116,7 +119,7 @@ impl<'a> Words<'a> {
 
     /// The declarations of a function or a type called `name`, with what
     /// each takes.
-    fn takes(&self, name: &str, here: &FileView) -> Vec<Takes> {
+    pub(super) fn takes(&self, name: &str, here: &FileView) -> Vec<Takes> {
         if let Some(known) = self.declarations.borrow().get(name) {
             return known.clone();
         }
@@ -141,7 +144,7 @@ impl<'a> Words<'a> {
     }
 
     /// Whether a library declares a function or a type called `name`.
-    fn in_libraries(&self, name: &str) -> bool {
+    pub(super) fn in_libraries(&self, name: &str) -> bool {
         let Some(libraries) = &self.libraries else {
             return false;
         };
@@ -337,6 +340,14 @@ impl Snapshot {
                 .is_some_and(|object| on_unresolved_result(object, &unresolved))
             {
                 reported.extend(implicit_uses_in_lambdas(call));
+            }
+        }
+        for call in calls.iter().copied() {
+            if call
+                .child("name")
+                .is_some_and(|name| unresolved.contains(&name.start))
+            {
+                reported.extend(self.uninferred_after(call, file, &words));
             }
         }
         reported
@@ -620,7 +631,7 @@ impl Snapshot {
         ) || is_member_of_object(call.child("name")?.text.as_str())
             || !words.reads_kotlin_stdlib()
         {
-            return None;
+            return self.unresolved_on_call_result(call, object, file, words);
         }
         let collection = self.type_of_expression(inner, file)?;
         if collection.qualifier.is_some() || !COLLECTIONS.contains(&collection.name.as_str()) {
@@ -635,6 +646,33 @@ impl Snapshot {
         }
         let owner = self.members_holder(&receiver, file, object.start)?;
         if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
+            return None;
+        }
+        let written = self.written_for_message(&receiver, file, object.start, &[])?;
+        Some(CallProblem::UnresolvedOn { receiver: written })
+    }
+
+    /// `inner.map { … }.name(…)` where the receiver is the result of a call
+    /// of the standard library whose type is read from the sources, and no
+    /// type of its family has `name`.
+    fn unresolved_on_call_result(
+        &self,
+        call: &Syn,
+        object: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+    ) -> Option<CallProblem> {
+        if is_member_of_object(call.child("name")?.text.as_str()) || !words.reads_kotlin_stdlib() {
+            return None;
+        }
+        let receiver = self.type_of_expression(object, file)?;
+        if receiver.qualifier.is_some() || receiver.dimensions > 0 || receiver.wildcard.is_some() {
+            return None;
+        }
+        let owner = self.members_holder(&receiver, file, object.start)?;
+        if !is_type_declaration(owner.node)
+            || !self.judges_members_of(&owner, call, file, words)?
+        {
             return None;
         }
         let written = self.written_for_message(&receiver, file, object.start, &[])?;
@@ -677,6 +715,9 @@ impl Snapshot {
                 .map(|argument| self.written_for_message(argument, file, at, parameters))
                 .collect();
             text.push_str(&format!("<{}>", inner?.join(", ")));
+        }
+        if written.nullable {
+            text.push('?');
         }
         Some(text)
     }
@@ -782,7 +823,7 @@ fn squeezed(node: &Syn) -> Option<String> {
 
 /// Each type parameter of `function` with its bound, as written. Only where
 /// every one is a plain name with at most one bound written in `<…>`.
-fn type_parameters_of(function: &Syn) -> Option<Vec<(String, Option<String>)>> {
+pub(super) fn type_parameters_of(function: &Syn) -> Option<Vec<(String, Option<String>)>> {
     let mut parameters = Vec::new();
     for parameter in function.child("type_parameters")?.all("type_parameter") {
         if parameter

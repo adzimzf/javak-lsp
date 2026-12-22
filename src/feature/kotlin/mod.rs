@@ -7,6 +7,7 @@ mod aliases;
 mod deprecated;
 mod diagnostics;
 mod hover;
+mod if_empty;
 mod inference;
 mod java_hover;
 mod java_view;

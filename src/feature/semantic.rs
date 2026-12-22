@@ -29,6 +29,7 @@ mod subtypes;
 mod tokens;
 mod typecheck;
 mod typerules;
+mod uninferred;
 mod uses;
 
 pub use tokens::{MODIFIERS as TOKEN_MODIFIERS, TYPES as TOKEN_TYPES, Token as SemanticToken};

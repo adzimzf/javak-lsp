@@ -5,6 +5,7 @@
 
 use super::abstract_members;
 use super::deprecated;
+use super::if_empty;
 use super::inference::kotlin_written;
 use super::redeclared;
 use super::when_exhaustive;
@@ -62,6 +63,12 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     "CANNOT_INFER_PARAMETER_TYPE",
                     "Cannot infer type for type parameter 'R'. Specify it explicitly.".to_owned(),
                 ),
+                CallProblem::CannotInferType { parameter } => (
+                    "CANNOT_INFER_PARAMETER_TYPE",
+                    format!(
+                        "Cannot infer type for type parameter '{parameter}'. Specify it explicitly."
+                    ),
+                ),
                 CallProblem::MissingParameter { name } => (
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
@@ -73,6 +80,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 code,
                 message,
                 warning: false,
+                data: None,
             }
         })
         .chain(
@@ -101,6 +109,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                         without_packages(&found.expected)
                     ),
                     warning: false,
+                    data: None,
                 }),
         )
         .chain(
@@ -119,11 +128,13 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     code: "NestedLambdaShadowedImplicitParameter",
                     message: "Implicit parameter 'it' of enclosing lambda is shadowed".to_owned(),
                     warning: true,
+                    data: None,
                 }),
         )
         .chain(abstract_members::problems(snapshot, file))
         .chain(redeclared::problems(snapshot, file))
         .chain(deprecated::problems(snapshot, file))
+        .chain(if_empty::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .collect()
 }
@@ -148,6 +159,7 @@ fn none_applicable(found: NoApplicable) -> Problem {
             candidates.join("\n\n")
         ),
         warning: false,
+        data: None,
     }
 }
 
@@ -163,6 +175,7 @@ fn mismatch(code: &'static str, what: &str, found: ValueMismatch) -> Problem {
             kotlin_written(&found.actual)
         ),
         warning: false,
+        data: None,
     }
 }
 

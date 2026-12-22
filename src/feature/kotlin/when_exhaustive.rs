@@ -116,6 +116,7 @@ fn problem<'a>(
             only.name.text
         ),
         warning: false,
+        data: None,
     })
 }
 

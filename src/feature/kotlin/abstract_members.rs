@@ -43,6 +43,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     name.text
                 ),
                 warning: false,
+                data: None,
             })
         })
         .collect()

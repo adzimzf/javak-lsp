@@ -105,6 +105,7 @@ fn redeclaration(at: &Syn, declarations: String) -> Problem {
         code: "REDECLARATION",
         message: format!("Conflicting declarations:\n{declarations}"),
         warning: false,
+        data: None,
     }
 }
 
@@ -144,6 +145,7 @@ fn uses(body: &Syn, name: &str, written: &str, keyword: &str, reported: &mut Vec
                 "Overload resolution ambiguity between candidates:\n{keyword} {written}\n{keyword} {written}"
             ),
             warning: false,
+            data: None,
         });
         if let Some(selector) = selector {
             reported.push(Problem {
@@ -152,6 +154,7 @@ fn uses(body: &Syn, name: &str, written: &str, keyword: &str, reported: &mut Vec
                 code: "UNRESOLVED_REFERENCE",
                 message: format!("Unresolved reference '{}'.", selector.text),
                 warning: false,
+                data: None,
             });
         }
     }
