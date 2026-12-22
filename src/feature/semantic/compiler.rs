@@ -430,6 +430,8 @@ pub fn problem_id(message: &str) -> Option<u32> {
         33_554_515
     } else if message.starts_with("The value of the field ") && message.ends_with(" is not used") {
         570_425_421
+    } else if message.starts_with("Redundant superinterface ") {
+        16_777_547
     } else if message.starts_with("The enum constant ") && has(" needs a corresponding case label")
     {
         33_555_193

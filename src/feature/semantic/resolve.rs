@@ -13,10 +13,10 @@ use std::collections::{HashMap, HashSet};
 
 use super::compiler::Report;
 use super::compiler::parameter_types;
-use super::rules::{each_with_ancestors, error, modifiers_say};
+use super::rules::{each_with_ancestors, error, modifiers_say, warning};
 use super::{
     Bindings, FileView, Found, Snapshot, is_anonymous_class, is_type_declaration, members_of,
-    parameters_of,
+    outermost_types, parameters_of, type_of_node,
 };
 use crate::language::Language;
 use crate::parser::Syn;
@@ -99,7 +99,8 @@ impl Snapshot {
                 }
                 "super" => reports.extend(self.super_of_missing_class(file, node, ancestors)),
                 "class_declaration" => {
-                    reports.extend(self.unimplemented_method(file, node, ancestors))
+                    reports.extend(self.unimplemented_method(file, node, ancestors));
+                    reports.extend(self.redundant_superinterfaces(file, node));
                 }
                 "type_identifier" if with_types => {
                     reports.extend(self.unresolved_type_report(file, node, ancestors));
@@ -279,6 +280,105 @@ impl Snapshot {
                     .ends_with(" cannot be resolved to a type")
             })
             .collect()
+    }
+
+    /// Drops the warning that a `serialVersionUID` is unused in a type that
+    /// is `Serializable`: Eclipse leaves out the field the serialization
+    /// reads, and says it of a type that is not serializable.
+    pub fn quiet_serial_version(&self, file: &FileView, reports: &mut Vec<Report>) {
+        reports.retain(|report| {
+            let message = &report.finding.message;
+            if !message.ends_with(".serialVersionUID is not used") {
+                return true;
+            }
+            let path = super::path_to(&file.tree, report.finding.at);
+            let Some(class) = path.iter().rev().find(|node| is_type_declaration(node)) else {
+                return true;
+            };
+            let Some(name) = class.child("name") else {
+                return true;
+            };
+            let this = Found {
+                file,
+                node: class,
+                name,
+                bindings: Bindings::new(),
+            };
+            !self
+                .with_supertypes(&this)
+                .iter()
+                .any(|above| above.name.text == "Serializable" && above.file.library)
+        });
+    }
+
+    /// An interface a class lists that its superclass already implements:
+    /// `Redundant superinterface I for the type C, already defined by B`,
+    /// on the interface's name, where `B` is the nearest class above that
+    /// lists it itself. An interface only reached through another
+    /// interface, or a generic one, is left out.
+    fn redundant_superinterfaces(&self, file: &FileView, class: &Syn) -> Vec<Report> {
+        let (Some(listed), Some(superclass), Some(name)) = (
+            class.first("super_interfaces"),
+            class.first("superclass"),
+            class.child("name"),
+        ) else {
+            return Vec::new();
+        };
+        let this = Found {
+            file,
+            node: class,
+            name,
+            bindings: Bindings::new(),
+        };
+        let chain = {
+            let mut chain = Vec::new();
+            let mut next = self.supertypes(&this).into_iter().find(|above| {
+                superclass
+                    .text
+                    .contains(above.name.text.split('<').next().unwrap_or_default())
+                    && above.node.kind == "class_declaration"
+            });
+            while let Some(above) = next {
+                if chain.len() > 64 {
+                    break;
+                }
+                next = self
+                    .supertypes(&above)
+                    .into_iter()
+                    .find(|upper| upper.node.kind == "class_declaration");
+                chain.push(above);
+            }
+            chain
+        };
+        let mut reports = Vec::new();
+        for written in outermost_types(listed) {
+            if written.kind != "type_identifier" {
+                continue;
+            }
+            let Some(interface) = self.of_type(&type_of_node(written), file) else {
+                continue;
+            };
+            let place = (&interface.file.uri, interface.name.start);
+            let definer = chain.iter().find(|above| {
+                self.supertypes(above).iter().any(|direct| {
+                    (&direct.file.uri, direct.name.start) == place
+                        && direct.node.kind == "interface_declaration"
+                })
+            });
+            if let Some(definer) =
+                definer.filter(|above| above.node.child("type_parameters").is_none())
+            {
+                reports.push(warning(
+                    written.start,
+                    written.end,
+                    format!(
+                        "Redundant superinterface {} for the type {}, already defined by {}",
+                        written.text, name.text, definer.name.text
+                    ),
+                ));
+            }
+        }
+        reports
     }
 
     /// A class that is not abstract and leaves one abstract method of the
