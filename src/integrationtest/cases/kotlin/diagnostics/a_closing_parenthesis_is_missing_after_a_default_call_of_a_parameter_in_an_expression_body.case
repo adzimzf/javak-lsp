@@ -1,0 +1,23 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+import java.io.StringWriter
+
+class Writer
+
+internal fun String.r$0un(writer: Writer = Writer() =
+    StringWriter()
+        .use { out ->
+            out.write(this)
+            out.toString()
+        }
+
+internal fun String.other(writer: Writer = Writer()) =
+    StringWriter()
+        .use { out ->
+            out.toString()
+        }
+//= expected (pending)
+[{"code":"SYNTAX","message":"Expecting comma or ')'","range":{"end":{"character":9,"line":17},"start":{"character":9,"line":17}},"severity":1},{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":9,"line":17},"start":{"character":9,"line":17}},"severity":1},{"code":"NON_MEMBER_FUNCTION_NO_BODY","message":"Function 'run' must have a body.","range":{"end":{"character":9,"line":17},"start":{"character":9,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"ASSIGNMENT_IN_EXPRESSION_CONTEXT","message":"Only expressions are allowed in this context.","range":{"end":{"character":9,"line":17},"start":{"character":41,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"VARIABLE_EXPECTED","message":"Variable expected.","range":{"end":{"character":49,"line":6},"start":{"character":41,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"ANONYMOUS_FUNCTION_WITH_NAME","message":"Anonymous functions with names are prohibited.","range":{"end":{"character":25,"line":13},"start":{"character":20,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'internal' on receiver of type 'String'.","range":{"end":{"character":8,"line":13},"start":{"character":0,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UnusedReceiverParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"Receiver parameter is never used","range":{"end":{"character":19,"line":13},"start":{"character":13,"line":13}},"severity":2,"tags":[1]}]
+//= kotlinlsp
+[{"code":"SYNTAX","message":"Expecting comma or ')'","range":{"end":{"character":9,"line":17},"start":{"character":9,"line":17}},"severity":1},{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":9,"line":17},"start":{"character":9,"line":17}},"severity":1},{"code":"NON_MEMBER_FUNCTION_NO_BODY","message":"Function 'run' must have a body.","range":{"end":{"character":9,"line":17},"start":{"character":9,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"ASSIGNMENT_IN_EXPRESSION_CONTEXT","message":"Only expressions are allowed in this context.","range":{"end":{"character":9,"line":17},"start":{"character":41,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"VARIABLE_EXPECTED","message":"Variable expected.","range":{"end":{"character":49,"line":6},"start":{"character":41,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"ANONYMOUS_FUNCTION_WITH_NAME","message":"Anonymous functions with names are prohibited.","range":{"end":{"character":25,"line":13},"start":{"character":20,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'internal' on receiver of type 'String'.","range":{"end":{"character":8,"line":13},"start":{"character":0,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UnusedReceiverParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"Receiver parameter is never used","range":{"end":{"character":19,"line":13},"start":{"character":13,"line":13}},"severity":2,"tags":[1]}]
