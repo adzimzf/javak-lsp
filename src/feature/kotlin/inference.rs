@@ -30,6 +30,10 @@ fn star_projections(written: &mut Type) {
     if written.name == "?" && written.wildcard.is_none() {
         "*".clone_into(&mut written.name);
     }
+    if written.nullable && written.dimensions == 0 {
+        written.name.push('?');
+        written.nullable = false;
+    }
     for argument in &mut written.arguments {
         star_projections(argument);
     }

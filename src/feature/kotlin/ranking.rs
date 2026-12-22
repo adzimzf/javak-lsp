@@ -172,6 +172,7 @@ pub(super) fn fit(
         dimensions: 0,
         wildcard: None,
         qualifier: None,
+        nullable: false,
     };
     let subtype = world
         .family_at(&value, from, at)

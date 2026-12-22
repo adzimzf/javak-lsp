@@ -177,6 +177,7 @@ fn substituted_at(written: Type, bindings: &Bindings, top: bool) -> Type {
         }
         bound.dimensions += written.dimensions;
         bound.wildcard = bound.wildcard.or(written.wildcard);
+        bound.nullable |= written.nullable;
         return bound;
     }
     Type {
@@ -189,11 +190,18 @@ fn substituted_at(written: Type, bindings: &Bindings, top: bool) -> Type {
         dimensions: written.dimensions,
         wildcard: written.wildcard,
         qualifier: written.qualifier,
+        nullable: written.nullable,
     }
 }
 
 /// The type a type node writes.
 pub fn type_of_node(node: &Syn) -> Type {
+    let mut written = type_without_mark(node);
+    written.nullable = node.children.iter().any(|child| child.kind == "?");
+    written
+}
+
+fn type_without_mark(node: &Syn) -> Type {
     match node.kind.as_str() {
         "generic_type" => {
             let name = node
