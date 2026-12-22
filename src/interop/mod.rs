@@ -425,6 +425,12 @@ pub fn kotlin_declares_mapped_member(package: &str, name: &str, member: &str) ->
         ("java.lang", "Iterable") => {
             Some(member == "iterator" || lists_mapped_java_member(package, name, member))
         }
+        // The Kotlin collections declare the members of their Java classes
+        // and these names only they have.
+        ("java.util", "Collection" | "List" | "Set" | "Map" | "Iterator" | "ListIterator") => {
+            Some(matches!(member, "keys" | "entries" | "removeAt"))
+        }
+        ("java.util", "Entry") => Some(matches!(member, "key" | "value")),
         _ => None,
     }
 }

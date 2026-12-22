@@ -169,7 +169,7 @@ pub(super) fn jdk_return_type(
     method: &Syn,
     written: &str,
 ) -> String {
-    let Some(bare) = written.strip_suffix('!').filter(|bare| !bare.ends_with('>')) else {
+    let Some(bare) = written.strip_suffix('!') else {
         return written.to_owned();
     };
     if !owner.file.library || is_jar_source(owner.file) {

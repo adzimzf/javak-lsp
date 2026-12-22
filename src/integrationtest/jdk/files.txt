@@ -5,6 +5,7 @@ java.base/java/io/PrintStream.java
 java.base/java/time/LocalDate.java
 java.base/java/time/temporal/ChronoUnit.java
 java.base/java/lang/AssertionError.java
+java.base/java/lang/Appendable.java
 java.base/java/lang/AutoCloseable.java
 java.base/java/lang/CharSequence.java
 java.base/java/lang/Class.java
@@ -213,3 +214,7 @@ java.base/java/nio/charset/CharsetEncoder.java
 java.base/java/nio/charset/StandardCharsets.java
 java.base/java/nio/charset/spi/CharsetProvider.java
 java.base/java/io/OutputStreamWriter.java
+java.base/java/util/RandomAccess.java
+java.base/java/io/StringWriter.java
+java.base/java/io/Writer.java
+java.base/java/io/Flushable.java

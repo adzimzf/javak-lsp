@@ -325,7 +325,7 @@ impl Snapshot {
                             .and_then(|parameter| family[at].bindings.get(parameter));
                         if introduced.contains(&argument.name) {
                             if let Some(actual) = actual {
-                                bindings.insert(argument.name.clone(), actual.clone());
+                                bindings.insert(argument.name.clone(), matched(argument, actual));
                             }
                         } else if actual.is_some_and(|actual| {
                             actual.name != argument.name && actual.name != "*"
@@ -341,7 +341,7 @@ impl Snapshot {
                     // The builtin's own type parameters: by position.
                     for (argument, actual) in written.arguments.iter().zip(&receiver.arguments) {
                         if introduced.contains(&argument.name) {
-                            bindings.insert(argument.name.clone(), actual.clone());
+                            bindings.insert(argument.name.clone(), matched(argument, actual));
                         }
                     }
                     0
@@ -374,6 +374,17 @@ fn declares_variance(node: &Syn, index: usize) -> bool {
             let text = parameter.text.trim_start();
             text.starts_with("out ") || text.starts_with("in ")
         })
+}
+
+/// What the type parameter `written` stands for, given the argument `actual`
+/// of the receiver: `T` of `Array<out T>` given `Array<out E>` is `E`, the
+/// projection is matched and is not part of what `T` stands for.
+fn matched(written: &Type, actual: &Type) -> Type {
+    let mut bound = actual.clone();
+    if written.wildcard.is_some() {
+        bound.wildcard = None;
+    }
+    bound
 }
 
 /// The part of a source file's path before its `/src/<set>/` directory: the

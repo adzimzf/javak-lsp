@@ -16,7 +16,7 @@ class Store {
             it.na$0me == name
         }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Item.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Item.kt"}]

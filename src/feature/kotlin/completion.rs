@@ -192,7 +192,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             {
                 item.kind = Some(Kind::Operator);
             }
-            let group = if class.name.text == "Any" {
+            let group = if class.name.text == "Any" || !class.file.library {
                 1
             } else {
                 bound_group
@@ -641,7 +641,8 @@ fn java_class_members(
         if arity == 1 && paired.contains(&name.text) {
             continue;
         }
-        let substituted = substitute(&description, &written).replace(">!", ">");
+        let raw = substitute(&description, &written);
+        let substituted = raw.replace(">!", ">");
         let description = substituted.trim_end_matches('!').to_owned();
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
@@ -687,7 +688,7 @@ fn java_class_members(
         }
         // A JDK method the external annotations do not list keeps its `!`.
         let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
-            java_hover::jdk_return_type(world, class, member, &substituted)
+            java_hover::jdk_return_type(world, class, member, &raw)
         } else {
             description
         };

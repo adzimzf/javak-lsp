@@ -56,3 +56,16 @@ jvmMain/kotlin/jvm/annotations/JvmFlagAnnotations.kt
 jvmMain/kotlin/io/FileReadWrite.kt
 jvmMain/kotlin/text/TypeAliases.kt
 commonMain/kotlin/text/Appendable.kt
+commonMain/kotlin/collections/Sets.kt
+commonMain/kotlin/Array.kt
+jvmMain/kotlin/Array.kt
+jvmMain/jdk7/kotlin/io/path/CopyActionContext.kt
+jvmMain/jdk7/kotlin/io/path/CopyActionResult.kt
+jvmMain/jdk7/kotlin/io/path/ExperimentalPathApi.kt
+jvmMain/jdk7/kotlin/io/path/FileVisitorBuilder.kt
+jvmMain/jdk7/kotlin/io/path/OnErrorResult.kt
+jvmMain/jdk7/kotlin/io/path/PathReadWrite.kt
+jvmMain/jdk7/kotlin/io/path/PathRecursiveFunctions.kt
+jvmMain/jdk7/kotlin/io/path/PathTreeWalk.kt
+jvmMain/jdk7/kotlin/io/path/PathUtils.kt
+jvmMain/jdk7/kotlin/io/path/PathWalkOption.kt
