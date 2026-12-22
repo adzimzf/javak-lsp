@@ -183,6 +183,15 @@ impl Snapshot {
                 {
                     return Some(function);
                 }
+                // `Shape.Edge(3)`: a nested class of a type, written by its name.
+                if let Some(outer) = is_identifier(object)
+                    .then(|| self.type_named(&object.text, file))
+                    .flatten()
+                    .filter(|found| is_type_declaration(found.node))
+                    && let Some(created) = self.nested_constructor(&outer, name, passed, file)
+                {
+                    return Some(created);
+                }
                 // `org.jsoup.parser.Tag.valueOf(…)`: a type named in full.
                 let written: String = object.text.split_whitespace().collect();
                 let owner = self.dotted_type(object, file).filter(|found| {
@@ -217,7 +226,8 @@ impl Snapshot {
                 .or_else(|| {
                     let receiver = self.extension_receiver(&receiver, file, object.start);
                     self.extension(&receiver, &name.text, arguments, file)
-                });
+                })
+                .or_else(|| self.nested_constructor(owner.as_ref()?, name, passed, file));
         }
         // The types around the call, innermost first, then what `import
         // static` brings, then `Object`'s.
@@ -304,6 +314,26 @@ impl Snapshot {
             return Some(imported);
         }
         let class = self.type_named(&name.text, file)?;
+        let constructor = self.member(&class, &class.name.text, passed);
+        constructor.or(Some(class))
+    }
+
+    /// `Shape.Edge(3)` or `outer.Inner()`, where the language calls a class to
+    /// create one: the constructor of the member class `name` of `owner`,
+    /// else that class itself.
+    fn nested_constructor<'a>(
+        &'a self,
+        owner: &Found<'a>,
+        name: &Syn,
+        passed: Option<(&Syn, &FileView)>,
+        file: &FileView,
+    ) -> Option<Found<'a>> {
+        if !features(file.language).has_top_level_functions() {
+            return None;
+        }
+        let class = self
+            .type_named(&format!("{}.{}", owner.name.text, name.text), owner.file)
+            .filter(|found| is_type_declaration(found.node))?;
         let constructor = self.member(&class, &class.name.text, passed);
         constructor.or(Some(class))
     }
