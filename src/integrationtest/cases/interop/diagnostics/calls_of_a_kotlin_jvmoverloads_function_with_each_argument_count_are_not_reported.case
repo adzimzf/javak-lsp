@@ -1,0 +1,19 @@
+//- /src/main/java/com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    @JvmOverloads
+    fun scaled(factor: Double = 1.0, offset: Double = 0.0): Circle = this
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    Circle run(Circle circle) {
+        circle.scaled();
+        circle.scaled(2.0);
+        return circle.scaled(2.0, 3.0);
+    }
+}
+//= expected
+[]

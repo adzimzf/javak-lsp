@@ -1,0 +1,19 @@
+//- /src/main/java/com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    companion object {
+        @JvmStatic
+        fun unit(): Circle = Circle()
+    }
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    Circle run() {
+        return Circle.unit();
+    }
+}
+//= expected (pending)
+[]
