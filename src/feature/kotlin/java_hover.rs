@@ -1239,7 +1239,7 @@ fn see_reference(content: &str, link: &Links) -> Option<String> {
 /// `{@link …}`, `{@code …}`, `<p>`, `<em>`, `<ul>` and `<a>` of a Javadoc
 /// text as Markdown.
 fn inline(text: &str, link: &Links) -> String {
-    let text = lists(&text.replace("<p> ", "").replace("<p>", ""));
+    let text = lists(&headings(&text.replace("<p> ", "").replace("<p>", "")));
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
     loop {
@@ -1292,7 +1292,7 @@ fn inline(text: &str, link: &Links) -> String {
                     if broken {
                         out.push_str(lead);
                     }
-                    out.push_str(&format!("`{content}`"));
+                    out.push_str(&format!("`{}`", content.replace('\\', "\\\\")));
                 } else {
                     out.push_str(content);
                 }
@@ -1329,12 +1329,14 @@ fn inline(text: &str, link: &Links) -> String {
                     }
                 };
                 out.push_str(&spacing);
-                match (link.target)(reference) {
+                let target = (link.target)(reference);
+                match &target {
                     Some(target) => out.push_str(&format!("[{display}]({target})")),
                     None => out.push_str(&display),
                 }
-                // A line that ends with a `{@linkplain}` goes on after a space.
+                // A line that ends with a linked `{@linkplain}` goes on after a space.
                 if tag == "linkplain"
+                    && target.is_some()
                     && let Some(following) = after[end + 1..].strip_prefix('\n')
                 {
                     out.push(' ');
@@ -1357,6 +1359,19 @@ fn plain(text: &str) -> String {
     text.replace('_', "\\_")
         .replace("<em>", "_")
         .replace("</em>", "_")
+        .replace("<i>", "_")
+        .replace("</i>", "_")
+}
+
+/// `<h1>` to `<h6>` of a Javadoc text as Markdown headings.
+fn headings(text: &str) -> String {
+    let mut text = text.to_owned();
+    for level in 1..=6 {
+        text = text
+            .replace(&format!("<h{level}>"), &format!("{} ", "#".repeat(level)))
+            .replace(&format!("</h{level}>"), "");
+    }
+    text
 }
 
 /// `<a href="target">label</a>` at the start of `text` as `[label](target)`,
@@ -1372,10 +1387,18 @@ fn anchor_at(text: &str, link: &Links) -> Option<(String, usize)> {
         return None;
     }
     let label = &after[open_end + 1..close];
+    // The Kotlin LSP cannot place a relative target: the link is empty.
     let target = if target.starts_with("{@docRoot}") {
         (link.target)(target)?
-    } else {
+    } else if target.contains(':') {
         target.to_owned()
+    } else {
+        String::new()
+    };
+    let label = if label.contains("{@") {
+        inline(label, link)
+    } else {
+        label.to_owned()
     };
     Some((
         format!("[{label}]({target})"),
@@ -1387,21 +1410,36 @@ fn anchor_at(text: &str, link: &Links) -> Option<(String, usize)> {
 /// spaces deeper for each list inside another, the lines of an item below
 /// its bullet, no blank line between items.
 fn lists(text: &str) -> String {
-    if !text.contains("<ul>") {
+    if !text.contains("<ul>") && !text.contains("<ol>") {
         return text.to_owned();
     }
-    let mut depth = 0usize;
+    // The lists around a line: the count of an ordered one, none for a bullet one.
+    let mut open: Vec<Option<usize>> = Vec::new();
     let mut lines = Vec::new();
     for line in text.split('\n') {
         let trimmed = line.trim();
+        let depth = open.len();
         if trimmed == "<ul>" {
-            depth += 1;
-        } else if trimmed == "</ul>" {
-            depth = depth.saturating_sub(1);
+            open.push(None);
+        } else if trimmed == "<ol>" {
+            open.push(Some(0));
+        } else if trimmed == "</ul>" || trimmed == "</ol>" {
+            open.pop();
         } else if depth == 0 {
             lines.push(line.to_owned());
         } else if let Some(item) = trimmed.strip_prefix("<li>") {
-            lines.push(format!("{}- {}", " ".repeat(3 + 4 * (depth - 1)), item.trim_start()));
+            let marker = match open.last_mut() {
+                Some(Some(count)) => {
+                    *count += 1;
+                    format!("{count}.")
+                }
+                _ => "-".to_owned(),
+            };
+            lines.push(format!(
+                "{}{marker} {}",
+                " ".repeat(3 + 4 * (depth - 1)),
+                item.trim_start()
+            ));
         } else if !trimmed.is_empty() {
             lines.push(format!("{}{trimmed}", " ".repeat(5 + 4 * (depth - 1))));
         }
