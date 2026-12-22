@@ -291,6 +291,9 @@ impl Snapshot {
                     .unwrap_or(&written.name)
                     .to_owned();
                 let introduced = type_parameter_names(declaration);
+                let projected_in_receiver = declaration.child("receiver").is_some_and(|node| {
+                    node.text.contains("out ") || node.text.contains("in ")
+                });
                 let mut bindings = Bindings::new();
                 let rank = if introduced.contains(&simple) {
                     bindings.insert(simple.clone(), receiver.clone());
@@ -304,6 +307,18 @@ impl Snapshot {
                     for (index, argument) in written.arguments.iter().enumerate() {
                         if argument.name == "*" || argument.name == "?" {
                             continue;
+                        }
+                        // `Array<out E>` is not an `Array<T?>`: only a bare
+                        // `T` takes a projected argument (by capture), and
+                        // a declaration-site `out T` needs no projection.
+                        if at == 0
+                            && argument.nullable
+                            && !projected_in_receiver
+                            && introduced.contains(&argument.name)
+                            && receiver.arguments.get(index).is_some_and(|given| given.wildcard.is_some())
+                            && !declares_variance(family[at].node, index)
+                        {
+                            fits = false;
                         }
                         let actual = declared
                             .get(index)
@@ -348,6 +363,17 @@ impl Snapshot {
         }
         found
     }
+}
+
+/// Whether the type parameter at `index` of the class `node` is written
+/// `out T` or `in T`.
+fn declares_variance(node: &Syn, index: usize) -> bool {
+    node.child("type_parameters")
+        .and_then(|parameters| parameters.all("type_parameter").nth(index))
+        .is_some_and(|parameter| {
+            let text = parameter.text.trim_start();
+            text.starts_with("out ") || text.starts_with("in ")
+        })
 }
 
 /// The part of a source file's path before its `/src/<set>/` directory: the
