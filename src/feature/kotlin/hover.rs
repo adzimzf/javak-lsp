@@ -1031,11 +1031,21 @@ fn property(
         let written_override = has_body
             && accessor.kind == "getter"
             && modifiers.words.iter().any(|word| word == "override");
+        // The getter an interface property writes itself is listed too.
+        let written_in_interface = has_body
+            && accessor.kind == "getter"
+            && declaration
+                .parents
+                .iter()
+                .rev()
+                .find(|parent| parent.kind == "class_declaration")
+                .is_some_and(|owner| owner.first("interface").is_some());
         if own.annotations.is_empty()
             && accessor_words.is_empty()
             && !open_getter
             && !written_in_library
             && !written_override
+            && !written_in_interface
         {
             continue;
         }
