@@ -14,5 +14,5 @@ package com.demo
 fun r$0un(): Circle {
     return Circle(1.0, 2.0)
 }
-//= expected (pending)
+//= expected
 [{"code":"TOO_MANY_ARGUMENTS","message":"Too many arguments for 'constructor(radius: Double): Circle'.","range":{"end":{"character":26,"line":3},"start":{"character":23,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

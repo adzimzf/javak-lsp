@@ -12,5 +12,5 @@ package com.demo
 fun r$0un(circle: Circle): Circle {
     return circle.scale("two")
 }
-//= expected (pending)
+//= expected
 [{"code":"ARGUMENT_TYPE_MISMATCH","message":"Argument type mismatch: actual type is 'String', but 'Int' was expected.","range":{"end":{"character":29,"line":3},"start":{"character":24,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

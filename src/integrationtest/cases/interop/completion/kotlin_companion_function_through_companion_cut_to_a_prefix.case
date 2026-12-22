@@ -15,7 +15,7 @@ class Main {
         return Circle.Companion.cre$0
     }
 }
-//= expected (pending)
+//= expected
 create() · Circle  method
   inserts create() over "cre"
   detail Circle.Companion.create() : Circle

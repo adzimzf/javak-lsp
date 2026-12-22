@@ -10,5 +10,5 @@ package com.demo
 class Squ$0are : Shape() {
     val side = 1.0
 }
-//= expected (pending)
+//= expected
 [{"code":"ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED","message":"Class 'Square' is not abstract and does not implement abstract base class member:\nfun area(): Double","range":{"end":{"character":12,"line":2},"start":{"character":0,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
