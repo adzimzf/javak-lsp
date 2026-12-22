@@ -153,3 +153,45 @@ pub(super) fn specified_section(snapshot: &crate::feature::semantic::Snapshot, h
         .unwrap_or_default()
 }
 
+/// The kotlin parameters (`filter: Predicate<in E>`, as `kotlin_view` writes
+/// them) of a method of a JDK class that the external annotations mark
+/// `@NotNull` or `@Nullable`: such a type has no platform `!`, outside or
+/// inside (`Predicate<in Layer>`).
+pub(super) fn jdk_annotated_parameters(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+) -> Vec<String> {
+    if !owner.file.library || super::java_hover::is_jar_source(owner.file) {
+        return Vec::new();
+    }
+    let (Some(name), Some(list)) = (method.child("name"), method.child("parameters")) else {
+        return Vec::new();
+    };
+    let formal: Vec<&crate::parser::Syn> = list
+        .children
+        .iter()
+        .filter(|parameter| parameter.kind == "formal_parameter")
+        .collect();
+    let types: Vec<String> = formal
+        .iter()
+        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+        .collect();
+    let Some(annotations) = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &types))
+    else {
+        return Vec::new();
+    };
+    formal
+        .iter()
+        .zip(&annotations.parameters)
+        .filter(|(_, nullness)| nullness.is_some())
+        .filter_map(|(parameter, _)| {
+            Some(format!(
+                "{}: {}",
+                parameter.child("name")?.text,
+                kotlin_type(&parameter.child("type")?.text)
+            ))
+        })
+        .collect()
+}

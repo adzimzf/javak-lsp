@@ -236,7 +236,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .iter()
         .position(|class| class.name.text == "Any")
         .unwrap_or(family.len());
-    for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names) {
+    for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
         push(&mut entries, bound_group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
@@ -467,6 +467,7 @@ fn mapped_java_members(
     family: &[Found<'_>],
     member_names: &mut Vec<(String, usize)>,
     sam_names: &mut Vec<(String, usize)>,
+    prefix: &str,
 ) -> Vec<Item> {
     let mut items = Vec::new();
     for class in family {
@@ -509,7 +510,7 @@ fn mapped_java_members(
             member_names.push(key.clone());
             let item = Item {
                 label: name.text.clone(),
-                detail: substitute(&platform_variances(&detail, &standing), &standing),
+                detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
                 description: substitute(&description, &standing).replace(">!", ">"),
                 kind: None,
                 declaration: Some((java_class.file.uri.clone(), name.start)),
@@ -702,9 +703,10 @@ fn java_class_members(
         } else {
             description
         };
+        let detail = annotated_detail(world, class, member, &name.text, prefix, &detail, &written);
         let item = Item {
             label: name.text.clone(),
-            detail: substitute(&platform_variances(&detail, &written), &written),
+            detail,
             description,
             kind: None,
             declaration: Some((class.file.uri.clone(), name.start)),
@@ -787,6 +789,31 @@ fn paired_setters(
         .collect()
 }
 
+/// The parameters of a Java method as Kotlin lists them in a completion: the
+/// receiver's type arguments written in and `!` on a platform type, but not
+/// on a parameter the JDK's external annotations mark `@NotNull` or
+/// `@Nullable` (`Predicate<in Layer>`). Only a method `prefix` matches is
+/// looked up in the annotations.
+fn annotated_detail(
+    world: &Snapshot,
+    class: &Found<'_>,
+    member: &Syn,
+    name: &str,
+    prefix: &str,
+    detail: &str,
+    standing: &Written,
+) -> String {
+    let show = |text: &str| substitute(&platform_variances(text, standing), standing);
+    let mut shown = show(detail);
+    if match_tier(name, prefix).is_some() {
+        for parameter in super::java_method::jdk_annotated_parameters(world, class, member) {
+            let marked = show(&parameter);
+            shown = shown.replacen(&marked, &marked.replace('!', ""), 1);
+        }
+    }
+    shown
+}
+
 /// `Consumer<in T>` of a Java method as `Consumer<in T!>`, where `T` is a
 /// type parameter `standing` gives a type: the type that stands for it is a
 /// platform type, as `Iterator<T!>` has it. A bound written as a class stays
@@ -814,8 +841,15 @@ fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity: usize) -> 
     let parameter = item.detail.strip_prefix('(')?.strip_suffix(')')?;
     let (name, written) = parameter.split_once(": ")?;
     let function = aliases::function_type_of(world, from, written.trim_end_matches('!'))?;
+    // A parameter written without a platform `!` (`@NotNull`) has none in
+    // the function type either.
+    let function = if written.contains('!') {
+        function.replace("!!", "!")
+    } else {
+        function.replace('!', "")
+    };
     Some(Item {
-        detail: format!(" {{ {name}: {} }}", function.replace("!!", "!")),
+        detail: format!(" {{ {name}: {function} }}"),
         ..item.clone()
     })
 }

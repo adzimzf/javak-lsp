@@ -30,6 +30,10 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
     let package = package_of(class)?;
     let (_, text) = table::PACKAGES.iter().find(|(known, _)| *known == package)?;
     let prefix = format!("{class} ");
+    // The file lists a method by its own item (`<header>`, for the return
+    // type and `@Contract`) and by one item per annotated parameter
+    // (`<header> <index>`); a method may have only the latter.
+    let mut matched: Option<(String, Annotations)> = None;
     for item in text.split("<item name=").skip(1) {
         // The file quotes a name with `'` or, where it holds one, `"`.
         let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
@@ -37,6 +41,12 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
         let header = unescape(header);
         let Some(signature) = header.strip_prefix(&prefix) else {
             continue;
+        };
+        let (signature, own) = match signature.rsplit_once(") ") {
+            Some((signature, index)) if index.bytes().all(|b| b.is_ascii_digit()) => {
+                (format!("{signature})"), false)
+            }
+            _ => (signature.to_owned(), true),
         };
         let Some((before, rest)) = signature.split_once('(') else {
             continue;
@@ -53,13 +63,20 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
         {
             continue;
         }
-        let mut found = read_item(body.split("</item>").next().unwrap_or(""));
-        found.parameters = (0..parameters.len())
-            .map(|index| parameter_nullness(text, &header, index))
-            .collect();
-        return Some(found);
+        if own {
+            let found = read_item(body.split("</item>").next().unwrap_or(""));
+            matched = Some((header, found));
+            break;
+        }
+        if matched.is_none() {
+            matched = Some((format!("{prefix}{signature}"), Annotations::default()));
+        }
     }
-    None
+    let (header, mut found) = matched?;
+    found.parameters = (0..parameters.len())
+        .map(|index| parameter_nullness(text, &header, index))
+        .collect();
+    Some(found)
 }
 
 /// The nullness the file gives parameter `index` of the method whose item
