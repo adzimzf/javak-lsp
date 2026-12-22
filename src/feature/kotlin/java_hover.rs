@@ -39,7 +39,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     method_kotlin(found.node, &owner)?,
                 )
             } else {
-                annotated_jdk_method(snapshot, found, &owner)?
+                super::java_method::annotated(snapshot, found, &owner)?
             };
             (header, kotlin, owner_origin(snapshot, &owner)?)
         }
@@ -115,55 +115,6 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     Some(text)
 }
 
-/// The header and the Kotlin signature of a JDK method, with what IntelliJ's
-/// external annotations say of it: `@NonNls` and the like on lines above,
-/// `@NotNull`/`@Nullable` before the return type, which also makes the
-/// Kotlin return type `String` or `String?` where it is `String!`. A method
-/// that only returns a field is `@Contract(pure = true)`, which IntelliJ
-/// infers from its body.
-fn annotated_jdk_method(
-    snapshot: &Snapshot,
-    found: &Found,
-    owner: &Found,
-) -> Option<(String, String)> {
-    let mut header = method_header(found.node, true)?;
-    let mut kotlin = method_kotlin(found.node, owner)?;
-    let parameters: Vec<String> = found
-        .node
-        .child("parameters")?
-        .children
-        .iter()
-        .filter(|parameter| parameter.kind == "formal_parameter")
-        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
-        .collect();
-    let mut annotations = qualified_name(snapshot, owner)
-        .and_then(|class| super::jdk_annotations::of_method(&class, &found.name.text, &parameters))
-        .unwrap_or_default();
-    if !annotations
-        .declaration
-        .iter()
-        .any(|written| written.starts_with("@Contract"))
-        && returns_a_field(found.node, owner.node)
-    {
-        annotations.declaration.push("@Contract(pure = true)".into());
-    }
-    if let Some(nullness) = annotations.nullness {
-        let returned = collapsed(&found.node.child("type")?.text);
-        let at = header.find(&format!("{returned} {}(", found.name.text))?;
-        header.insert_str(at, &format!("{nullness} "));
-        if kotlin.contains("): ") && kotlin.ends_with('!') {
-            kotlin.pop();
-            if nullness == "@Nullable" {
-                kotlin.push('?');
-            }
-        }
-    }
-    for written in annotations.declaration.iter().rev() {
-        header.insert_str(0, &format!("{written} \n"));
-    }
-    Some((header, kotlin))
-}
-
 /// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
 /// of a method of a JDK class in a completion list: `@NotNull` in the
 /// external annotations makes it `String`, `@Nullable` `String?`, and a
@@ -205,7 +156,7 @@ pub(super) fn jdk_return_type(
 
 /// Whether a method is `return field;` (or `return this.field;`) of a field
 /// the class declares.
-fn returns_a_field(method: &Syn, class: &Syn) -> bool {
+pub(super) fn returns_a_field(method: &Syn, class: &Syn) -> bool {
     let Some(body) = method.child("body") else {
         return false;
     };
@@ -688,14 +639,14 @@ pub(super) fn modifier_words(node: &Syn) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn method_header(node: &Syn, own_line: bool) -> Option<String> {
+pub(super) fn method_header(node: &Syn, own_line: bool) -> Option<String> {
     method_header_in(node, &|text| collapsed(text), false, own_line)
 }
 
 /// The header of a method with each written type passed through `written`:
 /// a class file has no imports, so its types are written in full, and its
 /// parameters one to a line (`stacked`).
-fn method_header_in(
+pub(super) fn method_header_in(
     node: &Syn,
     written: &dyn Fn(&str) -> String,
     stacked: bool,
@@ -946,7 +897,7 @@ fn kotlin_primitive(name: &str) -> &'static str {
     }
 }
 
-fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
+pub(super) fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
     let modifiers = modifier_words(node);
     let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
     let owner_final = modifier_words(owner.node)
@@ -1226,7 +1177,7 @@ fn javadoc(comment: &str, link: &Links) -> String {
         let name = entries[at].0.as_str();
         let same = entries[at..].iter().take_while(|(other, _)| other == name).count();
         // The references and the authors make one block each.
-        let group = &entries[at..at + if matches!(name, "see" | "author") { same } else { 1 }];
+        let group = &entries[at..at + if matches!(name, "see" | "author" | "param") { same } else { 1 }];
         at += group.len();
         let content = group[0].1.trim_end();
         if has_plain_label(name) {
@@ -1253,6 +1204,11 @@ fn javadoc(comment: &str, link: &Links) -> String {
                 })
                 .collect::<Vec<_>>()
                 .join(",  \n"),
+            "param" => group
+                .iter()
+                .map(|(_, content)| parameter_entry(content, link))
+                .collect::<Vec<_>>()
+                .join("  \n"),
             "author" => {
                 let names: Vec<&str> = group.iter().map(|(_, content)| content.trim_end()).collect();
                 inline(&names.join(", "), link)
@@ -1272,6 +1228,25 @@ fn javadoc(comment: &str, link: &Links) -> String {
         }
     }
     text
+}
+
+/// A `@param` entry as the Kotlin LSP writes it: the name in code font, then
+/// `&ndash;` and its description. A line break right after the name, and one
+/// before an inline tag, is a space.
+fn parameter_entry(content: &str, link: &Links) -> String {
+    let content = content.trim_end();
+    let (name, rest) = content.split_once(char::is_whitespace).map_or((content, ""), |(name, _)| {
+        (name, &content[name.len()..])
+    });
+    let rest = rest.strip_prefix('\n').map_or(rest.to_owned(), |after| format!(" {after}"));
+    let mut joined = String::with_capacity(rest.len());
+    let mut lines = rest.split('\n');
+    joined.push_str(lines.next().unwrap_or(""));
+    for line in lines {
+        joined.push(if line.trim_start().starts_with("{@") { ' ' } else { '\n' });
+        joined.push_str(line);
+    }
+    format!("`{name}` &ndash;{}", inline(&joined, link))
 }
 
 /// A `@throws` entry as the Kotlin LSP writes it: the exception as a link,
@@ -1316,6 +1291,12 @@ pub(super) fn inline(text: &str, link: &Links) -> String {
     if let Some((before, quoted, after)) = split_blockquote(text) {
         return format!("{}{quoted}{}", inline(before, link), inline(after, link));
     }
+    // A line with only `<p>` on it is an empty line.
+    let text: String = text
+        .split('\n')
+        .map(|line| if line.trim() == "<p>" { "" } else { line })
+        .collect::<Vec<_>>()
+        .join("\n");
     let text = lists(&headings(&text.replace("<p> ", "").replace("<p>", "")));
     let text = text.replace("</p>", "");
     let mut out = String::with_capacity(text.len());

@@ -12,6 +12,7 @@ mod if_empty;
 mod inference;
 mod java_constructor;
 mod java_hover;
+mod java_method;
 mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
