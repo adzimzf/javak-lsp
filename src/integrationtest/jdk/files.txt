@@ -219,3 +219,14 @@ java.base/java/util/RandomAccess.java
 java.base/java/io/StringWriter.java
 java.base/java/io/Writer.java
 java.base/java/io/Flushable.java
+java.base/java/nio/CharBuffer.java
+java.base/java/util/ConcurrentModificationException.java
+java.base/java/util/concurrent/atomic/LongAdder.java
+java.base/java/util/concurrent/ForkJoinPool.java
+java.base/java/nio/file/Watchable.java
+java.base/java/nio/file/FileSystem.java
+java.base/java/lang/Readable.java
+java.base/java/util/concurrent/atomic/Striped64.java
+java.base/java/util/concurrent/AbstractExecutorService.java
+java.base/java/util/concurrent/ExecutorService.java
+java.base/java/util/concurrent/Executor.java
