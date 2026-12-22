@@ -196,7 +196,8 @@ fn first_paragraph(documentation: &str) -> &str {
 }
 
 /// A `}` with no `{` open before it, in the first paragraph, and an empty
-/// "Returns" bullet: the signature of [`acknowledge_inline_return_bug`].
+/// "Returns" bullet that is empty or cut at the end of the tag's first line:
+/// the signature of [`acknowledge_inline_return_bug`].
 fn is_garbled_inline_return(documentation: &str) -> bool {
     let mut open = 0usize;
     let unbalanced = first_paragraph(documentation)
@@ -213,7 +214,21 @@ fn is_garbled_inline_return(documentation: &str) -> bool {
             }
             _ => false,
         });
-    unbalanced && documentation.contains("* **Returns:**\n  * \n")
+    unbalanced && returns_bullet_is_cut_or_empty(documentation)
+}
+
+/// The "Returns" bullet is empty, or it holds only the first line of a
+/// `{@return ...}` tag that spans two lines (`Class.accessFlags()`): the
+/// bullet is then the start of the first paragraph, after "Returns ".
+fn returns_bullet_is_cut_or_empty(documentation: &str) -> bool {
+    let Some((_, after)) = documentation.split_once("* **Returns:**\n  * ") else {
+        return false;
+    };
+    let bullet = after.lines().next().unwrap_or_default().trim_end();
+    bullet.is_empty()
+        || first_paragraph(documentation)
+            .strip_prefix("Returns ")
+            .is_some_and(|text| text.starts_with(bullet))
 }
 
 /// The words of the first paragraph: link targets dropped, every other
@@ -1192,6 +1207,24 @@ mod tests {
         let jdtls = documented(GARBLED, "Foo.isReady() : boolean");
         let javak = documented(CORRECT, "Foo.isReady() : boolean");
         assert_eq!(difference(&jdtls, &javak, &fixture(), false), None);
+    }
+
+    #[test]
+    fn the_garble_of_a_return_tag_on_two_lines_is_no_difference_for_the_same_words() {
+        let jdtls = documented(
+            "Returns an unmodifiable set of the .access flags}for this class, possibly empty\n\n* **Returns:**\n  * an unmodifiable set of the\n* **Since:**\n  * 20",
+            "Foo.isReady() : boolean",
+        );
+        let javak = documented(
+            "Returns an unmodifiable set of the [access flags](<library>/java.base/java/lang/reflect/AccessFlag.java) for this class, possibly empty.\n\n* **Returns:**\n  * an unmodifiable set of the access flags for this class, possibly empty\n* **Since:**\n  * 20",
+            "Foo.isReady() : boolean",
+        );
+        assert_eq!(difference(&jdtls, &javak, &fixture(), false), None);
+        let other_word = documented(
+            "Returns an unmodifiable set of the [access flags](<library>/x.java) for this type, possibly empty.\n\n* **Returns:**\n  * an unmodifiable set of the access flags for this type, possibly empty\n* **Since:**\n  * 20",
+            "Foo.isReady() : boolean",
+        );
+        assert!(difference(&jdtls, &other_word, &fixture(), false).is_some());
     }
 
     #[test]
