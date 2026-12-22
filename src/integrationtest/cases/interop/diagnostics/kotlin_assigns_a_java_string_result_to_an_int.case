@@ -1,0 +1,17 @@
+//- /src/main/kotlin/com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+    public String name() {
+        return "circle";
+    }
+}
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun r$0un(circle: Circle): Int {
+    val size: Int = circle.name()
+    return size
+}
+//= expected (pending)
+[{"code":"INITIALIZER_TYPE_MISMATCH","message":"Initializer type mismatch: expected 'Int', actual 'String!'.","range":{"end":{"character":31,"line":3},"start":{"character":27,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

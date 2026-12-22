@@ -1,0 +1,13 @@
+//- jdk: 21
+//- /com/demo/Marker.java
+package com.demo;
+
+public @interface Marker {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+@Mar$0ker
+class Tagged
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From package: `com.demo`\n```java\npublic @interface Marker\nextends java.lang.annotation.Annotation\n```\n````kotlin\nannotation class Marker\n````\n"},"range":{"end":{"character":7,"line":2},"start":{"character":1,"line":2}}}

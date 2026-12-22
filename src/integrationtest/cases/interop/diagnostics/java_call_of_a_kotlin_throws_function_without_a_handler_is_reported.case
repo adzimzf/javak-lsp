@@ -1,0 +1,18 @@
+//- /src/main/java/com/demo/Door.kt
+package com.demo
+
+class Door {
+    @Throws(java.io.IOException::class)
+    fun open() {
+    }
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    void run(Door door) {
+        door.open();
+    }
+}
+//= expected (pending)
+[{"code":"16777384","message":"Unhandled exception type IOException","range":{"end":{"character":19,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

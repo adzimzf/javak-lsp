@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Colour.kt
+package com.demo
+
+enum class Colour {
+    RED, GREEN
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    Colour run() {
+        Colour[] all = Colour.values();
+        return all.length > 0 ? Colour.valueOf("RED") : Colour.GREEN;
+    }
+}
+//= expected
+[]

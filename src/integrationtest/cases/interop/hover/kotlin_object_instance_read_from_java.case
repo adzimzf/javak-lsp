@@ -1,0 +1,14 @@
+//- /com/demo/Registry.kt
+package com.demo
+
+object Registry
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Object run() {
+        return Registry.INSTA$0NCE;
+    }
+}
+//= expected (pending)
+{"contents":[{"language":"java","value":"com.demo.Registry com.demo.Registry.INSTANCE"},"Source: *[compat](file:///com/demo/Registry.kt#3)*"]}

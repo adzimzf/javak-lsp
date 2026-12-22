@@ -1,0 +1,17 @@
+//- /com/demo/Registry.kt
+package com.demo
+
+object Registry {
+    @JvmStatic
+    fun size(): Int = 0
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run() {
+        return Registry.si$0ze();
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Registry.kt"}]

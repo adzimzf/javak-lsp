@@ -1,0 +1,19 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+open class Shape {
+    open fun describe(): String {
+        return "shape"
+    }
+}
+//- /com/demo/Circle.java
+package com.demo;
+
+class Circle extends Shape {
+    @Override
+    public String describe() {
+        return super.descr$0ibe();
+    }
+}
+//= expected
+[{"range":{"end":{"character":21,"line":3},"start":{"character":13,"line":3}},"uri":"file:///com/demo/Shape.kt"}]

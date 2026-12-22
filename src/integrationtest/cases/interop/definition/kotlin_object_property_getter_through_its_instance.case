@@ -1,0 +1,16 @@
+//- /com/demo/Config.kt
+package com.demo
+
+object Config {
+    val name: String = "app"
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return Config.INSTANCE.getNa$0me();
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Config.kt"}]

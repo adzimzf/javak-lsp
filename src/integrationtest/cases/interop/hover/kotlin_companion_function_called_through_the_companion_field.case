@@ -1,0 +1,18 @@
+//- /com/demo/Factory.kt
+package com.demo
+
+class Factory {
+    companion object {
+        fun make(): String = "f"
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return Factory.Companion.ma$0ke();
+    }
+}
+//= expected (pending)
+{"contents":[{"language":"java","value":"String com.demo.Factory.Companion.make()"},"Source: *[compat](file:///com/demo/Factory.kt#5)*"]}

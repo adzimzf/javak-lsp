@@ -1,0 +1,19 @@
+//- /com/demo/Registry.kt
+package com.demo
+
+object Registry {
+    fun reset(): Int = 0
+    fun size(): Int = 1
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run() {
+        return Registry.INSTANCE.res$0
+    }
+}
+//= expected (pending)
+reset() · int  method
+  inserts reset() over "res"
+  detail Registry.reset() : int

@@ -1,0 +1,17 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+}
+//- /com/other/Main.kt
+package com.other
+
+import com.demo.Circle as Round
+
+fun make(): Ro$0und {
+    return Round()
+}
+//= expected
+[{"range":{"end":{"character":31,"line":2},"start":{"character":26,"line":2}},"uri":"file:///com/other/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":31,"line":2},"start":{"character":26,"line":2}},"uri":"file:///com/other/Main.kt"}]

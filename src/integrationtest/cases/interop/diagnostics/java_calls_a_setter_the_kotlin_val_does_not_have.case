@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    void run(Circle circle) {
+        circle.setRadius(2.0);
+    }
+}
+//= expected
+[{"code":"67108964","message":"The method setRadius(double) is undefined for the type Circle","range":{"end":{"character":24,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

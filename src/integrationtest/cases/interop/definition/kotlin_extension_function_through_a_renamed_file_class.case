@@ -1,0 +1,15 @@
+//- /com/demo/Text.kt
+@file:JvmName("TextUtils")
+package com.demo
+
+fun String.shout(): String = this.uppercase()
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return TextUtils.sh$0out("a");
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Text.kt"}]

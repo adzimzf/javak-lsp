@@ -1,0 +1,13 @@
+//- /com/demo/Pair.java
+package com.demo;
+
+public record Pair(String left, int right) {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(pair: Pair): String {
+    return pair.le$0ft()
+}
+//= expected (pending)
+[]

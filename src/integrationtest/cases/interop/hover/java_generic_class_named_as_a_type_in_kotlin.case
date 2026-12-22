@@ -1,0 +1,15 @@
+//- jdk: 21
+//- /com/demo/Box.java
+package com.demo;
+
+public class Box<T> {
+    public T value;
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(box: B$0ox<String>): String? {
+    return box.value
+}
+//= expected
+{"contents":{"kind":"markdown","value":"From package: `com.demo`\n```java\npublic class Box<T>\n```\n````kotlin\nopen class Box<T : Any!>\n````\n"},"range":{"end":{"character":16,"line":2},"start":{"character":13,"line":2}}}

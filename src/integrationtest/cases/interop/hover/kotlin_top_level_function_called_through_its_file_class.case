@@ -1,0 +1,14 @@
+//- /com/demo/Util.kt
+package com.demo
+
+fun twice(n: Int): Int = n * 2
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run() {
+        return UtilKt.twi$0ce(4);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"int com.demo.UtilKt.twice(int n)"},"Source: *[compat](file:///com/demo/Util.kt#3)*"]}

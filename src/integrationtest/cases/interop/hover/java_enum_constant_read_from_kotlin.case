@@ -1,0 +1,15 @@
+//- jdk: 21
+//- /com/demo/Color.java
+package com.demo;
+
+public enum Color {
+    RED, GREEN
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(): Color {
+    return Color.GR$0EEN
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From class: [`com.demo.Color`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FColor.java%22%2C2%2C12%5D)\n```java\nColor GREEN()\n// Enum constant ordinal: 1\n```\n````kotlin\nGREEN\n````\n"},"range":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}}}

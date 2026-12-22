@@ -1,0 +1,16 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+sealed class Shape {
+    class Circle : Shape()
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Shape run() {
+        return new Shape.Cir$0cle();
+    }
+}
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":10,"line":3}},"uri":"file:///com/demo/Shape.kt"}]

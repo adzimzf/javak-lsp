@@ -1,0 +1,17 @@
+//- /com/demo/Outer.java
+package com.demo;
+
+public class Outer {
+    public class Inner {
+        public Inner() {
+        }
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(outer: Outer): Outer.Inner {
+    return outer.In$0ner()
+}
+//= expected (pending)
+[{"range":{"end":{"character":20,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Outer.java"}]

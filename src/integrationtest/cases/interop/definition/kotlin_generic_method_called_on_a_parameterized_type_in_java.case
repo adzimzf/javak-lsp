@@ -1,0 +1,18 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box<T>(private val item: T) {
+    fun unwrap(): T {
+        return item
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Box<String> box) {
+        return box.unwr$0ap();
+    }
+}
+//= expected
+[{"range":{"end":{"character":14,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Box.kt"}]

@@ -1,0 +1,21 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    companion object {
+        fun create(): Circle = Circle()
+        fun other(): Int = 0
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Circle run() {
+        return Circle.Companion.cre$0
+    }
+}
+//= expected (pending)
+create() · Circle  method
+  inserts create() over "cre"
+  detail Circle.Companion.create() : Circle

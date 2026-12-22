@@ -1,0 +1,16 @@
+//- /com/demo/Base.kt
+package com.demo
+
+abstract class Base {
+    abstract fun run()
+}
+//- /com/demo/Impl.java
+package com.demo;
+
+class Impl extends Ba$0se {
+    @Override
+    public void run() {
+    }
+}
+//= expected
+[{"range":{"end":{"character":19,"line":2},"start":{"character":15,"line":2}},"uri":"file:///com/demo/Base.kt"}]

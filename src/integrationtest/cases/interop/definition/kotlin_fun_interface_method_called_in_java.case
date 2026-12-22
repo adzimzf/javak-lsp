@@ -1,0 +1,17 @@
+//- /com/demo/Handler.kt
+package com.demo
+
+fun interface Handler {
+    fun handle(input: String): Int
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(String text) {
+        Handler handler = String::length;
+        return handler.han$0dle(text);
+    }
+}
+//= expected
+[{"range":{"end":{"character":14,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Handler.kt"}]

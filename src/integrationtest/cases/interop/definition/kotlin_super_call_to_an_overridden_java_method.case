@@ -1,0 +1,20 @@
+//- /com/demo/Base.java
+package com.demo;
+
+public class Base {
+    public String name() {
+        return "base";
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main : Base() {
+    override fun name(): String {
+        return super.na$0me()
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Base.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Base.java"}]

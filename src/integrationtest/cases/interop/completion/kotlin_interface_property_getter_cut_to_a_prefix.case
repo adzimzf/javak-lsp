@@ -1,0 +1,19 @@
+//- /com/demo/Named.kt
+package com.demo
+
+interface Named {
+    val title: String
+    fun rename(): Unit
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Named named) {
+        return named.getTi$0
+    }
+}
+//= expected
+getTitle() · String  method
+  inserts getTitle() over "getTi"
+  detail Named.getTitle() : String

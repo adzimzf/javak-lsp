@@ -1,0 +1,14 @@
+//- /com/demo/Animal.java
+package com.demo;
+
+public abstract class Animal {
+    public abstract String sound();
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(animal: Animal): String {
+    return animal.so$0und()
+}
+//= expected
+[{"range":{"end":{"character":32,"line":3},"start":{"character":27,"line":3}},"uri":"file:///com/demo/Animal.java"}]
