@@ -756,6 +756,9 @@ pub(crate) struct Request<'a> {
     /// The name of the parameter at this argument of the first overload
     /// that has one: a member named like it ranks higher.
     pub parameter_name: Option<&'a str>,
+    /// The method whose body holds `super.|` written as a whole statement:
+    /// JDT ranks the superclass's method it overrides first.
+    pub overriding: Option<&'a Syn>,
 }
 
 /// Whether a method takes a parameter that carries an annotation.

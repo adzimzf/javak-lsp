@@ -618,6 +618,16 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             .map(|expected| expected.written())
             .or(cast_type)
             .or_else(|| expected_from_text(file, path, receiver));
+        // `super.|` as a statement of its own, in a method: JDT weighs the
+        // method of the same name the body is in (`computeRelevanceForSuper`).
+        let overriding_statement = receiver.kind == "super"
+            && path
+                .iter()
+                .rev()
+                .nth(2)
+                .is_some_and(|parent| parent.kind == "expression_statement");
+        let overriding = overriding_statement.then(|| path.iter().rev().find(|node| node.kind == "method_declaration"))
+        .flatten();
         let start = receiver_chain_start(path, receiver);
         // `take(c.|(1))`: jdtls reads the call as the expression the
         // template is written around.
@@ -642,6 +652,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     },
                     also_expected: &also_expected,
                     parameter_name: parameter_name.as_deref(),
+                    overriding: overriding.copied(),
                 }),
             },
             // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
@@ -713,13 +724,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     around: None,
                 },
             ));
-        } else if (super::names_a_value(snapshot, file, receiver) || names_a_type)
+        } else if (super::names_a_value(snapshot, file, receiver)
+            || names_a_type
+            || overriding_statement)
             // `Collector.|findFirst(…)`, `Collector.|(…)`: jdtls reads a call
             // of the type's, whose receiver is no value to postfix.
             && !(names_a_type
                 && text_after(context).starts_with(|next: char| next == '(' || next.is_alphanumeric() || next == '_' || next == '$'))
         {
-            let written = if names_a_type {
+            let written = if names_a_type || overriding_statement {
                 None
             } else {
                 super::type_of_receiver(snapshot, file, receiver)
@@ -749,7 +762,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                         as_a_type: names_a_type,
                         initializes: None,
                         call: call.as_ref(),
-                        untyped: broken.is_some() || shape == PostfixShape::Untyped,
+                        untyped: broken.is_some()
+                            || overriding_statement
+                            || shape == PostfixShape::Untyped,
                         around: broken
                             .as_ref()
                             .map(|broken| (broken.expression.as_str(), broken.name.as_str())),

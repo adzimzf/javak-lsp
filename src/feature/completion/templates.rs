@@ -854,12 +854,21 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         untyped,
         around,
     } = around_it;
-    // `this.` and `super.` are no values a template is written around.
+    // `this.` and `super.` are no values a template is written around,
+    // except `super.` written as a statement of its own, where jdtls
+    // writes them around `super`.
+    let statement_of_super = receiver.kind == "super"
+        && context
+            .path
+            .iter()
+            .rev()
+            .nth(2)
+            .is_some_and(|parent| parent.kind == "expression_statement");
     if context
         .path
         .iter()
         .any(|node| node.kind == "import_declaration")
-        || matches!(receiver.kind.as_str(), "this" | "super")
+        || (matches!(receiver.kind.as_str(), "this" | "super") && !statement_of_super)
     {
         return Vec::new();
     }
@@ -1082,6 +1091,8 @@ fn in_condition(context: &Context<'_>) -> bool {
 /// name, a variable's name with `2` after it.
 fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) -> String {
     match expression.kind.as_str() {
+        // A keyword is no name: JDT adds a number.
+        "super" => "super1".to_owned(),
         "method_invocation" => expression
             .child("name")
             .map_or_else(|| "value".to_owned(), |name| name.text.clone()),
