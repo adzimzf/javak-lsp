@@ -1,0 +1,18 @@
+//- /com/demo/Config.kt
+package com.demo
+
+class Config {
+    companion object Factory {
+        fun create(): Config = Config()
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Config run() {
+        return Config.Factory.cre$0ate();
+    }
+}
+//= expected
+[{"range":{"end":{"character":18,"line":4},"start":{"character":12,"line":4}},"uri":"file:///com/demo/Config.kt"}]

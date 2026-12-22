@@ -1,0 +1,17 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+class Greeter {
+    @JvmOverloads
+    fun greet(name: String, times: Int = 1): String = name.repeat(times)
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Greeter g) {
+        return g.gr$0eet("a");
+    }
+}
+//= expected
+[{"range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Greeter.kt"}]

@@ -1,0 +1,14 @@
+//- /com/demo/Limits.kt
+package com.demo
+
+val maxRetries: Int = 3
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run() {
+        return LimitsKt.getMaxRe$0tries();
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":14,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Limits.kt"}]
