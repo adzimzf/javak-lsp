@@ -1,0 +1,22 @@
+//- /src/main/kotlin/com/demo/Action.java
+package com.demo;
+
+public interface Action {
+    int apply(int value);
+}
+//- /src/main/kotlin/com/demo/Runner.java
+package com.demo;
+
+public class Runner {
+    public int run(Action action) {
+        return action.apply(1);
+    }
+}
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun r$0un(runner: Runner): Int {
+    return runner.run { value -> value + 1 }
+}
+//= expected
+[]

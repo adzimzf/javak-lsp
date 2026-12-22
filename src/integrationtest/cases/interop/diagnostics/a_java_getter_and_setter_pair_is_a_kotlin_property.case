@@ -1,0 +1,23 @@
+//- /src/main/kotlin/com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+    private double radius = 1.0;
+
+    public double getRadius() {
+        return radius;
+    }
+
+    public void setRadius(double radius) {
+        this.radius = radius;
+    }
+}
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun r$0un(circle: Circle): Double {
+    circle.radius = 2.0
+    return circle.radius
+}
+//= expected
+[]

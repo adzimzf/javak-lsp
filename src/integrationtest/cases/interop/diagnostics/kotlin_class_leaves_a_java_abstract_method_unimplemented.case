@@ -1,0 +1,14 @@
+//- /src/main/kotlin/com/demo/Shape.java
+package com.demo;
+
+public abstract class Shape {
+    public abstract double area();
+}
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Squ$0are : Shape() {
+    val side = 1.0
+}
+//= expected (pending)
+[{"code":"ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED","message":"Class 'Square' is not abstract and does not implement abstract base class member:\nfun area(): Double","range":{"end":{"character":12,"line":2},"start":{"character":0,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
