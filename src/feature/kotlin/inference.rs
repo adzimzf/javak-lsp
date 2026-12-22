@@ -23,7 +23,7 @@ pub(super) fn written(bindings: &Bindings) -> Written {
 pub(super) fn kotlin_written(written: &Type) -> String {
     let mut starred = written.clone();
     star_projections(&mut starred);
-    starred.written()
+    starred.written().replace("? extends ", "out ")
 }
 
 fn star_projections(written: &mut Type) {
@@ -57,6 +57,11 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
     let mut word = String::new();
     let flush = |word: &mut String, result: &mut String| {
         match written.get(word.as_str()) {
+            // A member read through an `out` projection (`Array<out E>`)
+            // has the type captured for it, as the Kotlin LSP writes it.
+            Some(bound) if bound.starts_with("out ") => {
+                result.push_str(&format!("Captured({bound})"));
+            }
             Some(bound) => result.push_str(bound),
             None => result.push_str(word),
         }
@@ -339,6 +344,13 @@ mod tests {
             unfixed_results("(transform: (String) -> Result?)", &unfixed),
             "(transform: (String) -> Result?)"
         );
+    }
+
+    #[test]
+    fn a_type_read_through_an_out_projection_is_captured() {
+        let known = Written::from([("T".to_owned(), "out E".to_owned())]);
+        assert_eq!(substitute("Iterator<T>", &known), "Iterator<Captured(out E)>");
+        assert_eq!(substitute("(index: Int, value: T)", &known), "(index: Int, value: Captured(out E))");
     }
 
     #[test]
