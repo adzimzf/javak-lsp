@@ -1,0 +1,11 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+@Deprecated("Will be removed", ReplaceWith("firstOrNull()"))
+fun <T> List<T>.firstOrNone(): T? = firstOrNull()
+
+fun use(items: List<String>): String? = items.first$0OrNone()
+//= expected (pending)
+[{"code":"DEPRECATION","message":"'fun <T> List<T>.firstOrNone(): T?' is deprecated. Will be removed. Replace with 'firstOrNull()'.","range":{"end":{"character":57,"line":5},"start":{"character":46,"line":5}},"relatedInformation":[],"severity":2,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"DEPRECATION","message":"'fun <T> List<T>.firstOrNone(): T?' is deprecated. Will be removed. Replace with 'firstOrNull()'.","range":{"end":{"character":57,"line":5},"start":{"character":46,"line":5}},"relatedInformation":[],"severity":2,"source":"Kotlin","tags":[]}]
