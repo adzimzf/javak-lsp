@@ -52,3 +52,4 @@ commonMain/generated/_Sequences.kt
 jvmMain/generated/_SequencesJvm.kt
 jvmMain/jdk8/kotlin/streams/Streams.kt
 jvmMain/kotlin/jvm/annotations/JvmFlagAnnotations.kt
+jvmMain/kotlin/io/FileReadWrite.kt
