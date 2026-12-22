@@ -29,6 +29,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                         found.node,
                         &|text| qualified_types(snapshot, found, &owner, text),
                         true,
+                        true,
                     )?,
                     method_kotlin(found.node, &owner)?,
                 )
@@ -110,7 +111,7 @@ fn annotated_jdk_method(
     found: &Found,
     owner: &Found,
 ) -> Option<(String, String)> {
-    let mut header = method_header(found.node)?;
+    let mut header = method_header(found.node, true)?;
     let mut kotlin = method_kotlin(found.node, owner)?;
     let parameters: Vec<String> = found
         .node
@@ -307,7 +308,7 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
     let (origin, header) = match found.node.kind.as_str() {
         "method_declaration" => (
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
-            method_header(found.node)?,
+            method_header(found.node, false)?,
         ),
         "field_declaration" => (
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
@@ -653,14 +654,19 @@ fn modifier_words(node: &Syn) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn method_header(node: &Syn) -> Option<String> {
-    method_header_in(node, &|text| collapsed(text), false)
+fn method_header(node: &Syn, own_line: bool) -> Option<String> {
+    method_header_in(node, &|text| collapsed(text), false, own_line)
 }
 
 /// The header of a method with each written type passed through `written`:
 /// a class file has no imports, so its types are written in full, and its
 /// parameters one to a line (`stacked`).
-fn method_header_in(node: &Syn, written: &dyn Fn(&str) -> String, stacked: bool) -> Option<String> {
+fn method_header_in(
+    node: &Syn,
+    written: &dyn Fn(&str) -> String,
+    stacked: bool,
+    own_line: bool,
+) -> Option<String> {
     let mut words = modifier_words(node);
     if let Some(parameters) = node.first("type_parameters") {
         words.push(written(&parameters.text));
@@ -686,13 +692,14 @@ fn method_header_in(node: &Syn, written: &dyn Fn(&str) -> String, stacked: bool)
     } else {
         format!("({})", parameters.join(", "))
     };
-    // A decompiled signature has `throws` on a line of its own.
+    // A decompiled signature has `throws` on a line of its own, and so has
+    // the header of a hover.
     let throws = node
         .first("throws")
         .map(|throws| {
             format!(
                 "{}{}",
-                if stacked { "\n" } else { " " },
+                if stacked || own_line { "\n" } else { " " },
                 written(&throws.text)
             )
         })
@@ -1178,10 +1185,10 @@ fn javadoc(comment: &str, link: &Links) -> String {
                 "version" => "Version",
                 other => other,
             };
-            let body = if name == "see" {
-                see_reference(content.trim(), link)
-            } else {
-                None
+            let body = match name.as_str() {
+                "see" => see_reference(content.trim(), link),
+                "throws" | "exception" => thrown_entry(content.trim_end(), link),
+                _ => None,
             };
             format!(
                 "**{label}:**\n{}",
@@ -1194,6 +1201,22 @@ fn javadoc(comment: &str, link: &Links) -> String {
     text
 }
 
+/// A `@throws` entry as the Kotlin LSP writes it: the exception as a link,
+/// then `&ndash;` and its description. `None` where the exception has no
+/// place to link to.
+fn thrown_entry(content: &str, link: &Links) -> Option<String> {
+    let name = content.split_whitespace().next()?;
+    let target = (link.target)(name)?;
+    let simple = name.rsplit('.').next().unwrap_or(name);
+    let rest = &content[name.len()..];
+    let mut text = format!("[`{simple}`]({target})");
+    if !rest.trim().is_empty() {
+        let rest = rest.strip_prefix('\n').map_or(rest.to_owned(), |after| format!(" {after}"));
+        text.push_str(&format!(" &ndash;{}", inline(&rest, link)));
+    }
+    Some(text)
+}
+
 /// A `@see` of one reference (`java.io.File#isAbsolute()`) as the link the
 /// Kotlin LSP writes: the member (or the type) in code font. `None` where
 /// the reference is text, a `<a>` or a name that is not found.
@@ -1203,7 +1226,11 @@ fn see_reference(content: &str, link: &Links) -> Option<String> {
     }
     let target = (link.target)(content)?;
     let label = match content.split_once('#') {
-        Some((_, member)) => member,
+        Some(("", member)) => member,
+        Some((class, member)) => return Some(format!(
+            "[`{}.{member}`]({target})",
+            class.rsplit('.').next().unwrap_or(class)
+        )),
         None => content.rsplit('.').next().unwrap_or(content),
     };
     Some(format!("[`{label}`]({target})"))
