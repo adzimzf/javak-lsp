@@ -7,10 +7,10 @@
 //! a modifier or an annotation is written as the source has it.
 
 use super::kdoc;
-use crate::feature::semantic::{Bindings, Found, Snapshot, path_to};
+use crate::feature::semantic::{Bindings, Found, Snapshot, imports, path_to};
 use crate::language::Language;
 use crate::parser::Syn;
-use crate::parser::kotlin::raw_tree;
+use crate::parser::kotlin::{bodiless_annotations, raw_tree};
 
 /// A declaration of the raw tree, with what is above and around it.
 pub(super) struct Declaration<'t> {
@@ -309,7 +309,7 @@ pub(super) fn modifiers_with(node: &Syn, leading: &[&Syn], library: bool) -> Mod
             if let Some(written) = annotation_name(annotation)
                 && !(library && SOURCE_RETENTION.contains(&written.as_str()))
             {
-                annotations.push(format!("@{written}"));
+                annotations.push(library_annotation(&written, library));
             }
         }
     }
@@ -331,7 +331,7 @@ fn collect_modifiers(
                 if let Some(written) = annotation_name(modifier)
                     && !(library && SOURCE_RETENTION.contains(&written.as_str()))
                 {
-                    annotations.push(format!("@{written}"));
+                    annotations.push(library_annotation(&written, library));
                 }
             }
             "comment" | "block_comment" | "line_comment" => {}
@@ -342,6 +342,15 @@ fn collect_modifiers(
             }
         }
     }
+}
+
+/// `@Name` as the Kotlin LSP writes it. A library is read through its class
+/// files, where `@JvmField` sits on the backing field: `@field:JvmField`.
+fn library_annotation(written: &str, library: bool) -> String {
+    if library && written == "JvmField" {
+        return format!("@field:{written}");
+    }
+    format!("@{written}")
 }
 
 /// Annotations a library keeps in its sources only: they are not in the
@@ -394,6 +403,43 @@ fn open_by_override(modifiers: &mut Modifiers, declaration: &Declaration<'_>) {
         });
     if inherited_from {
         modifiers.words.push("open".to_owned());
+    }
+}
+
+/// An `override` of an `infix` function is `infix` too, though the override
+/// does not write the word: the Kotlin LSP shows it.
+fn inherit_infix(snapshot: &Snapshot, found: &Found<'_>, modifiers: &mut Modifiers) {
+    let has = |modifiers: &Modifiers, word: &str| modifiers.words.iter().any(|w| w == word);
+    if !has(modifiers, "override") || has(modifiers, "infix") {
+        return;
+    }
+    let Some(owner) = snapshot.enclosing(found.file, found.node.start) else {
+        return;
+    };
+    let family = snapshot.with_supertypes(&owner);
+    for above in family.iter().skip(1) {
+        let mut same = Vec::new();
+        snapshot.members_of_named(above, &found.name.text, &mut same);
+        for member in same {
+            if member.file.language != Language::Kotlin {
+                continue;
+            }
+            let Some(raw) = raw_tree(&member.file.text) else {
+                continue;
+            };
+            let Some(declaration) = declaration_at(&raw, member.name.start) else {
+                continue;
+            };
+            if declaration.node.kind == "function_declaration"
+                && has(
+                    &modifiers_with(declaration.node, &[], member.file.library),
+                    "infix",
+                )
+            {
+                modifiers.words.push("infix".to_owned());
+                return;
+            }
+        }
     }
 }
 
@@ -627,6 +673,20 @@ fn with_outer_types(
             }
         }
         result.push_str(&word);
+        // A type argument the file imports and nothing declares is an error
+        // type to the Kotlin LSP, which writes it without its `?`.
+        let argument = result[..result.len() - word.len()]
+            .trim_end()
+            .ends_with(['<', ',']);
+        if argument
+            && characters.get(index) == Some(&'?')
+            && imports(found.file).into_iter().any(|import| {
+                !import.wildcard && !import.is_static && import.visible_name() == word
+            })
+            && snapshot.type_named(&word, found.file).is_none()
+        {
+            index += 1;
+        }
     }
     result
 }
@@ -715,11 +775,17 @@ fn function(
     let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
     open_by_override(&mut modifiers, declaration);
     forget_override_of_library(&mut modifiers, library);
+    inherit_infix(snapshot, found, &mut modifiers);
     let words = modifier_text(&modifiers.words, &[]);
     let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
+    let inherited = if modifiers.words.iter().any(|word| word == "override") {
+        inherited_defaults(snapshot, found, node)
+    } else {
+        Vec::new()
+    };
     let parameters = nested(
         node.first("function_value_parameters")
-            .map(parameter_list)
+            .map(|list| parameter_list_inheriting(list, false, &inherited))
             .unwrap_or_default(),
     );
     // The receiver is the type written before the name.
@@ -786,6 +852,35 @@ fn function(
     with_lines(&modifiers.annotations, words_then(words, rest))
 }
 
+/// The defaults of the function an `override` overrides: the first function
+/// of that name in the supertypes with as many parameters.
+fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<bool> {
+    let counted = |node: &Syn| node.first("function_value_parameters").map(defaults_of);
+    let own = counted(own).map_or(0, |list| list.len());
+    let Some(owner) = snapshot.enclosing(found.file, found.node.start) else {
+        return Vec::new();
+    };
+    for above in snapshot.with_supertypes(&owner).iter().skip(1) {
+        let mut same = Vec::new();
+        snapshot.members_of_named(above, &found.name.text, &mut same);
+        for member in same {
+            let Some(raw) = raw_tree(&member.file.text) else {
+                continue;
+            };
+            let Some(declaration) = declaration_at(&raw, member.name.start) else {
+                continue;
+            };
+            if declaration.node.kind != "function_declaration" {
+                continue;
+            }
+            if let Some(defaults) = counted(declaration.node).filter(|list| list.len() == own) {
+                return defaults;
+            }
+        }
+    }
+    Vec::new()
+}
+
 /// The type of `= value as Type` in a function's body.
 fn body_cast_type(function: &Syn) -> Option<&Syn> {
     let cast = function.first("function_body")?.first("as_expression")?;
@@ -795,14 +890,27 @@ fn body_cast_type(function: &Syn) -> Option<&Syn> {
 }
 
 /// `a: A, vararg b: B = ...` of a `function_value_parameters`.
-pub(super) fn parameter_list(parameters: &Syn) -> String {
-    parameter_list_with(parameters, false)
-}
-
-/// [`parameter_list`], the names of a function type's parameters
+/// The same, the names of a function type's parameters
 /// (`(index: Int, Byte) -> R`) left out where `anonymous`.
 pub(super) fn parameter_list_with(parameters: &Syn, anonymous: bool) -> String {
+    parameter_list_inheriting(parameters, anonymous, &[])
+}
+
+/// Whether each parameter of a `function_value_parameters` has a default.
+fn defaults_of(parameters: &Syn) -> Vec<bool> {
+    let children = &parameters.children;
+    (0..children.len())
+        .filter(|&index| children[index].kind == "parameter")
+        .map(|index| children.get(index + 1).is_some_and(|next| next.kind == "="))
+        .collect()
+}
+
+/// [`parameter_list_with`], the parameter at a position of `inherited` that
+/// is true marked as having a default (what an `override` takes from the
+/// function it overrides).
+fn parameter_list_inheriting(parameters: &Syn, anonymous: bool, inherited: &[bool]) -> String {
     let mut listed = Vec::new();
+    let mut position = 0;
     let mut pending: Vec<String> = Vec::new();
     let children = &parameters.children;
     for (index, child) in children.iter().enumerate() {
@@ -820,9 +928,11 @@ pub(super) fn parameter_list_with(parameters: &Syn, anonymous: bool) -> String {
                     }
                 }
                 pending.clear();
-                if children.get(index + 1).is_some_and(|next| next.kind == "=") {
+                let written = children.get(index + 1).is_some_and(|next| next.kind == "=");
+                if written || inherited.get(position).copied().unwrap_or(false) {
                     text.push_str(" = ...");
                 }
+                position += 1;
                 listed.push(text);
             }
             _ => {}
@@ -993,11 +1103,21 @@ fn property(
         let written_override = has_body
             && accessor.kind == "getter"
             && modifiers.words.iter().any(|word| word == "override");
+        // The getter an interface property writes itself is listed too.
+        let written_in_interface = has_body
+            && accessor.kind == "getter"
+            && declaration
+                .parents
+                .iter()
+                .rev()
+                .find(|parent| parent.kind == "class_declaration")
+                .is_some_and(|owner| owner.first("interface").is_some());
         if own.annotations.is_empty()
             && accessor_words.is_empty()
             && !open_getter
             && !written_in_library
             && !written_override
+            && !written_in_interface
         {
             continue;
         }
@@ -1014,11 +1134,10 @@ fn property(
             words_then(accessor_words, keyword.to_owned())
         ));
     }
-    // An `override` property that `by` hands to a delegate has a getter of
-    // its own: the Kotlin LSP lists it.
+    // A property that `by` hands to a delegate has a getter of its own: the
+    // Kotlin LSP lists it.
     if !node.children.iter().any(|child| child.kind == "getter")
         && node.first("property_delegate").is_some()
-        && modifiers.words.iter().any(|word| word == "override")
     {
         text.push_str("\n    get()");
     }
@@ -1065,7 +1184,11 @@ fn class(
     library: bool,
 ) -> String {
     let node = declaration.node;
-    let modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    if library && let Some(written) = bodiless_annotations(&found.file.text, found.name.start.line) {
+        modifiers.annotations.splice(0..0, written);
+        modifiers.words.push("annotation".to_owned());
+    }
     let keyword = if node.kind == "object_declaration" {
         "object"
     } else if node.kind == "companion_object" {
@@ -1181,9 +1304,18 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
     }
     // A class is written with its constructor call; an interface without.
     let name = written.split('<').next().unwrap_or(&written);
-    let is_class = snapshot
-        .type_named(name, found.file)
+    let declared = snapshot.type_named(name, found.file);
+    let is_class = declared
+        .as_ref()
         .is_some_and(|declared| declared.node.kind != "interface_declaration");
+    // A nested type is written with its outer types, even when the file
+    // imports it by its own name.
+    let written = match declared.as_ref().map(super::java_hover::outer_names) {
+        Some(outers) if !outers.is_empty() && !name.contains('.') => {
+            format!("{}.{written}", outers.join("."))
+        }
+        _ => written,
+    };
     Some(
         if is_class && specifier.first("explicit_delegation").is_none() {
             format!("{annotations}{written}()")

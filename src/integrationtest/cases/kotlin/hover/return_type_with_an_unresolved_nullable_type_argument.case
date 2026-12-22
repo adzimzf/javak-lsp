@@ -7,7 +7,7 @@ class Box<T>
 
 /** Finds a task. */
 fun fi$0nd(path: String): Box<Task?> = Box()
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Finds a task.\n````kotlin\nfun find(path: String): Box<Task>\n````\n"},"range":{"end":{"character":8,"line":7},"start":{"character":4,"line":7}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Finds a task.\n````kotlin\nfun find(path: String): Box<Task>\n````\n"},"range":{"end":{"character":8,"line":7},"start":{"character":4,"line":7}}}

@@ -80,13 +80,22 @@ pub(super) struct Key {
     /// returning `Boolean`).
     pub(super) unwanted: bool,
     pub(super) rank: usize,
+    /// Of extensions of one rank, how well the written receiver fits the
+    /// value ([`looseness`]).
+    pub(super) looseness: u8,
     /// An unwanted operator member matched inside its name comes after the
     /// other such members (`spliterator()` before `iterator()` for `to`).
     pub(super) unwanted_operator: bool,
     /// An extension marked `@Deprecated` comes after the others of its
     /// receiver.
     pub(super) deprecated: bool,
+    /// An extension of a package the file does not import comes after the
+    /// imported ones of its receiver.
+    pub(super) unimported: bool,
     pub(super) tier: u8,
+    /// Of names that hold what is typed inside a word: one that ends with it
+    /// (`count` for `t`) comes before one that goes on after it (`contains`).
+    pub(super) goes_on: bool,
     /// Of names matched from their start by their humps, how many humps are
     /// passed over (`foldIndexed` before `flatMapIndexed` for `fi`).
     pub(super) skipped: usize,
@@ -117,6 +126,10 @@ impl Key {
         let pattern: Vec<char> = prefix.to_lowercase().chars().collect();
         let from_start = letters.first().and_then(|letter| letter.to_lowercase().next())
             == pattern.first().copied();
+        let wanted = prefix.to_lowercase();
+        self.goes_on = self.label.to_lowercase().find(&wanted).is_some_and(|at| {
+            at > 0 && at + wanted.len() < self.label.len()
+        });
         self.skipped = match match_tier(&self.label, prefix) {
             Some(1) if from_start => humps_skipped(&letters, 0, &pattern).unwrap_or(usize::MAX),
             Some(1) => usize::MAX,
@@ -133,6 +146,24 @@ pub(super) fn receiver_rank(distance: usize, family_size: usize) -> usize {
         0 => 0,
         _ if distance < family_size => 1,
         _ => 2,
+    }
+}
+
+/// How loosely an extension's written receiver fits the value's type, which
+/// the Kotlin LSP lists after the exact ones: `0` the element type is as
+/// written (or the receiver has none), `1` a star (`Sequence<*>`), `2` a
+/// nullable element (`Sequence<T?>`) of a value whose element is not.
+pub(super) fn looseness(written: &str, actual: &Type) -> u8 {
+    let Some(open) = written.find('<') else {
+        return 0;
+    };
+    let inner = written[open + 1..].trim_end_matches('?').trim_end_matches('>').trim();
+    if inner == "*" {
+        1
+    } else if inner.ends_with('?') && actual.arguments.first().is_some_and(|element| !element.nullable) {
+        2
+    } else {
+        0
     }
 }
 
@@ -172,6 +203,7 @@ pub(super) fn fit(
         dimensions: 0,
         wildcard: None,
         qualifier: None,
+        nullable: false,
     };
     let subtype = world
         .family_at(&value, from, at)

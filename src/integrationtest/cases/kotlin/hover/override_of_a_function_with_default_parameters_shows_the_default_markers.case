@@ -8,7 +8,7 @@ interface Source {
 class Folder : Source {
     override fun it$0ems(includeNested: Boolean, includeLocal: Boolean): List<String> = emptyList()
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\noverride fun items(includeNested: Boolean = ..., includeLocal: Boolean = ...): List<String>\n````\n"},"range":{"end":{"character":22,"line":7},"start":{"character":17,"line":7}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\noverride fun items(includeNested: Boolean = ..., includeLocal: Boolean = ...): List<String>\n````\n"},"range":{"end":{"character":22,"line":7},"start":{"character":17,"line":7}}}

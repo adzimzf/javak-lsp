@@ -30,6 +30,9 @@ pub enum CallProblem {
     /// The type parameter `R` of a scope function (`let`) whose lambda ends
     /// with a call that is unresolved: nothing says what the lambda returns.
     CannotInferResult,
+    /// A type parameter (`T`) of a call that nothing gives a type: its
+    /// receiver or the result of its lambda has no type.
+    CannotInferType { parameter: String },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
 }
@@ -47,7 +50,7 @@ type Takes = Vec<(String, bool)>;
 /// Where each word is written in the workspace's files of a language: read
 /// once for all the calls of a file, so that a call is looked at closely
 /// only where its name leaves something to report.
-struct Words<'a> {
+pub(super) struct Words<'a> {
     files: Vec<&'a FileView>,
     /// The files a word is in and how often.
     at: HashMap<&'a str, Vec<(usize, u32)>>,
@@ -116,7 +119,7 @@ impl<'a> Words<'a> {
 
     /// The declarations of a function or a type called `name`, with what
     /// each takes.
-    fn takes(&self, name: &str, here: &FileView) -> Vec<Takes> {
+    pub(super) fn takes(&self, name: &str, here: &FileView) -> Vec<Takes> {
         if let Some(known) = self.declarations.borrow().get(name) {
             return known.clone();
         }
@@ -141,7 +144,7 @@ impl<'a> Words<'a> {
     }
 
     /// Whether a library declares a function or a type called `name`.
-    fn in_libraries(&self, name: &str) -> bool {
+    pub(super) fn in_libraries(&self, name: &str) -> bool {
         let Some(libraries) = &self.libraries else {
             return false;
         };
@@ -339,6 +342,14 @@ impl Snapshot {
                 reported.extend(implicit_uses_in_lambdas(call));
             }
         }
+        for call in calls.iter().copied() {
+            if call
+                .child("name")
+                .is_some_and(|name| unresolved.contains(&name.start))
+            {
+                reported.extend(self.uninferred_after(call, file, &words));
+            }
+        }
         reported
     }
 
@@ -385,6 +396,9 @@ impl Snapshot {
         let object = call.child("object")?;
         if object.kind == "method_invocation" {
             return self.unresolved_on_iterator(call, object, file, words);
+        }
+        if let Some(problem) = self.unresolved_on_object(call, object, file, words) {
+            return Some(problem);
         }
         let at = match object.kind.as_str() {
             "identifier" => object,
@@ -459,6 +473,45 @@ impl Snapshot {
                 receiver: declared.to_owned(),
             },
         })
+    }
+
+    /// `Name.member(…)` where `Name` is an `object` of the workspace written
+    /// in Kotlin, whose supertypes are all read, and no local or property
+    /// hides the name. The caller has shown that `member` is declared
+    /// nowhere, so the Kotlin compiler cannot resolve it: it words the
+    /// error without a receiver type.
+    fn unresolved_on_object(
+        &self,
+        call: &Syn,
+        object: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+    ) -> Option<CallProblem> {
+        if file.language != crate::language::Language::Kotlin
+            || object.kind != "identifier"
+            || !object.text.starts_with(char::is_uppercase)
+            || !words.reads_kotlin_stdlib()
+            || is_member_of_object(&call.child("name")?.text)
+        {
+            return None;
+        }
+        let found = self.type_named(&object.text, file)?;
+        let is_object = |found: &Found<'_>| {
+            found.node.kind == "class_declaration"
+                && !found.file.library
+                && found.file.language == file.language
+                && found.name.text == object.text
+                && found.node.children.iter().any(|child| child.kind == "object")
+        };
+        if !is_object(&found) || !self.family_is_known(&found) {
+            return None;
+        }
+        // Only here can a local or a property hide the object's name.
+        let scoped = self.name_in_scope(&object.text, file, object.start)?;
+        (is_object(&scoped)
+            && scoped.file.uri == found.file.uri
+            && scoped.name.start == found.name.start)
+            .then_some(CallProblem::Unresolved)
     }
 
     /// Whether a name the receiver's `owner` lacks is unresolved: the type is
@@ -620,7 +673,7 @@ impl Snapshot {
         ) || is_member_of_object(call.child("name")?.text.as_str())
             || !words.reads_kotlin_stdlib()
         {
-            return None;
+            return self.unresolved_on_call_result(call, object, file, words);
         }
         let collection = self.type_of_expression(inner, file)?;
         if collection.qualifier.is_some() || !COLLECTIONS.contains(&collection.name.as_str()) {
@@ -635,6 +688,33 @@ impl Snapshot {
         }
         let owner = self.members_holder(&receiver, file, object.start)?;
         if !is_type_declaration(owner.node) || !self.family_is_known(&owner) {
+            return None;
+        }
+        let written = self.written_for_message(&receiver, file, object.start, &[])?;
+        Some(CallProblem::UnresolvedOn { receiver: written })
+    }
+
+    /// `inner.map { … }.name(…)` where the receiver is the result of a call
+    /// of the standard library whose type is read from the sources, and no
+    /// type of its family has `name`.
+    fn unresolved_on_call_result(
+        &self,
+        call: &Syn,
+        object: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+    ) -> Option<CallProblem> {
+        if is_member_of_object(call.child("name")?.text.as_str()) || !words.reads_kotlin_stdlib() {
+            return None;
+        }
+        let receiver = self.type_of_expression(object, file)?;
+        if receiver.qualifier.is_some() || receiver.dimensions > 0 || receiver.wildcard.is_some() {
+            return None;
+        }
+        let owner = self.members_holder(&receiver, file, object.start)?;
+        if !is_type_declaration(owner.node)
+            || !self.judges_members_of(&owner, call, file, words)?
+        {
             return None;
         }
         let written = self.written_for_message(&receiver, file, object.start, &[])?;
@@ -677,6 +757,9 @@ impl Snapshot {
                 .map(|argument| self.written_for_message(argument, file, at, parameters))
                 .collect();
             text.push_str(&format!("<{}>", inner?.join(", ")));
+        }
+        if written.nullable {
+            text.push('?');
         }
         Some(text)
     }
@@ -782,7 +865,7 @@ fn squeezed(node: &Syn) -> Option<String> {
 
 /// Each type parameter of `function` with its bound, as written. Only where
 /// every one is a plain name with at most one bound written in `<…>`.
-fn type_parameters_of(function: &Syn) -> Option<Vec<(String, Option<String>)>> {
+pub(super) fn type_parameters_of(function: &Syn) -> Option<Vec<(String, Option<String>)>> {
     let mut parameters = Vec::new();
     for parameter in function.child("type_parameters")?.all("type_parameter") {
         if parameter
@@ -1016,6 +1099,15 @@ mod tests {
             .into_iter()
             .map(|call| (call.name, call.at.line, call.at.column))
             .collect()
+    }
+
+    #[test]
+    fn a_name_an_object_of_the_file_lacks_is_unresolved_after_a_line_break() {
+        let text = "object Provider {\n    fun items() = 1\n}\n\nfun run() = Provider\n    .itemsMissing()\nfun ok() = Provider.items()\n";
+        assert_eq!(
+            reported(&[KOTLIN], text),
+            vec![("itemsMissing".to_owned(), 5, 5)]
+        );
     }
 
     const KOTLIN: (&str, &str) = (

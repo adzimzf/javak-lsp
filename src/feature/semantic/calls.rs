@@ -287,7 +287,9 @@ impl Snapshot {
         // `fun Builder<T?>.check()`) comes before a plain function.
         if features(file.language).has_implicit_receivers() {
             for receiver in &implicit {
-                if let Some(extension) = self.extension(receiver, &name.text, arguments, file) {
+                // `T` of `<T : File>` is searched through its bound.
+                let receiver = self.extension_receiver(receiver, file, name.start);
+                if let Some(extension) = self.extension(&receiver, &name.text, arguments, file) {
                     return Some(extension);
                 }
             }

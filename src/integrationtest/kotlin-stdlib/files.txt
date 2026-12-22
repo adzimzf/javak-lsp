@@ -16,6 +16,7 @@ commonMain/kotlin/Collections.kt
 jvmMain/kotlin/Collections.kt
 commonMain/kotlin/Iterator.kt
 commonMain/kotlin/collections/Sequence.kt
+commonMain/kotlin/collections/Sequences.kt
 commonMain/generated/_UArrays.kt
 jvmMain/kotlin/io/IOStreams.kt
 jvmMain/kotlin/TypeAliases.kt
@@ -48,3 +49,8 @@ jvmMain/kotlin/collections/ArraysJVM.kt
 jvmMain/kotlin/collections/TypeAliases.kt
 commonMain/kotlin/collections/HashSet.kt
 jvmMain/kotlin/text/Charsets.kt
+commonMain/generated/_Sequences.kt
+jvmMain/generated/_SequencesJvm.kt
+jvmMain/jdk8/kotlin/streams/Streams.kt
+jvmMain/kotlin/jvm/annotations/JvmFlagAnnotations.kt
+jvmMain/kotlin/io/FileReadWrite.kt

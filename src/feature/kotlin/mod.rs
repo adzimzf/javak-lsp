@@ -4,10 +4,14 @@
 pub mod completion;
 mod abstract_members;
 mod aliases;
+mod deprecated;
+mod if_then_elvis;
 mod diagnostics;
 mod hover;
+mod if_empty;
 mod inference;
 mod java_hover;
+mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;

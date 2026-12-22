@@ -28,8 +28,10 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
     let package = package_of(class)?;
     let (_, text) = table::PACKAGES.iter().find(|(known, _)| *known == package)?;
     let prefix = format!("{class} ");
-    for item in text.split("<item name='").skip(1) {
-        let (header, body) = item.split_once("'>")?;
+    for item in text.split("<item name=").skip(1) {
+        // The file quotes a name with `'` or, where it holds one, `"`.
+        let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+        let (header, body) = item[1..].split_once(&format!("{quote}>"))?;
         let header = unescape(header);
         let Some(signature) = header.strip_prefix(&prefix) else {
             continue;

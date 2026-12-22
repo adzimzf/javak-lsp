@@ -270,6 +270,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             found,
             rank,
             property,
+            unimported,
         } = candidate;
         let Some(snippet) = sources.snippet(found.file, found.node) else {
             continue;
@@ -318,6 +319,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         item.detail = inference::unfixed_results(&item.detail, &unfixed);
         let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
         let distance = rank;
+        // Only the value's own class is ranked by how its receiver fits:
+        // `filterIsInstance` of a `List` stays among the `filter*` names.
+        let looseness = receiver_text(&declaration)
+            .filter(|_| distance == 0)
+            .map_or(0, |written| ranking::looseness(&written, &receiver));
         let rank = ranking::receiver_rank(rank, family_size) * 2 + usize::from(nullable);
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
@@ -330,7 +336,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
+            let first = entries.len();
             push(&mut entries, 0, rank * 2 + 1, &site.prefix, item, (0, 0), 0);
+            for entry in &mut entries[first..] {
+                entry.key.unimported = unimported;
+            }
             continue;
         }
         // A member of the same name and arity hides the extension.
@@ -348,7 +358,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         push(&mut entries, 2, rank, &site.prefix, item, length, 1);
         for entry in &mut entries[first..] {
             entry.key.fit = fit;
+            entry.key.looseness = looseness;
             entry.key.distance = distance;
+            entry.key.unimported = unimported;
         }
         if is_deprecated(&declaration) {
             for entry in &mut entries[first..] {
@@ -369,6 +381,19 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.unwanted_operator = entry.key.unwanted
                 && entry.key.rank == 2
                 && entry.item.kind == Some(Kind::Operator);
+        }
+    }
+    // Where the place wants no type, an operator of the receiver's own class
+    // matched inside its name is listed before the members of `Any` matched
+    // from their start (`iterator()` before `toString()` for `t`).
+    for entry in &mut entries {
+        if wanted.is_none()
+            && entry.key.group == 1
+            && entry.key.rank == 2
+            && entry.item.kind == Some(Kind::Operator)
+            && entry.key.tier < any_index as u8 * 2
+        {
+            entry.key.rank = 0;
         }
     }
     entries.retain(|entry| {
