@@ -92,6 +92,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     let import = format!("import {name};");
                     found.file.text.lines().any(|line| line.trim() == import)
                 },
+                owner: scope.as_ref().map(|owner| owner.name.text.as_str()),
             },
         );
         text.push_str(&format!("\n---\n\n{doc}\n"));
@@ -1082,6 +1083,8 @@ struct Links<'a> {
     target: &'a dyn Fn(&str) -> Option<String>,
     /// Whether the file imports the type of that full name.
     imported: &'a dyn Fn(&str) -> bool,
+    /// The simple name of the type that declares the documented member.
+    owner: Option<&'a str>,
 }
 
 /// The Javadoc `comment` as the Kotlin LSP writes it as Markdown.
@@ -1226,12 +1229,13 @@ fn see_reference(content: &str, link: &Links) -> Option<String> {
     }
     let target = (link.target)(content)?;
     let label = match content.split_once('#') {
-        Some(("", member)) => member,
-        Some((class, member)) => return Some(format!(
-            "[`{}.{member}`]({target})",
-            class.rsplit('.').next().unwrap_or(class)
-        )),
-        None => content.rsplit('.').next().unwrap_or(content),
+        Some(("", member)) => member.to_owned(),
+        // A member of another type than the documented member's has the type before it.
+        Some((class, member)) => match class.rsplit('.').next().unwrap_or(class) {
+            class if link.owner == Some(class) => member.to_owned(),
+            class => format!("{class}.{member}"),
+        },
+        None => content.rsplit('.').next().unwrap_or(content).to_owned(),
     };
     Some(format!("[`{label}`]({target})"))
 }
