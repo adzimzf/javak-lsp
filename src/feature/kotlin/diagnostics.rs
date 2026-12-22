@@ -5,6 +5,7 @@
 
 use super::abstract_members;
 use super::deprecated;
+use super::if_empty;
 use super::if_then_elvis;
 use super::inference::kotlin_written;
 use super::redeclared;
@@ -62,6 +63,12 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 CallProblem::CannotInferResult => (
                     "CANNOT_INFER_PARAMETER_TYPE",
                     "Cannot infer type for type parameter 'R'. Specify it explicitly.".to_owned(),
+                ),
+                CallProblem::CannotInferType { parameter } => (
+                    "CANNOT_INFER_PARAMETER_TYPE",
+                    format!(
+                        "Cannot infer type for type parameter '{parameter}'. Specify it explicitly."
+                    ),
                 ),
                 CallProblem::MissingParameter { name } => (
                     "NO_VALUE_FOR_PARAMETER",
@@ -128,6 +135,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .chain(abstract_members::problems(snapshot, file))
         .chain(redeclared::problems(snapshot, file))
         .chain(deprecated::problems(snapshot, file))
+        .chain(if_empty::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .chain(if_then_elvis::problems(file))
         .collect()

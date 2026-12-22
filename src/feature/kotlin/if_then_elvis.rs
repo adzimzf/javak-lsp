@@ -158,7 +158,7 @@ fn offset(text: &str, at: Position) -> usize {
 
 /// The stamp the Kotlin LSP gives a document: the first 8 bytes of the
 /// SHA-256 of its length and its UTF-16 units, as a signed number.
-fn stamp(text: &str) -> i64 {
+pub(super) fn stamp(text: &str) -> i64 {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut hasher = Sha256::new();
     hasher.update((units.len() as i32).to_be_bytes());
