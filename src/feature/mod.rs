@@ -295,8 +295,8 @@ pub struct Problem {
     pub message: String,
     /// A warning where the compiler's problem is an error.
     pub warning: bool,
-    /// The `data` of an inspection's problem (the Kotlin LSP's fix of it).
-    /// A problem with it is filed as an inspection: no source, no tags.
+    /// The `data` of the diagnostic, where the server this language
+    /// matches sends one (an inspection's quick fixes).
     pub data: Option<serde_json::Value>,
 }
 

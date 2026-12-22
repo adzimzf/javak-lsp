@@ -397,6 +397,43 @@ fn open_by_override(modifiers: &mut Modifiers, declaration: &Declaration<'_>) {
     }
 }
 
+/// An `override` of an `infix` function is `infix` too, though the override
+/// does not write the word: the Kotlin LSP shows it.
+fn inherit_infix(snapshot: &Snapshot, found: &Found<'_>, modifiers: &mut Modifiers) {
+    let has = |modifiers: &Modifiers, word: &str| modifiers.words.iter().any(|w| w == word);
+    if !has(modifiers, "override") || has(modifiers, "infix") {
+        return;
+    }
+    let Some(owner) = snapshot.enclosing(found.file, found.node.start) else {
+        return;
+    };
+    let family = snapshot.with_supertypes(&owner);
+    for above in family.iter().skip(1) {
+        let mut same = Vec::new();
+        snapshot.members_of_named(above, &found.name.text, &mut same);
+        for member in same {
+            if member.file.language != Language::Kotlin {
+                continue;
+            }
+            let Some(raw) = raw_tree(&member.file.text) else {
+                continue;
+            };
+            let Some(declaration) = declaration_at(&raw, member.name.start) else {
+                continue;
+            };
+            if declaration.node.kind == "function_declaration"
+                && has(
+                    &modifiers_with(declaration.node, &[], member.file.library),
+                    "infix",
+                )
+            {
+                modifiers.words.push("infix".to_owned());
+                return;
+            }
+        }
+    }
+}
+
 /// A library is read through its class files, which do not say whether a
 /// member overrides one: the Kotlin LSP writes no `override` there.
 fn forget_override_of_library(modifiers: &mut Modifiers, library: bool) {
@@ -715,6 +752,7 @@ fn function(
     let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
     open_by_override(&mut modifiers, declaration);
     forget_override_of_library(&mut modifiers, library);
+    inherit_infix(snapshot, found, &mut modifiers);
     let words = modifier_text(&modifiers.words, &[]);
     let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
     let parameters = nested(
@@ -1014,11 +1052,10 @@ fn property(
             words_then(accessor_words, keyword.to_owned())
         ));
     }
-    // An `override` property that `by` hands to a delegate has a getter of
-    // its own: the Kotlin LSP lists it.
+    // A property that `by` hands to a delegate has a getter of its own: the
+    // Kotlin LSP lists it.
     if !node.children.iter().any(|child| child.kind == "getter")
         && node.first("property_delegate").is_some()
-        && modifiers.words.iter().any(|word| word == "override")
     {
         text.push_str("\n    get()");
     }

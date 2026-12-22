@@ -10,7 +10,7 @@ use crate::feature::Problem;
 use crate::feature::semantic::{FileView, Snapshot};
 use crate::parser::Position;
 use serde_json::json;
-use sha2::{Digest, Sha256};
+use super::if_then_elvis::stamp;
 
 const TITLE: &str = "Replace with 'ifEmpty {...}'";
 
@@ -101,28 +101,4 @@ fn then_text(text: &str, start: Position, end: Position) -> String {
         .nth(start.line as usize)
         .map(|line| line[start.column as usize..end.column as usize].to_owned())
         .unwrap_or_default()
-}
-
-/// What the Kotlin LSP calls the stamp of a document: the first eight bytes
-/// of the SHA-256 of its length and its UTF-16 characters, big endian.
-fn stamp(text: &str) -> i64 {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let mut digest = Sha256::new();
-    digest.update((units.len() as i32).to_be_bytes());
-    for unit in &units {
-        digest.update(unit.to_be_bytes());
-    }
-    let bytes = digest.finalize();
-    i64::from_be_bytes(bytes[..8].try_into().expect("eight bytes"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_stamp_is_the_first_eight_bytes_of_the_sha256_of_the_length_and_the_characters() {
-        // The SHA-256 of four zero bytes, as `DocumentStamp.of` reads it.
-        assert_eq!(stamp(""), -2_360_060_374_177_730_597);
-    }
 }

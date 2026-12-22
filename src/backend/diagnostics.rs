@@ -121,8 +121,9 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
             diagnostic.severity = Some(DiagnosticSeverity::WARNING);
         }
         diagnostic.code = Some(NumberOrString::String(problem.code.to_owned()));
+        // An inspection of the Kotlin LSP carries its quick fixes as `data`
+        // and has no source, related places or tags.
         if problem.data.is_some() {
-            // An inspection has neither source, related places nor tags.
             diagnostic.data = problem.data;
             return diagnostic;
         }

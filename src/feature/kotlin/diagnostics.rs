@@ -6,6 +6,7 @@
 use super::abstract_members;
 use super::deprecated;
 use super::if_empty;
+use super::if_then_elvis;
 use super::inference::kotlin_written;
 use super::redeclared;
 use super::when_exhaustive;
@@ -136,6 +137,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .chain(deprecated::problems(snapshot, file))
         .chain(if_empty::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
+        .chain(if_then_elvis::problems(file))
         .collect()
 }
 
