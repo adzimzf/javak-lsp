@@ -474,7 +474,7 @@ fn outer_of<'a>(class: &Found<'a>) -> Option<Found<'a>> {
 }
 
 /// The names of the types `class` is nested in, outermost first.
-fn outer_names(class: &Found) -> Vec<String> {
+pub(super) fn outer_names(class: &Found) -> Vec<String> {
     let mut names = Vec::new();
     let mut current = class.clone();
     while let Some(outer) = outer_of(&current) {

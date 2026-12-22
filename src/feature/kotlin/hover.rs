@@ -1291,9 +1291,18 @@ fn supertype(snapshot: &Snapshot, found: &Found<'_>, specifier: &Syn) -> Option<
     }
     // A class is written with its constructor call; an interface without.
     let name = written.split('<').next().unwrap_or(&written);
-    let is_class = snapshot
-        .type_named(name, found.file)
+    let declared = snapshot.type_named(name, found.file);
+    let is_class = declared
+        .as_ref()
         .is_some_and(|declared| declared.node.kind != "interface_declaration");
+    // A nested type is written with its outer types, even when the file
+    // imports it by its own name.
+    let written = match declared.as_ref().map(super::java_hover::outer_names) {
+        Some(outers) if !outers.is_empty() && !name.contains('.') => {
+            format!("{}.{written}", outers.join("."))
+        }
+        _ => written,
+    };
     Some(
         if is_class && specifier.first("explicit_delegation").is_none() {
             format!("{annotations}{written}()")
