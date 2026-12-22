@@ -8,6 +8,7 @@ use super::deprecated;
 use super::if_empty;
 use super::if_then_elvis;
 use super::inference::kotlin_written;
+use super::java_calls;
 use super::redeclared;
 use super::when_exhaustive;
 use crate::feature::Problem;
@@ -133,6 +134,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 }),
         )
         .chain(abstract_members::problems(snapshot, file))
+        .chain(java_calls::problems(snapshot, file))
         .chain(redeclared::problems(snapshot, file))
         .chain(deprecated::problems(snapshot, file))
         .chain(if_empty::problems(snapshot, file))
@@ -618,7 +620,9 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             let found = problems_of(&format!(
                 "{SHELF}class Loan {{\n    {declaration}\n    fun run() {{\n        made = 5\n    }}\n}}\n"
             ));
-            let mismatched = found.iter().any(|(code, ..)| code == "ASSIGNMENT_TYPE_MISMATCH");
+            let mismatched = found
+                .iter()
+                .any(|(code, ..)| code == "ASSIGNMENT_TYPE_MISMATCH");
             assert!(!mismatched, "{declaration}: {found:?}");
         }
     }

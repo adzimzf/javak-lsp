@@ -10,6 +10,7 @@ mod diagnostics;
 mod hover;
 mod if_empty;
 mod inference;
+mod java_calls;
 mod java_hover;
 mod javadoc_html;
 mod java_view;
