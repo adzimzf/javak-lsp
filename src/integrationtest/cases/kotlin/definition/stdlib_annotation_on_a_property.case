@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Holder {
+    @Vola$0tile
+    private var value: Int = 0
+}
+//= expected (pending)
+[{"range":{"end":{"character":39,"line":21},"start":{"character":31,"line":21}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/jvm/annotations/JvmFlagAnnotations.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":39,"line":21},"start":{"character":31,"line":21}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/jvm/annotations/JvmFlagAnnotations.kt"}]

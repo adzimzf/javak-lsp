@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Pageable.java
+package com.demo;
+
+public interface Pageable {
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    boolean run(Class<?> type) {
+        return Pageable.class.isAssignableFromMissing(type);
+    }
+}
+//= expected (pending)
+[{"code":"67108964","message":"The method isAssignableFromMissing(Class<capture#1-of ?>) is undefined for the type Class<Pageable>","range":{"end":{"character":53,"line":4},"start":{"character":30,"line":4}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"67108964","message":"The method isAssignableFromMissing(Class<capture#1-of ?>) is undefined for the type Class<Pageable>","range":{"end":{"character":53,"line":4},"start":{"character":30,"line":4}},"severity":1,"source":"Java"}]

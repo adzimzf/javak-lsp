@@ -1,0 +1,26 @@
+//- /com/demo/Filter.kt
+package com.demo
+
+class Filter {
+    fun isIgnored(directory: java.io.File): Boolean = directory.name.startsWith(".")
+}
+//- /com/demo/Provider.kt
+package com.demo
+
+import java.io.File
+
+object Provider {
+    private val root: File = File(".")
+
+    private val filter = Filter()
+
+    fun files(): List<File> =
+        root
+            .walk()
+            .onEnter { !filter.isIgnor$0ed(it) }
+            .toList()
+}
+//= expected (pending)
+[{"range":{"end":{"character":17,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Filter.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":17,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Filter.kt"}]

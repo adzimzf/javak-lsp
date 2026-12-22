@@ -1,0 +1,15 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(String[] names) {
+        if (names.len$0gth > 16) {
+            return 16;
+        }
+        return 0;
+    }
+}
+//= expected (pending)
+{"contents":""}
+//= jdtls
+{"contents":""}

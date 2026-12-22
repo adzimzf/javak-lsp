@@ -1,0 +1,18 @@
+//- /src/main/kotlin/com/demo/util/Provider.kt
+package com.demo.util
+
+internal object Provider {
+    fun items(count: Int): List<String> = List(count) { "x" }
+}
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+import com.demo.util.Provider
+
+fun r$0un(count: Int): List<String> =
+    Provider
+        .itemsMissing(count)
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'itemsMissing'.","range":{"end":{"character":21,"line":6},"start":{"character":9,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'itemsMissing'.","range":{"end":{"character":21,"line":6},"start":{"character":9,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

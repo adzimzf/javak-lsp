@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+@SuppressWarnings("unused")
+public interface Ma$0in {
+}
+//= expected (pending)
+[{"code":"1102","message":"At least one of the problems in category 'unused' is not analysed due to a compiler option being ignored","range":{"end":{"character":26,"line":2},"start":{"character":18,"line":2}},"severity":3,"source":"Java"}]
+//= jdtls
+[{"code":"1102","message":"At least one of the problems in category 'unused' is not analysed due to a compiler option being ignored","range":{"end":{"character":26,"line":2},"start":{"character":18,"line":2}},"severity":3,"source":"Java"}]
