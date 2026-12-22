@@ -9,7 +9,7 @@ interface Shape {
 }
 
 fun List<Shape>.countSides(): Int = first().side$0List.size
-//= expected (pending)
+//= expected
 [{"code":"DEPRECATION","message":"'val sideList: List<String>' is deprecated. Will be removed. Replace with 'sides()'.","range":{"end":{"character":52,"line":9},"start":{"character":44,"line":9}},"relatedInformation":[],"severity":2,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"DEPRECATION","message":"'val sideList: List<String>' is deprecated. Will be removed. Replace with 'sides()'.","range":{"end":{"character":52,"line":9},"start":{"character":44,"line":9}},"relatedInformation":[],"severity":2,"source":"Kotlin","tags":[]}]
