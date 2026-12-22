@@ -32,6 +32,17 @@ impl Snapshot {
         java_level: &dyn Fn(&Url) -> Option<u32>,
     ) -> Option<HoverText<'_>> {
         let found = self.declaration_at(uri, at)?;
+        if let Some((alias, declared)) = self.actual_alias_of(&found) {
+            let documentation = features(found.file.language)
+                .hover_parts(self, &found)
+                .and_then(|(_, documentation)| documentation);
+            return Some(HoverText {
+                signature: self.actual_alias_header(&alias, &declared),
+                found: alias,
+                documentation,
+                in_asking_language: false,
+            });
+        }
         // A file of another language reads the declaration as its own
         // language writes it, not as the language it is declared in does.
         let asking = self.file(uri);
