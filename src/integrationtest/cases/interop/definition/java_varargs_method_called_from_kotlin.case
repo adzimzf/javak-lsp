@@ -1,0 +1,16 @@
+//- /com/demo/Joiner.java
+package com.demo;
+
+public class Joiner {
+    public String join(String... parts) {
+        return String.join(",", parts);
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(joiner: Joiner): String {
+    return joiner.jo$0in("a", "b", "c")
+}
+//= expected
+[{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Joiner.java"}]

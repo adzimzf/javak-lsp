@@ -1,0 +1,13 @@
+//- /com/demo/Marker.java
+package com.demo;
+
+public @interface Marker {
+    String value();
+}
+//- /com/demo/Main.kt
+package com.demo
+
+@Mar$0ker("x")
+class Tagged
+//= expected
+[{"range":{"end":{"character":24,"line":2},"start":{"character":18,"line":2}},"uri":"file:///com/demo/Marker.java"}]

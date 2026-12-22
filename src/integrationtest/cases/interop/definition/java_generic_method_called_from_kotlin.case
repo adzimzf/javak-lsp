@@ -1,0 +1,16 @@
+//- /com/demo/Boxes.java
+package com.demo;
+
+public class Boxes {
+    public static <T> T first(java.util.List<T> items) {
+        return items.get(0);
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun head(items: List<String>): String {
+    return Boxes.fi$0rst(items)
+}
+//= expected
+[{"range":{"end":{"character":29,"line":3},"start":{"character":24,"line":3}},"uri":"file:///com/demo/Boxes.java"}]
