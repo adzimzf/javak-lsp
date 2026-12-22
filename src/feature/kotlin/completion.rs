@@ -319,6 +319,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         item.detail = inference::unfixed_results(&item.detail, &unfixed);
         let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
         let distance = rank;
+        // Only the value's own class is ranked by how its receiver fits:
+        // `filterIsInstance` of a `List` stays among the `filter*` names.
+        let looseness = receiver_text(&declaration)
+            .filter(|_| distance == 0)
+            .map_or(0, |written| ranking::looseness(&written, &receiver));
         let rank = ranking::receiver_rank(rank, family_size) * 2 + usize::from(nullable);
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
@@ -353,6 +358,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         push(&mut entries, 2, rank, &site.prefix, item, length, 1);
         for entry in &mut entries[first..] {
             entry.key.fit = fit;
+            entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
         }

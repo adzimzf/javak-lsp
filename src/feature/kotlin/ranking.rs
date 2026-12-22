@@ -80,6 +80,9 @@ pub(super) struct Key {
     /// returning `Boolean`).
     pub(super) unwanted: bool,
     pub(super) rank: usize,
+    /// Of extensions of one rank, how well the written receiver fits the
+    /// value ([`looseness`]).
+    pub(super) looseness: u8,
     /// An unwanted operator member matched inside its name comes after the
     /// other such members (`spliterator()` before `iterator()` for `to`).
     pub(super) unwanted_operator: bool,
@@ -143,6 +146,24 @@ pub(super) fn receiver_rank(distance: usize, family_size: usize) -> usize {
         0 => 0,
         _ if distance < family_size => 1,
         _ => 2,
+    }
+}
+
+/// How loosely an extension's written receiver fits the value's type, which
+/// the Kotlin LSP lists after the exact ones: `0` the element type is as
+/// written (or the receiver has none), `1` a star (`Sequence<*>`), `2` a
+/// nullable element (`Sequence<T?>`) of a value whose element is not.
+pub(super) fn looseness(written: &str, actual: &Type) -> u8 {
+    let Some(open) = written.find('<') else {
+        return 0;
+    };
+    let inner = written[open + 1..].trim_end_matches('?').trim_end_matches('>').trim();
+    if inner == "*" {
+        1
+    } else if inner.ends_with('?') && actual.arguments.first().is_some_and(|element| !element.nullable) {
+        2
+    } else {
+        0
     }
 }
 
