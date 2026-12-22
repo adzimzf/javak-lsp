@@ -371,6 +371,19 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 && entry.item.kind == Some(Kind::Operator);
         }
     }
+    // Where the place wants no type, an operator of the receiver's own class
+    // matched inside its name is listed before the members of `Any` matched
+    // from their start (`iterator()` before `toString()` for `t`).
+    for entry in &mut entries {
+        if wanted.is_none()
+            && entry.key.group == 1
+            && entry.key.rank == 2
+            && entry.item.kind == Some(Kind::Operator)
+            && entry.key.tier < any_index as u8 * 2
+        {
+            entry.key.rank = 0;
+        }
+    }
     entries.retain(|entry| {
         entry
             .matched
