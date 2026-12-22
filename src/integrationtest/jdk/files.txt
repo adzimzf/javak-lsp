@@ -30,6 +30,7 @@ java.base/java/lang/SuppressWarnings.java
 java.base/java/lang/System.java
 java.base/java/lang/Throwable.java
 java.base/java/lang/annotation/Retention.java
+java.base/java/lang/reflect/AnnotatedElement.java
 java.base/java/lang/reflect/Array.java
 java.base/java/nio/charset/Charset.java
 java.base/java/text/StringCharacterIterator.java

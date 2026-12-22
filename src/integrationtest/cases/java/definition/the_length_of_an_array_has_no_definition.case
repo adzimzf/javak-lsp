@@ -9,7 +9,7 @@ class Main {
         return 0;
     }
 }
-//= expected (pending)
-null
+//= expected
+[]
 //= jdtls
 []

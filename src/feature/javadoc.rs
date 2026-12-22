@@ -131,6 +131,16 @@ pub fn tag_text(comment: &str, tag: &str, name: &str) -> Option<String> {
     })
 }
 
+/// The exceptions `comment` documents with `@throws` (`@exception`), as
+/// written.
+pub fn thrown_names(comment: &str) -> Vec<String> {
+    let (_, tags) = javadoc_parts(comment);
+    tags.into_iter()
+        .filter(|(tag, _)| tag == "throws" || tag == "exception")
+        .filter_map(|(_, text)| text.split_whitespace().next().map(str::to_owned))
+        .collect()
+}
+
 /// `comment` with a `@param <T>` for each of `type_parameters` it says
 /// nothing of, as what `inherited` (given the name, `<T>`) says of it: jdtls
 /// takes a type parameter's text from the method it overrides. `None` where

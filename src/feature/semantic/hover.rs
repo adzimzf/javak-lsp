@@ -248,6 +248,14 @@ impl Snapshot {
         if let Some(comment) = self
             .javadoc_comment(found)
             .filter(|_| !found.node.is_generated())
+            // A method whose comment has no description (only tags, as
+            // `@throws X {@inheritDoc}`) shows, as one with no comment, what
+            // the method it overrides says.
+            .filter(|comment| {
+                !is_method
+                    || !description_of(comment).is_empty()
+                    || self.documenting_overridden(found).is_none()
+            })
         {
             // `{@throws X {@inheritDoc}}` says what the method it overrides says.
             let inherited = is_method
@@ -343,7 +351,7 @@ impl Snapshot {
                 .map(|name| (name.clone(), name))
                 .collect()
         };
-        let thrown: Vec<String> = found
+        let mut thrown: Vec<String> = found
             .node
             .first("throws")
             .map(|throws| {
@@ -355,6 +363,16 @@ impl Snapshot {
                     .collect()
             })
             .unwrap_or_default();
+        // What its own comment says it throws, declared or not.
+        for name in self
+            .javadoc_comment(found)
+            .map(crate::feature::javadoc::thrown_names)
+            .unwrap_or_default()
+        {
+            if !thrown.contains(&name) {
+                thrown.push(name);
+            }
+        }
         let returns = overridden
             .node
             .child("type")

@@ -202,7 +202,7 @@ pub(super) fn spaced_before_punctuation(text: &str) -> String {
             // of a `<p>` as it is, and `Test it. <b>Case insensitive</b>.`
             // of a description with `**Case insensitive** .`.
             Some('.') => !in_paragraph_element(&characters[..index]),
-            Some(punctuation) => matches!(punctuation, ',' | ';' | ':' | ')'),
+            Some(punctuation) => matches!(punctuation, ',' | ';' | ':' | ')' | '-'),
             None => false,
         };
         if spaced {
@@ -272,7 +272,19 @@ pub(super) fn anchors(text: &str) -> String {
             Some(href) if inner.trim() == href => out.push_str(&format!("<{href}>")),
             // A link's text keeps its line breaks, even in loose text.
             Some(href) => {
-                let text: Vec<&str> = inner.trim().lines().map(str::trim).collect();
+                // The text of a `<cite>` inside it is one line, with no space
+                // at the ends of the link text, as jdtls writes it.
+                let inner = with_lines_joined_in(inner.trim(), "<cite>", "</cite>");
+                let inner = inner.trim();
+                let inner = inner.strip_prefix("<cite> ").map_or_else(
+                    || inner.to_owned(),
+                    |rest| format!("<cite>{rest}"),
+                );
+                let inner = inner.strip_suffix(" </cite>").map_or_else(
+                    || inner.clone(),
+                    |rest| format!("{rest}</cite>"),
+                );
+                let text: Vec<&str> = inner.lines().map(str::trim).collect();
                 out.push_str(&format!("[{}]({href})", text.join(&KEPT_BREAK.to_string())));
             }
             None => out.push_str(inner),
@@ -358,8 +370,12 @@ pub(super) fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
             "code" | "literal" => out.push_str(&format!("`{argument}`")),
             "value" => match resolve.value(argument) {
                 Some((value, at)) => out.push_str(&format!("[{value}]({at})")),
-                None => out.push_str(&format!("`{argument}`")),
+                // jdtls leaves the tag as written where it finds no constant.
+                None => out.push_str(&rest[start..start + end + 3]),
             },
+            // JDT does not know `{@jls}` and `{@jvms}` (JDK 20+): jdtls keeps
+            // them as written.
+            "jls" | "jvms" => out.push_str(&rest[start..start + end + 3]),
             "link" | "linkplain" => {
                 let (target, label) = split_reference(argument);
                 if let Some((page, anchor)) = target.split_once("##") {
@@ -421,6 +437,8 @@ pub(super) fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
             }
             "docRoot" => out.push_str(&resolve.doc_root().unwrap_or_default()),
             "index" => out.push_str(argument.split_whitespace().next().unwrap_or(argument)),
+            // jdtls does not know `{@extLink}` and leaves the whole tag as it is.
+            "extLink" => out.push_str(&format!("{{@{tag}}}")),
             _ => out.push_str(argument),
         }
         rest = &inside[end + 1..];

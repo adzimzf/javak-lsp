@@ -854,12 +854,21 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         untyped,
         around,
     } = around_it;
-    // `this.` and `super.` are no values a template is written around.
+    // `this.` and `super.` are no values a template is written around,
+    // except `super.` written as a statement of its own, where jdtls
+    // writes them around `super`.
+    let statement_of_super = receiver.kind == "super"
+        && context
+            .path
+            .iter()
+            .rev()
+            .nth(2)
+            .is_some_and(|parent| parent.kind == "expression_statement");
     if context
         .path
         .iter()
         .any(|node| node.kind == "import_declaration")
-        || matches!(receiver.kind.as_str(), "this" | "super")
+        || (matches!(receiver.kind.as_str(), "this" | "super") && !statement_of_super)
     {
         return Vec::new();
     }
@@ -892,7 +901,7 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         {
             "$missing$".to_owned()
         } else {
-            field.to_lowercase()
+            variable_name_of_field(field)
         }
     } else if as_a_type {
         decapitalized(expression)
@@ -1082,6 +1091,8 @@ fn in_condition(context: &Context<'_>) -> bool {
 /// name, a variable's name with `2` after it.
 fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) -> String {
     match expression.kind.as_str() {
+        // A keyword is no name: JDT adds a number.
+        "super" => "super1".to_owned(),
         "method_invocation" => expression
             .child("name")
             .map_or_else(|| "value".to_owned(), |name| name.text.clone()),
@@ -1242,6 +1253,28 @@ fn iterable_in_scope(context: &Context<'_>) -> Option<(String, String)> {
         }
     }
     None
+}
+
+/// The variable named after a field: all lower case (`xmlKeyValid` is
+/// `xmlkeyvalid`), but a constant (`NTH_AB`) is camel case without its
+/// underscores (`nthAb`), as jdtls writes it.
+fn variable_name_of_field(field: &str) -> String {
+    if field.contains(char::is_lowercase) {
+        return field.to_lowercase();
+    }
+    let mut name = String::with_capacity(field.len());
+    for word in field.split('_').filter(|word| !word.is_empty()) {
+        let mut characters = word.chars();
+        if let Some(first) = characters.next() {
+            if name.is_empty() {
+                name.extend(first.to_lowercase());
+            } else {
+                name.extend(first.to_uppercase());
+            }
+            name.push_str(&characters.as_str().to_lowercase());
+        }
+    }
+    name
 }
 
 pub(super) fn decapitalized(name: &str) -> String {

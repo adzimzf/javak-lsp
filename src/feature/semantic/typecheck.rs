@@ -250,6 +250,15 @@ impl Snapshot {
                     ),
                 }
             }
+            // `Pageable.class` is a `Class<Pageable>`.
+            Some(object) if object.kind == "class_literal" => {
+                let written = object.children.first()?;
+                let named = self.rendered(written, file, false)?;
+                (
+                    vec![self.type_named("java.lang.Class", file)?],
+                    format!("Class<{named}>"),
+                )
+            }
             Some(object) => {
                 let (found, shown) = self.receiver_type(file, object)?;
                 (vec![found], shown)
@@ -529,6 +538,33 @@ impl Snapshot {
         }
     }
 
+    /// A generic type with unbounded wildcards as an argument's type: the
+    /// compiler names each wildcard a capture, `Class<capture#1-of ?>`.
+    fn rendered_captured(&self, written: &Syn, written_in: &FileView) -> Option<String> {
+        if written.kind != "generic_type" {
+            return None;
+        }
+        let base = self.written_type(written, written_in)?;
+        let arguments = written
+            .child("type_arguments")
+            .or_else(|| written.children.get(1))?;
+        let mut captures = 0;
+        let rendered = arguments
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "<" | ">" | ","))
+            .map(|argument| {
+                if argument.kind == "wildcard" && argument.text.trim() == "?" {
+                    captures += 1;
+                    Some(format!("capture#{captures}-of ?"))
+                } else {
+                    self.rendered(argument, written_in, false)
+                }
+            })
+            .collect::<Option<Vec<String>>>()?;
+        (captures > 0).then(|| format!("{}<{}>", plain_name(&base), rendered.join(",")))
+    }
+
     /// Whether `found` is what `written_in` means by `name`, a simple name
     /// or one of a nested type (`Document.OutputSettings`).
     fn is_written_as(&self, found: &Found<'_>, name: &str, written_in: &FileView) -> bool {
@@ -781,7 +817,9 @@ impl Snapshot {
                 | "cast_expression"
         ) {
             let (written, written_in, spread) = self.where_type_is_written(argument, file)?;
-            let shown = self.rendered(written, written_in, written_in.uri == file.uri)?;
+            let shown = self
+                .rendered(written, written_in, written_in.uri == file.uri)
+                .or_else(|| self.rendered_captured(written, written_in))?;
             return Some(if spread { format!("{shown}[]") } else { shown });
         }
         None

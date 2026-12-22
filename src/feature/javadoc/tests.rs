@@ -27,6 +27,14 @@ fn markdown(comment: &str) -> String {
 }
 
 #[test]
+fn an_ext_link_tag_is_kept_as_written() {
+    assert_eq!(
+        markdown("/**\n * See {@extLink guide The Guide}.\n */"),
+        "See {@extLink guide The Guide}."
+    );
+}
+
+#[test]
 fn a_table_is_written_as_a_markdown_table() {
     // The table of `Charset`, as jdtls renders it: quoted, the dashes
     // two wider than the widest cell, the caption in brackets.
@@ -386,5 +394,28 @@ fn a_code_tag_of_a_comment_with_no_stars_keeps_its_indentation() {
     assert_eq!(
         markdown(comment),
         "Example:\n\n\n         Document a = b;\n         c(a);\n     \n<br />"
+    );
+}
+
+#[test]
+fn a_jls_tag_and_an_unresolved_value_stay_as_written() {
+    // jdtls does not know `{@jls}` and finds no constant for `{@value}`.
+    assert_eq!(
+        markdown("/**\n * See JLS {@jls 8.8.9}, {@jvms 4.1} and {@value Other#NAME}.\n */"),
+        "See JLS {@jls 8.8.9}, {@jvms 4.1} and {@value Other#NAME}."
+    );
+}
+
+#[test]
+fn a_dash_after_an_emphasis_has_a_space_before_it() {
+    assert_eq!(markdown("at index <i>m</i>-that is"), "at index *m* -that is");
+}
+
+#[test]
+fn a_bold_close_after_a_line_break_closes_on_the_text() {
+    let comment = "/**\n * Intro.\n *\n * <p><strong>Warning: bad\n * and avoid it.\n * </strong></p>\n *\n * Classes that stay.\n */";
+    assert_eq!(
+        markdown(comment),
+        "Intro.\n\n**Warning: bad\nand avoid it.**\nClasses that stay."
     );
 }
