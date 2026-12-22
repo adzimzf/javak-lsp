@@ -202,7 +202,7 @@ pub(super) fn spaced_before_punctuation(text: &str) -> String {
             // of a `<p>` as it is, and `Test it. <b>Case insensitive</b>.`
             // of a description with `**Case insensitive** .`.
             Some('.') => !in_paragraph_element(&characters[..index]),
-            Some(punctuation) => matches!(punctuation, ',' | ';' | ':' | ')'),
+            Some(punctuation) => matches!(punctuation, ',' | ';' | ':' | ')' | '-'),
             None => false,
         };
         if spaced {
