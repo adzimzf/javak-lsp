@@ -6,7 +6,7 @@ import java.io.StringWriter
 fun run() {
     $0StringWriter()
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From class: [`java.io.StringWriter`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Fio%2FStringWriter.java%22%2C42%2C13%5D)\n```java\n@Contract(pure = true) \npublic StringWriter()\n```\n\n---\n\n Create a new string writer using the default initial string-buffer\n size.\n````kotlin\nopen class StringWriter : Writer()\nconstructor()\n````\n"},"range":{"end":{"character":16,"line":5},"start":{"character":4,"line":5}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"From class: [`java.io.StringWriter`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Fio%2FStringWriter.java%22%2C42%2C13%5D)\n```java\n@Contract(pure = true) \npublic StringWriter()\n```\n\n---\n\n Create a new string writer using the default initial string-buffer\n size.\n````kotlin\nopen class StringWriter : Writer()\nconstructor()\n````\n"},"range":{"end":{"character":16,"line":5},"start":{"character":4,"line":5}}}
