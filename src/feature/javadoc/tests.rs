@@ -388,3 +388,12 @@ fn a_code_tag_of_a_comment_with_no_stars_keeps_its_indentation() {
         "Example:\n\n\n         Document a = b;\n         c(a);\n     \n<br />"
     );
 }
+
+#[test]
+fn a_jls_tag_and_an_unresolved_value_stay_as_written() {
+    // jdtls does not know `{@jls}` and finds no constant for `{@value}`.
+    assert_eq!(
+        markdown("/**\n * See JLS {@jls 8.8.9}, {@jvms 4.1} and {@value Other#NAME}.\n */"),
+        "See JLS {@jls 8.8.9}, {@jvms 4.1} and {@value Other#NAME}."
+    );
+}
