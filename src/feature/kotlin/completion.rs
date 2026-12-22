@@ -18,6 +18,7 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
+use super::java_method;
 use super::ranking::{self, Key};
 pub(super) use super::ranking::match_tier;
 use super::kdoc;
@@ -627,7 +628,13 @@ fn java_class_members(
             continue;
         }
         let Some((name, detail, description, words)) =
-            java_hover::kotlin_view(member, class_file)
+            java_hover::kotlin_view(
+                member,
+                // The JDK's abstract interface methods read from its class
+                // files have no parameter names; its default methods keep
+                // them.
+                class_file || (in_interface && member.child("body").is_none()),
+            )
         else {
             continue;
         };
@@ -698,13 +705,16 @@ fn java_class_members(
         }
         // A JDK method the external annotations do not list keeps its `!`.
         let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
-            java_hover::jdk_return_type(world, class, member, &raw)
+            java_method::jdk_return_type(world, class, member, &raw)
         } else {
             description
         };
         let item = Item {
             label: name.text.clone(),
-            detail: substitute(&platform_variances(&detail, &written), &written),
+            detail: substitute(
+                &platform_variances(&java_method::jdk_parameters(world, class, member, &detail), &written),
+                &written,
+            ),
             description,
             kind: None,
             declaration: Some((class.file.uri.clone(), name.start)),

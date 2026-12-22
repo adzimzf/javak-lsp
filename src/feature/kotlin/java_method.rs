@@ -4,7 +4,7 @@
 
 use crate::feature::semantic::Found;
 
-use super::java_hover::{collapsed, kotlin_type, method_header_in, method_kotlin, qualified_name, returns_a_field};
+use super::java_hover::{collapsed, is_jar_source, kotlin_type, method_header_in, method_kotlin, qualified_name, returns_a_field};
 
 /// The header and the Kotlin signature of a JDK method, with what IntelliJ's
 /// external annotations say of it: `@NonNls` and the like on lines above,
@@ -153,3 +153,100 @@ pub(super) fn specified_section(snapshot: &crate::feature::semantic::Snapshot, h
         .unwrap_or_default()
 }
 
+
+/// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
+/// of a method of a JDK class in a completion list: `@NotNull` in the
+/// external annotations makes it `String`, `@Nullable` `String?`, and a
+/// method they do not list keeps its `!` (`LocalDate!`).
+pub(super) fn jdk_return_type(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    written: &str,
+) -> String {
+    let Some(bare) = written.strip_suffix('!') else {
+        return written.to_owned();
+    };
+    if !owner.file.library || is_jar_source(owner.file) {
+        return written.to_owned();
+    }
+    let parameters: Vec<String> = method
+        .child("parameters")
+        .map(|parameters| {
+            parameters
+                .children
+                .iter()
+                .filter(|parameter| parameter.kind == "formal_parameter")
+                .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let Some(name) = method.child("name") else {
+        return written.to_owned();
+    };
+    let annotations = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters));
+    match annotations.and_then(|found| found.nullness) {
+        Some("@Nullable") => format!("{bare}?"),
+        Some(_) => bare.to_owned(),
+        None => written.to_owned(),
+    }
+}
+
+/// `detail`, the parameters of a JDK method as completion lists them
+/// (`(p0: Path!)`), with the `!` off each parameter the external annotations
+/// make `@NotNull` (`(p0: Path)`) and a `?` on each `@Nullable` one.
+pub(super) fn jdk_parameters(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    detail: &str,
+) -> String {
+    if !owner.file.library || is_jar_source(owner.file) {
+        return detail.to_owned();
+    }
+    let (Some(name), Some(parameters)) = (method.child("name"), method.child("parameters")) else {
+        return detail.to_owned();
+    };
+    let formal: Vec<&crate::parser::Syn> = parameters
+        .children
+        .iter()
+        .filter(|parameter| parameter.kind == "formal_parameter")
+        .collect();
+    let types: Vec<String> = formal
+        .iter()
+        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+        .collect();
+    let Some(found) = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &types))
+    else {
+        return detail.to_owned();
+    };
+    let mut detail = detail.to_owned();
+    for (index, parameter) in formal.iter().enumerate() {
+        let Some(nullness) = found.parameters.get(index).copied().flatten() else {
+            continue;
+        };
+        let (Some(written), Some(declared)) = (parameter.child("name"), parameter.child("type"))
+        else {
+            continue;
+        };
+        let platform = kotlin_type(&declared.text);
+        let Some(bare) = platform.strip_suffix('!') else {
+            continue;
+        };
+        let shown = if nullness == "@Nullable" {
+            format!("{bare}?")
+        } else {
+            bare.to_owned()
+        };
+        for label in [format!("p{index}"), written.text.clone()] {
+            let from = format!("{label}: {platform}");
+            if detail.contains(&from) {
+                detail = detail.replacen(&from, &format!("{label}: {shown}"), 1);
+                break;
+            }
+        }
+    }
+    detail
+}
