@@ -410,3 +410,12 @@ fn a_jls_tag_and_an_unresolved_value_stay_as_written() {
 fn a_dash_after_an_emphasis_has_a_space_before_it() {
     assert_eq!(markdown("at index <i>m</i>-that is"), "at index *m* -that is");
 }
+
+#[test]
+fn a_bold_close_after_a_line_break_closes_on_the_text() {
+    let comment = "/**\n * Intro.\n *\n * <p><strong>Warning: bad\n * and avoid it.\n * </strong></p>\n *\n * Classes that stay.\n */";
+    assert_eq!(
+        markdown(comment),
+        "Intro.\n\n**Warning: bad\nand avoid it.**\nClasses that stay."
+    );
+}
