@@ -1,0 +1,15 @@
+//- jdk: 21
+//- /com/demo/Shape.java
+package com.demo;
+
+public interface Shape {
+    double area();
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(shape: Shape): Double {
+    return shape.ar$0ea()
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From class: [`com.demo.Shape`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FShape.java%22%2C2%2C17%5D)\n```java\ndouble area()\n```\n````kotlin\nfun area(): Double\n````\n"},"range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}
