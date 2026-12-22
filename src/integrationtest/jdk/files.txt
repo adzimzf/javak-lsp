@@ -204,3 +204,5 @@ java.base/java/util/concurrent/ConcurrentHashMap.java
 java.base/java/util/AbstractMap.java
 java.base/java/util/concurrent/ConcurrentMap.java
 java.base/java/util/Hashtable.java
+java.base/java/nio/file/Path.java
+java.base/java/nio/file/Files.java
