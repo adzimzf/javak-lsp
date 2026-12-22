@@ -1,0 +1,23 @@
+//- /src/main/kotlin/com/demo/Tools.java
+package com.demo;
+
+import java.util.List;
+
+public class Tools {
+    public static int sum(int... values) {
+        return values.length;
+    }
+
+    public static <T> T first(List<T> items) {
+        return items.get(0);
+    }
+}
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun r$0un(names: List<String>): Int {
+    val name: String = Tools.first(names)
+    return Tools.sum(1, 2, 3) + Tools.sum() + name.length
+}
+//= expected
+[]
