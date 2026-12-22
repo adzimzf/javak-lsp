@@ -46,6 +46,11 @@ enum Context {
 }
 
 fn lower_node(node: &Syn, context: Context) -> Syn {
+    if matches!(node.kind.as_str(), "call_expression" | "navigation_expression")
+        && let Some(hoisted) = hoist_prefix(node)
+    {
+        return lower_node(&hoisted, context);
+    }
     match node.kind.as_str() {
         "source_file" => renamed(node, "program", context),
         "package_header" => package_declaration(node),
@@ -83,6 +88,37 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "string_literal" => string_literal(node, context),
         _ => renamed(node, &node.kind, context),
     }
+}
+
+/// The grammar reads `!a.m(1)` as `(!a).m(1)`; Kotlin binds a prefix
+/// operator weaker than `.` and a call, so it is `!(a.m(1))`. A call or a
+/// navigation that starts with a prefix operator becomes that operator
+/// applied to the call or navigation without it.
+fn hoist_prefix(node: &Syn) -> Option<Syn> {
+    let first = node.children.first()?;
+    let (operator, inner) = if first.kind == "unary_expression" {
+        let operator = first.children.first().filter(|operator| {
+            operator.field.as_deref() == Some("operator")
+                && matches!(operator.kind.as_str(), "!" | "-" | "+" | "++" | "--")
+        })?;
+        (operator.clone(), first.child("argument")?.clone())
+    } else if matches!(first.kind.as_str(), "call_expression" | "navigation_expression") {
+        let hoisted = hoist_prefix(first)?;
+        (hoisted.children.first()?.clone(), hoisted.children.get(1)?.clone())
+    } else {
+        return None;
+    };
+    let mut rest = node.clone();
+    rest.start = inner.start;
+    rest.text = slice(node, inner.start, node.end);
+    rest.children[0] = inner;
+    rest.field = Some("argument".to_owned());
+    let mut unary = node.clone();
+    unary.kind = "unary_expression".to_owned();
+    unary.start = operator.start;
+    unary.text = slice(node, operator.start, node.end);
+    unary.children = vec![operator, rest];
+    Some(unary)
 }
 
 /// The node under another kind, its children lowered.
