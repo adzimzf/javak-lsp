@@ -95,8 +95,11 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
             snapshot.owner_of(found)
         };
         let inherited: Vec<String> = if found.node.kind == "method_declaration" {
-            [inherited_block(snapshot, &home, "Specified by", snapshot.specified_by(found))]
-                .into_iter()
+            [
+                inherited_block(snapshot, &home, "Specified by", snapshot.specified_by(found)),
+                inherited_block(snapshot, &home, "Overrides", snapshot.overridden_in_class(found)),
+            ]
+            .into_iter()
                 .flatten()
                 .collect()
         } else {
