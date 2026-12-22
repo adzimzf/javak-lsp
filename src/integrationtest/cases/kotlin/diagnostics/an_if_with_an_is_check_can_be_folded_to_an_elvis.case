@@ -13,7 +13,7 @@ fun sh$0ow(base: Base): Base {
         }
     return result
 }
-//= expected (pending)
+//= expected
 [{"code":"IfThenToElvis","data":{"diagnosticSource":{"name":"inspection"},"fixes":[{"modCommandData":{"edits":[{"from":146,"text":"base as? Child ?: Base(base.name)","to":238}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},"name":"Replace 'if' expression with elvis expression","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"-2409419294284602072"}}]},"message":"If-Then foldable to '?:'","range":{"end":{"character":26,"line":7},"start":{"character":8,"line":7}},"severity":2}]
 //= kotlinlsp
 [{"code":"IfThenToElvis","data":{"diagnosticSource":{"name":"inspection"},"fixes":[{"modCommandData":{"edits":[{"from":146,"text":"base as? Child ?: Base(base.name)","to":238}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},"name":"Replace 'if' expression with elvis expression","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"-2409419294284602072"}}]},"message":"If-Then foldable to '?:'","range":{"end":{"character":26,"line":7},"start":{"character":8,"line":7}},"severity":2}]
