@@ -101,6 +101,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     let class = page_type(snapshot, found, page)?;
                     link_of(snapshot, &home, found, scope.as_ref(), &class)
                 },
+                owner: scope.as_ref().map(|owner| owner.name.text.as_str()),
             },
         );
         text.push_str(&format!("\n---\n\n{doc}\n"));
@@ -1113,6 +1114,8 @@ pub(super) struct Links<'a> {
     /// The place a relative `<a href>` (`../../lang/Character.html#x`)
     /// points at, as a link target.
     pub(super) relative: &'a dyn Fn(&str) -> Option<String>,
+    /// The simple name of the type that declares the documented member.
+    owner: Option<&'a str>,
 }
 
 /// The Javadoc `comment` as the Kotlin LSP writes it as Markdown.
@@ -1291,12 +1294,13 @@ fn see_reference(content: &str, link: &Links) -> Option<String> {
     }
     let target = (link.target)(content)?;
     let label = match content.split_once('#') {
-        Some(("", member)) => member,
-        Some((class, member)) => return Some(format!(
-            "[`{}.{member}`]({target})",
-            class.rsplit('.').next().unwrap_or(class)
-        )),
-        None => content.rsplit('.').next().unwrap_or(content),
+        Some(("", member)) => member.to_owned(),
+        // A member of another type than the documented member's has the type before it.
+        Some((class, member)) => match class.rsplit('.').next().unwrap_or(class) {
+            class if link.owner == Some(class) => member.to_owned(),
+            class => format!("{class}.{member}"),
+        },
+        None => content.rsplit('.').next().unwrap_or(content).to_owned(),
     };
     Some(format!("[`{label}`]({target})"))
 }

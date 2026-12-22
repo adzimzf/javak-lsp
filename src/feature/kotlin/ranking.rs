@@ -86,6 +86,9 @@ pub(super) struct Key {
     /// An extension marked `@Deprecated` comes after the others of its
     /// receiver.
     pub(super) deprecated: bool,
+    /// An extension of a package the file does not import comes after the
+    /// imported ones of its receiver.
+    pub(super) unimported: bool,
     pub(super) tier: u8,
     /// Of names that hold what is typed inside a word: one that ends with it
     /// (`count` for `t`) comes before one that goes on after it (`contains`).
