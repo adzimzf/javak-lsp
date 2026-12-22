@@ -102,3 +102,54 @@ fn removes_element(snapshot: &crate::feature::semantic::Snapshot, found: &Found,
                 )
             })
 }
+
+/// A link to the place `found` is written at: in the JDK's sources or a
+/// library's jar, else where the file is.
+pub(super) fn link_to(snapshot: &crate::feature::semantic::Snapshot, home: &str, found: &Found<'_>) -> Option<String> {
+    super::java_hover::place(
+        snapshot,
+        home,
+        found.file,
+        found.name.start.line,
+        found.name.start.column,
+    )
+    .or_else(|| {
+        let json = format!(
+            "[\"{}\",{},{}]",
+            found.file.uri, found.name.start.line, found.name.start.column
+        );
+        Some(format!(
+            "command:jetbrains.navigateToLocation?{}",
+            super::java_hover::encode(&json)
+        ))
+    })
+}
+
+/// `**Specified by:**` or `**Overrides:**`, a link to the method of
+/// `overridden` and to its type, as the Kotlin LSP writes them.
+pub(super) fn inherited_block(snapshot: &crate::feature::semantic::Snapshot, home: &str, label: &str, overridden: Option<Found<'_>>) -> Option<String> {
+    let overridden = overridden?;
+    let owner = snapshot.owner_of(&overridden)?;
+    let kind = if owner.node.kind == "interface_declaration" {
+        "interface"
+    } else {
+        "class"
+    };
+    Some(format!(
+        "**{label}:**\n[`{}`]({}) in {kind} [`{}`]({})",
+        overridden.name.text,
+        link_to(snapshot, home, &overridden)?,
+        owner.name.text,
+        link_to(snapshot, home, &owner)?
+    ))
+}
+
+/// `**Specified by:**` and a link to the interface method a method of a
+/// library implements, and to the interface, as the Kotlin LSP writes them
+/// under the Java header.
+pub(super) fn specified_section(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found<'_>) -> String {
+    inherited_block(snapshot, home, "Specified by", snapshot.specified_by(method))
+        .map(|block| format!("\n{block}\n"))
+        .unwrap_or_default()
+}
+

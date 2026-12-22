@@ -78,7 +78,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     };
     let mut text = format!("{origin}\n```java\n{java}\n```\n");
     if jar && found.node.kind == "method_declaration" {
-        text.push_str(&specified_section(snapshot, &home, found));
+        text.push_str(&super::java_method::specified_section(snapshot, &home, found));
         text.push_str(&thrown_section(snapshot, &home, found));
     }
     // A library without its sources attached has no Javadoc for the Kotlin LSP
@@ -96,8 +96,8 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
         };
         let inherited: Vec<String> = if found.node.kind == "method_declaration" {
             [
-                inherited_block(snapshot, &home, "Specified by", snapshot.specified_by(found)),
-                inherited_block(snapshot, &home, "Overrides", snapshot.overridden_in_class(found)),
+                super::java_method::inherited_block(snapshot, &home, "Specified by", snapshot.specified_by(found)),
+                super::java_method::inherited_block(snapshot, &home, "Overrides", snapshot.overridden_in_class(found)),
             ]
             .into_iter()
                 .flatten()
@@ -203,56 +203,6 @@ fn declares_field(body: &Syn, name: &str) -> bool {
         member.kind == "field_declaration"
             && kotlin_fields(member).is_some_and(|fields| fields.iter().any(|(field, _)| field.text == name))
     })
-}
-
-/// A link to the place `found` is written at: in the JDK's sources or a
-/// library's jar, else where the file is.
-fn link_to(snapshot: &Snapshot, home: &str, found: &Found) -> Option<String> {
-    place(
-        snapshot,
-        home,
-        found.file,
-        found.name.start.line,
-        found.name.start.column,
-    )
-    .or_else(|| {
-        let json = format!(
-            "[\"{}\",{},{}]",
-            found.file.uri, found.name.start.line, found.name.start.column
-        );
-        Some(format!(
-            "command:jetbrains.navigateToLocation?{}",
-            encode(&json)
-        ))
-    })
-}
-
-/// `**Specified by:**` or `**Overrides:**`, a link to the method of
-/// `overridden` and to its type, as the Kotlin LSP writes them.
-fn inherited_block(snapshot: &Snapshot, home: &str, label: &str, overridden: Option<Found>) -> Option<String> {
-    let overridden = overridden?;
-    let owner = snapshot.owner_of(&overridden)?;
-    let kind = if owner.node.kind == "interface_declaration" {
-        "interface"
-    } else {
-        "class"
-    };
-    Some(format!(
-        "**{label}:**\n[`{}`]({}) in {kind} [`{}`]({})",
-        overridden.name.text,
-        link_to(snapshot, home, &overridden)?,
-        owner.name.text,
-        link_to(snapshot, home, &owner)?
-    ))
-}
-
-/// `**Specified by:**` and a link to the interface method a method of a
-/// library implements, and to the interface, as the Kotlin LSP writes them
-/// under the Java header.
-fn specified_section(snapshot: &Snapshot, home: &str, method: &Found) -> String {
-    inherited_block(snapshot, home, "Specified by", snapshot.specified_by(method))
-        .map(|block| format!("\n{block}\n"))
-        .unwrap_or_default()
 }
 
 /// `**Throws:**` and a link to each exception a method of a library
@@ -501,7 +451,7 @@ pub(super) fn is_jar_source(file: &crate::feature::semantic::FileView) -> bool {
 /// The `command:` link that opens `line`:`column` of a JDK source file, or
 /// of a file of a library's jar, as the Kotlin LSP writes it: the whole JSON
 /// of the command, URL-encoded.
-fn place(
+pub(super) fn place(
     snapshot: &Snapshot,
     home: &str,
     file: &crate::feature::semantic::FileView,
@@ -524,7 +474,7 @@ fn place(
     ))
 }
 
-fn encode(text: &str) -> String {
+pub(super) fn encode(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' => {
