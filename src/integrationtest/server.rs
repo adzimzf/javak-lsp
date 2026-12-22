@@ -35,7 +35,11 @@ const MEMORY_ROOT: &str = "/compat";
 const PIPE_CAPACITY: usize = 1 << 20;
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How long a case waits for an answer before it takes "nothing" for one.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// A request that is answered stops the wait at once. Under load, javak's
+/// first completion in a file took over 5 s and the first
+/// `completionItem/resolve` of a document took 4.6 s alone, so a 5 s wait
+/// took a slow answer for "nothing".
+const PATIENCE: Duration = Duration::from_secs(30);
 /// The same, for a server in another process: a JVM answers its first
 /// requests while it is still warming up.
 const CHILD_PATIENCE: Duration = Duration::from_secs(30);
