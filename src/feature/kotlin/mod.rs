@@ -11,6 +11,7 @@ mod hover;
 mod if_empty;
 mod inference;
 mod java_hover;
+mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;

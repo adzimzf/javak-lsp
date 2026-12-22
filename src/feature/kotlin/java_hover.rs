@@ -5,6 +5,11 @@
 use crate::feature::semantic::{Found, Snapshot};
 use crate::parser::Syn;
 
+use super::javadoc_html::{
+    anchor_at, find_tag, headings, has_plain_label, lists, named_anchor_len, plain,
+    split_blockquote, tag_rank,
+};
+
 /// The hover of `found`, a Java declaration of the JDK, for a Kotlin file.
 /// `None` where the declaration is none of those this writes.
 pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
@@ -91,6 +96,10 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                 imported: &|name| {
                     let import = format!("import {name};");
                     found.file.text.lines().any(|line| line.trim() == import)
+                },
+                relative: &|page| {
+                    let class = page_type(snapshot, found, page)?;
+                    link_of(snapshot, &home, found, scope.as_ref(), &class)
                 },
             },
         );
@@ -533,6 +542,25 @@ fn encode(text: &str) -> String {
             other => format!("%{other:02X}"),
         })
         .collect()
+}
+
+/// The type a relative page (`../../lang/Character.html#unicode`) of the
+/// Javadoc of `found` is about.
+fn page_type(snapshot: &Snapshot, found: &Found, page: &str) -> Option<String> {
+    let stem = page.split('#').next()?.strip_suffix(".html")?;
+    let package = snapshot.package(found.file)?;
+    let mut path: Vec<&str> = package.split('.').collect();
+    for segment in stem.split('/') {
+        match segment {
+            ".." => {
+                path.pop()?;
+            }
+            "." => {}
+            other => path.push(other),
+        }
+    }
+    let class = path.pop()?;
+    class.starts_with(char::is_uppercase).then(|| class.to_owned())
 }
 
 /// The link a `{@link reference}` of the Javadoc of `found` makes.
@@ -1077,11 +1105,14 @@ fn class_kotlin(node: &Syn) -> Option<String> {
 }
 
 /// What a Javadoc reference needs from the file it is written in.
-struct Links<'a> {
+pub(super) struct Links<'a> {
     /// The place a reference points at, as a link target.
-    target: &'a dyn Fn(&str) -> Option<String>,
+    pub(super) target: &'a dyn Fn(&str) -> Option<String>,
     /// Whether the file imports the type of that full name.
-    imported: &'a dyn Fn(&str) -> bool,
+    pub(super) imported: &'a dyn Fn(&str) -> bool,
+    /// The place a relative `<a href>` (`../../lang/Character.html#x`)
+    /// points at, as a link target.
+    pub(super) relative: &'a dyn Fn(&str) -> Option<String>,
 }
 
 /// The Javadoc `comment` as the Kotlin LSP writes it as Markdown.
@@ -1106,7 +1137,14 @@ fn javadoc(comment: &str, link: &Links) -> String {
         .iter()
         .position(|line| line.trim_start().starts_with('@'));
     let (description, tags) = lines.split_at(first_tag.unwrap_or(lines.len()));
-    let mut description = description.join("\n");
+    // A run of blank lines is one blank line.
+    let mut spaced: Vec<&str> = Vec::new();
+    for line in description {
+        if !(line.is_empty() && spaced.last().is_some_and(|last| last.is_empty())) {
+            spaced.push(line);
+        }
+    }
+    let mut description = spaced.join("\n");
     // `{@return X}` is the description "Returns X." and a `@return X` tag.
     let mut returned = None;
     if let Some(at) = description.find("{@return ") {
@@ -1155,7 +1193,7 @@ fn javadoc(comment: &str, link: &Links) -> String {
         }
     }
     // `@param <T>` tags make one block, a line for each type parameter.
-    let (type_parameters, entries): (Vec<_>, Vec<_>) = entries
+    let (type_parameters, mut entries): (Vec<_>, Vec<_>) = entries
         .into_iter()
         .partition(|(name, content)| name == "param" && content.starts_with('<'));
     let type_block = (!type_parameters.is_empty()).then(|| {
@@ -1171,33 +1209,60 @@ fn javadoc(comment: &str, link: &Links) -> String {
             .collect();
         format!("**Type parameters:**\n{}", lines.join("  \n"))
     });
-    let mut rendered: Vec<String> = entries
-        .iter()
-        .map(|(name, content)| {
-            let label = match name.as_str() {
-                "return" => "Returns",
-                "since" => "Since",
-                "author" => "Author",
-                "param" => "Params",
-                "throws" | "exception" => "Throws",
-                "see" => "See Also",
-                "deprecated" => "Deprecated",
-                "version" => "Version",
-                other => other,
-            };
-            let body = match name.as_str() {
-                "see" => see_reference(content.trim(), link),
-                "throws" | "exception" => thrown_entry(content.trim_end(), link),
-                _ => None,
-            };
-            format!(
-                "**{label}:**\n{}",
-                body.unwrap_or_else(|| inline(content.trim_end(), link))
-            )
-        })
-        .collect();
-    rendered.extend(type_block);
-    text.push_str(&rendered.join("  \n\n"));
+    entries.sort_by_key(|(name, _)| tag_rank(name));
+    // A block of the text and what follows it: the tags the Kotlin LSP has
+    // no name for end with a line of one space.
+    let mut blocks: Vec<(String, &str)> = Vec::new();
+    let mut at = 0;
+    while at < entries.len() {
+        let name = entries[at].0.as_str();
+        let same = entries[at..].iter().take_while(|(other, _)| other == name).count();
+        // The references and the authors make one block each.
+        let group = &entries[at..at + if matches!(name, "see" | "author") { same } else { 1 }];
+        at += group.len();
+        let content = group[0].1.trim_end();
+        if has_plain_label(name) {
+            blocks.push((format!("**{name}**\n {}", inline(content, link)), "\n \n\n"));
+            continue;
+        }
+        let label = match name {
+            "return" => "Returns",
+            "since" => "Since",
+            "author" => "Author",
+            "param" => "Params",
+            "throws" | "exception" => "Throws",
+            "see" => "See Also",
+            "deprecated" => "Deprecated",
+            "version" => "Version",
+            other => other,
+        };
+        let body = match name {
+            "see" => group
+                .iter()
+                .map(|(_, content)| {
+                    see_reference(content.trim(), link)
+                        .unwrap_or_else(|| inline(content.trim_end(), link))
+                })
+                .collect::<Vec<_>>()
+                .join(",  \n"),
+            "author" => {
+                let names: Vec<&str> = group.iter().map(|(_, content)| content.trim_end()).collect();
+                inline(&names.join(", "), link)
+            }
+            "throws" | "exception" => {
+                thrown_entry(content, link).unwrap_or_else(|| inline(content, link))
+            }
+            _ => inline(content, link),
+        };
+        blocks.push((format!("**{label}:**\n{body}"), "  \n\n"));
+    }
+    blocks.extend(type_block.map(|block| (block, "  \n\n")));
+    for (index, (block, separator)) in blocks.iter().enumerate() {
+        text.push_str(block);
+        if index + 1 < blocks.len() {
+            text.push_str(separator);
+        }
+    }
     text
 }
 
@@ -1238,29 +1303,52 @@ fn see_reference(content: &str, link: &Links) -> Option<String> {
 
 /// `{@link …}`, `{@code …}`, `<p>`, `<em>`, `<ul>` and `<a>` of a Javadoc
 /// text as Markdown.
-fn inline(text: &str, link: &Links) -> String {
+pub(super) fn inline(text: &str, link: &Links) -> String {
+    if let Some((before, quoted, after)) = split_blockquote(text) {
+        return format!("{}{quoted}{}", inline(before, link), inline(after, link));
+    }
     let text = lists(&headings(&text.replace("<p> ", "").replace("<p>", "")));
+    let text = text.replace("</p>", "");
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
     loop {
         let tag = rest.find("{@");
-        let anchor = rest.find(ANCHOR);
-        let (at, is_anchor) = match (tag, anchor) {
-            (Some(tag), Some(anchor)) if anchor < tag => (anchor, true),
-            (Some(tag), _) => (tag, false),
-            (None, Some(anchor)) => (anchor, true),
-            (None, None) => break,
-        };
+        let anchor = find_tag(rest, "href=\"");
+        let named = find_tag(rest, "id=\"");
+        // The first of the three: a tag, a link or a named anchor.
+        let next = [
+            tag.map(|at| (at, 0, 0)),
+            anchor.map(|(at, head)| (at, 1, head)),
+            named.map(|(at, head)| (at, 2, head)),
+        ]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(at, ..)| *at);
+        let Some((at, kind, head)) = next else { break };
         out.push_str(&plain(&rest[..at]));
-        if is_anchor {
-            match anchor_at(&rest[at..], link) {
+        if kind == 2 {
+            // Where the Kotlin LSP leaves the text of a named anchor as it is.
+            match named_anchor_len(&rest[at..], head) {
+                Some(len) => {
+                    out.push_str(&rest[at..at + len]);
+                    rest = &rest[at + len..];
+                }
+                None => {
+                    out.push_str(&rest[at..at + head]);
+                    rest = &rest[at + head..];
+                }
+            }
+            continue;
+        }
+        if kind == 1 {
+            match anchor_at(&rest[at..], head, link) {
                 Some((written, used)) => {
                     out.push_str(&written);
                     rest = &rest[at + used..];
                 }
                 None => {
-                    out.push_str(ANCHOR);
-                    rest = &rest[at + ANCHOR.len()..];
+                    out.push_str(&rest[at..at + head]);
+                    rest = &rest[at + head..];
                 }
             }
             continue;
@@ -1350,101 +1438,6 @@ fn inline(text: &str, link: &Links) -> String {
     }
     out.push_str(&plain(rest));
     out
-}
-
-const ANCHOR: &str = "<a href=\"";
-
-/// Text outside any tag: an underscore is escaped, `<em>` is emphasis.
-fn plain(text: &str) -> String {
-    text.replace('_', "\\_")
-        .replace("<em>", "_")
-        .replace("</em>", "_")
-        .replace("<i>", "_")
-        .replace("</i>", "_")
-}
-
-/// `<h1>` to `<h6>` of a Javadoc text as Markdown headings.
-fn headings(text: &str) -> String {
-    let mut text = text.to_owned();
-    for level in 1..=6 {
-        text = text
-            .replace(&format!("<h{level}>"), &format!("{} ", "#".repeat(level)))
-            .replace(&format!("</h{level}>"), "");
-    }
-    text
-}
-
-/// `<a href="target">label</a>` at the start of `text` as `[label](target)`,
-/// and how many bytes it takes. A `{@docRoot}` target is read as the Kotlin
-/// LSP reads it, from the file's place.
-fn anchor_at(text: &str, link: &Links) -> Option<(String, usize)> {
-    let after = &text[ANCHOR.len()..];
-    let quote = after.find('"')?;
-    let target = &after[..quote];
-    let open_end = after.find('>')?;
-    let close = after.find("</a>")?;
-    if open_end > close {
-        return None;
-    }
-    let label = &after[open_end + 1..close];
-    // The Kotlin LSP cannot place a relative target: the link is empty.
-    let target = if target.starts_with("{@docRoot}") {
-        (link.target)(target)?
-    } else if target.contains(':') {
-        target.to_owned()
-    } else {
-        String::new()
-    };
-    let label = if label.contains("{@") {
-        inline(label, link)
-    } else {
-        label.to_owned()
-    };
-    Some((
-        format!("[{label}]({target})"),
-        ANCHOR.len() + close + "</a>".len(),
-    ))
-}
-
-/// `<ul>` and `<ol>` items of a Javadoc text as Markdown bullets: four
-/// spaces deeper for each list inside another, the lines of an item below
-/// its bullet, no blank line between items.
-fn lists(text: &str) -> String {
-    if !text.contains("<ul>") && !text.contains("<ol>") {
-        return text.to_owned();
-    }
-    // The lists around a line: the count of an ordered one, none for a bullet one.
-    let mut open: Vec<Option<usize>> = Vec::new();
-    let mut lines = Vec::new();
-    for line in text.split('\n') {
-        let trimmed = line.trim();
-        let depth = open.len();
-        if trimmed == "<ul>" {
-            open.push(None);
-        } else if trimmed == "<ol>" {
-            open.push(Some(0));
-        } else if trimmed == "</ul>" || trimmed == "</ol>" {
-            open.pop();
-        } else if depth == 0 {
-            lines.push(line.to_owned());
-        } else if let Some(item) = trimmed.strip_prefix("<li>") {
-            let marker = match open.last_mut() {
-                Some(Some(count)) => {
-                    *count += 1;
-                    format!("{count}.")
-                }
-                _ => "-".to_owned(),
-            };
-            lines.push(format!(
-                "{}{marker} {}",
-                " ".repeat(3 + 4 * (depth - 1)),
-                item.trim_start()
-            ));
-        } else if !trimmed.is_empty() {
-            lines.push(format!("{}{trimmed}", " ".repeat(5 + 4 * (depth - 1))));
-        }
-    }
-    lines.join("\n")
 }
 
 #[cfg(test)]
