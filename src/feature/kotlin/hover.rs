@@ -7,7 +7,7 @@
 //! a modifier or an annotation is written as the source has it.
 
 use super::kdoc;
-use crate::feature::semantic::{Bindings, Found, Snapshot, path_to};
+use crate::feature::semantic::{Bindings, Found, Snapshot, imports, path_to};
 use crate::language::Language;
 use crate::parser::Syn;
 use crate::parser::kotlin::raw_tree;
@@ -664,6 +664,20 @@ fn with_outer_types(
             }
         }
         result.push_str(&word);
+        // A type argument the file imports and nothing declares is an error
+        // type to the Kotlin LSP, which writes it without its `?`.
+        let argument = result[..result.len() - word.len()]
+            .trim_end()
+            .ends_with(['<', ',']);
+        if argument
+            && characters.get(index) == Some(&'?')
+            && imports(found.file).into_iter().any(|import| {
+                !import.wildcard && !import.is_static && import.visible_name() == word
+            })
+            && snapshot.type_named(&word, found.file).is_none()
+        {
+            index += 1;
+        }
     }
     result
 }
