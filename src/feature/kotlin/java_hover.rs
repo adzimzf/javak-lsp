@@ -13,6 +13,12 @@ use super::javadoc_html::{
 /// The hover of `found`, a Java declaration of the JDK, for a Kotlin file.
 /// `None` where the declaration is none of those this writes.
 pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
+    markup_of(snapshot, found, true)
+}
+
+/// [`markup`], with the declaration as Kotlin sees it at its end only where
+/// `with_kotlin` (hover has it, a completion item does not).
+fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<String> {
     let jar = is_jar_source(found.file);
     let home = snapshot
         .libraries()
@@ -123,47 +129,10 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
         );
         text.push_str(&format!("\n---\n\n{doc}\n"));
     }
-    text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
+    if with_kotlin {
+        text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
+    }
     Some(text)
-}
-
-/// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
-/// of a method of a JDK class in a completion list: `@NotNull` in the
-/// external annotations makes it `String`, `@Nullable` `String?`, and a
-/// method they do not list keeps its `!` (`LocalDate!`).
-pub(super) fn jdk_return_type(
-    snapshot: &Snapshot,
-    owner: &Found,
-    method: &Syn,
-    written: &str,
-) -> String {
-    let Some(bare) = written.strip_suffix('!') else {
-        return written.to_owned();
-    };
-    if !owner.file.library || is_jar_source(owner.file) {
-        return written.to_owned();
-    }
-    let parameters: Vec<String> = method
-        .child("parameters")
-        .map(|parameters| {
-            parameters
-                .children
-                .iter()
-                .filter(|parameter| parameter.kind == "formal_parameter")
-                .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-    let Some(name) = method.child("name") else {
-        return written.to_owned();
-    };
-    let annotations = qualified_name(snapshot, owner)
-        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters));
-    match annotations.and_then(|found| found.nullness) {
-        Some("@Nullable") => format!("{bare}?"),
-        Some(_) => bare.to_owned(),
-        None => written.to_owned(),
-    }
 }
 
 /// Whether a method is `return field;` (or `return this.field;`) of a field
@@ -255,6 +224,14 @@ fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> 
 /// method or a field the class it is from, linked, then its Java header; for
 /// a nested class the package it is in, then its header.
 pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
+    // A method of the JDK has its annotated header and its Javadoc, as hover.
+    if found.node.kind == "method_declaration"
+        && found.file.library
+        && !is_jar_source(found.file)
+        && let Some(text) = markup_of(snapshot, found, false)
+    {
+        return Some(text);
+    }
     let (origin, header) = match found.node.kind.as_str() {
         "method_declaration" => (
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
