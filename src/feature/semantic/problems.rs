@@ -406,6 +406,9 @@ impl Snapshot {
             _ => return None,
         };
         let receiver = self.type_of_expression(object, file)?;
+        if receiver.dimensions == 1 {
+            return self.unresolved_on_vararg(call, object, file, words, &receiver);
+        }
         if receiver.dimensions > 0 || receiver.wildcard.is_some() {
             return None;
         }
@@ -432,6 +435,9 @@ impl Snapshot {
         }
         if let Some(problem) = self.on_concrete_lambda_parameter(&declaration, at, &receiver, file)
         {
+            return Some(problem);
+        }
+        if let Some(problem) = self.on_local_of_call_result(&declaration, &receiver, file, words) {
             return Some(problem);
         }
         let hovered = self.hover_at(&file.uri, at.start)?.signature;
@@ -476,6 +482,100 @@ impl Snapshot {
             None => CallProblem::UnresolvedOn {
                 receiver: declared.to_owned(),
             },
+        })
+    }
+
+    /// `values.name(…)` where `values` is `vararg values: E` of a function
+    /// with the type parameter `E`: inside the function it is an
+    /// `Array<out E>`, and the message names `E` with the function it is
+    /// of. Only a Kotlin function without a `where` clause, whose type
+    /// parameters are plain names.
+    fn unresolved_on_vararg(
+        &self,
+        call: &Syn,
+        object: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+        receiver: &Type,
+    ) -> Option<CallProblem> {
+        if file.language != crate::language::Language::Kotlin
+            || object.kind != "identifier"
+            || !receiver.arguments.is_empty()
+            || receiver.wildcard.is_some()
+            || receiver.nullable
+            || smart_cast(self, object, file).is_some()
+        {
+            return None;
+        }
+        let declaration = self.declaration_at(&file.uri, object.start)?;
+        if declaration.file.uri != file.uri
+            || declaration.node.kind != "spread_parameter"
+            || declaration.name.text != object.text
+        {
+            return None;
+        }
+        let function = *path_to(&file.tree, declaration.node.start)
+            .iter()
+            .rev()
+            .find(|node| node.kind == "method_declaration")?;
+        if function.first("type_constraints").is_some() {
+            return None;
+        }
+        let parameters = type_parameters_of(function)?;
+        if !parameters.iter().any(|(name, _)| *name == receiver.name) {
+            return None;
+        }
+        let array = self.type_named("Array", file)?;
+        if !self.judges_members_of(&array, call, file, words)? {
+            return None;
+        }
+        let name = function.child("name")?.text.clone();
+        let function = match function.child("receiver") {
+            Some(on) => format!("{}.{name}", squeezed_type(on)?),
+            None => name,
+        };
+        Some(CallProblem::UnresolvedOnBound {
+            bound: format!("Array<out {}>", receiver.name),
+            function,
+            parameters,
+        })
+    }
+
+    /// `value.name(…)` where `value` is a Kotlin local written without a
+    /// type (`val copy = subject.toList()`) and its initializer is a call:
+    /// the type is the one the call gives, as `unresolved_on_call_result`
+    /// reads it, and the message names it.
+    fn on_local_of_call_result(
+        &self,
+        declaration: &Found<'_>,
+        receiver: &Type,
+        file: &FileView,
+        words: &Words<'_>,
+    ) -> Option<CallProblem> {
+        let node = declaration.node;
+        let initializer = node
+            .all("variable_declarator")
+            .find(|declarator| {
+                declarator
+                    .child("name")
+                    .is_some_and(|name| name.text == declaration.name.text)
+            })?
+            .child("value")?;
+        if file.language != crate::language::Language::Kotlin
+            || declaration.file.uri != file.uri
+            || node.kind != "local_variable_declaration"
+            || node.child("type")?.kind != "inferred_type"
+            || initializer.kind != "method_invocation"
+            || !words.reads_kotlin_stdlib()
+            || receiver.dimensions > 0
+            || receiver.wildcard.is_some()
+            || receiver.nullable
+        {
+            return None;
+        }
+        self.written_for_message(receiver, file, declaration.name.start, &[])?;
+        Some(CallProblem::UnresolvedOn {
+            receiver: receiver.written(),
         })
     }
 
