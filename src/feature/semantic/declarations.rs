@@ -129,7 +129,7 @@ pub(super) fn mentions(written: &Type, parameters: &[String]) -> bool {
 pub(super) fn unify(written: &Type, given: &Type, parameters: &[String], bindings: &mut Bindings) {
     if parameters.contains(&written.name) {
         if given.dimensions >= written.dimensions && !bindings.contains_key(&written.name) {
-            let mut bound = given.clone();
+            let mut bound = without_kotlin_variance(given.clone());
             bound.dimensions -= written.dimensions;
             bindings.insert(written.name.clone(), bound);
         }
@@ -156,8 +156,17 @@ pub(super) fn bound(declaration: &Syn, arguments: &[Type]) -> Bindings {
         .unwrap_or_default();
     parameters
         .into_iter()
-        .zip(arguments.iter().cloned())
+        .zip(arguments.iter().cloned().map(without_kotlin_variance))
         .collect()
+}
+
+/// `argument` bound to a type parameter: Kotlin's `out E` of `Array<out E>`
+/// binds `E`, the variance being the type's own.
+fn without_kotlin_variance(mut argument: Type) -> Type {
+    if argument.wildcard == Some("out ") {
+        argument.wildcard = None;
+    }
+    argument
 }
 
 pub fn substituted(written: Type, bindings: &Bindings) -> Type {
