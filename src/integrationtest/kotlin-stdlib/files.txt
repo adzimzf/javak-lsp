@@ -56,3 +56,4 @@ jvmMain/kotlin/jvm/annotations/JvmFlagAnnotations.kt
 jvmMain/kotlin/io/FileReadWrite.kt
 jvmMain/kotlin/text/TypeAliases.kt
 commonMain/kotlin/text/Appendable.kt
+commonMain/kotlin/collections/Sets.kt
