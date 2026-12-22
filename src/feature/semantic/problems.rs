@@ -537,8 +537,8 @@ impl Snapshot {
         })
     }
 
-    /// `value.name(…)` where `value` is a Kotlin local written without a
-    /// type (`val copy = subject.toList()`) and its initializer is a call:
+    /// `value.name(…)` where `value` is a Kotlin local or property written
+    /// without a type (`val copy = subject.toList()`) and its initializer is a call:
     /// the type is the one the call gives, as `unresolved_on_call_result`
     /// reads it, and the message names it.
     fn on_local_of_call_result(
@@ -559,7 +559,10 @@ impl Snapshot {
             .child("value")?;
         if file.language != crate::language::Language::Kotlin
             || declaration.file.uri != file.uri
-            || node.kind != "local_variable_declaration"
+            || !matches!(
+                node.kind.as_str(),
+                "local_variable_declaration" | "field_declaration"
+            )
             || node.child("type")?.kind != "inferred_type"
             || initializer.kind != "method_invocation"
             || !words.reads_kotlin_stdlib()
@@ -1100,10 +1103,47 @@ fn untyped_lambda_parameters(call: &Syn) -> Vec<ReportedCall> {
                         name: name.text.clone(),
                         problem: CallProblem::CannotInferParameter,
                     });
+                    found.extend(members_read_on(lambda, &name.text));
                 }
             }
         }
     }
+    found
+}
+
+/// The property reads `name.member` in `lambda` of the parameter `name`,
+/// which has no type: the compiler cannot find `member`. A lambda inside
+/// that names `name` again hides it and is skipped.
+fn members_read_on(lambda: &Syn, name: &str) -> Vec<ReportedCall> {
+    let mut found = Vec::new();
+    let mut pending: Vec<&Syn> = lambda.children.iter().collect();
+    while let Some(node) = pending.pop() {
+        if node.kind == "lambda_literal"
+            && node.first("lambda_parameters").is_some_and(|parameters| {
+                parameters
+                    .walk()
+                    .iter()
+                    .any(|n| n.kind == "identifier" && n.text == name)
+            })
+        {
+            continue;
+        }
+        if node.kind == "field_access"
+            && node
+                .child("object")
+                .is_some_and(|object| object.kind == "identifier" && object.text == name)
+            && let Some(field) = node.child("field")
+        {
+            found.push(ReportedCall {
+                at: field.start,
+                end: field.end,
+                name: field.text.clone(),
+                problem: CallProblem::Unresolved,
+            });
+        }
+        pending.extend(node.children.iter());
+    }
+    found.sort_by_key(|reported| reported.at);
     found
 }
 
