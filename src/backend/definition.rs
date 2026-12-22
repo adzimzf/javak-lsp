@@ -21,6 +21,14 @@ pub(super) fn is_super_call(
         })
 }
 
+fn identifier_start(
+    snapshot: &crate::feature::semantic::Snapshot,
+    uri: &Url,
+    at: Position,
+) -> Option<Position> {
+    snapshot.identifier_in(uri, at).map(|name| name.start)
+}
+
 pub(super) fn as_jdtls_reports<'a>(
     snapshot: &'a crate::feature::semantic::Snapshot,
     found: &crate::feature::semantic::Found<'_>,
@@ -161,6 +169,13 @@ impl Backend {
             }
             return Ok(None);
         };
+        // The Kotlin LSP answers nothing for the accessor of a Java record.
+        let at_name = identifier_start(&snapshot, &at.text_document.uri, cursor(at.position));
+        if at_name.is_some_and(|name| {
+            snapshot.is_record_accessor_call(&at.text_document.uri, name, &found)
+        }) {
+            return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
+        }
         let target = found.file.uri.clone();
         let mut range = name_range(found.name);
         // jdtls goes from the loop (or its label) a `break`/`continue`

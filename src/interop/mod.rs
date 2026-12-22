@@ -37,6 +37,13 @@ pub fn calls_property_accessors(consumer: Language, owner: Language) -> bool {
     matches!((consumer, owner), (Language::Java, Language::Kotlin))
 }
 
+/// Whether the Kotlin LSP answers nothing for a Kotlin call of the
+/// accessor a Java record makes for a component (`pair.left()`): the
+/// accessor is not written in the Java file.
+pub fn finds_no_record_accessor(consumer: Language, owner: Language) -> bool {
+    matches!((consumer, owner), (Language::Kotlin, Language::Java))
+}
+
 /// Whether a file of `consumer` can read a property of a Java class that
 /// is a getter there.
 pub fn reads_getters_as_properties(consumer: Language) -> bool {
