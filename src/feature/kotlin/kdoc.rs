@@ -344,6 +344,14 @@ impl Resolver<'_, '_> {
     /// parameter declared `val` or `var`, or one of the body.
     fn property(&self, name: &str) -> Option<String> {
         let node = self.declaration.node;
+        let in_body = node.first("class_body").and_then(|body| {
+            body.children
+                .iter()
+                .filter(|member| member.kind == "property_declaration")
+                .filter_map(|member| member.first("variable_declaration"))
+                .filter_map(|declared| declared.first("identifier"))
+                .find(|identifier| identifier.text == name)
+        });
         let parameter = node
             .first("primary_constructor")
             .and_then(|constructor| constructor.first("class_parameters"))
@@ -354,8 +362,9 @@ impl Resolver<'_, '_> {
                             .first("identifier")
                             .is_some_and(|identifier| identifier.text == name)
                 })
-            })?;
-        let identifier = parameter.first("identifier")?;
+            })
+            .and_then(|parameter| parameter.first("identifier"));
+        let identifier = parameter.or(in_body)?;
         Some(self.href(self.found.file.uri.as_str(), self.shifted(identifier.start)))
     }
 
