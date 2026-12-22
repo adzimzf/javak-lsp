@@ -213,3 +213,8 @@ java.base/java/nio/charset/CharsetEncoder.java
 java.base/java/nio/charset/StandardCharsets.java
 java.base/java/nio/charset/spi/CharsetProvider.java
 java.base/java/io/OutputStreamWriter.java
+java.base/java/lang/Appendable.java
+java.base/java/util/RandomAccess.java
+java.base/java/io/StringWriter.java
+java.base/java/io/Writer.java
+java.base/java/io/Flushable.java

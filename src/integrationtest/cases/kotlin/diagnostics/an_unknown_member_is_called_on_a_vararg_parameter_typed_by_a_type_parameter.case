@@ -2,7 +2,7 @@
 package com.demo
 
 fun <E> collect(vararg elements: E): List<E> = elements.$0toListMissing()
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toListMissing' on receiver of type 'Array<out E (of fun <E> collect)>'.","range":{"end":{"character":69,"line":2},"start":{"character":56,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toListMissing' on receiver of type 'Array<out E (of fun <E> collect)>'.","range":{"end":{"character":69,"line":2},"start":{"character":56,"line":2}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

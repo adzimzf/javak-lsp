@@ -9,7 +9,7 @@ infix fun Builder<java.util.ArrayList<String>>.ha$0sSize(expected: Int): Builder
     assert(expected) { subject ->
         subject.sizeMissing()
     }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'sizeMissing' on receiver of type 'ArrayList<String>'.","range":{"end":{"character":27,"line":8},"start":{"character":16,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'sizeMissing' on receiver of type 'ArrayList<String>'.","range":{"end":{"character":27,"line":8},"start":{"character":16,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
