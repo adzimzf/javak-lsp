@@ -390,6 +390,38 @@ impl Snapshot {
         })
     }
 
+    /// The member `name` of the Kotlin collection type that a Java collection
+    /// supertype of `owner` maps to (`entries` of `MutableMap` for a
+    /// `HashMap`), its type arguments those the owner binds.
+    pub(super) fn mapped_collection_member<'a>(
+        &'a self,
+        owner: &Found<'a>,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if !interop::reads_java_collections_as_kotlin(from.language) {
+            return None;
+        }
+        self.with_supertypes(owner).iter().find_map(|class| {
+            if class.file.language == from.language {
+                return None;
+            }
+            let package = package_of(self, class.file).unwrap_or_default();
+            let kotlin = interop::kotlin_type_of_java_class(&package, &class.name.text)?;
+            let arguments: Option<Vec<Type>> = type_parameter_names(class.node)
+                .iter()
+                .map(|parameter| class.bindings.get(parameter).cloned())
+                .collect();
+            let mapped = Type {
+                arguments: arguments?,
+                qualifier: Some("kotlin.collections".to_owned()),
+                ..Type::named(kotlin)
+            };
+            let holder = self.of_type(&mapped, from)?;
+            self.member(&holder, name, None)
+        })
+    }
+
     /// The Kotlin top-level function `name` a Java call through a file's
     /// class (`ShapesKt`, or `com.demo.ShapesKt` in full) means.
     pub(super) fn facade_function<'a>(

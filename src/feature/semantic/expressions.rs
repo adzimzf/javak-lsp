@@ -109,6 +109,7 @@ impl Snapshot {
                         .member(&owner, &field.text, None)
                         .filter(|member| !is_private_java_field(member, from))
                         .or_else(|| self.java_getter(&owner, &field.text, from))
+                        .or_else(|| self.mapped_collection_member(&owner, &field.text, from))
                         .or_else(|| {
                             let receiver = self.type_of_expression(object, from)?;
                             let receiver = self.extension_receiver(&receiver, from, object.start);
