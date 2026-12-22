@@ -1,0 +1,14 @@
+//- /com/demo/Point.kt
+package com.demo
+
+data class Point(val x: Int, val y: Int)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(Point point) {
+        return point.compon$0ent2();
+    }
+}
+//= expected (pending)
+{"contents":[{"language":"java","value":"int com.demo.Point.component2()"},"Source: *[compat](file:///com/demo/Point.kt#3)*"]}

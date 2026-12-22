@@ -1,0 +1,14 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(var radius: Double)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Circle circle) {
+        circle.setRad$0ius(2.0);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"void com.demo.Circle.setRadius(double value)"},"Source: *[compat](file:///com/demo/Circle.kt#3)*"]}

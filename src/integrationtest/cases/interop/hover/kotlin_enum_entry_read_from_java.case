@@ -1,0 +1,15 @@
+//- /com/demo/Unit.kt
+package com.demo
+
+enum class Unit {
+    METRE,
+    FOOT
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    private Unit unit = Unit.MET$0RE;
+}
+//= expected (pending)
+{"contents":[{"language":"java","value":"METRE"},"Source: *[compat](file:///com/demo/Unit.kt#4)*"]}
