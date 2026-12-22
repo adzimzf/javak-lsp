@@ -353,7 +353,7 @@ impl Snapshot {
         reported
     }
 
-    /// `value.let { … name(…) }` where the call to `name` that is unresolved
+    /// `value.let { … name(…) }` (or `use`) where the call to `name` that is unresolved
     /// ends the lambda: the lambda returns nothing the compiler can type, so
     /// `R` of `let` is not inferred, and it says so at `let`.
     fn unresolved_result_of_let(&self, call: &Syn, file: &FileView) -> Option<ReportedCall> {
@@ -370,15 +370,19 @@ impl Snapshot {
         if lambda.kind != "lambda_literal"
             || path.get(index - 2)?.kind != "annotated_lambda"
             || scope.kind != "method_invocation"
-            || name.text != "let"
+            || !matches!(name.text.as_str(), "let" | "use")
             || scope.child("object").is_none()
             || last.start != call.start
         {
             return None;
         }
-        // The `let` of the standard library, not one a project declares.
+        // The `let` or `use` of the standard library, not one a project
+        // declares.
         let callee = self.invoked(scope, file)?;
-        if !callee.file.library || self.package(callee.file).as_deref() != Some("kotlin") {
+        let package = self.package(callee.file);
+        if !callee.file.library
+            || !matches!(package.as_deref(), Some("kotlin" | "kotlin.io"))
+        {
             return None;
         }
         Some(ReportedCall {
