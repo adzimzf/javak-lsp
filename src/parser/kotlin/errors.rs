@@ -12,6 +12,8 @@ enum Kind {
     Comma,
     Arrow,
     Fun,
+    /// `val` or `var`.
+    Property,
     Other,
 }
 
@@ -101,6 +103,20 @@ pub(super) fn open_calls(text: &str) -> Vec<Finding> {
                     continue;
                 }
             }
+            // A property cannot be an argument: the parser closes the call
+            // at its keyword and reads the rest of the line as stray code.
+            Kind::Property => {
+                let argument_ends = !matches!(before, Some(Kind::Open('(')) | Some(Kind::Comma));
+                if open.as_slice() == ['(']
+                    && token.after_newline
+                    && argument_ends
+                    && let Some(rest) = stray_property(text, token)
+                {
+                    report_range(text, token.start, token.end, "Expecting ')'", &mut findings);
+                    findings.extend(rest);
+                    return findings;
+                }
+            }
             Kind::Other => {}
         }
         previous_end = token.end;
@@ -115,6 +131,150 @@ pub(super) fn open_calls(text: &str) -> Vec<Finding> {
         return Vec::new();
     }
     findings
+}
+
+fn report_range(text: &str, start: usize, end: usize, message: &str, out: &mut Vec<Finding>) {
+    out.push(Finding {
+        at: position_of(text, start),
+        end: Some(position_of(text, end)),
+        message: message.to_owned(),
+    });
+}
+
+/// A piece of text after the `val` that closed a call: a word, a string
+/// quote, a string's content or one other character.
+struct Piece {
+    start: usize,
+    end: usize,
+    /// First piece of its line.
+    line_start: bool,
+}
+
+/// The pieces of `text` from `from` to its end; comments are skipped and a
+/// string is its two quotes and what lies between them.
+fn pieces(text: &str, from: usize) -> Vec<Piece> {
+    let bytes = text.as_bytes();
+    let mut pieces = Vec::new();
+    let mut index = from;
+    let mut newline = false;
+    let mut push = |start: usize, end: usize, newline: &mut bool| {
+        pieces.push(Piece {
+            start,
+            end,
+            line_start: *newline,
+        });
+        *newline = false;
+    };
+    while index < bytes.len() {
+        let byte = bytes[index];
+        let start = index;
+        if byte == b'\n' {
+            newline = true;
+            index += 1;
+        } else if byte.is_ascii_whitespace() {
+            index += 1;
+        } else if bytes[index..].starts_with(b"//") {
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+        } else if bytes[index..].starts_with(b"/*") {
+            let close = text[index + 2..]
+                .find("*/")
+                .map_or(bytes.len(), |at| index + 4 + at);
+            newline |= text[index..close].contains('\n');
+            index = close;
+        } else if byte == b'"' {
+            push(start, start + 1, &mut newline);
+            index += 1;
+            while index < bytes.len() && bytes[index] != b'"' && bytes[index] != b'\n' {
+                index += 1;
+            }
+            if index > start + 1 {
+                push(start + 1, index, &mut newline);
+            }
+            if bytes.get(index) == Some(&b'"') {
+                push(index, index + 1, &mut newline);
+                index += 1;
+            }
+        } else if byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80 {
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric()
+                    || bytes[index] == b'_'
+                    || bytes[index] >= 0x80)
+            {
+                index += 1;
+            }
+            push(start, index, &mut newline);
+        } else {
+            index += 1;
+            push(start, index, &mut newline);
+        }
+    }
+    pieces
+}
+
+/// The errors after the `val` of `val <T> List<T>.name: Type` that closes a
+/// call: the `<` and `>` of the receiver's type arguments are not an element
+/// each, and every piece up to the next declaration is not a top level
+/// declaration. `None` where the property is not written that way.
+fn stray_property(text: &str, keyword: &Token) -> Option<Vec<Finding>> {
+    let pieces = pieces(text, keyword.end);
+    let word = |piece: &Piece| &text[piece.start..piece.end];
+    let mut at = 0;
+    let mut findings = Vec::new();
+    // The property's own type parameters.
+    if word(pieces.get(at)?) == "<" {
+        while word(pieces.get(at)?) != ">" {
+            at += 1;
+        }
+        at += 1;
+    }
+    // The receiver, with the type arguments the parser takes for operators.
+    pieces
+        .get(at)
+        .filter(|piece| word(piece).as_bytes()[0].is_ascii_alphabetic())?;
+    at += 1;
+    if word(pieces.get(at)?) != "<" {
+        return None;
+    }
+    let mut open = at;
+    while word(pieces.get(at)?) != ">" {
+        at += 1;
+    }
+    for bracket in [open, at] {
+        let piece = &pieces[bracket];
+        report_range(
+            text,
+            piece.start,
+            piece.end,
+            "Expecting an element",
+            &mut findings,
+        );
+    }
+    open = at + 1;
+    // `.name`, which the parser does read.
+    if word(pieces.get(open)?) != "." {
+        return None;
+    }
+    at = open + 2;
+    for piece in pieces.get(at..)? {
+        let starts_declaration = piece.line_start
+            && matches!(
+                word(piece),
+                "fun" | "val" | "var" | "class" | "object" | "interface"
+            );
+        if starts_declaration {
+            break;
+        }
+        report_range(
+            text,
+            piece.start,
+            piece.end,
+            "Expecting a top level declaration",
+            &mut findings,
+        );
+    }
+    Some(findings)
 }
 
 /// The index of the token after the function `fun` begins at: its
@@ -275,6 +435,8 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
                 }
                 if &text[start..index] == "fun" {
                     Kind::Fun
+                } else if matches!(&text[start..index], "val" | "var") {
+                    Kind::Property
                 } else {
                     Kind::Other
                 }
@@ -362,6 +524,17 @@ mod tests {
                 (4, 14, "Expecting ')'".to_owned())
             ]
         );
+    }
+
+    #[test]
+    fn a_property_with_a_getter_after_an_open_call() {
+        let text =
+            "fun a() =\n    pick(\"x\" { 1 }\n\nval <T> List<T>.out: String\n    get() = \"o\"\n";
+        let found = messages(text);
+        assert_eq!(found[0], (3, 0, "Expecting ')'".to_owned()));
+        assert_eq!(found[1], (3, 12, "Expecting an element".to_owned()));
+        assert_eq!(found[2], (3, 14, "Expecting an element".to_owned()));
+        assert_eq!(found.len(), 3 + 9);
     }
 
     #[test]
