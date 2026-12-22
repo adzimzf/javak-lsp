@@ -1,0 +1,22 @@
+//- jdk: 21
+//- /com/demo/Base.java
+package com.demo;
+
+public class Base {
+    public String name() {
+        return "";
+    }
+}
+//- /com/demo/Child.java
+package com.demo;
+
+public class Child extends Base {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(child: Child): String {
+    return child.na$0me()
+}
+//= expected
+{"contents":{"kind":"markdown","value":"From class: [`com.demo.Base`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FBase.java%22%2C2%2C13%5D)\n```java\npublic String name()\n```\n````kotlin\nopen fun name(): String!\n````\n"},"range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}
