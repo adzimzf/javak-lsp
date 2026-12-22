@@ -237,7 +237,7 @@ impl LanguageFeatures for Kotlin {
         Type {
             name: "Array".to_owned(),
             arguments: vec![Type {
-                wildcard: Some("out "),
+                wildcard: Some("? extends "),
                 ..element
             }],
             ..Type::default()
