@@ -1,0 +1,25 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+interface Greeter {
+    fun greet(name: String): String
+}
+//- /com/demo/Polite.java
+package com.demo;
+
+class Polite implements Greeter {
+    @Override
+    public String greet(String name) {
+        return name;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Polite polite) {
+        return polite.gre$0et("a");
+    }
+}
+//= expected
+[{"range":{"end":{"character":23,"line":4},"start":{"character":18,"line":4}},"uri":"file:///com/demo/Polite.java"}]

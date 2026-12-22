@@ -1,0 +1,21 @@
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color {
+    RED,
+    GREEN;
+
+    fun label(): String {
+        return name
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return Color.RED.lab$0el();
+    }
+}
+//= expected
+[{"range":{"end":{"character":13,"line":6},"start":{"character":8,"line":6}},"uri":"file:///com/demo/Color.kt"}]
