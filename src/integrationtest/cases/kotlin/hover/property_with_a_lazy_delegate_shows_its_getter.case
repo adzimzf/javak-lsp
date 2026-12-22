@@ -10,7 +10,7 @@ package com.demo
 class Main {
     val dir: String = Paths.ro$0ot
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\nval root: String\n    get()\n````\n"},"range":{"end":{"character":32,"line":3},"start":{"character":28,"line":3}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nval root: String\n    get()\n````\n"},"range":{"end":{"character":32,"line":3},"start":{"character":28,"line":3}}}
