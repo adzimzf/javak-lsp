@@ -279,3 +279,27 @@ class Right<out B>(val value: B) : Either<Nothing, B>()
         assert_eq!(receiver_type(body), "Either");
     }
 }
+
+mod implicit_receiver_bound {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// An extension of a JDK class called on the implicit receiver `T` of
+    /// `T.() -> R`, where `T : File`, is found through the bound.
+    #[test]
+    fn an_extension_of_the_bound_is_called_on_the_implicit_receiver() {
+        let source = "package demo\n\nimport java.io.File\n\nfun File.slurp(): String = \"\"\n\nclass Builder<T> {\n    fun <R> get(function: T.() -> R): R? = null\n}\n\nfun <T : File> Builder<T>.text(): String? =\n    get { slurp() }\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///demo/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let found = snapshot
+            .definition_at(&uri, Position { line: 11, column: 11 })
+            .expect("slurp resolves");
+        assert_eq!(found.name.text, "slurp");
+        assert_eq!(found.node.start.line, 4);
+    }
+}
