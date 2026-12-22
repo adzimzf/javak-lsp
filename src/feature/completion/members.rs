@@ -324,6 +324,27 @@ pub(super) fn members(
         }
         return offers;
     }
+    // `Registry.INSTANCE.` and `Circle.Companion.`: Java reaches a Kotlin
+    // object, or the companion of a class, through the static field it is
+    // compiled to. What follows the dot is what the singleton holds.
+    if crate::interop::reads_singleton_fields(file.language)
+        && let Some(singleton) = snapshot.kotlin_singleton(receiver, file)
+    {
+        return visible(
+            snapshot,
+            file,
+            &singleton,
+            Wanted::Instance,
+            Some(receiver.start),
+            false,
+            Ask {
+                calling: methods_only,
+                expected,
+                cast,
+                request,
+            },
+        );
+    }
     // A package as a receiver offers the types it holds.
     if !is_value && is_package(snapshot, receiver.text.trim()) {
         let package = receiver.text.trim();

@@ -155,6 +155,23 @@ fn says(member: &Syn, word: &str) -> bool {
 /// The name of the type that declares a member, as a detail starts:
 /// `Shapes`, or `Shapes<T>` with its type parameters for a field.
 fn owner_name(owner: &Found<'_>, with_parameters: bool) -> String {
+    // A Kotlin companion is the class's field `Circle.Companion` to Java.
+    if owner.node.kind == "companion_object" {
+        let path = crate::feature::semantic::path_to(&owner.file.tree, owner.node.start);
+        let outer = path
+            .iter()
+            .rev()
+            .find(|node| node.start != owner.node.start && node.child("name").is_some())
+            .and_then(|node| node.child("name"));
+        let named = owner
+            .node
+            .first("identifier")
+            .map_or("Companion", |name| name.text.as_str());
+        return match outer {
+            Some(outer) => format!("{}.{named}", outer.text),
+            None => named.to_owned(),
+        };
+    }
     let parameters = owner
         .node
         .child("type_parameters")
