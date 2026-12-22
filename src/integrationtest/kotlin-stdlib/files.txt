@@ -66,3 +66,8 @@ jvmMain/jdk7/kotlin/io/path/PathRecursiveFunctions.kt
 jvmMain/jdk7/kotlin/io/path/PathTreeWalk.kt
 jvmMain/jdk7/kotlin/io/path/PathUtils.kt
 jvmMain/jdk7/kotlin/io/path/PathWalkOption.kt
+commonMain/kotlin/collections/Sets.kt
+commonMain/kotlin/Array.kt
+jvmMain/kotlin/Array.kt
+commonMain/kotlin/collections/Collections.kt
+jvmMain/kotlin/collections/CollectionsJVM.kt

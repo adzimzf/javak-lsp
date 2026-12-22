@@ -16,7 +16,7 @@ class Store {
             it.na$0me == name
         }
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\nval name: String\n````\n"},"range":{"end":{"character":19,"line":7},"start":{"character":15,"line":7}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nval name: String\n````\n"},"range":{"end":{"character":19,"line":7},"start":{"character":15,"line":7}}}
