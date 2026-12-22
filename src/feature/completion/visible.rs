@@ -973,6 +973,18 @@ impl Place<'_> {
         {
             proposed.relevance += relevance::EXPECTED_TYPE;
         }
+        // JDT: `super.name` in a method of that name: 7 where the
+        // parameter types erase alike, else 4.
+        if let Some(method) = request.and_then(|request| request.overriding)
+            && is_method
+            && method.child("name").is_some_and(|called| called.text == name)
+        {
+            proposed.relevance += if erased_parameters(method) == erased_parameters(member) {
+                relevance::SUPER_OVERRIDDEN
+            } else {
+                relevance::SUPER_SAME_NAME
+            };
+        }
         if let Some(parameter) = request.and_then(|request| request.parameter_name) {
             proposed.relevance += relevance::name_against_parameter(name, parameter);
         }
@@ -981,6 +993,38 @@ impl Place<'_> {
             proposed.relevance += relevance::VOID;
         }
     }
+}
+
+/// The types a method's parameters are written with, without type
+/// arguments.
+fn erased_parameters(method: &Syn) -> Vec<String> {
+    crate::feature::semantic::parameters_of(method)
+        .into_iter()
+        .map(|parameter| {
+            let written = parameter
+                .child("type")
+                .map_or("", |written| written.text.as_str());
+            let mut depth = 0;
+            let mut erased: String = written
+                .chars()
+                .filter(|character| match character {
+                    '<' => {
+                        depth += 1;
+                        false
+                    }
+                    '>' => {
+                        depth -= 1;
+                        false
+                    }
+                    other => depth == 0 && !other.is_whitespace(),
+                })
+                .collect();
+            if parameter.kind == "spread_parameter" {
+                erased.push_str("[]");
+            }
+            erased
+        })
+        .collect()
 }
 
 /// Java's primitive types.

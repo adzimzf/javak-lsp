@@ -121,6 +121,11 @@ pub(super) mod relevance {
     pub const ABSTRACT_METHOD: i32 = 20;
     /// A method declaration overriding an inherited one.
     pub const OVERRIDE: i32 = 3;
+    /// `super.name` written in a method of that name, the parameter types
+    /// the same.
+    pub const SUPER_OVERRIDDEN: i32 = 7;
+    /// The same, with other parameter types.
+    pub const SUPER_SAME_NAME: i32 = 4;
 
     /// What jdtls adds for a member named like the parameter an argument is
     /// passed to: 14 for the name (`getKey`, `isKey`, `key`) equal to it,

@@ -338,7 +338,25 @@ fn constant_value(member: &Found<'_>) -> Option<String> {
                 .child("name")
                 .is_some_and(|named| named.text == member.name.text)
     })?;
-    let value = declarator.child("value")?;
+    let mut value = declarator.child("value")?;
+    // `-1` is a unary minus on a literal in the tree.
+    let negative = value.kind == "unary_expression"
+        && value.child("operator").is_some_and(|sign| sign.text == "-");
+    if negative {
+        value = value.child("operand")?;
+        if !matches!(
+            value.kind.as_str(),
+            "decimal_integer_literal"
+                | "hex_integer_literal"
+                | "octal_integer_literal"
+                | "binary_integer_literal"
+                | "decimal_floating_point_literal"
+                | "hex_floating_point_literal"
+        ) {
+            return None;
+        }
+        return Some(format!("-{}", value.text));
+    }
     value
         .kind
         .ends_with("literal")
