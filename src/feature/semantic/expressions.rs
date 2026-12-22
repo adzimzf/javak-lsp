@@ -1147,6 +1147,10 @@ impl Snapshot {
             None if by_package => return None,
             None => self.type_named(&written.name, from)?,
         };
+        // A library `expect` type is the type its JVM `actual` alias names.
+        if let Some(actual) = self.actual_type_of(&declaration, from) {
+            declaration = actual;
+        }
         declaration.bindings = bound(declaration.node, &written.arguments);
         // A bare `?` stands for its parameter's bound, as javac captures
         // it: `Builder<?, ?>` of `Builder<C extends X, B extends Builder<C, B>>`

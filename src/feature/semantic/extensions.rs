@@ -42,6 +42,103 @@ impl Snapshot {
                 file.text.lines().find_map(|line| alias_on(line, name))
             })
     }
+    /// The `actual typealias` of a library `expect` type (`Appendable` of
+    /// the Kotlin stdlib's common source set): the alias declaration, what
+    /// it stands for as written, and its parameters. `None` for anything
+    /// else.
+    pub fn actual_alias_of<'a>(&'a self, expect: &Found<'a>) -> Option<(Found<'a>, TypeAlias)> {
+        if !expect.file.library || !is_expected(expect.node) || !is_type_declaration(expect.node) {
+            return None;
+        }
+        let name = expect.name.text.as_str();
+        let package = self.package(expect.file)?;
+        let declaring = self.libraries.as_ref()?.declaring_alias(name);
+        declaring
+            .into_iter()
+            .filter(|candidate| candidate.package == package)
+            .find_map(|candidate| {
+                let file = self.library_file(&candidate)?;
+                let alias = file.text.lines().find_map(|line| alias_on(line, name))?;
+                // Where the grammar fails on an annotation with arguments
+                // before the modifiers (`@SinceKotlin("1.1") public actual
+                // typealias`), the name is an identifier after `typealias`.
+                let (node, identifier) = file.tree.children.iter().find_map(|node| {
+                    if node.kind == "type_alias" {
+                        let identifier = node.first("identifier")?;
+                        return (identifier.text == name).then_some((node, identifier));
+                    }
+                    let walked = node.walk();
+                    let keyword = walked
+                        .iter()
+                        .position(|word| word.kind == "identifier" && word.text == "typealias")?;
+                    let named = walked[keyword + 1..]
+                        .iter()
+                        .find(|word| word.kind == "identifier")
+                        .filter(|word| word.text == name)?;
+                    Some((node, *named))
+                })?;
+                let found = Found {
+                    file,
+                    node,
+                    name: identifier,
+                    bindings: Bindings::new(),
+                };
+                Some((found, alias))
+            })
+    }
+
+    /// The header hover shows for an `actual` alias: its annotations
+    /// without arguments, then `typealias Name = Target` with the target
+    /// unqualified.
+    pub fn actual_alias_header(&self, alias: &Found<'_>, declared: &TypeAlias) -> String {
+        let line = alias.name.start.line as usize;
+        let lines: Vec<&str> = alias.file.text.lines().collect();
+        let mut annotations: Vec<String> = Vec::new();
+        let mut before = line;
+        while before > 0 && lines.get(before - 1).is_some_and(|above| above.trim_start().starts_with('@')) {
+            before -= 1;
+        }
+        for written in lines.get(before..=line).unwrap_or_default() {
+            for word in written.split_whitespace() {
+                if let Some(name) = word.strip_prefix('@') {
+                    annotations.push(format!("@{}", name.split('(').next().unwrap_or(name)));
+                }
+                if word == "typealias" {
+                    break;
+                }
+            }
+        }
+        let target = declared.target.rsplit('.').next().unwrap_or(&declared.target);
+        let mut header = String::new();
+        for annotation in annotations {
+            header.push_str(&annotation);
+            header.push('\n');
+        }
+        header.push_str(&format!("typealias {} = {target}", alias.name.text));
+        header
+    }
+
+    /// The type an `expect` library type stands for on the JVM, where its
+    /// `actual` is a type alias of a type that is not another `expect`
+    /// (`java.lang.Appendable` for the `Appendable` of `kotlin.text`).
+    pub fn actual_type_of<'a>(&'a self, expect: &Found<'a>, from: &'a FileView) -> Option<Found<'a>> {
+        let (_, alias) = self.actual_alias_of(expect)?;
+        // Only an alias that passes its parameters on in order: the
+        // bindings of the declared type are set from the written ones.
+        let passes_on = if alias.parameters.is_empty() {
+            !alias.target.contains('<')
+        } else {
+            alias.target.ends_with(&format!("<{}>", alias.parameters.join(", ")))
+        };
+        if !passes_on {
+            return None;
+        }
+        let target = alias.target.split('<').next()?.trim();
+        let (package, simple) = target.rsplit_once('.')?;
+        let actual = self.type_in_package(simple, Some(package), from.language); let actual = actual?;
+        (!is_expected(actual.node)).then_some(actual)
+    }
+
     /// The library files of `package` that declare the extension `name` of
     /// a `receiver`, each read and parsed once.
     pub fn library_extension_files(
