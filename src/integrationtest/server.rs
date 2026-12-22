@@ -39,6 +39,12 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// The same, for a server in another process: a JVM answers its first
 /// requests while it is still warming up.
 const CHILD_PATIENCE: Duration = Duration::from_secs(30);
+/// How long a server in another process may take to answer `initialize`.
+/// A JVM that starts while the machine is busy (a build, other servers)
+/// needs more than the patience of one request. A client that gave up
+/// sooner would send `initialized` before the server could take it, and
+/// the Kotlin LSP then never starts its import.
+const STARTUP_PATIENCE: Duration = Duration::from_secs(120);
 /// How often a server's import says it is still going.
 const HEARTBEAT: Duration = Duration::from_secs(15);
 /// How long pushed diagnostics must stay unchanged to be the answer.
@@ -730,7 +736,7 @@ impl Session {
     }
 
     async fn initialize(&mut self) {
-        let deadline = Instant::now() + self.patience;
+        let deadline = Instant::now() + self.patience.max(STARTUP_PATIENCE);
         let params = json!({
             "processId": std::process::id(),
             "rootUri": self.project.as_str().trim_end_matches('/'),
@@ -822,6 +828,11 @@ impl Session {
         let answer = self
             .request("initialize", params, OnError::Panic, deadline)
             .await;
+        assert!(
+            !answer.is_null(),
+            "the server did not answer initialize within {}s",
+            self.patience.max(STARTUP_PATIENCE).as_secs()
+        );
         self.capabilities = answer["capabilities"].clone();
         self.notify("initialized", json!({})).await;
     }
@@ -933,6 +944,27 @@ fn a_fixture_place_in_an_encoded_command_link_is_masked() {
                 .to_owned()
         )
     );
+}
+
+/// A server process whose JVM-like start takes longer than one request's
+/// patience still gets `initialize` answered before `initialized` is sent.
+#[test]
+fn a_slow_starting_server_is_waited_for_at_initialize() {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    let script = r#"sleep 1; body='{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"hoverProvider":true}}}'; printf 'Content-Length: %d\r\n\r\n%s' ${#body} "$body"; cat >/dev/null"#;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let session = runtime.block_on(Session::spawn_in_project(
+        "sh",
+        &["-c".to_owned(), script.to_owned()],
+        project.path(),
+        std::process::Stdio::null(),
+        Duration::from_millis(200),
+        &[],
+    ));
+    assert_eq!(session.capabilities["hoverProvider"], json!(true));
 }
 
 #[test]
