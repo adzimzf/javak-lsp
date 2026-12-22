@@ -500,10 +500,7 @@ impl Snapshot {
                         || child.kind == "type_identifier"
                 })
                 .map(type_of_node)
-                .map(|element| Type {
-                    dimensions: element.dimensions + 1,
-                    ..element
-                }),
+                .map(|element| features(declaration.file.language).variadic_type(element)),
             "instanceof_expression" | "lambda_expression" => self.inferred(declaration),
             // A Kotlin lambda's parameter: written, or what the call gives.
             "variable_declaration" => {
