@@ -1173,12 +1173,20 @@ fn javadoc(comment: &str, link: &Links) -> String {
                 "author" => "Author",
                 "param" => "Params",
                 "throws" | "exception" => "Throws",
-                "see" => "See also",
+                "see" => "See Also",
                 "deprecated" => "Deprecated",
                 "version" => "Version",
                 other => other,
             };
-            format!("**{label}:**\n{}", inline(content.trim_end(), link))
+            let body = if name == "see" {
+                see_reference(content.trim(), link)
+            } else {
+                None
+            };
+            format!(
+                "**{label}:**\n{}",
+                body.unwrap_or_else(|| inline(content.trim_end(), link))
+            )
         })
         .collect();
     rendered.extend(type_block);
@@ -1186,10 +1194,25 @@ fn javadoc(comment: &str, link: &Links) -> String {
     text
 }
 
+/// A `@see` of one reference (`java.io.File#isAbsolute()`) as the link the
+/// Kotlin LSP writes: the member (or the type) in code font. `None` where
+/// the reference is text, a `<a>` or a name that is not found.
+fn see_reference(content: &str, link: &Links) -> Option<String> {
+    if content.is_empty() || content.starts_with(['<', '"', '{']) || content.contains(char::is_whitespace) {
+        return None;
+    }
+    let target = (link.target)(content)?;
+    let label = match content.split_once('#') {
+        Some((_, member)) => member,
+        None => content.rsplit('.').next().unwrap_or(content),
+    };
+    Some(format!("[`{label}`]({target})"))
+}
+
 /// `{@link …}`, `{@code …}`, `<p>`, `<em>`, `<ul>` and `<a>` of a Javadoc
 /// text as Markdown.
 fn inline(text: &str, link: &Links) -> String {
-    let text = lists(&text.replace("<p>", ""));
+    let text = lists(&text.replace("<p> ", "").replace("<p>", ""));
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
     loop {
