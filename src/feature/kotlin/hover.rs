@@ -717,9 +717,14 @@ fn function(
     forget_override_of_library(&mut modifiers, library);
     let words = modifier_text(&modifiers.words, &[]);
     let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
+    let inherited = if modifiers.words.iter().any(|word| word == "override") {
+        inherited_defaults(snapshot, found, node)
+    } else {
+        Vec::new()
+    };
     let parameters = nested(
         node.first("function_value_parameters")
-            .map(parameter_list)
+            .map(|list| parameter_list_inheriting(list, false, &inherited))
             .unwrap_or_default(),
     );
     // The receiver is the type written before the name.
@@ -786,6 +791,35 @@ fn function(
     with_lines(&modifiers.annotations, words_then(words, rest))
 }
 
+/// The defaults of the function an `override` overrides: the first function
+/// of that name in the supertypes with as many parameters.
+fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<bool> {
+    let counted = |node: &Syn| node.first("function_value_parameters").map(defaults_of);
+    let own = counted(own).map_or(0, |list| list.len());
+    let Some(owner) = snapshot.enclosing(found.file, found.node.start) else {
+        return Vec::new();
+    };
+    for above in snapshot.with_supertypes(&owner).iter().skip(1) {
+        let mut same = Vec::new();
+        snapshot.members_of_named(above, &found.name.text, &mut same);
+        for member in same {
+            let Some(raw) = raw_tree(&member.file.text) else {
+                continue;
+            };
+            let Some(declaration) = declaration_at(&raw, member.name.start) else {
+                continue;
+            };
+            if declaration.node.kind != "function_declaration" {
+                continue;
+            }
+            if let Some(defaults) = counted(declaration.node).filter(|list| list.len() == own) {
+                return defaults;
+            }
+        }
+    }
+    Vec::new()
+}
+
 /// The type of `= value as Type` in a function's body.
 fn body_cast_type(function: &Syn) -> Option<&Syn> {
     let cast = function.first("function_body")?.first("as_expression")?;
@@ -795,14 +829,27 @@ fn body_cast_type(function: &Syn) -> Option<&Syn> {
 }
 
 /// `a: A, vararg b: B = ...` of a `function_value_parameters`.
-pub(super) fn parameter_list(parameters: &Syn) -> String {
-    parameter_list_with(parameters, false)
-}
-
-/// [`parameter_list`], the names of a function type's parameters
+/// The same, the names of a function type's parameters
 /// (`(index: Int, Byte) -> R`) left out where `anonymous`.
 pub(super) fn parameter_list_with(parameters: &Syn, anonymous: bool) -> String {
+    parameter_list_inheriting(parameters, anonymous, &[])
+}
+
+/// Whether each parameter of a `function_value_parameters` has a default.
+fn defaults_of(parameters: &Syn) -> Vec<bool> {
+    let children = &parameters.children;
+    (0..children.len())
+        .filter(|&index| children[index].kind == "parameter")
+        .map(|index| children.get(index + 1).is_some_and(|next| next.kind == "="))
+        .collect()
+}
+
+/// [`parameter_list_with`], the parameter at a position of `inherited` that
+/// is true marked as having a default (what an `override` takes from the
+/// function it overrides).
+fn parameter_list_inheriting(parameters: &Syn, anonymous: bool, inherited: &[bool]) -> String {
     let mut listed = Vec::new();
+    let mut position = 0;
     let mut pending: Vec<String> = Vec::new();
     let children = &parameters.children;
     for (index, child) in children.iter().enumerate() {
@@ -820,9 +867,11 @@ pub(super) fn parameter_list_with(parameters: &Syn, anonymous: bool) -> String {
                     }
                 }
                 pending.clear();
-                if children.get(index + 1).is_some_and(|next| next.kind == "=") {
+                let written = children.get(index + 1).is_some_and(|next| next.kind == "=");
+                if written || inherited.get(position).copied().unwrap_or(false) {
                     text.push_str(" = ...");
                 }
+                position += 1;
                 listed.push(text);
             }
             _ => {}
