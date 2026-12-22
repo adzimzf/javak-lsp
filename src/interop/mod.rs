@@ -319,7 +319,7 @@ pub fn lists_mapped_java_member(package: &str, class: &str, name: &str) -> bool 
     matches!(
         (package, class, name),
         ("java.lang", "CharSequence", "chars" | "codePoints")
-            | ("java.lang", "Iterable", "forEach")
+            | ("java.lang", "Iterable", "forEach" | "spliterator")
             | ("java.util", "Iterator", "forEachRemaining")
     )
 }
