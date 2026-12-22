@@ -116,6 +116,7 @@ fn problem<'a>(
             only.name.text
         ),
         warning: false,
+        data: None,
     })
 }
 
@@ -183,7 +184,7 @@ fn subject_type<'a>(
     sealed.then_some(found)
 }
 
-enum Written<'a> {
+pub(super) enum Written<'a> {
     /// A type as the source writes it.
     Type(&'a Syn),
     /// The name of the class that `this` is in.
@@ -214,7 +215,7 @@ fn this_type<'a>(above: &[&'a Syn]) -> Option<Written<'a>> {
 
 /// The written type of the parameter `name` of the nearest function, when
 /// nothing else in that function declares the same name.
-fn parameter_type<'a>(name: &str, above: &[&'a Syn]) -> Option<Written<'a>> {
+pub(super) fn parameter_type<'a>(name: &str, above: &[&'a Syn]) -> Option<Written<'a>> {
     let function = above
         .iter()
         .rev()

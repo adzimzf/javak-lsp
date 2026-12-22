@@ -5,6 +5,7 @@ pub mod completion;
 mod abstract_members;
 mod aliases;
 mod deprecated;
+mod if_then_elvis;
 mod diagnostics;
 mod hover;
 mod inference;
