@@ -6,7 +6,7 @@ internal fun r$0un() =
         .use { writer ->
             writer.toStringMissing()
         }
-//= expected (pending)
+//= expected
 [{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R'. Specify it explicitly.","range":{"end":{"character":12,"line":4},"start":{"character":9,"line":4}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toStringMissing' on receiver of type 'StringWriter'.","range":{"end":{"character":34,"line":5},"start":{"character":19,"line":5}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R'. Specify it explicitly.","range":{"end":{"character":12,"line":4},"start":{"character":9,"line":4}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toStringMissing' on receiver of type 'StringWriter'.","range":{"end":{"character":34,"line":5},"start":{"character":19,"line":5}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
