@@ -4,7 +4,7 @@ package com.demo
 import java.nio.charset.Charset
 
 fun lines(charset: Charset = Charsets.UT$0F_8): Charset = charset
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Eight-bit UCS Transformation Format.\n````kotlin\n@field:JvmField\nval UTF_8: Charset\n````\n"},"range":{"end":{"character":43,"line":4},"start":{"character":38,"line":4}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Eight-bit UCS Transformation Format.\n````kotlin\n@field:JvmField\nval UTF_8: Charset\n````\n"},"range":{"end":{"character":43,"line":4},"start":{"character":38,"line":4}}}

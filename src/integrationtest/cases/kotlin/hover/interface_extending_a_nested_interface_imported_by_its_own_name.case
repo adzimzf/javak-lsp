@@ -13,7 +13,7 @@ import com.demo.api.Assertion.Builder
  * Builder that can be described.
  */
 interface Describe$0ableBuilder<T> : Builder<T>
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Builder that can be described.\n````kotlin\ninterface DescribeableBuilder<T> : Assertion.Builder<T>\n````\n"},"range":{"end":{"character":29,"line":7},"start":{"character":10,"line":7}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Builder that can be described.\n````kotlin\ninterface DescribeableBuilder<T> : Assertion.Builder<T>\n````\n"},"range":{"end":{"character":29,"line":7},"start":{"character":10,"line":7}}}
