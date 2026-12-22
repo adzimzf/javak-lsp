@@ -1,0 +1,17 @@
+//- /com/demo/Square.kt
+package com.demo
+
+class Square(val side: Int) {
+    val area: Int
+        get() = side * side
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(Square s) {
+        return s.getAr$0ea();
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Square.kt"}]

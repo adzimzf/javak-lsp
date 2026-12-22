@@ -1,0 +1,17 @@
+//- /com/demo/Parser.kt
+package com.demo
+
+class Parser {
+    @JvmName("parseText")
+    fun parse(text: String): Int = text.length
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(Parser p) {
+        return p.parseT$0ext("a");
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Parser.kt"}]

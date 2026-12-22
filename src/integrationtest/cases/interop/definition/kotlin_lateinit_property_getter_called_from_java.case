@@ -1,0 +1,16 @@
+//- /com/demo/Session.kt
+package com.demo
+
+class Session {
+    lateinit var token: String
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Session s) {
+        return s.getTo$0ken();
+    }
+}
+//= expected
+[{"range":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}},"uri":"file:///com/demo/Session.kt"}]
