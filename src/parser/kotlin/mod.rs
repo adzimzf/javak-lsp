@@ -215,6 +215,17 @@ mod tests {
     }
 
     #[test]
+    fn a_prefix_operator_applies_to_the_whole_call() {
+        let tree = Kotlin.tree("fun f(a: Foo) = !a.b.m(1)\n");
+        let mut unary = Vec::new();
+        kinds(&tree, "unary_expression", &mut unary);
+        assert_eq!(unary, ["!a.b.m(1)"]);
+        let mut calls = Vec::new();
+        kinds(&tree, "method_invocation", &mut calls);
+        assert_eq!(calls, ["a.b.m(1)"]);
+    }
+
+    #[test]
     fn a_call_with_arguments_and_a_trailing_lambda_is_one_call() {
         let tree = Kotlin.tree("fun f() = assert(\"x\") { s -> g(s) }\n");
         let mut calls = Vec::new();
