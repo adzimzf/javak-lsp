@@ -206,3 +206,9 @@ java.base/java/util/concurrent/ConcurrentMap.java
 java.base/java/util/Hashtable.java
 java.base/java/nio/file/Path.java
 java.base/java/nio/file/Files.java
+java.base/java/lang/Character.java
+java.base/java/nio/charset/CharsetDecoder.java
+java.base/java/nio/charset/CharsetEncoder.java
+java.base/java/nio/charset/StandardCharsets.java
+java.base/java/nio/charset/spi/CharsetProvider.java
+java.base/java/io/OutputStreamWriter.java
