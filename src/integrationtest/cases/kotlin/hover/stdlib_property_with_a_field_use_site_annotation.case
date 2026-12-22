@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+val name = Charsets.UT$0F_8
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Eight-bit UCS Transformation Format.\n````kotlin\n@field:JvmField\nval UTF_8: Charset\n````\n"},"range":{"end":{"character":25,"line":2},"start":{"character":20,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Eight-bit UCS Transformation Format.\n````kotlin\n@field:JvmField\nval UTF_8: Charset\n````\n"},"range":{"end":{"character":25,"line":2},"start":{"character":20,"line":2}}}
