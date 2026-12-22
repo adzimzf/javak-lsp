@@ -388,3 +388,8 @@ fn a_code_tag_of_a_comment_with_no_stars_keeps_its_indentation() {
         "Example:\n\n\n         Document a = b;\n         c(a);\n     \n<br />"
     );
 }
+
+#[test]
+fn a_dash_after_an_emphasis_has_a_space_before_it() {
+    assert_eq!(markdown("at index <i>m</i>-that is"), "at index *m* -that is");
+}
