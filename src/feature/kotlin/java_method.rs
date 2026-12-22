@@ -53,6 +53,7 @@ pub(super) fn annotated(
             }
         }
     }
+    let removes_element = removes_element(snapshot, found, parameters.len());
     for (index, (name, declared)) in parameters.iter().enumerate() {
         let nullness = annotations.parameters.get(index).copied().flatten();
         if let Some(nullness) = nullness {
@@ -61,6 +62,9 @@ pub(super) fn annotated(
         }
         let platform = kotlin_type(declared);
         let mut shown = mutable_collection(&platform);
+        if removes_element && declared == "Object" {
+            shown = "E".to_owned();
+        }
         if nullness.is_some() {
             shown = shown.trim_end_matches('!').to_owned();
         }
@@ -81,4 +85,20 @@ fn mutable_collection(platform: &str) -> String {
     } else {
         platform.to_owned()
     }
+}
+
+/// Whether the method is `remove(Object)` of a collection: Kotlin maps it
+/// to `remove(element: E)`, so its parameter is `E`, not `Any!`.
+fn removes_element(snapshot: &crate::feature::semantic::Snapshot, found: &Found, count: usize) -> bool {
+    count == 1
+        && found.name.text == "remove"
+        && snapshot
+            .specified_by(found)
+            .and_then(|specified| snapshot.owner_of(&specified))
+            .is_some_and(|owner| {
+                matches!(
+                    owner.name.text.as_str(),
+                    "Collection" | "List" | "Set" | "Queue" | "Deque" | "SequencedCollection"
+                )
+            })
 }
