@@ -1,0 +1,19 @@
+//- /com/demo/Counter.kt
+package com.demo
+
+class Counter {
+    companion object {
+        @JvmField
+        val START: Int = 0
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run() {
+        return Counter.STA$0RT;
+    }
+}
+//= expected
+[{"range":{"end":{"character":17,"line":5},"start":{"character":12,"line":5}},"uri":"file:///com/demo/Counter.kt"}]

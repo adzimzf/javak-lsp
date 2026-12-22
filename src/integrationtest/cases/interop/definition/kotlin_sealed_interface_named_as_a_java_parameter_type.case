@@ -1,0 +1,17 @@
+//- /com/demo/Result.kt
+package com.demo
+
+sealed interface Result {
+    class Ok : Result
+    class Fail : Result
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    boolean run(Resu$0lt result) {
+        return result != null;
+    }
+}
+//= expected
+[{"range":{"end":{"character":23,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Result.kt"}]

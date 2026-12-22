@@ -1,0 +1,17 @@
+//- /com/demo/Level.kt
+package com.demo
+
+enum class Level(val weight: Int) {
+    LOW(1),
+    HIGH(9)
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(Level level) {
+        return level.getWei$0ght();
+    }
+}
+//= expected
+[{"range":{"end":{"character":27,"line":2},"start":{"character":21,"line":2}},"uri":"file:///com/demo/Level.kt"}]
