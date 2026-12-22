@@ -433,6 +433,10 @@ impl Snapshot {
         {
             return Some(problem);
         }
+        if let Some(problem) = self.on_concrete_lambda_parameter(&declaration, at, &receiver, file)
+        {
+            return Some(problem);
+        }
         if let Some(problem) = self.on_local_of_call_result(&declaration, &receiver, file, words) {
             return Some(problem);
         }
@@ -537,8 +541,8 @@ impl Snapshot {
         })
     }
 
-    /// `value.name(…)` where `value` is a Kotlin local written without a
-    /// type (`val copy = subject.toList()`) and its initializer is a call:
+    /// `value.name(…)` where `value` is a Kotlin local or property written
+    /// without a type (`val copy = subject.toList()`) and its initializer is a call:
     /// the type is the one the call gives, as `unresolved_on_call_result`
     /// reads it, and the message names it.
     fn on_local_of_call_result(
@@ -559,7 +563,10 @@ impl Snapshot {
             .child("value")?;
         if file.language != crate::language::Language::Kotlin
             || declaration.file.uri != file.uri
-            || node.kind != "local_variable_declaration"
+            || !matches!(
+                node.kind.as_str(),
+                "local_variable_declaration" | "field_declaration"
+            )
             || node.child("type")?.kind != "inferred_type"
             || initializer.kind != "method_invocation"
             || !words.reads_kotlin_stdlib()
@@ -697,6 +704,48 @@ impl Snapshot {
         Some(CallProblem::UnresolvedOn {
             receiver: named.name,
         })
+    }
+
+    /// `value.name(…)` where `value` is a lambda parameter written without a
+    /// type, and the function type of the lambda gives it a type no type
+    /// variable is part of (`ArrayList<String>` of `block: (T) -> Unit`
+    /// called on a `Builder<ArrayList<String>>`): the message names that type.
+    fn on_concrete_lambda_parameter(
+        &self,
+        declaration: &Found<'_>,
+        at: &Syn,
+        receiver: &Type,
+        file: &FileView,
+    ) -> Option<CallProblem> {
+        let untyped = declaration.file.uri == file.uri
+            && declaration.node.kind == "variable_declaration"
+            && declaration.node.text == at.text
+            && path_to(&file.tree, declaration.node.start)
+                .iter()
+                .any(|node| node.kind == "lambda_parameters");
+        if !untyped
+            || receiver.nullable
+            || smart_cast(self, at, file).is_some()
+            || !self.is_concrete(receiver, file)
+        {
+            return None;
+        }
+        Some(CallProblem::UnresolvedOn {
+            receiver: receiver.written(),
+        })
+    }
+
+    /// Whether `written` and every argument of it name a class, not a type
+    /// variable or a type nothing declares.
+    fn is_concrete(&self, written: &Type, file: &FileView) -> bool {
+        written.wildcard.is_none()
+            && self
+                .of_type(written, file)
+                .is_some_and(|found| found.node.kind != "type_parameter")
+            && written
+                .arguments
+                .iter()
+                .all(|argument| self.is_concrete(argument, file))
     }
 
     /// `value.name(…)` where `value` is a lambda parameter written without a
@@ -1100,10 +1149,47 @@ fn untyped_lambda_parameters(call: &Syn) -> Vec<ReportedCall> {
                         name: name.text.clone(),
                         problem: CallProblem::CannotInferParameter,
                     });
+                    found.extend(members_read_on(lambda, &name.text));
                 }
             }
         }
     }
+    found
+}
+
+/// The property reads `name.member` in `lambda` of the parameter `name`,
+/// which has no type: the compiler cannot find `member`. A lambda inside
+/// that names `name` again hides it and is skipped.
+fn members_read_on(lambda: &Syn, name: &str) -> Vec<ReportedCall> {
+    let mut found = Vec::new();
+    let mut pending: Vec<&Syn> = lambda.children.iter().collect();
+    while let Some(node) = pending.pop() {
+        if node.kind == "lambda_literal"
+            && node.first("lambda_parameters").is_some_and(|parameters| {
+                parameters
+                    .walk()
+                    .iter()
+                    .any(|n| n.kind == "identifier" && n.text == name)
+            })
+        {
+            continue;
+        }
+        if node.kind == "field_access"
+            && node
+                .child("object")
+                .is_some_and(|object| object.kind == "identifier" && object.text == name)
+            && let Some(field) = node.child("field")
+        {
+            found.push(ReportedCall {
+                at: field.start,
+                end: field.end,
+                name: field.text.clone(),
+                problem: CallProblem::Unresolved,
+            });
+        }
+        pending.extend(node.children.iter());
+    }
+    found.sort_by_key(|reported| reported.at);
     found
 }
 
