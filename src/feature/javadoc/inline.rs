@@ -421,6 +421,8 @@ pub(super) fn inline_tags(text: &str, resolve: &dyn Resolve) -> String {
             }
             "docRoot" => out.push_str(&resolve.doc_root().unwrap_or_default()),
             "index" => out.push_str(argument.split_whitespace().next().unwrap_or(argument)),
+            // jdtls does not know `{@extLink}` and leaves the whole tag as it is.
+            "extLink" => out.push_str(&format!("{{@{tag}}}")),
             _ => out.push_str(argument),
         }
         rest = &inside[end + 1..];
