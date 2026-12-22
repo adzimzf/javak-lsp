@@ -1,0 +1,27 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Deferred<T>(val value: T)
+
+fun <T> async(block: () -> T): Deferred<T> = Deferred(block())
+
+fun <T> withLock(block: () -> T): T = block()
+
+fun <T> Iterable<Deferred<T>>.awaitAll(): List<T> = map { it.value }
+
+fun parse(name: String): String? = if (name.isEmpty()) null else name
+
+var cache: Deferred<List<String>>? = null
+
+fun r$0un(names: Sequence<String>): Deferred<List<String>> =
+    withLock {
+        cache ?: async {
+            names
+                .map { async { parse(it) } }
+                .toListMissing()
+                .awaitAll()
+                .filterNotNull()
+        }.also { cache = it }
+    }
+//= expected (pending)
+[]
