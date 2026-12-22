@@ -192,7 +192,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             {
                 item.kind = Some(Kind::Operator);
             }
-            let group = if class.name.text == "Any" {
+            let group = if class.name.text == "Any" || !class.file.library {
                 1
             } else {
                 bound_group
