@@ -177,7 +177,7 @@ pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &s
     let (_, parameters, returns, _) = java_hover::kotlin_view(method, false)?;
     let standing: Written = type_parameter_names(interface.node)
         .into_iter()
-        .zip(arguments.iter().map(|argument| without_variance(argument).to_owned()))
+        .zip(arguments.iter().map(|argument| without_variance(argument).trim_end_matches('!').to_owned()))
         .collect();
     let listed = format!("_<{}>", parameters.trim_start_matches('(').trim_end_matches(')'));
     let (_, listed) = split_type(&listed);

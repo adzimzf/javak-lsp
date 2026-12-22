@@ -104,6 +104,10 @@ impl LanguageFeatures for Java {
         false
     }
 
+    fn declares_platform_types(&self) -> bool {
+        true
+    }
+
     /// An interface's members are public.
     fn public_by_default(&self, owner: &Syn) -> bool {
         matches!(

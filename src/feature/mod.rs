@@ -204,6 +204,11 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// Whether Kotlin sees the types this language declares as platform types (`String!`).
+    fn declares_platform_types(&self) -> bool {
+        false
+    }
+
     /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
     fn has_default_arguments(&self) -> bool {
         false

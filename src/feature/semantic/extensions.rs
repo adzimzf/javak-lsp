@@ -325,7 +325,14 @@ impl Snapshot {
                             .and_then(|parameter| family[at].bindings.get(parameter));
                         if introduced.contains(&argument.name) {
                             if let Some(actual) = actual {
-                                bindings.insert(argument.name.clone(), matched(argument, actual));
+                                let mut bound = matched(argument, actual);
+                                // What a Java class passes to a supertype
+                                // is a platform type for Kotlin
+                                // (`Iterable<S>` of `ServiceLoader<S>`).
+                                if at > 0 && features(family[0].file.language).declares_platform_types() {
+                                    mark_platform(&mut bound);
+                                }
+                                bindings.insert(argument.name.clone(), bound);
                             }
                         } else if actual.is_some_and(|actual| {
                             actual.name != argument.name && actual.name != "*"
@@ -374,6 +381,13 @@ fn declares_variance(node: &Syn, index: usize) -> bool {
             let text = parameter.text.trim_start();
             text.starts_with("out ") || text.starts_with("in ")
         })
+}
+
+/// `String` as `String!`: Kotlin's platform type of what Java wrote.
+fn mark_platform(bound: &mut Type) {
+    if !bound.nullable && bound.dimensions == 0 && !bound.name.ends_with('!') && bound.name != "*" && bound.name != "?" {
+        bound.name.push('!');
+    }
 }
 
 /// What the type parameter `written` stands for, given the argument `actual`
