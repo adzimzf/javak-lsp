@@ -743,6 +743,11 @@ pub(super) fn inline_html_to_markdown(text: &str) -> Vec<String> {
     // The line break inside an emphasis stays, as jdtls's converter keeps it.
     out = with_lines_kept_in(&out, "<i>", "</i>");
     out = with_lines_kept_in(&out, "<em>", "</em>");
+    // jdtls's converter trims the text of a bold: no space or line break
+    // comes before its closing tag.
+    for close in ["</b>", "</strong>"] {
+        out = without_space_before(&out, close);
+    }
     for (tag, replacement) in [
         ("<p>", BLOCK),
         ("</p>", "\n\n"),
@@ -881,4 +886,17 @@ pub(super) fn inline_html_to_markdown(text: &str) -> Vec<String> {
         });
     }
     paragraphs
+}
+
+/// `text` with the white space before each `tag` taken out.
+fn without_space_before(text: &str, tag: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(tag) {
+        out.push_str(rest[..at].trim_end());
+        out.push_str(tag);
+        rest = &rest[at + tag.len()..];
+    }
+    out.push_str(rest);
+    out
 }
