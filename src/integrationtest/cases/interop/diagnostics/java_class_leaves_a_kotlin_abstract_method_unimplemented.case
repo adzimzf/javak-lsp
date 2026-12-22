@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Shape.kt
+package com.demo
+
+abstract class Shape {
+    abstract fun area(): Double
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in extends Shape {
+}
+//= expected
+[{"code":"67109264","message":"The type Main must implement the inherited abstract method Shape.area()","range":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}},"severity":1,"source":"Java"}]
