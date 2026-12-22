@@ -397,3 +397,8 @@ fn a_jls_tag_and_an_unresolved_value_stay_as_written() {
         "See JLS {@jls 8.8.9}, {@jvms 4.1} and {@value Other#NAME}."
     );
 }
+
+#[test]
+fn a_dash_after_an_emphasis_has_a_space_before_it() {
+    assert_eq!(markdown("at index <i>m</i>-that is"), "at index *m* -that is");
+}

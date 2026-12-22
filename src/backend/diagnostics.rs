@@ -48,6 +48,15 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
             snapshot.wildcard_package_types(file, package)
         });
         reports.extend(rules);
+        snapshot.quiet_serial_version(file, &mut reports);
+        // Eclipse connects the types of a file before it analyses their
+        // members: the problems of a type's supertypes come first.
+        reports.sort_by_key(|report| {
+            !report
+                .finding
+                .message
+                .starts_with("Redundant superinterface ")
+        });
         // An import that cannot be resolved is not also unused.
         let unresolved: Vec<Position> = reports
             .iter()
