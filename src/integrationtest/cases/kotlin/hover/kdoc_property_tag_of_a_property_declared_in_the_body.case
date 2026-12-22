@@ -12,7 +12,7 @@ internal interface Node {
 
 internal fun run(node: No$0de) {
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Part of a graph.\n\n**Properties:**\n\n[`status`](file:///com/demo/Main.kt#9,9) – The status of the node.\n````kotlin\ninternal interface Node\n````\n"},"range":{"end":{"character":27,"line":11},"start":{"character":23,"line":11}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Part of a graph.\n\n**Properties:**\n\n[`status`](file:///com/demo/Main.kt#9,9) – The status of the node.\n````kotlin\ninternal interface Node\n````\n"},"range":{"end":{"character":27,"line":11},"start":{"character":23,"line":11}}}

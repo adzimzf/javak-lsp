@@ -15,7 +15,7 @@ fun <T : List<E>, E> Builder<T>.contains$0Sequence(vararg elements: E) = contain
  */
 fun <T : List<E>, E> Builder<T>.containsSequence(elements: List<E>) =
     assertThat("order") { true }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Asserts the order.\n````kotlin\nfun <T : List<E>, E> Builder<T>.containsSequence(vararg elements: E): Builder<T>\n````\n"},"range":{"end":{"character":48,"line":9},"start":{"character":32,"line":9}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"Asserts the order.\n````kotlin\nfun <T : List<E>, E> Builder<T>.containsSequence(vararg elements: E): Builder<T>\n````\n"},"range":{"end":{"character":48,"line":9},"start":{"character":32,"line":9}}}
