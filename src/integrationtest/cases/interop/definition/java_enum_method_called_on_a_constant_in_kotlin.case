@@ -1,0 +1,21 @@
+//- /com/demo/Color.java
+package com.demo;
+
+public enum Color {
+    RED,
+    GREEN;
+
+    public String label() {
+        return name();
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun show(): String {
+    return Color.RED.lab$0el()
+}
+//= expected
+[{"range":{"end":{"character":23,"line":6},"start":{"character":18,"line":6}},"uri":"file:///com/demo/Color.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":23,"line":6},"start":{"character":18,"line":6}},"uri":"file:///com/demo/Color.java"}]

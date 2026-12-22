@@ -1,0 +1,16 @@
+//- /com/demo/Task.java
+package com.demo;
+
+public interface Task {
+    void run();
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun make(): Task {
+    return Ta$0sk { }
+}
+//= expected
+[{"range":{"end":{"character":21,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Task.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":21,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Task.java"}]

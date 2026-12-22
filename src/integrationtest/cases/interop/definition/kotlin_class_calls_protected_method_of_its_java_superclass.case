@@ -1,0 +1,20 @@
+//- /com/demo/Base.java
+package com.demo;
+
+public class Base {
+    protected int step() {
+        return 1;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main : Base() {
+    fun run(): Int {
+        return st$0ep()
+    }
+}
+//= expected
+[{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Base.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Base.java"}]

@@ -1,0 +1,18 @@
+//- /com/demo/Base.java
+package com.demo;
+
+public class Base {
+    public int size;
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main : Base() {
+    fun read(): Int {
+        return si$0ze
+    }
+}
+//= expected
+[{"range":{"end":{"character":19,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Base.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":19,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Base.java"}]
