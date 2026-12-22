@@ -13,5 +13,5 @@ package com.demo
 fun make(): Shape.Edge {
     return Shape.Ed$0ge(3)
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":19,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Shape.java"}]

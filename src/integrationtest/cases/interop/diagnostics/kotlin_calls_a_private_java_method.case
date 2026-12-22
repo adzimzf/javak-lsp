@@ -12,5 +12,5 @@ package com.demo
 fun r$0un(circle: Circle): Int {
     return circle.hidden()
 }
-//= expected (pending)
+//= expected
 [{"code":"INVISIBLE_REFERENCE","message":"Cannot access 'fun hidden(): Int': it is private in 'com.demo.Circle'.","range":{"end":{"character":24,"line":3},"start":{"character":18,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

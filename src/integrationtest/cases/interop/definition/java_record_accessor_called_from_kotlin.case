@@ -9,5 +9,5 @@ package com.demo
 fun run(pair: Pair): String {
     return pair.le$0ft()
 }
-//= expected (pending)
+//= expected
 []

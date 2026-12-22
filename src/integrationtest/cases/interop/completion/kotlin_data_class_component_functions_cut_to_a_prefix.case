@@ -10,7 +10,7 @@ class Main {
         return point.compo$0
     }
 }
-//= expected (pending)
+//= expected
 component1() · int  method
   inserts component1() over "compo"
   detail Point.component1() : int

@@ -13,7 +13,7 @@ class Main {
         return Registry.INSTANCE.res$0
     }
 }
-//= expected (pending)
+//= expected
 reset() · int  method
   inserts reset() over "res"
   detail Registry.reset() : int

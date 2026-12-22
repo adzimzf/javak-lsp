@@ -13,5 +13,5 @@ fun r$0un(circle: Circle): Int {
     val size: Int = circle.name()
     return size
 }
-//= expected (pending)
+//= expected
 [{"code":"INITIALIZER_TYPE_MISMATCH","message":"Initializer type mismatch: expected 'Int', actual 'String!'.","range":{"end":{"character":31,"line":3},"start":{"character":27,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
