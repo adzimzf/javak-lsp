@@ -219,6 +219,31 @@ impl LanguageFeatures for Kotlin {
         platform_array(receiver)
     }
 
+    fn variadic_type(&self, element: Type) -> Type {
+        let primitive = match element.name.as_str() {
+            "Int" | "Long" | "Short" | "Byte" | "Char" | "Float" | "Double" | "Boolean"
+                if element.dimensions == 0 && !element.nullable =>
+            {
+                Some(format!("{}Array", element.name))
+            }
+            _ => None,
+        };
+        if let Some(name) = primitive {
+            return Type {
+                name,
+                ..Type::default()
+            };
+        }
+        Type {
+            name: "Array".to_owned(),
+            arguments: vec![Type {
+                wildcard: Some("out "),
+                ..element
+            }],
+            ..Type::default()
+        }
+    }
+
     fn java_hover(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {
         java_hover::markup(snapshot, found)
     }

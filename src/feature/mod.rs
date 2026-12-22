@@ -266,6 +266,15 @@ pub trait LanguageFeatures: Send + Sync {
         receiver.clone()
     }
 
+    /// The type of a variadic parameter written with `element`: a Java
+    /// `String...` is `String[]`; a Kotlin `vararg x: E` is `Array<out E>`.
+    fn variadic_type(&self, element: semantic::Type) -> semantic::Type {
+        semantic::Type {
+            dimensions: element.dimensions + 1,
+            ..element
+        }
+    }
+
     /// What hover shows of a Java library declaration a file of this
     /// language uses, where the server this language matches words it
     /// otherwise than jdtls does.
