@@ -1052,11 +1052,10 @@ fn property(
             words_then(accessor_words, keyword.to_owned())
         ));
     }
-    // An `override` property that `by` hands to a delegate has a getter of
-    // its own: the Kotlin LSP lists it.
+    // A property that `by` hands to a delegate has a getter of its own: the
+    // Kotlin LSP lists it.
     if !node.children.iter().any(|child| child.kind == "getter")
         && node.first("property_delegate").is_some()
-        && modifiers.words.iter().any(|word| word == "override")
     {
         text.push_str("\n    get()");
     }
