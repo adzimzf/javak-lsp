@@ -270,6 +270,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             found,
             rank,
             property,
+            unimported,
         } = candidate;
         let Some(snippet) = sources.snippet(found.file, found.node) else {
             continue;
@@ -330,7 +331,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
+            let first = entries.len();
             push(&mut entries, 0, rank * 2 + 1, &site.prefix, item, (0, 0), 0);
+            for entry in &mut entries[first..] {
+                entry.key.unimported = unimported;
+            }
             continue;
         }
         // A member of the same name and arity hides the extension.
@@ -349,6 +354,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         for entry in &mut entries[first..] {
             entry.key.fit = fit;
             entry.key.distance = distance;
+            entry.key.unimported = unimported;
         }
         if is_deprecated(&declaration) {
             for entry in &mut entries[first..] {

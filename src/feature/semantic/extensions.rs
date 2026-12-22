@@ -13,6 +13,9 @@ pub struct ExtensionCandidate<'a> {
     /// receiver that is a type parameter or `Any`.
     pub rank: usize,
     pub property: bool,
+    /// Whether the file does not see the package of a library extension
+    /// (it is not imported): the Kotlin LSP lists it after the others.
+    pub unimported: bool,
 }
 
 /// A type alias of a library: its type parameters and the type it stands
@@ -113,6 +116,7 @@ impl Snapshot {
         let generic_rank = names.len();
         let packages = self.packages_seen(from, None);
         let mut files: Vec<&'a FileView> = vec![from];
+        let mut unseen: Vec<&'a FileView> = Vec::new();
         // The workspace's own files count whatever their package: the
         // Kotlin LSP lists an extension the file has not imported yet (the
         // import is added when it is picked), where a library's extensions
@@ -133,7 +137,7 @@ impl Snapshot {
             for key in keys {
                 for (_, candidates) in libraries.functions_starting(&extension_key(key, "")) {
                     for candidate in candidates {
-                        if packages.contains(&candidate.package) && !wanted.contains(&candidate) {
+                        if !wanted.contains(&candidate) {
                             wanted.push(candidate);
                         }
                     }
@@ -149,13 +153,21 @@ impl Snapshot {
             for candidate in wanted {
                 if let Some(file) = self.library_file(&candidate)
                     && !files.iter().any(|known| known.uri == file.uri)
+                    && !unseen.iter().any(|known| known.uri == file.uri)
                 {
-                    files.push(file);
+                    if packages.contains(&candidate.package) {
+                        files.push(file);
+                    } else {
+                        unseen.push(file);
+                    }
                 }
             }
         }
         let mut found = Vec::new();
-        for file in files {
+        let seen = files.len();
+        files.extend(unseen);
+        for (index, file) in files.into_iter().enumerate() {
+            let unimported = index >= seen;
             for declaration in &file.tree.children {
                 let property = match declaration.kind.as_str() {
                     "method_declaration" => false,
@@ -233,6 +245,7 @@ impl Snapshot {
                     },
                     rank,
                     property,
+                    unimported,
                 });
             }
         }
