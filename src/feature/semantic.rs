@@ -232,7 +232,7 @@ impl FileView {
 }
 
 /// A type as it is written: a name, its arguments and its dimensions.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Type {
     pub name: String,
     pub arguments: Vec<Type>,
@@ -243,7 +243,23 @@ pub struct Type {
     /// What the name is qualified with where it is written so
     /// (`org.demo` of `org.demo.Shape`, `Outer` of `Outer.Inner`).
     pub qualifier: Option<String>,
+    /// Whether Kotlin writes `?` after it (`String?`). Two types that
+    /// differ only in this are equal: Java has no such mark, and what
+    /// matches by name must keep matching.
+    pub nullable: bool,
 }
+
+impl PartialEq for Type {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.arguments == other.arguments
+            && self.dimensions == other.dimensions
+            && self.wildcard == other.wildcard
+            && self.qualifier == other.qualifier
+    }
+}
+
+impl Eq for Type {}
 
 impl Type {
     fn named(name: &str) -> Self {

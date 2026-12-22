@@ -328,7 +328,7 @@ fn supertypes(node: &Syn) -> Syn {
 }
 
 /// A type as Java writes one: `Circle` a `type_identifier`, `List<T>` a
-/// `generic_type`, `a.B` a `scoped_type_identifier`. `T?` is `T`.
+/// `generic_type`, `a.B` a `scoped_type_identifier`. `T?` is `T` with a `?` child.
 fn written_type(node: &Syn) -> Syn {
     if matches!(node.kind.as_str(), "nullable_type" | "non_nullable_type") {
         let inner = node
@@ -336,9 +336,16 @@ fn written_type(node: &Syn) -> Syn {
             .iter()
             .find(|child| !is_punctuation(child))
             .map(written_type);
+        let marked = node.kind == "nullable_type";
         return match inner {
             Some(mut inner) => {
                 inner.field = node.field.clone();
+                if marked {
+                    // The `?` as a child: `type_of_node` reads it.
+                    let mut mark = leaf(node, "?");
+                    mark.field = None;
+                    inner.children.push(mark);
+                }
                 inner
             }
             None => leaf(node, "type_identifier"),
