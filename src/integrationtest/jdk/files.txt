@@ -46,6 +46,7 @@ java.base/java/util/Iterator.java
 java.base/java/util/List.java
 java.base/java/util/Locale.java
 java.base/java/util/Map.java
+java.base/java/util/ServiceLoader.java
 java.base/java/util/Set.java
 java.base/java/util/concurrent/TimeUnit.java
 java.base/java/util/function/BiConsumer.java
