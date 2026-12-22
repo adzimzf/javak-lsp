@@ -406,7 +406,12 @@ impl Snapshot {
             _ => return None,
         };
         let receiver = self.type_of_expression(object, file)?;
-        if receiver.dimensions == 1 {
+        if receiver.dimensions == 1
+            || (receiver.name == "Array"
+                && receiver.dimensions == 0
+                && receiver.arguments.len() == 1
+                && receiver.arguments[0].wildcard == Some("out "))
+        {
             return self.unresolved_on_vararg(call, object, file, words, &receiver);
         }
         if receiver.dimensions > 0 || receiver.wildcard.is_some() {
@@ -498,9 +503,17 @@ impl Snapshot {
         words: &Words<'_>,
         receiver: &Type,
     ) -> Option<CallProblem> {
+        // A Kotlin vararg is typed `Array<out E>`; `element` is that `E`.
+        let element = match receiver.arguments.as_slice() {
+            [argument] if receiver.dimensions == 0 => argument,
+            [] => receiver,
+            _ => return None,
+        };
         if file.language != crate::language::Language::Kotlin
             || object.kind != "identifier"
-            || !receiver.arguments.is_empty()
+            || !element.arguments.is_empty()
+            || element.dimensions > 0
+            || element.nullable
             || receiver.wildcard.is_some()
             || receiver.nullable
             || smart_cast(self, object, file).is_some()
@@ -522,7 +535,7 @@ impl Snapshot {
             return None;
         }
         let parameters = type_parameters_of(function)?;
-        if !parameters.iter().any(|(name, _)| *name == receiver.name) {
+        if !parameters.iter().any(|(name, _)| *name == element.name) {
             return None;
         }
         let array = self.type_named("Array", file)?;
@@ -535,7 +548,7 @@ impl Snapshot {
             None => name,
         };
         Some(CallProblem::UnresolvedOnBound {
-            bound: format!("Array<out {}>", receiver.name),
+            bound: format!("Array<out {}>", element.name),
             function,
             parameters,
         })
