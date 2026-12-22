@@ -408,6 +408,10 @@ pub fn problem_id(message: &str) -> Option<u32> {
         1_610_612_995
     } else if message == "Dead code" {
         536_871_061
+    } else if message.starts_with("At least one of the problems in category ")
+        && message.ends_with(" is not analysed due to a compiler option being ignored")
+    {
+        1102
     } else if message.starts_with("The declared package ") {
         536_871_240
     } else if message.starts_with("The public type ")
