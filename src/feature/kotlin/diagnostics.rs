@@ -4,6 +4,7 @@
 //! implicit `it` hiding the one of an enclosing lambda.
 
 use super::abstract_members;
+use super::deprecated;
 use super::inference::kotlin_written;
 use super::redeclared;
 use super::when_exhaustive;
@@ -122,6 +123,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         )
         .chain(abstract_members::problems(snapshot, file))
         .chain(redeclared::problems(snapshot, file))
+        .chain(deprecated::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .collect()
 }
