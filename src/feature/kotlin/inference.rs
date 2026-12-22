@@ -76,7 +76,18 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
         }
     }
     flush(&mut word, &mut result);
-    result
+    // The Kotlin LSP does not write `?` after a captured type
+    // (`copyOf()` of `Array<out E>` is `Array<Captured(out E)>`).
+    while let Some(at) = result.find("Captured(out ") {
+        let Some(end) = result[at..].find(')').map(|end| at + end) else {
+            break;
+        };
+        if result[end + 1..].starts_with('?') {
+            result.remove(end + 1);
+        }
+        result.replace_range(at..at + "Captured".len(), "\u{1}");
+    }
+    result.replace('\u{1}', "Captured")
 }
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
