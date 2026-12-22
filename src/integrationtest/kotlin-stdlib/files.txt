@@ -16,6 +16,7 @@ commonMain/kotlin/Collections.kt
 jvmMain/kotlin/Collections.kt
 commonMain/kotlin/Iterator.kt
 commonMain/kotlin/collections/Sequence.kt
+commonMain/kotlin/collections/Sequences.kt
 commonMain/generated/_UArrays.kt
 jvmMain/kotlin/io/IOStreams.kt
 jvmMain/kotlin/TypeAliases.kt
