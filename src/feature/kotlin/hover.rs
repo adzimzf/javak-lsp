@@ -309,7 +309,7 @@ pub(super) fn modifiers_with(node: &Syn, leading: &[&Syn], library: bool) -> Mod
             if let Some(written) = annotation_name(annotation)
                 && !(library && SOURCE_RETENTION.contains(&written.as_str()))
             {
-                annotations.push(format!("@{written}"));
+                annotations.push(library_annotation(&written, library));
             }
         }
     }
@@ -331,7 +331,7 @@ fn collect_modifiers(
                 if let Some(written) = annotation_name(modifier)
                     && !(library && SOURCE_RETENTION.contains(&written.as_str()))
                 {
-                    annotations.push(format!("@{written}"));
+                    annotations.push(library_annotation(&written, library));
                 }
             }
             "comment" | "block_comment" | "line_comment" => {}
@@ -342,6 +342,15 @@ fn collect_modifiers(
             }
         }
     }
+}
+
+/// `@Name` as the Kotlin LSP writes it. A library is read through its class
+/// files, where `@JvmField` sits on the backing field: `@field:JvmField`.
+fn library_annotation(written: &str, library: bool) -> String {
+    if library && written == "JvmField" {
+        return format!("@field:{written}");
+    }
+    format!("@{written}")
 }
 
 /// Annotations a library keeps in its sources only: they are not in the
