@@ -10,7 +10,7 @@ use super::kdoc;
 use crate::feature::semantic::{Bindings, Found, Snapshot, imports, path_to};
 use crate::language::Language;
 use crate::parser::Syn;
-use crate::parser::kotlin::raw_tree;
+use crate::parser::kotlin::{bodiless_annotations, raw_tree};
 
 /// A declaration of the raw tree, with what is above and around it.
 pub(super) struct Declaration<'t> {
@@ -1184,7 +1184,11 @@ fn class(
     library: bool,
 ) -> String {
     let node = declaration.node;
-    let modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    let mut modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
+    if library && let Some(written) = bodiless_annotations(&found.file.text, found.name.start.line) {
+        modifiers.annotations.splice(0..0, written);
+        modifiers.words.push("annotation".to_owned());
+    }
     let keyword = if node.kind == "object_declaration" {
         "object"
     } else if node.kind == "companion_object" {

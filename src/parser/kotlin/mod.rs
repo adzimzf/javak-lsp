@@ -32,10 +32,15 @@ pub static GRAMMAR: Grammar = Grammar {
 /// The file as the grammar parses it, not lowered to the Java shape: a
 /// nullable type keeps its `?`, a modifier its kind, a comment its place.
 ///
+/// A bodiless `actual annotation class` has its annotation lines and its
+/// `annotation` word blanked ([`bodiless_class_lines`]); hover reads them
+/// from the text.
+///
 /// An annotation of the primary constructor written on a line of its own is
 /// kept: it moves up onto the class's header line ([`constructor_lines`]).
 pub fn raw_tree(text: &str) -> Option<Syn> {
-    GRAMMAR.snapshot(&constructor_lines(text, true))
+    let text = constructor_lines(text, true);
+    GRAMMAR.snapshot(&bodiless_class_lines(&text))
 }
 
 impl Syntax for Kotlin {
@@ -199,6 +204,34 @@ fn bodiless_class_lines(text: &str) -> std::borrow::Cow<'_, str> {
         })
         .collect();
     std::borrow::Cow::Owned(lines.join("\n"))
+}
+
+/// The annotations (`@Name`, no arguments) above the `actual annotation
+/// class` header on `line`, when [`bodiless_class_lines`] blanked them out of
+/// the tree. Annotations of source retention are left out.
+pub fn bodiless_annotations(text: &str, line: u32) -> Option<Vec<String>> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let at = line as usize;
+    let words: Vec<&str> = lines.get(at)?.split_whitespace().collect();
+    if !words.contains(&"actual") || !words.contains(&"annotation") {
+        return None;
+    }
+    let mut written: Vec<String> = lines[..at]
+        .iter()
+        .rev()
+        .take_while(|above| above.starts_with('@'))
+        .filter_map(|above| {
+            let name: String = above[1..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || matches!(*c, '_' | '.'))
+                .collect();
+            let name = name.rsplit('.').next()?.to_owned();
+            (!name.is_empty() && !["Suppress", "OptIn", "ExperimentalStdlibApi"].contains(&name.as_str()))
+                .then(|| format!("@{name}"))
+        })
+        .collect();
+    written.reverse();
+    Some(written)
 }
 
 /// The text with an annotation of a primary constructor written on a line of
