@@ -1,0 +1,15 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+interface Shape {
+    @Deprecated("Will be removed", ReplaceWith("sides()"))
+    val sideList: List<String>
+
+    fun sides(): List<String>
+}
+
+fun List<Shape>.countSides(): Int = first().side$0List.size
+//= expected (pending)
+[{"code":"DEPRECATION","message":"'val sideList: List<String>' is deprecated. Will be removed. Replace with 'sides()'.","range":{"end":{"character":52,"line":9},"start":{"character":44,"line":9}},"relatedInformation":[],"severity":2,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"DEPRECATION","message":"'val sideList: List<String>' is deprecated. Will be removed. Replace with 'sides()'.","range":{"end":{"character":52,"line":9},"start":{"character":44,"line":9}},"relatedInformation":[],"severity":2,"source":"Kotlin","tags":[]}]
