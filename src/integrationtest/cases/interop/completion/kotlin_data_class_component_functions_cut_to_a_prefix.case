@@ -1,0 +1,19 @@
+//- /com/demo/Point.kt
+package com.demo
+
+data class Point(val x: Int, val label: String)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(Point point) {
+        return point.compo$0
+    }
+}
+//= expected (pending)
+component1() · int  method
+  inserts component1() over "compo"
+  detail Point.component1() : int
+component2() · String  method
+  inserts component2() over "compo"
+  detail Point.component2() : String

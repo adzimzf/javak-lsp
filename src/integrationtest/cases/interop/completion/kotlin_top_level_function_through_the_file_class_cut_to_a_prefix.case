@@ -1,0 +1,17 @@
+//- /com/demo/Util.kt
+package com.demo
+
+fun stamp(): Long = 1L
+fun other(): Long = 2L
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    long run() {
+        return UtilKt.st$0
+    }
+}
+//= expected (pending)
+stamp() · long  method
+  inserts stamp() over "st"
+  detail UtilKt.stamp() : long
