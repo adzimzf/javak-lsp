@@ -48,3 +48,6 @@ jvmMain/kotlin/collections/ArraysJVM.kt
 jvmMain/kotlin/collections/TypeAliases.kt
 commonMain/kotlin/collections/HashSet.kt
 jvmMain/kotlin/text/Charsets.kt
+commonMain/generated/_Sequences.kt
+jvmMain/generated/_SequencesJvm.kt
+jvmMain/jdk8/kotlin/streams/Streams.kt
