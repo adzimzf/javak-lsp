@@ -1,10 +1,12 @@
 //! A call to a Kotlin extension function the workspace marks
 //! `@Deprecated("message", ReplaceWith("code"))`:
 //! `'fun <T> List<T>.old(): T?' is deprecated. message. Replace with 'code'.`
+//! A read of a Kotlin property marked the same way is worded
+//! `'val old: List<String>' is deprecated. message. Replace with 'code'.`
 //!
-//! The check judges only a function written in a Kotlin source of the
-//! workspace, with a type written for its result, and a call outside any
-//! deprecated declaration. A `@Deprecated` with no `ReplaceWith` is worded
+//! The check judges only a function or property written in a Kotlin source
+//! of the workspace, with a type written for its result, and a use outside
+//! any deprecated declaration. A `@Deprecated` with no `ReplaceWith` is worded
 //! another way, so it is not reported. When the check cannot be sure, it
 //! reports nothing.
 
@@ -44,6 +46,42 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
             warning: true,
         });
     }
+    reported.extend(properties(snapshot, file));
+    reported
+}
+
+/// A read `receiver.name` of a deprecated property.
+fn properties(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
+    let mut reported = Vec::new();
+    for access in file.tree.walk() {
+        if access.kind != "field_access" {
+            continue;
+        }
+        let Some(field) = access.child("field").filter(|f| f.kind == "identifier") else {
+            continue;
+        };
+        let Some(found) = snapshot.declaration_at(&file.uri, field.start) else {
+            continue;
+        };
+        let declaration = found.node;
+        if found.file.library
+            || found.file.language != file.language
+            || declaration.kind != "field_declaration"
+            || in_deprecated(file, access)
+        {
+            continue;
+        }
+        let Some(message) = property_message(found.file, declaration) else {
+            continue;
+        };
+        reported.push(Problem {
+            at: field.start,
+            end: field.end,
+            code: "DEPRECATION",
+            message,
+            warning: true,
+        });
+    }
     reported
 }
 
@@ -52,7 +90,7 @@ fn in_deprecated(file: &FileView, node: &Syn) -> bool {
     file.tree.walk().into_iter().any(|outer| {
         matches!(
             outer.kind.as_str(),
-            "method_declaration" | "class_declaration"
+            "method_declaration" | "class_declaration" | "field_declaration"
         ) && outer.start <= node.start
             && node.end <= outer.end
             && annotation(outer).is_some()
@@ -68,7 +106,8 @@ fn annotation(declaration: &Syn) -> Option<&str> {
     (inner.trim_end().ends_with(')') && !inner.contains('@')).then_some(modifiers)
 }
 
-fn message(file: &FileView, declaration: &Syn) -> Option<String> {
+/// The message and the replacement of the `@Deprecated` of a declaration.
+fn wording(declaration: &Syn) -> Option<(&str, &str)> {
     let arguments = annotation(declaration)?;
     let inner = arguments
         .trim_start()
@@ -86,6 +125,28 @@ fn message(file: &FileView, declaration: &Syn) -> Option<String> {
     if !after.trim().is_empty() {
         return None;
     }
+    Some((text, replacement))
+}
+
+fn property_message(file: &FileView, declaration: &Syn) -> Option<String> {
+    let (text, replacement) = wording(declaration)?;
+    let keyword = declaration
+        .children
+        .iter()
+        .find(|child| matches!(child.kind.as_str(), "val" | "var"))?;
+    let name = declaration.first("variable_declarator")?.child("name")?;
+    let written = declaration.child("type")?;
+    // The tree can drop a `?` of the type: read it from the text.
+    let kind = &keyword.kind;
+    Some(format!(
+        "'{kind} {}: {}' is deprecated. {text}. Replace with '{replacement}'.",
+        name.text,
+        one_line(&file.text_between(written.start, written.end)),
+    ))
+}
+
+fn message(file: &FileView, declaration: &Syn) -> Option<String> {
+    let (text, replacement) = wording(declaration)?;
     let name = &declaration.child("name")?.text;
     let receiver = &declaration.child("receiver")?.text;
     let list = declaration.child("parameters")?;
@@ -176,5 +237,16 @@ mod tests {
             "{OLD}@Deprecated(\"x\")\nfun use(items: List<String>): String? = items.firstOrNone()\n"
         );
         assert!(messages(&text).is_empty());
+    }
+
+    #[test]
+    fn a_read_of_a_deprecated_property_is_worded_with_its_replacement() {
+        let text = "interface Shape {\n    @Deprecated(\"Will be removed\", ReplaceWith(\"sides()\"))\n    val sideList: List<String>\n    fun sides(): List<String>\n}\nfun count(shape: Shape): Int = shape.sideList.size\n";
+        assert_eq!(
+            messages(text),
+            [
+                "'val sideList: List<String>' is deprecated. Will be removed. Replace with 'sides()'."
+            ]
+        );
     }
 }
