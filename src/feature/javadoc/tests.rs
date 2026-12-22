@@ -27,6 +27,14 @@ fn markdown(comment: &str) -> String {
 }
 
 #[test]
+fn an_ext_link_tag_is_kept_as_written() {
+    assert_eq!(
+        markdown("/**\n * See {@extLink guide The Guide}.\n */"),
+        "See {@extLink guide The Guide}."
+    );
+}
+
+#[test]
 fn a_table_is_written_as_a_markdown_table() {
     // The table of `Charset`, as jdtls renders it: quoted, the dashes
     // two wider than the widest cell, the caption in brackets.
