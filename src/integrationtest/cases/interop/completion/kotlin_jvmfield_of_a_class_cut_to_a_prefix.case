@@ -1,0 +1,20 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box {
+    @JvmField
+    var width: Int = 0
+    var height: Int = 0
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(Box box) {
+        return box.wi$0
+    }
+}
+//= expected
+width · int  field
+  inserts width over "wi"
+  detail Box.width : int

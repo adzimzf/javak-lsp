@@ -1,0 +1,20 @@
+//- /com/demo/Clock.kt
+package com.demo
+
+object Clock {
+    @JvmStatic
+    fun now(): Long = 0L
+    fun later(): Long = 1L
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    long run() {
+        return Clock.no$0
+    }
+}
+//= expected
+now() · long  method
+  inserts now() over "no"
+  detail Clock.now() : long

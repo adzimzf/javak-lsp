@@ -1,0 +1,19 @@
+//- /com/demo/Outer.kt
+package com.demo
+
+class Outer {
+    class Inner
+    class Other
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run() {
+        Outer.In$0
+    }
+}
+//= expected
+Inner · com.demo.Outer  class
+  inserts Inner over "In"
+  detail com.demo.Outer.Inner
