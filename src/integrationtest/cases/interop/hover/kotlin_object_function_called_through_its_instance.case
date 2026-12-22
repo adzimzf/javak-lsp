@@ -1,0 +1,16 @@
+//- /com/demo/Registry.kt
+package com.demo
+
+object Registry {
+    fun name(): String = "r"
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return Registry.INSTANCE.na$0me();
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"String com.demo.Registry.name()"},"Source: *[compat](file:///com/demo/Registry.kt#4)*"]}
