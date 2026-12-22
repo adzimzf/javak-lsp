@@ -255,6 +255,18 @@ impl Snapshot {
             return None;
         }
         let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
+        // `mutableSetOf<Item>()`: the type arguments written bind the
+        // type parameters in order, whatever the arguments tell.
+        if let Some(written) = call.first("type_arguments") {
+            for (name, projection) in type_parameter_names(method.node)
+                .into_iter()
+                .zip(written.all("type_projection"))
+            {
+                if let Some(inner) = projection.children.first() {
+                    bindings.insert(name, type_of_node(inner));
+                }
+            }
+        }
         if let Some(trailing) = call.first("annotated_lambda") {
             self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
         }
@@ -1135,6 +1147,10 @@ impl Snapshot {
             None if by_package => return None,
             None => self.type_named(&written.name, from)?,
         };
+        // A library `expect` type is the type its JVM `actual` alias names.
+        if let Some(actual) = self.actual_type_of(&declaration, from) {
+            declaration = actual;
+        }
         declaration.bindings = bound(declaration.node, &written.arguments);
         // A bare `?` stands for its parameter's bound, as javac captures
         // it: `Builder<?, ?>` of `Builder<C extends X, B extends Builder<C, B>>`
