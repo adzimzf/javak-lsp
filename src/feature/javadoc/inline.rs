@@ -272,7 +272,19 @@ pub(super) fn anchors(text: &str) -> String {
             Some(href) if inner.trim() == href => out.push_str(&format!("<{href}>")),
             // A link's text keeps its line breaks, even in loose text.
             Some(href) => {
-                let text: Vec<&str> = inner.trim().lines().map(str::trim).collect();
+                // The text of a `<cite>` inside it is one line, with no space
+                // at the ends of the link text, as jdtls writes it.
+                let inner = with_lines_joined_in(inner.trim(), "<cite>", "</cite>");
+                let inner = inner.trim();
+                let inner = inner.strip_prefix("<cite> ").map_or_else(
+                    || inner.to_owned(),
+                    |rest| format!("<cite>{rest}"),
+                );
+                let inner = inner.strip_suffix(" </cite>").map_or_else(
+                    || inner.clone(),
+                    |rest| format!("{rest}</cite>"),
+                );
+                let text: Vec<&str> = inner.lines().map(str::trim).collect();
                 out.push_str(&format!("[{}]({href})", text.join(&KEPT_BREAK.to_string())));
             }
             None => out.push_str(inner),
