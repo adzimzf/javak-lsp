@@ -131,6 +131,11 @@ pub(super) fn unify(written: &Type, given: &Type, parameters: &[String], binding
         if given.dimensions >= written.dimensions && !bindings.contains_key(&written.name) {
             let mut bound = given.clone();
             bound.dimensions -= written.dimensions;
+            // `Array<out T>` given `Array<out E>`: `T` is `E`, the
+            // projection is matched and not part of what `T` stands for.
+            if written.wildcard.is_some() {
+                bound.wildcard = None;
+            }
             bindings.insert(written.name.clone(), bound);
         }
         return;
