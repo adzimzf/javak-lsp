@@ -10,7 +10,7 @@ class Builder<T> {
 
 fun <T : File> Builder<T>.lines(charset: Charset = Charsets.UTF_8): List<String>? =
     get("lines") { read$0Lines(charset) }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":25,"line":270},"start":{"character":16,"line":270}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/FileReadWrite.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":25,"line":270},"start":{"character":16,"line":270}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/FileReadWrite.kt"}]
