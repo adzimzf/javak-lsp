@@ -167,3 +167,17 @@ fn a_link_outside_a_table_has_no_mark() {
         "{markdown}"
     );
 }
+
+#[test]
+fn a_cite_in_a_link_is_one_line_with_no_space_at_its_ends() {
+    let markdown = javadoc_markdown(
+        "/** See <a href=\"u\"><cite>Java Object\n * Serialization\n * Specification.</cite></a> and <a href=\"v\"><cite>\n * The Spec,</cite></a> end. */",
+        &LongLinks,
+        None,
+    );
+    assert!(
+        markdown.contains("[Java Object Serialization Specification.](u)"),
+        "{markdown:?}"
+    );
+    assert!(markdown.contains("[The Spec,](v)"), "{markdown:?}");
+}
