@@ -807,6 +807,10 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
             // its members are those of the type without its `?`.
             let typed = if after_safe_call(&probe_file.text, name.start) {
                 Type { nullable: false, ..typed }
+            } else if ends_in_safe_call(receiver) {
+                // `value?.name.` is a nullable value: the chain ends in null
+                // when `value` does.
+                Type { nullable: true, ..typed }
             } else {
                 typed
             };
@@ -841,6 +845,11 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         names_type,
         expected,
     })
+}
+
+/// Whether the access `node` is written with a `?.` before its name.
+fn ends_in_safe_call(node: &Syn) -> bool {
+    node.children.iter().any(|child| child.text == "?.")
 }
 
 /// Whether the name at `at` follows a `?.`, where the language has one.
