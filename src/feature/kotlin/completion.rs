@@ -179,6 +179,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // Java members that take a functional interface: an extension of the
     // same name that takes a Kotlin function stays listed beside them.
     let mut sam_names: Vec<(String, usize)> = Vec::new();
+    let mut java_parameters = Vec::new();
     let mut properties: Vec<(String, usize)> = Vec::new();
     for (class_index, class) in family.iter().enumerate() {
         if class.file.language == Language::Java {
@@ -186,6 +187,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 entries: &mut entries,
                 member_names: &mut member_names,
                 sam_names: &mut sam_names,
+                java_parameters: &mut java_parameters,
                 by_name: type_parameters_at(probe_file, at).contains(&receiver.name),
             };
             // What a Java class that Kotlin maps adds to a Java class
@@ -501,7 +503,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             None => 0,
         };
         let package = crate::feature::semantic::package_of(world, found.file).unwrap_or_default();
-        let receiver = receiver_text(&declaration).unwrap_or_default();
+        // A receiver that is a type alias is followed by what it stands for
+        // (`for Appendable /* = Appendable */`), as a parameter is.
+        let receiver = aliases::with_expansion(world, found.file, &receiver_text(&declaration).unwrap_or_default());
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
@@ -515,7 +519,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         // A member of the same name and arity hides the extension.
         let count = parameter_count(&declaration);
         let key = (item.label.clone(), count);
-        if member_names.contains(&key) && !sam_names.contains(&key) {
+        // A `vararg` extension is another call than the member of its arity.
+        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") {
             continue;
         }
         let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
