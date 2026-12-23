@@ -78,7 +78,15 @@ pub(super) fn visible(
         // static where Kotlin says so.
         let jvm = interop::calls_property_accessors(from.language, type_of.file.language);
         let singleton = jvm && jvm_view::is_object(type_of.node);
-        let mut members: Vec<(&Syn, &Syn, bool)> = members_of(type_of.node)
+        // A Kotlin file's class holds its top-level functions and properties,
+        // all static.
+        let facade = type_of.node.kind == "program";
+        let declared = if facade {
+            jvm_view::top_level_members(type_of.node)
+        } else {
+            members_of(type_of.node)
+        };
+        let mut members: Vec<(&Syn, &Syn, bool)> = declared
             .into_iter()
             .map(|(member, named)| (member, named, false))
             .collect();
@@ -93,10 +101,12 @@ pub(super) fn visible(
         }
         for (index, (member, named, in_companion)) in members.iter().enumerate() {
             let view = jvm.then(|| jvm_view::view(member, singleton, *in_companion));
+            let view = view.map(|view| if facade { view.made_static() } else { view });
             if view == Some(jvm_view::View::Hidden) {
                 continue;
             }
-            let is_static = member.text.contains("static")
+            let is_static = facade
+                || member.text.contains("static")
                 || member.kind == "enum_constant"
                 || view.is_some_and(jvm_view::View::is_static);
             // A constructor is named as its type is, not as a member.
