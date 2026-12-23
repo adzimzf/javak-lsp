@@ -410,7 +410,10 @@ impl Backend {
         }
         let at_cursor = cursor(at.position);
         if let Some(items) =
-            crate::feature::kotlin::completion::member_items(&snapshot, file, at_cursor)
+            crate::feature::kotlin::imports::items(&snapshot, file, at_cursor)
+                .or_else(|| {
+                    crate::feature::kotlin::completion::member_items(&snapshot, file, at_cursor)
+                })
                 .or_else(|| crate::feature::kotlin::scope::items(&snapshot, file, at_cursor))
         {
             if let Ok(mut applies) = self.kotlin_applies.lock() {
