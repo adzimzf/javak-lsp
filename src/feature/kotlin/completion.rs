@@ -18,7 +18,7 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
-use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members};
+use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members, platform_rewrites};
 use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
@@ -98,6 +98,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let world = &site.world;
     let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
+    let mut platform: Vec<(String, String)> = Vec::new();
     let mut family: Vec<Found<'_>> = world.family_at(&receiver, probe_file, at);
     // A Java collection Kotlin maps (`java.util.Iterator<String>`) is the
     // Kotlin type of it for a Kotlin value: `MutableIterator<String>`.
@@ -113,6 +114,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         let mapped_family = world.family_at(&mapped, probe_file, at);
         if !mapped_family.is_empty() {
+            platform = platform_rewrites(&receiver, &mapped);
             receiver = mapped;
             family = mapped_family;
         }
@@ -149,6 +151,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 sam_names: &mut sam_names,
             };
             java_class_members(world, probe_file, class, class_index, bound_group, &site.prefix, &mut listed);
+            continue;
+        }
+        // The Kotlin LSP lists what a mixed-mutability Java receiver has from
+        // the Java class (no kind), after the extensions.
+        if !platform.is_empty() && class.name.text != "Any" {
             continue;
         }
         for (member, name) in members_of(class.node) {
@@ -245,7 +252,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .position(|class| class.name.text == "Any")
         .unwrap_or(family.len());
     for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
-        push(&mut entries, bound_group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
+        let group = if platform.is_empty() { bound_group } else { 3 };
+        push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
     if let Some(head) = family.first()
@@ -412,6 +420,12 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             && entry.key.tier < any_index as u8 * 2
         {
             entry.key.rank = 0;
+        }
+    }
+    for entry in &mut entries {
+        for (written, platform) in &platform {
+            entry.item.description = entry.item.description.replace(written, platform);
+            entry.item.detail = entry.item.detail.replace(written, platform);
         }
     }
     entries.retain(|entry| {
