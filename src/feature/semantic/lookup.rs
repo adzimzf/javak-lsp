@@ -743,6 +743,15 @@ impl Snapshot {
                 }
             }
         }
+        // Java calls a Kotlin function by its `@JvmName("…")`.
+        if candidates.is_empty()
+            && call.is_some_and(|(_, from)| {
+                interop::calls_property_accessors(from.language, of.file.language)
+            })
+        {
+            self.members_where(of, Wanted::Every, &mut candidates, &mut 0);
+            candidates.retain(|candidate| has_jvm_name(candidate.node, name));
+        }
         // Java calls the `componentN()` of a Kotlin data class: its N-th
         // primary constructor property.
         if candidates.is_empty()
@@ -1094,6 +1103,16 @@ pub(super) fn passed_arguments<'a>(arguments: &'a Syn, tree: &'a Syn) -> Vec<&'a
         );
     }
     passed
+}
+
+/// Whether a Kotlin function carries `@JvmName("name")`.
+fn has_jvm_name(node: &Syn, name: &str) -> bool {
+    is_callable(node)
+        && node
+            .text
+            .split("fun ")
+            .next()
+            .is_some_and(|head| head.contains(&format!("@JvmName(\"{name}\")")))
 }
 
 /// The `place`-th (from 1) primary constructor property of a Kotlin
