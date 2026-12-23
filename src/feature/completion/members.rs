@@ -746,6 +746,24 @@ pub(super) fn names_a_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn)
         && snapshot.type_named(receiver.text.trim(), file).is_some()
 }
 
+/// Whether a receiver is a nested type named through its outer types
+/// (`Outer.Inner.|`), not a value: every part of it is a name, the first is
+/// no variable in scope, and the whole is a type.
+pub(super) fn names_a_nested_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
+    let written = receiver.text.trim();
+    let Some((first, _)) = written.split_once('.') else {
+        return false;
+    };
+    let is_name = |part: &str| {
+        !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '_')
+    };
+    written.split('.').all(is_name)
+        && snapshot
+            .name_in_scope(first, file, receiver.start)
+            .is_none_or(|found| is_type_declaration(found.node))
+        && snapshot.type_named(written, file).is_some()
+}
+
 /// How a member completion ranks and filters what it offers.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Ask<'a> {

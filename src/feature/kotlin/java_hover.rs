@@ -43,6 +43,11 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
             };
             (header, kotlin, owner_origin(snapshot, &owner)?)
         }
+        "enum_constant" => {
+            let owner = snapshot.owner_of(found)?;
+            let (header, kotlin) = super::java_purity::enum_constant(&owner, found)?;
+            (header, kotlin, owner_origin(snapshot, &owner)?)
+        }
         "field_declaration" => {
             let owner = snapshot.owner_of(found)?;
             (
@@ -61,14 +66,15 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     qualified_types(snapshot, found, found, text)
                 })?
             } else {
-                class_header(found.node, &found.name.text)?
+                class_header(found.node, &outer_names(found).into_iter().chain([found.name.text.clone()]).collect::<Vec<_>>().join("."))?
             },
             class_kotlin(found.node)?,
             match outer_of(found) {
-                Some(owner) => from_class(snapshot, &home, &owner)?,
+                Some(owner) => from_class(snapshot, &home, &owner).or_else(|| package_origin(snapshot, found))?,
                 None => format!("From package: `{}`", snapshot.package(found.file)?),
             },
         ),
+        "constructor_declaration" => super::java_constructor_hover::parts(snapshot, found)?,
         _ => return None,
     };
     let mut text = format!("{origin}\n```java\n{java}\n```\n");
@@ -138,7 +144,7 @@ fn annotated_jdk_method(
         .declaration
         .iter()
         .any(|written| written.starts_with("@Contract"))
-        && returns_a_field(found.node, owner.node)
+        && super::java_purity::returns_a_pure_value(found.node, owner.node)
     {
         annotations.declaration.push("@Contract(pure = true)".into());
     }
@@ -157,6 +163,10 @@ fn annotated_jdk_method(
         header.insert_str(0, &format!("{written} \n"));
     }
     Some((header, kotlin))
+}
+
+fn package_origin(snapshot: &Snapshot, class: &Found) -> Option<String> {
+    Some(format!("From package: `{}`", snapshot.package(class.file)?))
 }
 
 /// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
@@ -196,45 +206,6 @@ pub(super) fn jdk_return_type(
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
     }
-}
-
-/// Whether a method is `return field;` (or `return this.field;`) of a field
-/// the class declares.
-fn returns_a_field(method: &Syn, class: &Syn) -> bool {
-    let Some(body) = method.child("body") else {
-        return false;
-    };
-    let statements: Vec<&Syn> = body
-        .children
-        .iter()
-        .filter(|child| child.kind.ends_with("statement") || child.kind.ends_with("declaration"))
-        .collect();
-    let [statement] = statements.as_slice() else {
-        return false;
-    };
-    if statement.kind != "return_statement" {
-        return false;
-    }
-    let returned = statement
-        .text
-        .trim()
-        .trim_start_matches("return")
-        .trim()
-        .trim_end_matches(';')
-        .trim();
-    let name = returned.strip_prefix("this.").unwrap_or(returned);
-    !name.is_empty()
-        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
-        && class
-            .first("class_body")
-            .is_some_and(|body| declares_field(body, name))
-}
-
-fn declares_field(body: &Syn, name: &str) -> bool {
-    body.children.iter().any(|member| {
-        member.kind == "field_declaration"
-            && kotlin_fields(member).is_some_and(|fields| fields.iter().any(|(field, _)| field.text == name))
-    })
 }
 
 /// `**Specified by:**` and a link to the interface method a method of a
@@ -294,13 +265,19 @@ fn thrown_section(snapshot: &Snapshot, home: &str, method: &Found) -> String {
     format!("\n**Throws:**\n{}\n", links.join("\n\n"))
 }
 
-fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> {
+/// A class's qualified name with its type parameters, as the Kotlin LSP
+/// writes where a member is from: `java.util.Collection<E>`.
+fn name_with_parameters(snapshot: &Snapshot, owner: &Found) -> Option<String> {
     let mut name = qualified_name(snapshot, owner)?;
-    // A generic class with its type parameters: `java.util.Collection<E>`.
     let parameters = crate::feature::semantic::type_parameter_names(owner.node);
     if !parameters.is_empty() {
         name.push_str(&format!("<{}>", parameters.join(", ")));
     }
+    Some(name)
+}
+
+fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> {
+    let name = name_with_parameters(snapshot, owner)?;
     let link = place(
         snapshot,
         home,
@@ -324,7 +301,10 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
             field_header(found.node, found.name)?,
         ),
-        "enum_constant" => enum_constant_markup(snapshot, found)?,
+        "enum_constant" => {
+            let owner = snapshot.owner_of(found)?;
+            (owner_origin(snapshot, &owner)?, super::java_purity::enum_constant(&owner, found)?.0)
+        }
         kind if is_type_declaration(kind) => {
             let mut names = outer_names(found);
             names.push(found.name.text.clone());
@@ -338,22 +318,22 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
     Some(format!("{origin}\n```java\n{header}\n```"))
 }
 
-fn enum_constant_markup(snapshot: &Snapshot, found: &Found) -> Option<(String, String)> {
-    let owner = snapshot.owner_of(found)?;
-    let ordinal = (owner.node.child("body")?.all("enum_constant")).position(|constant| constant.start == found.node.start)?;
-    let header = format!("{} {}()\n// Enum constant ordinal: {ordinal}", owner.name.text, found.name.text);
-    owner_origin(snapshot, &owner).map(|origin| (origin, header))
-}
-
 /// A Java field as Kotlin shows it: `var x: Int`, `val` for a `final` one.
 fn field_kotlin(node: &Syn, name: &Syn) -> Option<String> {
-    let keyword = if modifier_words(node).iter().any(|word| word == "final") {
+    let words = modifier_words(node);
+    let keyword = if words.iter().any(|word| word == "final") {
         "val"
     } else {
         "var"
     };
+    // The Kotlin LSP marks a static field `static`.
+    let marker = if words.iter().any(|word| word == "static") {
+        "static "
+    } else {
+        ""
+    };
     Some(format!(
-        "{keyword} {}: {}",
+        "{marker}{keyword} {}: {}",
         name.text,
         kotlin_type(&node.child("type")?.text)
     ))
@@ -361,7 +341,7 @@ fn field_kotlin(node: &Syn, name: &Syn) -> Option<String> {
 
 /// `From class: [`com.demo.Checks`](…)`: the class a member is from, linked
 /// to where it is written.
-fn owner_origin(snapshot: &Snapshot, owner: &Found) -> Option<String> {
+pub(super) fn owner_origin(snapshot: &Snapshot, owner: &Found) -> Option<String> {
     let home = snapshot
         .libraries()
         .and_then(|libraries| libraries.jdk_home())
@@ -369,7 +349,7 @@ fn owner_origin(snapshot: &Snapshot, owner: &Found) -> Option<String> {
         .unwrap_or_default();
     // A class of the workspace is linked where it is written.
     from_class(snapshot, &home, owner).or_else(|| {
-        let name = qualified_name(snapshot, owner)?;
+        let name = name_with_parameters(snapshot, owner)?;
         let json = format!(
             "[\"{}\",{},{}]",
             owner.file.uri, owner.name.start.line, owner.name.start.column
@@ -674,11 +654,11 @@ fn parameter_count(node: &Syn) -> Option<usize> {
     )
 }
 
-fn collapsed(text: &str) -> String {
+pub(super) fn collapsed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn modifier_words(node: &Syn) -> Vec<String> {
+pub(super) fn modifier_words(node: &Syn) -> Vec<String> {
     node.first("modifiers")
         .map(|modifiers| {
             modifiers
@@ -692,7 +672,7 @@ fn modifier_words(node: &Syn) -> Vec<String> {
 }
 
 fn method_header(node: &Syn, own_line: bool) -> Option<String> {
-    method_header_in(node, &|text| collapsed(text), false, own_line)
+    method_header_in(node, &|text| collapsed(text), own_line, own_line)
 }
 
 /// The header of a method with each written type passed through `written`:
@@ -786,6 +766,9 @@ fn class_header_in(node: &Syn, name: &str, written: &dyn Fn(&str) -> String) -> 
     if let Some(parameters) = node.first("type_parameters") {
         head.push_str(&written(&parameters.text));
     }
+    if node.kind == "annotation_type_declaration" {
+        head.push_str("\nextends java.lang.annotation.Annotation");
+    }
     for part in ["superclass", "interfaces", "extends_interfaces"] {
         if let Some(part) = node.first(part).or_else(|| node.child(part)) {
             head.push('\n');
@@ -854,7 +837,7 @@ fn qualified_types(snapshot: &Snapshot, declaration: &Found, class: &Found, text
 }
 
 /// A Java type as Kotlin writes the platform type of it.
-fn kotlin_type(text: &str) -> String {
+pub(super) fn kotlin_type(text: &str) -> String {
     let text = text.trim();
     if let Some(element) = text.strip_suffix("[]") {
         return match element {
@@ -961,24 +944,19 @@ fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
         );
     let prefix = if has("abstract") {
         "abstract "
-    } else if has("static") || has("final") || has("private") || owner_final {
+    } else if has("final")
+        || has("private")
+        || owner_final
+        // An interface method with no body is abstract; Kotlin writes no
+        // modifier for it. A static one of an interface cannot be overridden.
+        || (owner.node.kind == "interface_declaration"
+            && (node.child("body").is_none() || has("static")))
+    {
         ""
     } else {
         "open "
     };
-    let parameters: Vec<String> = node
-        .child("parameters")?
-        .children
-        .iter()
-        .filter(|parameter| parameter.kind == "formal_parameter")
-        .filter_map(|parameter| {
-            Some(format!(
-                "{}: {}",
-                parameter.child("name")?.text,
-                kotlin_type(&parameter.child("type")?.text)
-            ))
-        })
-        .collect();
+    let (_, parameters, _, _) = kotlin_view(node, false)?;
     let returns = kotlin_type(&node.child("type")?.text);
     let returns = if returns == "Unit" {
         String::new()
@@ -990,9 +968,8 @@ fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
         None => String::new(),
     };
     Some(format!(
-        "{prefix}fun {type_parameters}{}({}){returns}",
-        node.child("name")?.text,
-        parameters.join(", ")
+        "{prefix}fun {type_parameters}{}{parameters}{returns}",
+        node.child("name")?.text
     ))
 }
 
@@ -1037,7 +1014,7 @@ fn kotlin_type_parameters(declared: &Syn) -> Option<String> {
         .map(|parameters| parameters.join(", "))
 }
 
-fn class_kotlin(node: &Syn) -> Option<String> {
+pub(super) fn class_kotlin(node: &Syn) -> Option<String> {
     let modifiers = modifier_words(node);
     let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
     let mut words = String::new();
