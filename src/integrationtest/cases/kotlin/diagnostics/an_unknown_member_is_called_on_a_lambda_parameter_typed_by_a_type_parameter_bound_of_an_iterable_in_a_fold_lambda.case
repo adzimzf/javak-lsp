@@ -1,0 +1,19 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+infix fun <T : Iterable<E>, E> Builder<T>.isSorted(comparator: Comparator<E>) =
+    assert("is sorted") { actual ->
+        (0 until actual.count() - 1).fold(false) { notSorted, index ->
+            if (notSorted || comparator.compare(actual.elementAt(index), actual.$0elementAtMissing(index + 1)) <= 0) {
+                notSorted
+            } else {
+                true
+            }
+        }
+    }
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'elementAtMissing' on receiver of type 'Iterable<E (of fun <T : Iterable<E>, E> Builder<T>.isSorted)>'.","range":{"end":{"character":96,"line":9},"start":{"character":80,"line":9}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
