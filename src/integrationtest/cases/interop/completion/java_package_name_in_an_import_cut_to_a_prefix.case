@@ -12,5 +12,5 @@ public class Gear {
 package com.demo
 
 import org.ze$0
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[{"command":{"arguments":[17],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":17,"configurationEntryId":"KotlinCompletionProvider"},"label":"zebra.","labelDetails":{"detail":" (org.zebra)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":13,"line":2},"start":{"character":13,"line":2}},"newText":"","replace":{"end":{"character":13,"line":2},"start":{"character":13,"line":2}}}}]}

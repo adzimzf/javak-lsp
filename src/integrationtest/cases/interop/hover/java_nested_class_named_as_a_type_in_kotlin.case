@@ -11,5 +11,5 @@ package com.demo
 
 fun run(inner: Outer.In$0ner) {
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From package: `com.demo`\n```java\npublic static class Outer.Inner\n```\n````kotlin\nopen class Inner\n````\n"},"range":{"end":{"character":26,"line":2},"start":{"character":21,"line":2}}}

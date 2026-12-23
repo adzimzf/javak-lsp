@@ -13,5 +13,5 @@ package com.demo
 fun run(): Int {
     return Util.tw$0ice(4)
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From class: [`com.demo.Util`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FUtil.java%22%2C2%2C13%5D)\n```java\n@Contract(pure = true) \npublic static int twice(\n    int n\n)\n```\n````kotlin\nopen fun twice(n: Int): Int\n````\n"},"range":{"end":{"character":21,"line":3},"start":{"character":16,"line":3}}}
