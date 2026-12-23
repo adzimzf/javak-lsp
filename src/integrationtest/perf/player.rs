@@ -88,7 +88,7 @@ impl<'a> Player<'a> {
     /// Starts `binary` on its own copy of `project` and waits until it is
     /// idle. `wrapper` is a command that runs it (Valgrind).
     ///
-    /// The server gets a home of its own, an empty `PATH` and the JDK
+    /// The server gets a home of its own, no `PATH`, no login shell and the JDK
     /// sources of the harness, so it finds no cache, no build tool and no
     /// other JDK, and both servers start cold.
     pub(super) async fn start(
@@ -118,6 +118,9 @@ impl<'a> Player<'a> {
             ("GRADLE_USER_HOME".to_owned(), text(&home.join(".gradle"))),
             ("TMPDIR".to_owned(), text(&home)),
             ("PATH".to_owned(), String::new()),
+            // The server asks the user's login shell for its environment,
+            // which would bring the machine's build tools and JDK back.
+            ("SHELL".to_owned(), String::new()),
             ("JAVA_HOME".to_owned(), text(&jdk_home("25"))),
         ];
         environment.extend(binary.environment.iter().cloned());

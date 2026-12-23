@@ -1,6 +1,10 @@
 //! Counts the heap of the server it is loaded into (`LD_PRELOAD`), at
 //! almost native speed: it stands in front of glibc's `malloc` and its
-//! family, and adds up the sizes in a file that the harness maps too.
+//! family, and adds up the sizes in a file that the harness reads.
+//!
+//! Only the first process that opens the file counts in it. A process that
+//! the server starts inherits the library and the name of the file, but it
+//! leaves the file alone: its heap is not counted.
 //!
 //! This file is not part of the crate. The harness compiles it with `rustc`
 //! (`heap.rs`). It must not allocate and must not panic, so it uses only
@@ -19,6 +23,8 @@ unsafe extern "C" {
     fn __libc_memalign(alignment: usize, size: usize) -> *mut c_void;
     fn __libc_free(block: *mut c_void);
     fn malloc_usable_size(block: *mut c_void) -> usize;
+    fn madvise(address: *mut c_void, length: usize, advice: c_int) -> c_int;
+    fn getpid() -> c_int;
     fn getenv(name: *const c_char) -> *const c_char;
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     fn mmap(
@@ -45,6 +51,8 @@ struct Counters {
     live: AtomicI64,
     /// The highest `live`.
     peak: AtomicI64,
+    /// The process that counts here, 0 before there is one.
+    owner: AtomicI64,
 }
 
 /// Counts what is allocated before the file is mapped.
@@ -52,17 +60,28 @@ static EARLY: Counters = Counters {
     allocated: AtomicI64::new(0),
     live: AtomicI64::new(0),
     peak: AtomicI64::new(0),
+    owner: AtomicI64::new(0),
 };
-static MAPPED: AtomicPtr<Counters> = AtomicPtr::new(null_mut());
+
+/// Where the mapped counters are, on a page of its own that the kernel fills
+/// with zeros in a forked child (`MADV_WIPEONFORK`). So a child that never
+/// calls `exec` loses the address, and counts in its own `EARLY`. Null until
+/// the file is mapped.
+static WIPED_IN_CHILD: AtomicPtr<AtomicPtr<Counters>> = AtomicPtr::new(null_mut());
 
 #[used]
 #[unsafe(link_section = ".init_array")]
 static AT_START: extern "C" fn() = map_the_file;
 
+/// Leaves the file as it is when something fails: the harness sees that
+/// nothing was counted.
 extern "C" fn map_the_file() {
     const READ_WRITE: c_int = 2;
     const PROTECTION_READ_WRITE: c_int = 3;
     const SHARED: c_int = 1;
+    const PRIVATE_ANONYMOUS: c_int = 0x22;
+    const WIPE_ON_FORK: c_int = 18;
+    const PAGE: usize = 4096;
     unsafe {
         let path = getenv(c"JAVAK_PERF_HEAP_FILE".as_ptr());
         if path.is_null() {
@@ -72,27 +91,48 @@ extern "C" fn map_the_file() {
         if file < 0 {
             return;
         }
-        let size = size_of::<Counters>();
-        let mapped = mmap(null_mut(), size, PROTECTION_READ_WRITE, SHARED, file, 0);
-        if mapped as isize == -1 {
+        let map = |length, flags, file| {
+            let mapped = mmap(null_mut(), length, PROTECTION_READ_WRITE, flags, file, 0);
+            (mapped as isize != -1).then_some(mapped)
+        };
+        let (Some(mapped), Some(page)) = (
+            map(size_of::<Counters>(), SHARED, file),
+            map(PAGE, PRIVATE_ANONYMOUS, -1),
+        ) else {
+            return;
+        };
+        if madvise(page, PAGE, WIPE_ON_FORK) != 0 {
             return;
         }
-        let mapped = mapped.cast::<Counters>();
-        (*mapped)
+        let counters = &*mapped.cast::<Counters>();
+        let process = i64::from(getpid());
+        // The same process again is one that replaced its program (`exec`):
+        // its heap starts anew.
+        match counters
+            .owner
+            .compare_exchange(0, process, Relaxed, Relaxed)
+        {
+            Err(owner) if owner != process => return,
+            _ => {}
+        }
+        counters
             .allocated
             .store(EARLY.allocated.load(Relaxed), Relaxed);
-        (*mapped).live.store(EARLY.live.load(Relaxed), Relaxed);
-        (*mapped).peak.store(EARLY.peak.load(Relaxed), Relaxed);
-        MAPPED.store(mapped, Relaxed);
+        counters.live.store(EARLY.live.load(Relaxed), Relaxed);
+        counters.peak.store(EARLY.peak.load(Relaxed), Relaxed);
+        let address = page.cast::<AtomicPtr<Counters>>();
+        (*address).store(mapped.cast(), Relaxed);
+        WIPED_IN_CHILD.store(address, Relaxed);
     }
 }
 
 fn counters() -> &'static Counters {
-    let mapped = MAPPED.load(Relaxed);
-    if mapped.is_null() {
-        &EARLY
-    } else {
-        unsafe { &*mapped }
+    unsafe {
+        WIPED_IN_CHILD
+            .load(Relaxed)
+            .as_ref()
+            .and_then(|address| address.load(Relaxed).as_ref())
+            .unwrap_or(&EARLY)
     }
 }
 

@@ -71,23 +71,27 @@ impl Metric {
         }
     }
 
-    /// The limits are above what a binary differs from itself. The largest
-    /// differences in 24 such runs on 4 cores, 19 of main and 5 of a build
-    /// that makes the diagnostics in the background, beside other requests:
+    /// The limits are above what a binary differs from itself. These are the
+    /// largest differences between two runs on 4 cores, of main and of a
+    /// build that makes the diagnostics in the background, beside other
+    /// requests. The CPU is from 24 pairs of runs, the memory from 20 pairs
+    /// of main and 24 of the other, and the time from 14 pairs:
     ///
     /// | Metric | main | background | Limit |
     /// | --- | --- | --- | --- |
     /// | CPU | 0.7 % | 2.0 % | 3 % |
-    /// | allocated | 0.0 % | 0.5 % | 2 % |
-    /// | peak heap | 3.0 % | 4.9 % | 8 % |
-    /// | resident memory | 0.6 % | 2.2 % | 5 % |
-    /// | resident memory after the start | 2.6 % | 4.0 % (0.8 MB) | 5 % and 2 MB |
+    /// | allocated | 0.0 % | 4.4 % | 2 % |
+    /// | peak heap | 0.0 % | 14 % | 8 % |
+    /// | resident memory | 0.7 % | 8.3 % | 5 % |
+    /// | resident memory after the start | 3.6 % (0.8 MB) | 4.8 % (1.0 MB) | 5 % and 2 MB |
     /// | time | 3.1 % | 8.6 % | 10 % and 1 ms |
     ///
-    /// The start's allocated bytes are the least of 5 starts (`heap.rs`): a
-    /// single start differed by up to 3.8 %. The times are from 14 of these
-    /// runs. In one of them a time differed by 16 % while another program was
-    /// busy, so times over the limit are measured again ([`calmer`]).
+    /// In one of the 14 pairs a time differed by 16 % while another program
+    /// was busy, so times over the limit are measured again ([`calmer`]).
+    /// The peak heap of the background build is over its limit by chance in
+    /// one of nine pairs. The mean of 5 sessions is over them in about one
+    /// of a hundred, so memory over the limit is measured in more sessions
+    /// ([`memory_needs_another_look`]).
     fn limit(self) -> Limit {
         let (percent, floor) = match self {
             Self::Instructions => (3.0, 1e6),
@@ -222,35 +226,48 @@ fn is_within_limit(metric: Metric, before: f64, percent: f64) -> bool {
     percent <= limit.percent || before * percent / 100.0 <= limit.floor
 }
 
-/// The time rows that are over the limit.
-fn slower(main: &Measured, change: &Measured) -> Vec<(Row, f64)> {
+/// The rows of `metrics` that are over the limit.
+fn over_the_limit(measured: &[Measured; 2], metrics: &[Metric]) -> Vec<String> {
+    let [main, change] = measured;
     let over = |row: Row| {
         let (before, percent) = (main.of(row)?, percent_more(main, change, row)?);
-        (!is_within_limit(row.1, before, percent)).then_some((row, percent))
+        (!is_within_limit(row.1, before, percent))
+            .then(|| format!("{}, {} {percent:+.1}%", row.0.label(), row.1.label()))
     };
     rows()
         .into_iter()
-        .filter(|row| row.1 == Metric::Time)
+        .filter(|row| metrics.contains(&row.1))
         .filter_map(over)
         .collect()
 }
 
 /// Why the times of `measured` must be measured again: which rows are over
 /// the limit. `None` when none is.
-pub(super) fn needs_another_look(measured: &[Measured; 2]) -> Option<String> {
-    let slower = slower(&measured[0], &measured[1]);
-    if slower.is_empty() {
-        return None;
-    }
-    let rows: Vec<String> = slower
-        .iter()
-        .map(|((scenario, _), percent)| format!("{} {percent:+.1}%", scenario.label()))
-        .collect();
-    Some(format!(
-        "the times were measured twice, because the first time these were over the limit: {}. \
-         Each row shows its smaller difference.",
-        rows.join(", ")
-    ))
+pub(super) fn times_need_another_look(measured: &[Measured; 2]) -> Option<String> {
+    let slower = over_the_limit(measured, &[Metric::Time]);
+    (!slower.is_empty()).then(|| {
+        format!(
+            "the times were measured twice, because the first time these were over the limit: \
+             {}. Each row shows its smaller difference.",
+            slower.join("; ")
+        )
+    })
+}
+
+/// The same for the memory. A server that answers while it makes the
+/// diagnostics does the two in another order each time, and its peak heap
+/// differed by up to 20 % between two sessions. One session says too little
+/// then, and the mean of several is compared.
+pub(super) fn memory_needs_another_look(measured: &[Measured; 2]) -> Option<String> {
+    let memory = [Metric::Allocated, Metric::PeakHeap, Metric::Resident];
+    let larger = over_the_limit(measured, &memory);
+    (!larger.is_empty()).then(|| {
+        format!(
+            "the memory was measured in more sessions, because in the first one these were over \
+             the limit: {}. Each row shows the mean of the sessions.",
+            larger.join("; ")
+        )
+    })
 }
 
 /// For each time row, the measurement with the smaller difference. Another
@@ -490,10 +507,13 @@ mod tests {
     #[test]
     fn a_time_over_the_limit_is_measured_again() {
         let slow = |scenario| all_but((scenario, Metric::Time), 40.0);
-        assert_eq!(needs_another_look(&[all(), all()]), None);
+        assert_eq!(times_need_another_look(&[all(), all()]), None);
         let first = [all(), slow(Scenario::Edit)];
-        let note = needs_another_look(&first).expect("the edit is slower");
-        assert!(note.contains("edit, completion at once +40.0%"), "{note}");
+        let note = times_need_another_look(&first).expect("the edit is slower");
+        assert!(
+            note.contains("edit, completion at once, time +40.0%"),
+            "{note}"
+        );
 
         // Disturbed once, in another row each time.
         let [main, change] = calmer(first.clone(), [all(), slow(Scenario::Open)]);
@@ -506,9 +526,32 @@ mod tests {
     #[test]
     fn only_a_time_is_measured_again() {
         let change = all_but((Scenario::Edit, Metric::Instructions), 40.0);
-        assert_eq!(needs_another_look(&[all(), change.clone()]), None);
+        assert_eq!(times_need_another_look(&[all(), change.clone()]), None);
         let [_, kept] = calmer([all(), change.clone()], [all(), all()]);
         assert_eq!(kept, change);
+    }
+
+    #[test]
+    fn memory_over_the_limit_is_measured_in_more_sessions() {
+        assert_eq!(memory_needs_another_look(&[all(), all()]), None);
+        for row in rows() {
+            let change = all_but(row, 9.0);
+            let note = memory_needs_another_look(&[all(), change.clone()]);
+            let is_memory = !matches!(row.1, Metric::Instructions | Metric::Time);
+            assert_eq!(note.is_some(), is_memory, "{row:?}");
+            if is_memory {
+                // In one of five sessions only, 9 % is 1.8 % of the mean.
+                let [mut main, mut chance, mut always] = [all(), change.clone(), change.clone()];
+                for _ in 0..4 {
+                    main.join(all());
+                    chance.join(all());
+                    always.join(change.clone());
+                }
+                let fails = |change| !verdict(&main, change, &[]).failures.is_empty();
+                assert!(!fails(&chance), "{row:?}");
+                assert!(fails(&always), "{row:?}");
+            }
+        }
     }
 
     #[test]
