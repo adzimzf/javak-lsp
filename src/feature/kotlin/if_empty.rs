@@ -63,6 +63,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
             code: "ReplaceIsEmptyWithIfEmpty",
             message: TITLE.to_owned(),
             warning: true,
+            unnecessary: false,
             data: Some(json!({
                 "diagnosticSource": {"name": "inspection"},
                 "fixes": [{

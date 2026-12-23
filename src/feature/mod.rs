@@ -359,6 +359,8 @@ pub struct Problem {
     pub message: String,
     /// A warning where the compiler's problem is an error.
     pub warning: bool,
+    /// Shown as unused code (the `Unnecessary` tag) where the client asks for tags.
+    pub unnecessary: bool,
     /// The `data` of the diagnostic, where the server this language
     /// matches sends one (an inspection's quick fixes).
     pub data: Option<serde_json::Value>,
