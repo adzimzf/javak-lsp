@@ -87,15 +87,28 @@ impl<'a> Sources<'a> {
     }
 }
 
+/// Whether `name` is a Kotlin `object`.
+fn names_an_object(world: &Snapshot, file: &FileView, name: &str) -> bool {
+    world
+        .file(&file.uri)
+        .and_then(|probe_file| world.type_named(name, probe_file))
+        .is_some_and(|owner| {
+            owner.file.language == Language::Kotlin
+                && owner.node.children.iter().any(|child| child.kind == "object")
+        })
+}
+
 /// The items after the `.` at `at` of a value, in the order to list them;
 /// none when the cursor is not after one.
 pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec<Item>> {
     let site = member_site(snapshot, file, at);
     let site = site?;
-    if site.names_type {
+    let world = &site.world;
+    // The name of a Kotlin `object` is a value too: its members are listed
+    // as those of an instance, not as static ones.
+    if site.names_type && !names_an_object(world, file, &site.receiver.name) {
         return static_items(&site, file);
     }
-    let world = &site.world;
     let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
     let mut platform: Vec<(String, String)> = Vec::new();
