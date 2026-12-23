@@ -10,5 +10,5 @@ class Main {
         return new Poi$0nt(1, 2);
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"com.demo.Point.Point(int x, int y)"},"Source: *[compat](file:///com/demo/Point.kt#3)*"]}
