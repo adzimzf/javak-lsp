@@ -128,7 +128,21 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let java_bound = family
         .first()
         .is_some_and(|head| head.file.language == Language::Java);
-    let bound_group = if !java_bound && world.builtin_family(&receiver, probe_file).is_empty() {
+    // A type parameter bounded by a Kotlin type that the JDK adds members to
+    // (`CharSequence`: `chars()`) lists the Kotlin members with those, ranked
+    // by how their names match.
+    let java_twin = family.first().is_some_and(|head| {
+        type_parameters_at(probe_file, at).contains(&receiver.name)
+            && interop::mapped_java_collection(
+                &crate::feature::semantic::package_of(world, head.file).unwrap_or_default(),
+                &head.name.text,
+            )
+            .is_some()
+    });
+    let bound_group = if !java_bound
+        && !java_twin
+        && world.builtin_family(&receiver, probe_file).is_empty()
+    {
         3
     } else {
         1
@@ -255,8 +269,12 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 // Of a type parameter's Java bound, `Any`'s members are
                 // ranked by name with the bound's.
                 (1, 0)
+            } else if java_twin && class.name.text == "Any" {
+                (1, (any_index * 2).saturating_sub(1))
             } else if class.name.text == "Any" || !class.file.library {
                 (1, class_index * 2)
+            } else if java_twin {
+                (bound_group, (any_index * 2).saturating_sub(1))
             } else {
                 (bound_group, class_index * 2)
             };
