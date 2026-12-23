@@ -13,5 +13,5 @@ class Main {
         return p.parseT$0ext("a");
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Parser.kt"}]

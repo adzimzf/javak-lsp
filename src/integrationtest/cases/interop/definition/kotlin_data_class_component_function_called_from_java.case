@@ -10,5 +10,5 @@ class Main {
         return p.compo$0nent1();
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":22,"line":2},"start":{"character":21,"line":2}},"uri":"file:///com/demo/Point.kt"}]

@@ -11,5 +11,5 @@ class Main {
         return TextUtils.sh$0out("a");
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Text.kt"}]
