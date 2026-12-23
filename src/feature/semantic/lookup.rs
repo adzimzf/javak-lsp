@@ -752,6 +752,17 @@ impl Snapshot {
             self.members_where(of, Wanted::Every, &mut candidates, &mut 0);
             candidates.retain(|candidate| has_jvm_name(candidate.node, name));
         }
+        // Java calls the `componentN()` of a Kotlin data class: its N-th
+        // primary constructor property.
+        if candidates.is_empty()
+            && let Some(place) = interop::component_number(name)
+            && call.is_some_and(|(_, from)| {
+                interop::calls_property_accessors(from.language, of.file.language)
+            })
+            && let Some(property) = data_class_property(of, place)
+        {
+            return Some(property);
+        }
         // Kotlin reads what a class's companion object holds as the class's
         // own: `Circle.PI`, or `PI` inside `Circle`.
         if candidates.is_empty() && features(of.file.language).has_companion_objects() {
@@ -1102,4 +1113,35 @@ fn has_jvm_name(node: &Syn, name: &str) -> bool {
             .split("fun ")
             .next()
             .is_some_and(|head| head.contains(&format!("@JvmName(\"{name}\")")))
+}
+
+/// The `place`-th (from 1) primary constructor property of a Kotlin
+/// `data class`, which `component<place>()` returns.
+fn data_class_property<'a>(of: &Found<'a>, place: usize) -> Option<Found<'a>> {
+    let data = of
+        .node
+        .first("modifiers")
+        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "data"));
+    if !data {
+        return None;
+    }
+    let member = of
+        .node
+        .child("parameters")?
+        .children
+        .iter()
+        .filter(|child| child.kind == "formal_parameter" && is_kotlin_property(child))
+        .nth(place - 1)?;
+    if member
+        .first("modifiers")
+        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "private"))
+    {
+        return None;
+    }
+    Some(Found {
+        file: of.file,
+        node: member,
+        name: member.child("name")?,
+        bindings: of.bindings.clone(),
+    })
 }
