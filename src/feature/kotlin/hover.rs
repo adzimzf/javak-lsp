@@ -853,7 +853,8 @@ fn function(
 }
 
 /// The defaults of the function an `override` overrides: the first function
-/// of that name in the supertypes with as many parameters.
+/// of that name in the supertypes with as many parameters and a default (an
+/// override in between that has none passes the original's through).
 fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<bool> {
     let counted = |node: &Syn| node.first("function_value_parameters").map(defaults_of);
     let own = counted(own).map_or(0, |list| list.len());
@@ -873,7 +874,8 @@ fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<
             if declaration.node.kind != "function_declaration" {
                 continue;
             }
-            if let Some(defaults) = counted(declaration.node).filter(|list| list.len() == own) {
+            let same_count = |list: &Vec<bool>| list.len() == own && list.contains(&true);
+            if let Some(defaults) = counted(declaration.node).filter(same_count) {
                 return defaults;
             }
         }
