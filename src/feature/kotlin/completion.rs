@@ -146,6 +146,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .unwrap_or(family.len());
     let mut entries: Vec<Entry> = Vec::new();
     let mut member_names: Vec<(String, usize)> = Vec::new();
+    let mut signatures: Vec<(String, String)> = Vec::new();
     // Java members that take a functional interface: an extension of the
     // same name that takes a Kotlin function stays listed beside them.
     let mut sam_names: Vec<(String, usize)> = Vec::new();
@@ -222,9 +223,17 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             }
             let arity = parameter_count(&declaration);
-            if class_index > 0 && member_names.contains(&(item.label.clone(), arity)) {
+            // Beside the declared type a smart cast keeps, a member of the
+            // narrowed type that takes other types is another member.
+            let listed = if receiver.also.is_some() {
+                signatures.contains(&(item.label.clone(), item.detail.clone()))
+            } else {
+                member_names.contains(&(item.label.clone(), arity))
+            };
+            if class_index > 0 && listed {
                 continue;
             }
+            signatures.push((item.label.clone(), item.detail.clone()));
             member_names.push((item.label.clone(), arity));
             // An override of an operator is one, written so or not
             // (`override fun iterator()` of `Collection`).

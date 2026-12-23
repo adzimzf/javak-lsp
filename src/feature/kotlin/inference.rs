@@ -38,11 +38,23 @@ fn kotlin_text(written: &Type) -> String {
         format!("<{}>", inner.join(", "))
     };
     let question = if written.nullable && written.dimensions == 0 { "?" } else { "" };
-    format!(
-        "{}{name}{arguments}{question}{}",
+    // A nested class is written through the class that holds it
+    // (`Either.Left<A>`); a package is not written.
+    let qualifier = written
+        .qualifier
+        .as_deref()
+        .filter(|qualifier| qualifier.starts_with(char::is_uppercase))
+        .map(|qualifier| format!("{qualifier}."))
+        .unwrap_or_default();
+    let text = format!(
+        "{}{qualifier}{name}{arguments}{question}{}",
         written.wildcard.unwrap_or_default(),
         "[]".repeat(written.dimensions)
-    )
+    );
+    match &written.also {
+        Some(also) => format!("{text} & {}", kotlin_text(&Type { nullable: written.nullable, ..(**also).clone() })),
+        None => text,
+    }
 }
 
 /// `text` with each type parameter `written` names written as what it
@@ -92,6 +104,10 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
             result.remove(end + 1);
         }
         result.replace_range(at..at + "Captured".len(), "\u{1}");
+    }
+    // `T?` of an intersection is nullable in every part: `A? & B?`.
+    for bound in written.values().filter(|bound| bound.contains(" & ")) {
+        result = result.replace(&format!("{bound}?"), &format!("{}?", bound.replace(" & ", "? & ")));
     }
     // `T?` of a platform `T` is `JsonNode?`, not `JsonNode!?`.
     result.replace('\u{1}', "Captured").replace("!?", "?")
