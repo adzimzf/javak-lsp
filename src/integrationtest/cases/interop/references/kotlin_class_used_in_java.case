@@ -10,8 +10,5 @@ class Main {
         return new Circle();
     }
 }
-//= expected (pending)
-/com/demo/Circle.kt:3:7-13  class Circle
-/com/demo/Main.java:4:5-11  Circle copy(Circle circle) {
-/com/demo/Main.java:4:17-23  Circle copy(Circle circle) {
-/com/demo/Main.java:5:20-26  return new Circle();
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"},{"range":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":22,"line":3},"start":{"character":16,"line":3}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":25,"line":4},"start":{"character":19,"line":4}},"uri":"file:///com/demo/Main.java"}]
