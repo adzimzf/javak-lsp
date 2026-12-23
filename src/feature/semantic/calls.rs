@@ -505,6 +505,37 @@ impl Snapshot {
                 }
             }
         }
+        if candidates.is_empty() {
+            // `LimitsKt.getMaxRetries()`: the getter of a top-level `val`.
+            let properties = kotlin_properties_of_accessor(name);
+            for file in self
+                .every_file()
+                .filter(|file| interop::has_facade_class(file.language))
+            {
+                if !package.contains(&self.package(file).unwrap_or_default())
+                    || facade_class_name(file).as_deref() != Some(class.as_str())
+                {
+                    continue;
+                }
+                for declaration in file.tree.children.iter().filter(|node| {
+                    node.kind == "field_declaration" && node.child("receiver").is_none()
+                }) {
+                    for declarator in declaration.all("variable_declarator") {
+                        if let Some(named) = declarator
+                            .child("name")
+                            .filter(|named| properties.contains(&named.text))
+                        {
+                            candidates.push(Found {
+                                file,
+                                node: declaration,
+                                name: named,
+                                bindings: Bindings::new(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
         self.chosen(candidates, arguments, from)
     }
 
