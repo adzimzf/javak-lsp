@@ -893,7 +893,9 @@ impl Snapshot {
             "MutableCollection",
             "MutableIterable",
         ];
-        let inner = object.child("object")?;
+        let Some(inner) = object.child("object") else {
+            return self.unresolved_on_call_result(call, object, file, words);
+        };
         if !matches!(
             object.child("name")?.text.as_str(),
             "iterator" | "listIterator"
