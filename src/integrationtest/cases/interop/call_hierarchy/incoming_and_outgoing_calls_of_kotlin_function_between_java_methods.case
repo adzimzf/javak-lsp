@@ -22,5 +22,5 @@ class Main {
         return service.process(21);
     }
 }
-//= expected (pending)
+//= expected
 {"incomingCalls":[{"from":{"detail":"com.demo.Main","kind":6,"name":"run(Service) : int","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":34,"line":4},"start":{"character":23,"line":4}},"uri":"file:///com/demo/Main.java"},"fromRanges":[{"end":{"character":34,"line":4},"start":{"character":23,"line":4}}]}],"items":[{"detail":"com.demo.Service","kind":6,"name":"process(Int) : Int","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":15,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Service.kt"}],"outgoingCalls":[{"fromRanges":[{"end":{"character":34,"line":4},"start":{"character":15,"line":4}}],"to":{"detail":"com.demo.Helper","kind":6,"name":"twice(int) : int","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":20,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Helper.java"}}]}
