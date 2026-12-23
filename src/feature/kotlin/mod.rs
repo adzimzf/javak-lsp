@@ -19,6 +19,7 @@ mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+mod nested_names;
 mod ranking;
 mod redeclared;
 pub mod scope;

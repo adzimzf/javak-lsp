@@ -295,7 +295,7 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
     let (origin, header) = match found.node.kind.as_str() {
         "method_declaration" => (
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
-            method_header(found.node, false)?,
+            super::nested_names::method_header(snapshot, found)?,
         ),
         "field_declaration" => (
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
@@ -453,7 +453,7 @@ pub(super) fn kotlin_view(
 }
 
 /// The type a type is declared in, none for a top-level one.
-fn outer_of<'a>(class: &Found<'a>) -> Option<Found<'a>> {
+pub(super) fn outer_of<'a>(class: &Found<'a>) -> Option<Found<'a>> {
     let path = crate::feature::semantic::path_to(&class.file.tree, class.name.start);
     let declaration = path
         .into_iter()
@@ -674,7 +674,7 @@ fn method_header(node: &Syn, own_line: bool) -> Option<String> {
 /// The header of a method with each written type passed through `written`:
 /// a class file has no imports, so its types are written in full, and its
 /// parameters one to a line (`stacked`).
-fn method_header_in(
+pub(super) fn method_header_in(
     node: &Syn,
     written: &dyn Fn(&str) -> String,
     stacked: bool,
