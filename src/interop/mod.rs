@@ -518,6 +518,12 @@ pub fn kotlin_declares_mapped_member(package: &str, name: &str, member: &str) ->
     }
 }
 
+/// Whether `name` is a member Kotlin gives its collections itself
+/// (`stream()`, `parallelStream()`), typed without platform types.
+pub fn is_kotlin_stream_member(name: &str) -> bool {
+    matches!(name, "stream" | "parallelStream")
+}
+
 /// Whether Kotlin shows the member `name` of the Java class `java` that
 /// [`mapped_java_collection`] gives: for `java.lang.CharSequence` only what
 /// [`lists_mapped_java_member`] names (its `length()` is the property

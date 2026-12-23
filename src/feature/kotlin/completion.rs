@@ -279,6 +279,16 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // What the Java classes the Kotlin collections stand for add, after
     // the Kotlin members and before those of `Any`.
     for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
+        // On a `Collection` itself the Kotlin LSP lists `stream()` and
+        // `parallelStream()` right after the extension properties
+        // (`javaClass`), before the members Kotlin declares.
+        if interop::is_kotlin_stream_member(&item.label)
+            && platform.is_empty()
+            && family.first().is_some_and(|head| head.name.text == "Collection")
+        {
+            push(&mut entries, 0, 10, &site.prefix, item, (0, 0), 1);
+            continue;
+        }
         let group = if platform.is_empty() { bound_group } else { 3 };
         push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
