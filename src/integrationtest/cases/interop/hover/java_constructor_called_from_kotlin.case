@@ -12,5 +12,5 @@ package com.demo
 fun run(): Point {
     return Poi$0nt(1, 2)
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From class: [`com.demo.Point`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FPoint.java%22%2C2%2C13%5D)\n```java\n@Contract(pure = true) \npublic Point(\n    int x,\n    int y\n)\n```\n````kotlin\nopen class Point\nconstructor(x: Int, y: Int)\n````\n"},"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}}}

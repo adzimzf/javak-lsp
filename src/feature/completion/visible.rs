@@ -835,6 +835,21 @@ fn jvm_property_offers(
                 ),
                 "method_declaration",
             ));
+            // A data class's property also has `componentN()`.
+            if let Some(place) = jvm_view::data_component(owner.node, property.node) {
+                let component = format!("component{place}");
+                made.push((
+                    component.clone(),
+                    true,
+                    proposal(
+                        shown::jvm_accessor(snapshot, owner, property, &component, &[], &written),
+                        Some(Vec::new()),
+                        &written,
+                        Vec::new(),
+                    ),
+                    "method_declaration",
+                ));
+            }
             if mutable {
                 let parameter = format!("{written} {name}");
                 made.push((

@@ -13,5 +13,5 @@ package com.demo
 fun run(joiner: Joiner): String {
     return joiner.jo$0in("a", "b")
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From class: [`com.demo.Joiner`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FJoiner.java%22%2C2%2C13%5D)\n```java\npublic String join(\n    String... parts\n)\n```\n````kotlin\nopen fun join(vararg parts: String!): String!\n````\n"},"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}}}

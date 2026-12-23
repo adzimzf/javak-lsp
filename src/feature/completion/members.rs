@@ -324,6 +324,27 @@ pub(super) fn members(
         }
         return offers;
     }
+    // `Registry.INSTANCE.` and `Circle.Companion.`: Java reaches a Kotlin
+    // object, or the companion of a class, through the static field it is
+    // compiled to. What follows the dot is what the singleton holds.
+    if crate::interop::reads_singleton_fields(file.language)
+        && let Some(singleton) = snapshot.kotlin_singleton(receiver, file)
+    {
+        return visible(
+            snapshot,
+            file,
+            &singleton,
+            Wanted::Instance,
+            Some(receiver.start),
+            false,
+            Ask {
+                calling: methods_only,
+                expected,
+                cast,
+                request,
+            },
+        );
+    }
     // A package as a receiver offers the types it holds.
     if !is_value && is_package(snapshot, receiver.text.trim()) {
         let package = receiver.text.trim();
@@ -723,6 +744,24 @@ pub(super) fn names_a_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn)
     !names_a_value(snapshot, file, receiver)
         && is_identifier(receiver)
         && snapshot.type_named(receiver.text.trim(), file).is_some()
+}
+
+/// Whether a receiver is a nested type named through its outer types
+/// (`Outer.Inner.|`), not a value: every part of it is a name, the first is
+/// no variable in scope, and the whole is a type.
+pub(super) fn names_a_nested_type(snapshot: &Snapshot, file: &FileView, receiver: &Syn) -> bool {
+    let written = receiver.text.trim();
+    let Some((first, _)) = written.split_once('.') else {
+        return false;
+    };
+    let is_name = |part: &str| {
+        !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '_')
+    };
+    written.split('.').all(is_name)
+        && snapshot
+            .name_in_scope(first, file, receiver.start)
+            .is_none_or(|found| is_type_declaration(found.node))
+        && snapshot.type_named(written, file).is_some()
 }
 
 /// How a member completion ranks and filters what it offers.

@@ -4,7 +4,8 @@
 
 use crate::feature::semantic::Found;
 
-use super::java_hover::{collapsed, is_jar_source, kotlin_type, method_header_in, method_kotlin, qualified_name, returns_a_field};
+use super::java_hover::{collapsed, is_jar_source, kotlin_type, method_header_in, method_kotlin, qualified_name};
+use super::java_purity::returns_a_pure_value;
 
 /// The header and the Kotlin signature of a JDK method, with what IntelliJ's
 /// external annotations say of it: `@NonNls` and the like on lines above,
@@ -38,7 +39,7 @@ pub(super) fn annotated(
         .declaration
         .iter()
         .any(|written| written.starts_with("@Contract"))
-        && returns_a_field(found.node, owner.node)
+        && returns_a_pure_value(found.node, owner.node)
     {
         annotations.declaration.push("@Contract(pure = true)".into());
     }

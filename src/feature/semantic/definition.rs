@@ -59,6 +59,31 @@ impl Snapshot {
         })
     }
 
+    /// Whether the call named at `at` is a call of the accessor a Java record
+    /// makes for the component `found`, from a file the Kotlin LSP finds no
+    /// declaration for it in.
+    pub fn is_record_accessor_call(&self, uri: &Url, at: Position, found: &Found<'_>) -> bool {
+        let Some(file) = self.file(uri) else {
+            return false;
+        };
+        if !interop::finds_no_record_accessor(file.language, found.file.language) {
+            return false;
+        }
+        let called = path_to(&file.tree, at).iter().rev().any(|node| {
+            node.kind == "method_invocation"
+                && node.child("name").is_some_and(|name| name.start == at)
+        });
+        called
+            && path_to(&found.file.tree, found.node.start)
+                .iter()
+                .any(|node| {
+                    node.kind == "record_declaration"
+                        && components_of(node)
+                            .iter()
+                            .any(|(component, _)| std::ptr::eq(*component, found.node))
+                })
+    }
+
     /// The implicit `it` of a Kotlin lambda the cursor is on: where the
     /// lambda's body begins (the Kotlin LSP's place for the parameter it
     /// declares itself), and whether the type of the parameter is known.

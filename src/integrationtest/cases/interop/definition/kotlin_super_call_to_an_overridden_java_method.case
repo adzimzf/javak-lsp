@@ -14,7 +14,7 @@ class Main : Base() {
         return super.na$0me()
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Base.java"}]
 //= kotlinlsp
 [{"range":{"end":{"character":22,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Base.java"}]

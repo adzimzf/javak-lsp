@@ -13,5 +13,5 @@ package com.demo
 fun run(outer: Outer): Outer.Inner {
     return outer.In$0ner()
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":20,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Outer.java"}]

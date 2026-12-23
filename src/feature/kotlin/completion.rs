@@ -18,7 +18,9 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
+use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members};
 use super::java_method;
+use super::nested_names;
 use super::ranking::{self, Key};
 pub(super) use super::ranking::match_tier;
 use super::kdoc;
@@ -59,13 +61,13 @@ pub struct Item {
     pub documented: bool,
 }
 
-struct Entry {
-    key: Key,
-    item: Item,
+pub(super) struct Entry {
+    pub(super) key: Key,
+    pub(super) item: Item,
     /// The names what is typed is matched against: the label, and for a
     /// property made of a Java getter also the getter's own name
     /// (`getAbs` finds `absolutePath`).
-    matched: Vec<String>,
+    pub(super) matched: Vec<String>,
 }
 
 /// The lines of the files the declarations are read from.
@@ -457,285 +459,12 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     Some(items)
 }
 
-/// The members of the Java classes the Kotlin collections of `family`
-/// stand for ([`interop::mapped_java_collection`]) that Kotlin shows and
-/// `family` does not declare, as the Kotlin LSP lists them: no kind,
-/// Kotlin's platform types with the receiver's type arguments written in,
-/// and no `!` after a generic type. Each is added to `member_names`.
-fn mapped_java_members(
-    world: &Snapshot,
-    from: &FileView,
-    family: &[Found<'_>],
-    member_names: &mut Vec<(String, usize)>,
-    sam_names: &mut Vec<(String, usize)>,
-    prefix: &str,
-) -> Vec<Item> {
-    let mut items = Vec::new();
-    for class in family {
-        let package = crate::feature::semantic::package_of(world, class.file).unwrap_or_default();
-        let Some((java, mutable)) = interop::mapped_java_collection(&package, &class.name.text)
-        else {
-            continue;
-        };
-        let Some(java_class) = world.type_named(java, from) else {
-            continue;
-        };
-        let kotlin_parameters = type_parameter_names(class.node);
-        let standing: Written = type_parameter_names(java_class.node)
-            .into_iter()
-            .zip(&kotlin_parameters)
-            .filter_map(|(java_parameter, kotlin_parameter)| {
-                let bound = class.bindings.get(kotlin_parameter)?;
-                Some((java_parameter, kotlin_written(bound)))
-            })
-            .collect();
-        for (member, _) in members_of(java_class.node) {
-            if member.kind != "method_declaration" {
-                continue;
-            }
-            let Some((name, detail, description, words)) =
-                java_hover::kotlin_view(member, false)
-            else {
-                continue;
-            };
-            if words.iter().any(|word| word == "static" || word == "private")
-                || !interop::shows_mapped_java_member(java, &name.text, mutable)
-            {
-                continue;
-            }
-            let arity = java_arity(member);
-            let key = (name.text.clone(), arity);
-            if member_names.contains(&key) {
-                continue;
-            }
-            member_names.push(key.clone());
-            let item = Item {
-                label: name.text.clone(),
-                detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
-                description: substitute(&description, &standing).replace(">!", ">"),
-                kind: None,
-                declaration: Some((java_class.file.uri.clone(), name.start)),
-                documented: false,
-            };
-            if let Some(variant) = sam_variant(world, from, &item, arity) {
-                sam_names.push(key);
-                items.push(variant);
-            }
-            items.push(item);
-        }
-    }
-    items
-}
-
-/// How many parameters a Java method declares.
-fn java_arity(method: &Syn) -> usize {
-    method.child("parameters").map_or(0, |parameters| {
-        parameters
-            .children
-            .iter()
-            .filter(|parameter| {
-                matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")
-            })
-            .count()
-    })
-}
-
-/// Where [`java_class_members`] lists what it finds.
-struct JavaMembers<'l> {
-    entries: &'l mut Vec<Entry>,
-    /// The name and arity of the members listed so far.
-    member_names: &'l mut Vec<(String, usize)>,
-    /// Those of them that take a functional interface.
-    sam_names: &'l mut Vec<(String, usize)>,
-}
-
-/// The members of a Java class of the receiver's family as the Kotlin LSP
-/// lists them: its public instance methods as they are written in Kotlin's
-/// platform types with the receiver's type arguments in, and each getter
-/// (`getName()`, `isEmpty()` returning `boolean`) as the property it reads
-/// as (`name (from getName())`) in place of the method, in the order the
-/// class writes them. A member a class nearer the receiver has by the same
-/// name and parameter count is hidden by it, and what `Any` declares is
-/// left to `Any`.
-fn java_class_members(
-    world: &Snapshot,
-    from: &FileView,
-    class: &Found<'_>,
-    class_index: usize,
-    group: u8,
-    prefix: &str,
-    listed: &mut JavaMembers<'_>,
-) {
-    let package = crate::feature::semantic::package_of(world, class.file).unwrap_or_default();
-    // Of a class Kotlin has a type of its own for (`CharSequence`), whose
-    // source is not read, only the JDK members Kotlin lists.
-    let mapped = interop::is_mapped_java_class(&package, &class.name.text);
-    let written = inference::written(&class.bindings);
-    let in_interface = class.node.kind == "interface_declaration";
-    let same_package = world.package(class.file) == world.package(from);
-    let hiding = listed.member_names.len();
-    // A class file has no parameter names (`p0`), and what it declares of
-    // `equals` is listed, not what `Any` declares.
-    let class_file = java_hover::is_jar_source(class.file);
-    let shown = |words: &[String]| {
-        let has = |word: &str| words.iter().any(|written| written == word);
-        let public = has("public") || in_interface;
-        !(has("static") || has("private") || has("protected") || !public && !same_package)
-    };
-    let paired = paired_setters(class, class_file, &written, &shown);
-    for (order, (member, named)) in members_of(class.node).into_iter().enumerate() {
-        // A public field is a property of its name and type (`x: Int`).
-        if member.kind == "field_declaration" {
-            let Some(description) = java_hover::kotlin_fields(member).and_then(|fields| {
-                fields
-                    .into_iter()
-                    .find(|(field, _)| field.start == named.start)
-                    .map(|(_, description)| description)
-            }) else {
-                continue;
-            };
-            let Some(tier) = match_tier(&named.text, prefix) else {
-                continue;
-            };
-            if !shown(&java_hover::modifiers_of(member)) {
-                continue;
-            }
-            let description = substitute(&description, &written)
-                .replace(">!", ">")
-                .trim_end_matches('!')
-                .to_owned();
-            listed.entries.push(Entry {
-                key: Key {
-                    group: 0,
-                    rank: class_index * 2,
-                    tier,
-                    order,
-                    label: named.text.clone(),
-                    ..Key::default()
-                },
-                item: Item {
-                    label: named.text.clone(),
-                    detail: String::new(),
-                    description,
-                    kind: None,
-                    declaration: Some((class.file.uri.clone(), named.start)),
-                    documented: false,
-                },
-                matched: vec![named.text.clone()],
-            });
-            continue;
-        }
-        if member.kind != "method_declaration" {
-            continue;
-        }
-        let Some((name, detail, description, words)) =
-            java_hover::kotlin_view(
-                member,
-                // The JDK's abstract interface methods read from its class
-                // files have no parameter names; its default methods keep
-                // them.
-                class_file || (in_interface && member.child("body").is_none()),
-            )
-        else {
-            continue;
-        };
-        if !shown(&words) {
-            continue;
-        }
-        let arity = java_arity(member);
-        // `Any` lists what it declares of these once.
-        let any_member = matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
-            || (name.text == "equals" && arity == 1 && !class_file);
-        if any_member
-            || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
-        {
-            continue;
-        }
-        if listed.member_names[..hiding].contains(&(name.text.clone(), arity)) {
-            continue;
-        }
-        listed.member_names.push((name.text.clone(), arity));
-        // A setter is part of the property of its getter, not listed alone.
-        if arity == 1 && paired.contains(&name.text) {
-            continue;
-        }
-        let raw = substitute(&description, &written);
-        let substituted = raw.replace(">!", ">");
-        let description = substituted.trim_end_matches('!').to_owned();
-        let property = (arity == 0)
-            .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
-            .flatten();
-        if let Some(property) = property {
-            let matched = vec![property.clone(), name.text.clone()];
-            // `size (from getSize()/setSize())` where a setter pairs with it.
-            let mut detail = format!(" (from {}()", name.text);
-            if let Some(setter) = interop::setter_of_getter(&name.text)
-                .filter(|setter| paired.contains(setter))
-            {
-                detail.push_str(&format!("/{setter}()"));
-            }
-            detail.push(')');
-            if !matched.iter().any(|name| match_tier(name, prefix).is_some()) {
-                continue;
-            }
-            let tier = matched
-                .iter()
-                .filter_map(|name| match_tier(name, prefix))
-                .min()
-                .unwrap_or(0);
-            listed.entries.push(Entry {
-                key: Key {
-                    group: 0,
-                    rank: class_index * 2,
-                    tier,
-                    order,
-                    label: property.clone(),
-                    ..Key::default()
-                },
-                item: Item {
-                    label: property,
-                    detail,
-                    description,
-                    kind: None,
-                    declaration: None,
-                    documented: false,
-                },
-                matched,
-            });
-            continue;
-        }
-        // A JDK method the external annotations do not list keeps its `!`.
-        let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
-            java_method::jdk_return_type(world, class, member, &raw)
-        } else {
-            description
-        };
-        let detail = annotated_detail(world, class, member, &name.text, prefix, &detail, &written);
-        let item = Item {
-            label: name.text.clone(),
-            detail,
-            description,
-            kind: None,
-            declaration: Some((class.file.uri.clone(), name.start)),
-            documented: false,
-        };
-        let width = item.detail.len();
-        // A method whose one parameter is a Java functional interface is
-        // listed as the `{ … }` call too, before the one with parentheses.
-        if let Some(variant) = sam_variant(world, from, &item, arity) {
-            listed.sam_names.push((name.text.clone(), arity));
-            push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
-        }
-        push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
-    }
-}
-
 /// The setters of a Java class that Kotlin pairs with one of its getters
 /// into one property: the setter of the getter's name
 /// ([`interop::setter_of_getter`]) that takes one value of the type the
 /// getter returns and returns nothing. Only the members `shown` keeps (by
 /// their modifiers) count.
-fn paired_setters(
+pub(super) fn paired_setters(
     class: &Found<'_>,
     class_file: bool,
     written: &Written,
@@ -801,7 +530,7 @@ fn paired_setters(
 /// on a parameter the JDK's external annotations mark `@NotNull` or
 /// `@Nullable` (`Predicate<in Layer>`, `p0: Path`). Only a method `prefix` matches is
 /// looked up in the annotations.
-fn annotated_detail(
+pub(super) fn annotated_detail(
     world: &Snapshot,
     class: &Found<'_>,
     member: &Syn,
@@ -822,7 +551,7 @@ fn annotated_detail(
 /// type parameter `standing` gives a type: the type that stands for it is a
 /// platform type, as `Iterator<T!>` has it. A bound written as a class stays
 /// as it is.
-fn platform_variances(detail: &str, standing: &Written) -> String {
+pub(super) fn platform_variances(detail: &str, standing: &Written) -> String {
     let mut text = detail.to_owned();
     for parameter in standing.keys() {
         for variance in ["in", "out"] {
@@ -838,7 +567,7 @@ fn platform_variances(detail: &str, standing: &Written) -> String {
 }
 
 /// `{ action: (JsonNode) -> Unit }` for `forEach(action: Consumer<in JsonNode>)`.
-fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity: usize) -> Option<Item> {
+pub(super) fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity: usize) -> Option<Item> {
     if arity != 1 || item.detail.starts_with("(vararg ") {
         return None;
     }
@@ -890,7 +619,7 @@ fn parameter_count(declaration: &Declaration<'_>) -> usize {
         .map_or(0, |parameters| parameters.all("parameter").count())
 }
 
-fn push(
+pub(super) fn push(
     entries: &mut Vec<Entry>,
     group: u8,
     rank: usize,
@@ -925,7 +654,7 @@ fn push(
     });
 }
 
-fn push_function(
+pub(super) fn push_function(
     entries: &mut Vec<Entry>,
     group: u8,
     rank: usize,
@@ -953,7 +682,7 @@ fn is_deprecated(declaration: &Declaration<'_>) -> bool {
 
 /// Whether a member is one the cursor may use: not a private one of another
 /// class.
-fn visible(
+pub(super) fn visible(
     declaration: &Declaration<'_>,
     class: &Found<'_>,
     at_file: &FileView,
@@ -1283,7 +1012,7 @@ pub(super) fn render(
 
 /// The static methods, fields and nested types of a Java class named
 /// before the `.` (`Checks.i`), as the Kotlin LSP lists them: each whose
-/// name matches what is typed, the best matches first and otherwise as the class declares them, with
+/// name matches what is typed, the best matches first (by name among those that start with what is typed) and otherwise as the class declares them, with
 /// Kotlin's platform types and no kind. `None` where the type is not one
 /// of the other language's.
 fn static_items(
@@ -1300,6 +1029,7 @@ fn static_items(
     let body = owner.node.child("body")?;
     // Members of an interface are public and static without saying so.
     let in_interface = owner.node.kind == "interface_declaration";
+    let owner_name = owner.name.text.clone();
     let mut listed: Vec<(u8, Item)> = Vec::new();
     for member in &body.children {
         if kotlin_owner && !java_hover::is_type_declaration(member.kind.as_str()) {
@@ -1313,6 +1043,14 @@ fn static_items(
                     continue;
                 };
                 vec![(name, detail, description, words)]
+            }
+            // An enum constant is a public static field of the enum.
+            "enum_constant" => {
+                let Some(name) = member.child("name") else {
+                    continue;
+                };
+                let words = vec!["public".to_owned(), "static".to_owned()];
+                vec![(name, String::new(), owner_name.clone(), words)]
             }
             "field_declaration" => {
                 let Some(names) = java_hover::kotlin_fields(member) else {
@@ -1346,6 +1084,13 @@ fn static_items(
         let is_method = member.kind == "method_declaration";
         for (name, detail, description, words) in entries {
             let has = |word: &str| words.iter().any(|written| written == word);
+            let declaration = Found {
+                file: owner.file,
+                node: member,
+                name,
+                bindings: Default::default(),
+            };
+            let description = nested_names::with_outer_types(world, &declaration, &description);
             let is_static = kotlin_owner || has("static") || in_interface && !is_method;
             let public = has("public") || in_interface;
             if !is_static || has("private") || has("protected") || !public && !same_package {
@@ -1373,8 +1118,16 @@ fn static_items(
         listed.sort_by(|(left_tier, left), (right_tier, right)| {
             (left_tier, &left.label).cmp(&(right_tier, &right.label))
         });
-    } else {
+    } else if site.prefix.is_empty() {
         listed.sort_by_key(|(tier, _)| *tier);
+    } else {
+        // Of what is typed, the names that start with it come by name
+        // (`MAX_DEPTH` before `MAX_SIZE`, the Kotlin LSP answers); the other
+        // matches stay as the class declares them.
+        listed.sort_by(|(left_tier, left), (right_tier, right)| {
+            let by_name = |tier: &u8, item: &Item| (*tier, (*tier == 0).then(|| item.label.clone()));
+            by_name(left_tier, left).cmp(&by_name(right_tier, right))
+        });
     }
     Some(listed.into_iter().map(|(_, item)| item).collect())
 }
@@ -1436,6 +1189,7 @@ fn declaration_named_at<'a>(
                 "field_declaration" => child
                     .all("variable_declarator")
                     .find_map(|declarator| declarator.child("name")),
+                "enum_constant" => child.child("name"),
                 kind if java_hover::is_type_declaration(kind) => child.child("name"),
                 _ => None,
             };

@@ -17,5 +17,5 @@ public class Gear {
 package com.demo
 
 import org.zebra.To$0
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[{"command":{"arguments":[3],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":3,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"From package: `org.zebra`\n```java\npublic class Tool\n```"},"label":"Tool","labelDetails":{"detail":" (org.zebra)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":19,"line":2},"start":{"character":19,"line":2}},"newText":"","replace":{"end":{"character":19,"line":2},"start":{"character":19,"line":2}}}},{"command":{"arguments":[4],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":4,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"From package: `org.zebra`\n```java\npublic class ToolBox\n```"},"label":"ToolBox","labelDetails":{"detail":" (org.zebra)"},"sortText":"0000000001","textEdit":{"insert":{"end":{"character":19,"line":2},"start":{"character":19,"line":2}},"newText":"","replace":{"end":{"character":19,"line":2},"start":{"character":19,"line":2}}}}]}

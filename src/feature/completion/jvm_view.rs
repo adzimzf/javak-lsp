@@ -33,9 +33,9 @@ impl View {
     }
 }
 
-/// Whether the type declaration is a Kotlin `object`.
+/// Whether the type declaration is a Kotlin `object` (a companion is one).
 pub(super) fn is_object(declaration: &Syn) -> bool {
-    declaration.first("object").is_some()
+    declaration.kind == "companion_object" || declaration.first("object").is_some()
 }
 
 /// The companion objects a Kotlin class declares.
@@ -91,4 +91,24 @@ pub(super) fn view(member: &Syn, singleton: bool, in_companion: bool) -> View {
         _ if in_companion => View::Hidden,
         _ => View::Plain { is_static: false },
     }
+}
+
+/// The `N` of the `componentN()` function the compiler makes for `member`:
+/// the place of a property in the primary constructor of a `data class`.
+pub(super) fn data_component(declaration: &Syn, member: &Syn) -> Option<usize> {
+    let data = declaration
+        .first("modifiers")
+        .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|found| found == "data"));
+    if !data || says(member, "private") {
+        return None;
+    }
+    declaration
+        .child("parameters")?
+        .children
+        .iter()
+        .filter(|child| {
+            child.kind == "formal_parameter" && crate::feature::semantic::is_kotlin_property(child)
+        })
+        .position(|child| std::ptr::eq(child, member))
+        .map(|at| at + 1)
 }

@@ -183,6 +183,15 @@ impl Snapshot {
                 {
                     return Some(function);
                 }
+                // `Shape.Edge(3)`: a nested class of a type, written by its name.
+                if let Some(outer) = is_identifier(object)
+                    .then(|| self.type_named(&object.text, file))
+                    .flatten()
+                    .filter(|found| is_type_declaration(found.node))
+                    && let Some(created) = self.nested_constructor(&outer, name, passed, file)
+                {
+                    return Some(created);
+                }
                 // `org.jsoup.parser.Tag.valueOf(…)`: a type named in full.
                 let written: String = object.text.split_whitespace().collect();
                 let owner = self.dotted_type(object, file).filter(|found| {
@@ -233,7 +242,8 @@ impl Snapshot {
                 .or_else(|| {
                     let receiver = self.extension_receiver(&receiver, file, object.start);
                     self.extension(&receiver, &name.text, arguments, file)
-                });
+                })
+                .or_else(|| self.nested_constructor(owner.as_ref()?, name, passed, file));
         }
         // The types around the call, innermost first, then what `import
         // static` brings, then `Object`'s.
@@ -324,25 +334,55 @@ impl Snapshot {
         constructor.or(Some(class))
     }
 
+    /// `Shape.Edge(3)` or `outer.Inner()`, where the language calls a class to
+    /// create one: the constructor of the member class `name` of `owner`,
+    /// else that class itself.
+    fn nested_constructor<'a>(
+        &'a self,
+        owner: &Found<'a>,
+        name: &Syn,
+        passed: Option<(&Syn, &FileView)>,
+        file: &FileView,
+    ) -> Option<Found<'a>> {
+        if !features(file.language).has_top_level_functions() {
+            return None;
+        }
+        let class = self
+            .type_named(&format!("{}.{}", owner.name.text, name.text), owner.file)
+            .filter(|found| is_type_declaration(found.node))?;
+        let constructor = self.member(&class, &class.name.text, passed);
+        constructor.or(Some(class))
+    }
+
     /// The Kotlin singleton a Java expression reads through the static
     /// field it is compiled to: `Circle.Companion` (or the companion's own
     /// name) is the class's companion object, `Registry.INSTANCE` the
     /// `object Registry` itself.
-    pub(super) fn kotlin_singleton<'a>(
+    pub(crate) fn kotlin_singleton<'a>(
         &'a self,
         access: &Syn,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
-        if access.kind != "field_access" {
+        // `Registry.INSTANCE` is a field access, or a dotted name where the
+        // parser has no expression to read (a receiver left before a dot).
+        let (written, field): (String, String) = if access.kind == "field_access" {
+            let field = access.child("field")?;
+            (
+                access.child("object")?.text.split_whitespace().collect(),
+                field.text.clone(),
+            )
+        } else if matches!(access.kind.as_str(), "scoped_type_identifier" | "scoped_identifier") {
+            let text: String = access.text.split_whitespace().collect();
+            let (qualifier, last) = text.rsplit_once('.')?;
+            (qualifier.to_owned(), last.to_owned())
+        } else {
             return None;
-        }
-        let field = access.child("field")?;
-        let written: String = access.child("object")?.text.split_whitespace().collect();
+        };
         let owner = self.type_named(&written, from).filter(|owner| {
             interop::is_singleton_field_owner(from.language, owner.file.language)
                 && is_type_declaration(owner.node)
         })?;
-        if field.text == "INSTANCE" && owner.node.first("object").is_some() {
+        if field == "INSTANCE" && owner.node.first("object").is_some() {
             return Some(owner);
         }
         let body = owner.node.child("body")?;
@@ -354,7 +394,7 @@ impl Snapshot {
                     .first("identifier")
                     .or_else(|| companion.first("type_identifier"));
                 let name = named.map_or("Companion", |named| named.text.as_str());
-                (name == field.text).then(|| Found {
+                (name == field).then(|| Found {
                     file: owner.file,
                     node: companion,
                     name: named

@@ -79,6 +79,7 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "assignment" => assignment(node),
         "for_statement" if node.first("variable_declaration").is_some() => for_each(node),
         "this_expression" => leaf(node, "this"),
+        "super_expression" => leaf(node, "super"),
         "number_literal" => leaf(node, "decimal_integer_literal"),
         "float_literal" => leaf(node, "decimal_floating_point_literal"),
         "character_literal" => leaf(node, "character_literal"),

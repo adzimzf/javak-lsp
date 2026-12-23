@@ -9,5 +9,5 @@ package com.demo
 
 @Mar$0ker
 class Tagged
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From package: `com.demo`\n```java\npublic @interface Marker\nextends java.lang.annotation.Annotation\n```\n````kotlin\nannotation class Marker\n````\n"},"range":{"end":{"character":7,"line":2},"start":{"character":1,"line":2}}}
