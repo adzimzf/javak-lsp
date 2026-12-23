@@ -8,6 +8,7 @@ use crate::feature::semantic::{
 use crate::interop::{
     self, AccessorUse, JvmKind, JvmMember, accessor_method_names, java_hover_signature,
 };
+use crate::feature::Parameter;
 use crate::parser::Syn;
 
 /// The hover signature of `found`, a Kotlin declaration, where a Java file
@@ -221,6 +222,18 @@ fn qualified_facade(snapshot: &Snapshot, found: &Found<'_>) -> Option<String> {
         Some(package) if !package.is_empty() => format!("{package}.{facade}"),
         _ => facade,
     })
+}
+
+/// A Kotlin parameter as a Java signature writes it: `int times`,
+/// `int... values`.
+pub(super) fn parameter(parameter: &Parameter) -> String {
+    let spread = if parameter.spread { "..." } else { "" };
+    format!("{}{spread} {}", java_type(&parameter.written), parameter.name)
+}
+
+/// The return type of a Kotlin function as Java writes it: no type is `void`.
+pub(super) fn returns(written: Option<&str>) -> String {
+    java_type(written.unwrap_or("Unit"))
 }
 
 /// A Kotlin type as Java writes it; `Unit` is `void`, a type Java writes

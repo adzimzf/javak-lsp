@@ -56,6 +56,16 @@ pub trait LanguageFeatures: Send + Sync {
     fn method_signature(&self, method: &MethodShape) -> String;
     /// A parameter as hover and signature help show it.
     fn parameter(&self, parameter: &Parameter) -> String;
+    /// A parameter of a declaration of this language, as a Java file
+    /// writes it: the class file's types, `Type name`.
+    fn parameter_seen_from_java(&self, parameter: &Parameter) -> String {
+        self.parameter(parameter)
+    }
+    /// The return type of a method of this language, as a Java file
+    /// writes it; `written` is `None` where the method writes none.
+    fn return_seen_from_java(&self, written: Option<String>) -> String {
+        written.unwrap_or_else(|| "void".to_owned())
+    }
     /// How completion sorts a member of a type `depth` supertypes up, the
     /// `index`th its type declares; `kind` is its declaration's node kind.
     fn member_rank(&self, depth: usize, index: usize, name: &str, kind: &str) -> String;
