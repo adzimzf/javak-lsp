@@ -146,6 +146,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // by how their names match.
     let java_twin = family.first().is_some_and(|head| {
         type_parameters_at(probe_file, at).contains(&receiver.name)
+            && crate::feature::semantic::package_of(world, head.file).as_deref() != Some("kotlin.collections")
             && interop::mapped_java_collection(
                 &crate::feature::semantic::package_of(world, head.file).unwrap_or_default(),
                 &head.name.text,
@@ -289,7 +290,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             } else if java_twin {
                 (bound_group, (any_index * 2).saturating_sub(1))
             } else {
-                (bound_group, class_index * 2)
+                // Of a type parameter's bound, the Java members of the class
+                // Kotlin maps come before what the bound declares.
+                (bound_group, class_index * 2 + usize::from(by_bound_name && bound_group == 3))
             };
             let operator = item.kind == Some(Kind::Operator);
             let label = item.label.clone();
@@ -326,7 +329,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     }
     // What the Java classes the Kotlin collections stand for add, after
     // the Kotlin members and before those of `Any`.
-    for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
+    for mut item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
         // On a `Collection` itself the Kotlin LSP lists `stream()` and
         // `parallelStream()` right after the extension properties
         // (`javaClass`), before the members Kotlin declares.
@@ -339,8 +342,18 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         // What the Java class of a mapped Kotlin bound adds is listed with the
         // members, ranked by how its name matches, as the Kotlin LSP does.
-        let group = if platform.is_empty() { 1 } else { 3 };
-        push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
+        let after_extensions = by_bound_name && bound_group == 3;
+        let group = if platform.is_empty() && !after_extensions { 1 } else { 3 };
+        let rank = if after_extensions { 0 } else { (any_index * 2).saturating_sub(1) };
+        // Of a type parameter's bound, a type argument that is a type
+        // parameter in scope is written without `!` in what the member gives
+        // back (`Spliterator<E>`).
+        if after_extensions {
+            for parameter in type_parameters_at(probe_file, at) {
+                item.description = item.description.replace(&format!("<{parameter}!>"), &format!("<{parameter}>"));
+            }
+        }
+        push(&mut entries, group, rank, &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
     if let Some(head) = family.first()
@@ -450,7 +463,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         // Only the value's own class is ranked by how its receiver fits:
         // `filterIsInstance` of a `List` stays among the `filter*` names.
         let looseness = receiver_text(&declaration)
-            .filter(|_| distance == 0)
+            .filter(|_| distance == 0 && !by_bound_name)
             .map_or(0, |written| ranking::looseness(&written, &receiver));
         // An extension of the nullable own class (`List<T>?`) is ranked with
         // those of the supertypes.
@@ -612,6 +625,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         seen.push(signature);
         items.push(entry.item);
     }
+    eprintln!("DBG tail {:?}", items.iter().rev().take(6).map(|i| format!("{}{} {}", i.label, i.detail, i.description)).collect::<Vec<_>>());
     Some(items)
 }
 
