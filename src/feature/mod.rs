@@ -50,6 +50,17 @@ pub struct MethodShape {
     pub thrown: Option<String>,
 }
 
+/// A declaration of another language as the file asking writes it in
+/// signature help.
+pub struct ForeignSignature {
+    /// Each parameter as written (`text: String!`).
+    pub parameters: Vec<String>,
+    /// The return type; `None` for a constructor.
+    pub returns: Option<String>,
+    /// The markdown shown under the signature.
+    pub documentation: Option<String>,
+}
+
 /// What a language does its own way.
 pub trait LanguageFeatures: Send + Sync {
     /// A method as hover shows it.
@@ -295,6 +306,19 @@ pub trait LanguageFeatures: Send + Sync {
             dimensions: element.dimensions + 1,
             ..element
         }
+    }
+
+    /// A Java declaration as signature help in a file of this language
+    /// writes it, where the server this language matches words it otherwise
+    /// than jdtls does. `None` where the declaration is written as its own
+    /// language writes it.
+    fn java_signature(&self, _snapshot: &Snapshot, _found: &Found) -> Option<ForeignSignature> {
+        None
+    }
+
+    /// Whether a call can name a class and mean its constructor (`Box(1)`).
+    fn constructs_without_new(&self) -> bool {
+        false
     }
 
     /// What hover shows of a Java library declaration a file of this

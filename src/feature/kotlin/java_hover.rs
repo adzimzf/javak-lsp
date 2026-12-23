@@ -16,6 +16,25 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     markup_of(snapshot, found, true)
 }
 
+/// A Java method or constructor as the Kotlin LSP's signature help writes it:
+/// Kotlin parameters and return type, and under them the class it is from and
+/// its Java header. `None` for a declaration of another language.
+pub(super) fn signature(snapshot: &Snapshot, found: &Found) -> Option<crate::feature::ForeignSignature> {
+    if found.file.language != crate::language::Language::Java {
+        return None;
+    }
+    let returns = match found.node.kind.as_str() {
+        "method_declaration" => Some(kotlin_type(&found.node.child("type")?.text)),
+        "constructor_declaration" => None,
+        _ => return None,
+    };
+    Some(crate::feature::ForeignSignature {
+        parameters: kotlin_parameters(found.node, false)?,
+        returns,
+        documentation: markup_of(snapshot, found, false).map(|text| text.trim_end().to_owned()),
+    })
+}
+
 /// [`markup`], with the declaration as Kotlin sees it at its end only where
 /// `with_kotlin` (hover has it, a completion item does not).
 fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<String> {
@@ -317,17 +336,10 @@ fn field_header(node: &Syn, name: &Syn) -> Option<String> {
     Some(header)
 }
 
-/// A Java method as a Kotlin completion lists it: its name, its parameters
-/// (`(path: String!)`), what it returns (`Boolean`) in Kotlin's platform
-/// types, and the modifiers it is written with.
-///
-/// A method of a class file (`class_file`: a library read from its jar) has
-/// no parameter names there: the Kotlin LSP calls them `p0`, `p1`, …
-pub(super) fn kotlin_view(
-    node: &Syn,
-    class_file: bool,
-) -> Option<(&Syn, String, String, Vec<String>)> {
-    let name = node.child("name")?;
+/// The parameters of a Java method or constructor as Kotlin writes them
+/// (`text: String!`, `vararg rest: String!`); see [`kotlin_view`] for
+/// `class_file`.
+pub(super) fn kotlin_parameters(node: &Syn, class_file: bool) -> Option<Vec<String>> {
     let mut parameters = Vec::new();
     let named = |index: usize, written: &str| {
         if class_file {
@@ -360,6 +372,21 @@ pub(super) fn kotlin_view(
             _ => {}
         }
     }
+    Some(parameters)
+}
+
+/// A Java method as a Kotlin completion lists it: its name, its parameters
+/// (`(path: String!)`), what it returns (`Boolean`) in Kotlin's platform
+/// types, and the modifiers it is written with.
+///
+/// A method of a class file (`class_file`: a library read from its jar) has
+/// no parameter names there: the Kotlin LSP calls them `p0`, `p1`, …
+pub(super) fn kotlin_view(
+    node: &Syn,
+    class_file: bool,
+) -> Option<(&Syn, String, String, Vec<String>)> {
+    let name = node.child("name")?;
+    let parameters = kotlin_parameters(node, class_file)?;
     Some((
         name,
         format!("({})", parameters.join(", ")),

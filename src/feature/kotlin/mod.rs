@@ -265,6 +265,18 @@ impl LanguageFeatures for Kotlin {
         }
     }
 
+    fn java_signature(
+        &self,
+        snapshot: &Snapshot,
+        found: &Found,
+    ) -> Option<super::ForeignSignature> {
+        java_hover::signature(snapshot, found)
+    }
+
+    fn constructs_without_new(&self) -> bool {
+        true
+    }
+
     fn java_hover(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {
         java_hover::markup(snapshot, found)
     }
