@@ -44,6 +44,10 @@ pub fn raw_tree(text: &str) -> Option<Syn> {
 }
 
 impl Syntax for Kotlin {
+    fn lists_members_in_workspace_symbols(&self) -> bool {
+        true
+    }
+
     fn syntax_errors(&self, text: &str) -> Vec<Finding> {
         let findings = GRAMMAR.syntax_errors(text);
         // Where the parser could place nothing, the compiler's parser still
