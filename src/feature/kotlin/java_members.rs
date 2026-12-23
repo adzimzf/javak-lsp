@@ -65,7 +65,14 @@ pub(super) fn mapped_java_members(
                 label: name.text.clone(),
                 detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
                 description: {
-                    let written = substitute(&description, &standing).replace(">!", ">");
+                    // The external annotations of the JDK class decide the `!`.
+                    let written = java_method::jdk_return_type(
+                        world,
+                        &java_class,
+                        member,
+                        &substitute(&description, &standing),
+                    )
+                    .replace(">!", ">");
                     // Kotlin adds `stream()` and `parallelStream()` to its
                     // collections itself: no platform type in them.
                     if interop::is_kotlin_stream_member(&name.text) {
