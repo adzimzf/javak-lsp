@@ -1,0 +1,16 @@
+//- /com/demo/Util.kt
+package com.demo
+
+class Util {
+    fun shout(text: String): String = text
+}
+//- /com/demo/Main.java
+package com.demo
+
+class Main {
+    String run(Util util) {
+        return util.sh$0out("hi");
+    }
+}
+//= expected
+{"end":{"character":25,"line":4},"start":{"character":20,"line":4}}

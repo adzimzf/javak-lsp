@@ -154,6 +154,7 @@ suites! {
         references => References,
         completion => Completion,
         hover => Hover,
+        prepare_rename => PrepareRename,
         rename => Rename,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,

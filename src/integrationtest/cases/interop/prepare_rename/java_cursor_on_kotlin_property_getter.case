@@ -1,0 +1,16 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box {
+    val width: Int = 3
+}
+//- /com/demo/Main.java
+package com.demo
+
+class Main {
+    int run(Box box) {
+        return box.getWi$0dth();
+    }
+}
+//= expected (pending)
+{"end":{"character":27,"line":4},"start":{"character":19,"line":4}}
