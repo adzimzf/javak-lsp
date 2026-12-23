@@ -156,6 +156,7 @@ suites! {
         completion => Completion,
         hover => Hover,
         rename => Rename,
+        type_hierarchy => TypeHierarchy,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
     }

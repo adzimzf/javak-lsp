@@ -1,0 +1,16 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+interface Shape {
+    fun area(): Double
+}
+//- /com/demo/Square.java
+package com.demo;
+
+class Squ$0are implements Shape {
+    public double area() {
+        return 4.0;
+    }
+}
+//= expected
+{"items":[{"detail":"com.demo","kind":5,"name":"Square","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Square.java"}],"subtypes":[],"supertypes":[{"detail":"com.demo","kind":11,"name":"Shape","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Shape.kt"},{"detail":"java.lang","kind":5,"name":"Object","range":{"end":{"character":1,"line":609},"start":{"character":0,"line":29}},"selectionRange":{"end":{"character":19,"line":37},"start":{"character":13,"line":37}},"uri":"<library>/java.base/java/lang/Object.java"}]}
