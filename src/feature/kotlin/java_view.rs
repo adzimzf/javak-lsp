@@ -3,6 +3,7 @@
 //! of the JVM shape are in `interop`.
 
 use crate::feature::semantic::{
+    defaulted_parameters,
     Found, Snapshot, facade_class_name, is_type_declaration, path_to,
 };
 use crate::interop::{
@@ -222,6 +223,30 @@ fn qualified_facade(snapshot: &Snapshot, found: &Found<'_>) -> Option<String> {
         Some(package) if !package.is_empty() => format!("{package}.{facade}"),
         _ => facade,
     })
+}
+
+/// The signatures `@JvmOverloads` makes of a Kotlin function, each as the
+/// indexes of the parameters it keeps, the longest first: the class file
+/// has the function whole, then one more for each parameter with a default
+/// value, dropping those from the last one. Empty without the annotation or
+/// without a default value.
+pub(super) fn jvm_overloads(declaration: &Syn) -> Vec<Vec<usize>> {
+    let annotated = declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .all("annotation")
+            .any(|annotation| annotation.text.trim_start_matches('@') == "JvmOverloads")
+    });
+    if !annotated || declaration.kind != "method_declaration" {
+        return Vec::new();
+    }
+    let defaulted = defaulted_parameters(declaration);
+    let mut kept: Vec<usize> = (0..defaulted.len()).collect();
+    let mut variants = vec![kept.clone()];
+    for at in (0..defaulted.len()).rev().filter(|at| defaulted[*at]) {
+        kept.retain(|kept_at| *kept_at != at);
+        variants.push(kept.clone());
+    }
+    if variants.len() == 1 { Vec::new() } else { variants }
 }
 
 /// A Kotlin parameter as a Java signature writes it: `int times`,

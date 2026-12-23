@@ -696,7 +696,7 @@ pub fn components_of(declaration: &Syn) -> Vec<(&Syn, &Syn)> {
 /// The parameters a method or constructor declares.
 /// For each parameter of a Kotlin function, whether it has a default value:
 /// the `=` after it.
-pub(super) fn defaulted_parameters(declaration: &Syn) -> Vec<bool> {
+pub fn defaulted_parameters(declaration: &Syn) -> Vec<bool> {
     let Some(parameters) = declaration.child("parameters") else {
         return Vec::new();
     };
