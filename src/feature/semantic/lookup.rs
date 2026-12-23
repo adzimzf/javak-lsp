@@ -743,6 +743,15 @@ impl Snapshot {
                 }
             }
         }
+        // Java calls a Kotlin function by its `@JvmName("…")`.
+        if candidates.is_empty()
+            && call.is_some_and(|(_, from)| {
+                interop::calls_property_accessors(from.language, of.file.language)
+            })
+        {
+            self.members_where(of, Wanted::Every, &mut candidates, &mut 0);
+            candidates.retain(|candidate| has_jvm_name(candidate.node, name));
+        }
         // Kotlin reads what a class's companion object holds as the class's
         // own: `Circle.PI`, or `PI` inside `Circle`.
         if candidates.is_empty() && features(of.file.language).has_companion_objects() {
@@ -1083,4 +1092,14 @@ pub(super) fn passed_arguments<'a>(arguments: &'a Syn, tree: &'a Syn) -> Vec<&'a
         );
     }
     passed
+}
+
+/// Whether a Kotlin function carries `@JvmName("name")`.
+fn has_jvm_name(node: &Syn, name: &str) -> bool {
+    is_callable(node)
+        && node
+            .text
+            .split("fun ")
+            .next()
+            .is_some_and(|head| head.contains(&format!("@JvmName(\"{name}\")")))
 }
