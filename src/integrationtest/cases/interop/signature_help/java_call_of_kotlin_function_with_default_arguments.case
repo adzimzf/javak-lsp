@@ -14,5 +14,5 @@ class Main {
         util.greet("a", 2, true$0);
     }
 }
-//= expected (pending)
+//= expected
 {"activeParameter":2,"activeSignature":0,"signatures":[{"label":"greet(String name, int times, boolean loud) : void","parameters":[{"label":"String name"},{"label":"int times"},{"label":"boolean loud"}]}]}

@@ -507,6 +507,27 @@ impl Snapshot {
         Some(substituted(written, &found.bindings).written())
     }
 
+    /// `return_written`, as a Java file writes it.
+    pub fn return_seen_from_java(&self, found: &Found<'_>) -> Option<String> {
+        if found.node.kind != "method_declaration" {
+            return None;
+        }
+        let written = found
+            .node
+            .child("type")
+            .map(|node| substituted(type_of_node(node), &found.bindings).written());
+        Some(features(found.file.language).return_seen_from_java(written))
+    }
+
+    /// `parameters_written`, as a Java file writes them.
+    pub fn parameters_seen_from_java(&self, found: &Found<'_>) -> Vec<String> {
+        let language = features(found.file.language);
+        parameters(found.node, &found.bindings)
+            .iter()
+            .map(|parameter| language.parameter_seen_from_java(parameter))
+            .collect()
+    }
+
     pub fn parameters_written(&self, found: &Found<'_>) -> Vec<String> {
         let language = features(found.file.language);
         parameters(found.node, &found.bindings)

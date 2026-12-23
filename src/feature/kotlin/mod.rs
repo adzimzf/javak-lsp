@@ -67,6 +67,15 @@ impl LanguageFeatures for Kotlin {
         format!("{spread}{}: {}", parameter.name, parameter.written)
     }
 
+    /// `String text`, `int... parts`.
+    fn parameter_seen_from_java(&self, parameter: &Parameter) -> String {
+        java_view::parameter(parameter)
+    }
+
+    fn return_seen_from_java(&self, written: Option<String>) -> String {
+        java_view::returns(written.as_deref())
+    }
+
     /// The declaration as the class file has it, as a Java file reads it.
     fn hover_seen_from_java(
         &self,
