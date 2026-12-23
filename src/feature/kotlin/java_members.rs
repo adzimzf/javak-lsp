@@ -64,7 +64,16 @@ pub(super) fn mapped_java_members(
             let item = Item {
                 label: name.text.clone(),
                 detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
-                description: substitute(&description, &standing).replace(">!", ">"),
+                description: {
+                    let written = substitute(&description, &standing).replace(">!", ">");
+                    // Kotlin adds `stream()` and `parallelStream()` to its
+                    // collections itself: no platform type in them.
+                    if interop::is_kotlin_stream_member(&name.text) {
+                        written.replace('!', "")
+                    } else {
+                        written
+                    }
+                },
                 kind: None,
                 declaration: Some((java_class.file.uri.clone(), name.start)),
                 documented: false,
