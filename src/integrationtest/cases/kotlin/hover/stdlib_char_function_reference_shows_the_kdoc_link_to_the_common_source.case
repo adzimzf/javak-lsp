@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(text: String): Boolean {
+    return text.all(Char::isLower$0Case)
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Returns `true` if this character is lower case.\n\nA character is considered to be a lower case character if its [category](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Char.kt#242,24) is [CharCategory.LOWERCASE_LETTER](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/CharCategory.kt#26,5),\nor it has contributory property `Other_Lowercase` as defined by the Unicode Standard.\n\n\n````kotlin\n@InlineOnly\ninline fun Char.isLowerCase(): Boolean\n````\n"},"range":{"end":{"character":37,"line":3},"start":{"character":26,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Returns `true` if this character is lower case.\n\nA character is considered to be a lower case character if its [category](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Char.kt#242,24) is [CharCategory.LOWERCASE_LETTER](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/CharCategory.kt#26,5),\nor it has contributory property `Other_Lowercase` as defined by the Unicode Standard.\n\n\n````kotlin\n@InlineOnly\ninline fun Char.isLowerCase(): Boolean\n````\n"},"range":{"end":{"character":37,"line":3},"start":{"character":26,"line":3}}}
