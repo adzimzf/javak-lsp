@@ -456,6 +456,22 @@ impl Snapshot {
         if let Some(problem) = self.on_local_of_call_result(&declaration, &receiver, file, words) {
             return Some(problem);
         }
+        // `value?.name` over a Java getter (`getName()` read as a property)
+        // has the getter's type made nullable by the safe call; hover shows
+        // the getter, not a written type, so the message names it here.
+        if declaration.node.kind == "method_declaration"
+            && interop::reads_getter_as_property(file.language, declaration.file.language)
+            && object
+                .children
+                .iter()
+                .any(|child| child.kind == "." && child.text == "?.")
+            && receiver.arguments.is_empty()
+            && variable.is_none()
+        {
+            return Some(CallProblem::UnresolvedOn {
+                receiver: format!("{}?", receiver.name),
+            });
+        }
         let hovered = self.hover_at(&file.uri, at.start)?.signature;
         let mut header = hovered.lines().next()?.to_owned();
         let squeezed = |text: &str| text.split_whitespace().collect::<String>();
