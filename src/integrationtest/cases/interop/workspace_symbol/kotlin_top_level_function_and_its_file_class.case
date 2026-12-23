@@ -1,0 +1,14 @@
+//- /com/demo/Helpers.kt
+package com.demo
+
+fun greetEveryone() {}
+//- /com/demo/Caller.java
+package com.demo;
+
+class Caller {
+    void run() {
+        HelpersKt.greetEvery$0one();
+    }
+}
+//= expected (pending)
+[{"containerName":"com.demo","kind":12,"location":{"range":{"end":{"character":17,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Helpers.kt"},"name":"greetEveryone"}]
