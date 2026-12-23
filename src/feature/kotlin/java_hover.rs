@@ -334,8 +334,7 @@ fn field_header(node: &Syn, name: &Syn) -> Option<String> {
 }
 
 /// The parameters of a Java method or constructor as Kotlin writes them
-/// (`text: String!`, `vararg rest: String!`); see [`kotlin_view`] for
-/// `class_file` (only a method without a body has `p0`, `p1`, … names).
+/// (`text: String!`, `vararg rest: String!`); see [`kotlin_view`] for `class_file`.
 pub(super) fn kotlin_parameters(node: &Syn, class_file: bool) -> Option<Vec<String>> {
     let mut parameters = Vec::new();
     let nameless = class_file && node.child("body").is_none();
