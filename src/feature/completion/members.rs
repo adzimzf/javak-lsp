@@ -266,6 +266,31 @@ pub(super) fn members(
                 request: None,
             },
         );
+        // `Registry.INSTANCE`: the static field a Kotlin `object` is
+        // compiled to, which Java reads it through.
+        if crate::interop::is_singleton_field_owner(file.language, declaration.file.language)
+            && declaration.node.first("object").is_some()
+            && !calling
+        {
+            let simple = declaration.name.text.clone();
+            offers.push(Offer {
+                name: "INSTANCE".to_owned(),
+                rank: "2INSTANCE".to_owned(),
+                kind: OfferKind::Field,
+                member: true,
+                declarations: vec![Proposed {
+                    relevance: relevance::NON_INHERITED,
+                    ..Proposed::default()
+                }],
+                shown: Shown {
+                    kind: Some(ItemKind::Field),
+                    detail: Some(format!("{simple}.INSTANCE : {simple}")),
+                    description: Some(simple),
+                    ..Shown::default()
+                },
+                ..Offer::default()
+            });
+        }
         // Its member types (`Order.OrderBuilder`), after its members.
         if features(file.language).offers_jdt_completion_extras() && !calling {
             let body = declaration.node.children.iter().find(|child| {

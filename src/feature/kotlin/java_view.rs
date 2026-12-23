@@ -23,9 +23,23 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
     let node = found.node;
     let name = found.name.text.clone();
     if is_type_declaration(node) {
+        let qualified = snapshot.qualified_type_name(found.file, node);
+        // `Registry.INSTANCE` of Java is the static field a Kotlin
+        // `object` compiles to: the field, not the type, is what hover shows.
+        if written == "INSTANCE" && name != written && node.first("object").is_some() {
+            return Some(JvmMember {
+                kind: JvmKind::Field,
+                returns: qualified.clone(),
+                owner: qualified,
+                name: written.to_owned(),
+                parameters: Vec::new(),
+                modifiers: Vec::new(),
+                constant: None,
+            });
+        }
         return Some(JvmMember {
             kind: JvmKind::Class,
-            owner: snapshot.qualified_type_name(found.file, node),
+            owner: qualified,
             name,
             returns: String::new(),
             parameters: Vec::new(),
