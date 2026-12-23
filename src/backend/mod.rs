@@ -237,9 +237,8 @@ impl Backend {
         params: TypeHierarchyPrepareParams,
     ) -> Result<Option<Vec<TypeHierarchyItem>>> {
         let at = params.text_document_position_params;
-        if !self.follows_jdtls(&at.text_document.uri) {
-            return Ok(None);
-        }
+        // Both languages answer: a Kotlin class is a type of the shared
+        // index, and its supertypes and subtypes cross into Java.
         let snapshot = self.indexer.snapshot();
         let Some(file) = snapshot.file(&at.text_document.uri) else {
             return Ok(None);

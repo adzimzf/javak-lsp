@@ -12,5 +12,5 @@ package com.demo;
 
 class Puppy extends Dog {
 }
-//= expected (pending)
+//= expected
 {"items":[{"detail":"com.demo","kind":5,"name":"Dog","range":{"end":{"character":25,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":14,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Dog.kt"}],"subtypes":[{"detail":"com.demo","kind":5,"name":"Puppy","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Puppy.java"}],"supertypes":[{"detail":"com.demo","kind":5,"name":"Animal","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/Animal.java"}]}
