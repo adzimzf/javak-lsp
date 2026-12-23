@@ -138,6 +138,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     {
         family.push(any);
     }
+    let by_bound_name = type_parameters_at(probe_file, at).contains(&receiver.name);
     let mut sources = Sources::default();
     let operators = operators_of(&family, &mut sources);
     let any_index = family
@@ -250,6 +251,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let (group, rank) = if platform_class {
                 // Listed with the Java members, after the extensions.
                 (3, (any_index * 2).saturating_sub(1))
+            } else if class.name.text == "Any" && java_bound && by_bound_name {
+                // Of a type parameter's Java bound, `Any`'s members are
+                // ranked by name with the bound's.
+                (1, 0)
             } else if class.name.text == "Any" || !class.file.library {
                 (1, class_index * 2)
             } else {
@@ -338,7 +343,20 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
     let wanted = site.expected.as_ref().map(kotlin_written);
     let path = crate::feature::semantic::path_to(&probe_file.tree, at);
-    let in_lambda = path.iter().any(|node| node.kind == "lambda_literal");
+    let lambda_at = path
+        .iter()
+        .rposition(|node| matches!(node.kind.as_str(), "lambda_literal" | "lambda_expression"));
+    // A `when` condition inside the lambda is wanted as a `Boolean` itself,
+    // not as what the enclosing declaration returns.
+    let in_condition = lambda_at.is_some_and(|lambda| {
+        path[lambda..].iter().any(|node| {
+            node.kind == "when_entry"
+                && node
+                    .child("condition")
+                    .is_some_and(|condition| condition.covers(at))
+        })
+    });
+    let in_lambda = lambda_at.is_some();
     // A member in the middle of a chain (`items.m { … }.all { … }`) is
     // ranked by the type of the whole chain only where that is `Boolean`.
     let in_chain = |kind: &str| matches!(kind, "field_access" | "method_invocation");
@@ -456,7 +474,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         for entry in &mut entries[first..] {
             entry.key.fit = fit;
             entry.key.unfitted = weighed.is_some() && fit != 0;
-            entry.key.nullable = nullable && weighed.is_none();
+            entry.key.nullable = nullable && weighed.is_none() && !in_condition;
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
