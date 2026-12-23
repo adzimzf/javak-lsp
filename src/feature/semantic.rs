@@ -39,7 +39,7 @@ pub use self::checks::java_type_of_kotlin;
 pub use self::compound_assign::{INT_PLUS, NoApplicable};
 pub use self::declarations::*;
 pub use self::definition::*;
-pub use self::extensions::{ExtensionCandidate, TypeAlias, mark_platform, same_module};
+pub use self::extensions::{ExtensionCandidate, TypeAlias, mark_platform, mark_platform_arguments, same_module};
 pub use self::hover::*;
 use self::linker::*;
 pub use self::overrides::ComponentRename;
@@ -248,6 +248,10 @@ pub struct Type {
     /// differ only in this are equal: Java has no such mark, and what
     /// matches by name must keep matching.
     pub nullable: bool,
+    /// Whether the type comes from a Java signature, so Kotlin writes it as
+    /// a platform type (`Entry<String, Holder>` is `(Mutable)Map.(Mutable)Entry<String!, Holder!>!`).
+    /// Like `nullable`, it is not part of what two types are equal by.
+    pub platform: bool,
 }
 
 impl PartialEq for Type {

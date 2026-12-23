@@ -411,6 +411,14 @@ pub fn mark_platform(bound: &mut Type) {
     }
 }
 
+/// The arguments of `written` marked as platform types, so that a Kotlin
+/// call chain over them can write them so.
+pub fn mark_platform_arguments(written: &mut Type) {
+    for argument in &mut written.arguments {
+        argument.platform = true;
+    }
+}
+
 /// What the type parameter `written` stands for, given the argument `actual`
 /// of the receiver: `T` of `Array<out T>` given `Array<out E>` is `E`, the
 /// projection is matched and is not part of what `T` stands for.

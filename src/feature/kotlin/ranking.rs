@@ -92,6 +92,9 @@ pub(super) struct Key {
     /// An extension of a package the file does not import comes after the
     /// imported ones of its receiver.
     pub(super) unimported: bool,
+    /// Of one rank, an extension of a nullable receiver comes after
+    /// those of a non-null one.
+    pub(super) nullable: bool,
     pub(super) tier: u8,
     /// Of names that hold what is typed inside a word: one that ends with it
     /// (`count` for `t`) comes before one that goes on after it (`contains`).
@@ -204,6 +207,7 @@ pub(super) fn fit(
         wildcard: None,
         qualifier: None,
         nullable: false,
+        platform: false,
     };
     let subtype = world
         .family_at(&value, from, at)
