@@ -1,0 +1,38 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+import java.util.Collections
+
+interface AtomicAssertion {
+    fun pass(description: String? = null)
+    fun fail(description: String? = null)
+}
+
+interface Builder<T> {
+    val subject: T
+
+    fun assert(description: String, expected: Any?, assert: AtomicAssertion.(T) -> Unit): Builder<T>
+}
+
+val <T : Collection<*>> Builder<T>.size: Builder<Int>
+    get() = TODO()
+
+fun <T : List<E>, E> Builder<T>.containsSequence(elements: List<E>): Builder<T> {
+    val builder = this
+    return builder.assert("contains the sequence: %s in exactly the same order", elements.toList()) { subject ->
+        val subjectList = subject.toList()
+        val expectedList = elements.$0toListMissing()
+
+        when {
+            subjectList.isEmpty() -> fail("subject cannot be empty")
+            expectedList.isEmpty() -> fail("expected sequence cannot empty")
+            subjectList.size < expectedList.size -> fail("expected sequence cannot be longer than subject")
+            Collections.indexOfSubList(subjectList, expectedList) != -1 -> pass()
+            else -> fail()
+        }
+    }
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toListMissing' on receiver of type 'List<E (of fun <T : List<E>, E> Builder<T>.containsSequence)>'.","range":{"end":{"character":49,"line":22},"start":{"character":36,"line":22}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'T'. Specify it explicitly.","range":{"end":{"character":48,"line":27},"start":{"character":44,"line":27}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"NONE_APPLICABLE","message":"None of the following candidates is applicable:\n\nfun compareTo(other: Byte): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Byte' was expected.\n\nfun compareTo(other: Short): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Short' was expected.\n\nfun compareTo(other: Int): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Int' was expected.\n\nfun compareTo(other: Long): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Long' was expected.\n\nfun compareTo(other: Float): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Float' was expected.\n\nfun compareTo(other: Double): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Double' was expected.\n\nfun <T> Comparable<T>.compareTo(other: T): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Int' was expected.\n  'operator' modifier is required on 'fun <T> Comparable<T>.compareTo(other: T): Int'.","range":{"end":{"character":30,"line":27},"start":{"character":29,"line":27}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UnusedReceiverParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"Receiver parameter is never used","range":{"end":{"character":34,"line":15},"start":{"character":24,"line":15}},"severity":2,"tags":[1]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toListMissing' on receiver of type 'List<E (of fun <T : List<E>, E> Builder<T>.containsSequence)>'.","range":{"end":{"character":49,"line":22},"start":{"character":36,"line":22}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'T'. Specify it explicitly.","range":{"end":{"character":48,"line":27},"start":{"character":44,"line":27}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"NONE_APPLICABLE","message":"None of the following candidates is applicable:\n\nfun compareTo(other: Byte): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Byte' was expected.\n\nfun compareTo(other: Short): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Short' was expected.\n\nfun compareTo(other: Int): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Int' was expected.\n\nfun compareTo(other: Long): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Long' was expected.\n\nfun compareTo(other: Float): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Float' was expected.\n\nfun compareTo(other: Double): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Double' was expected.\n\nfun <T> Comparable<T>.compareTo(other: T): Int:\n  Argument type mismatch: actual type is 'Builder<Int>', but 'Int' was expected.\n  'operator' modifier is required on 'fun <T> Comparable<T>.compareTo(other: T): Int'.","range":{"end":{"character":30,"line":27},"start":{"character":29,"line":27}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UnusedReceiverParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"Receiver parameter is never used","range":{"end":{"character":34,"line":15},"start":{"character":24,"line":15}},"severity":2,"tags":[1]}]
