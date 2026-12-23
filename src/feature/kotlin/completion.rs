@@ -395,7 +395,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let candidates = world.extension_candidates(&receiver, probe_file, at);
     // The place of a type parameter or `Any` receiver in a candidate's rank.
     let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
-    let wanted = site.expected.as_ref().map(kotlin_written);
+    // An untyped `val x = …` (`var` in the tree) wants no type.
+    let wanted = site.expected.as_ref().map(kotlin_written).filter(|wanted| wanted != "var");
     let path = crate::feature::semantic::path_to(&probe_file.tree, at);
     let lambda_at = path
         .iter()
@@ -411,6 +412,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         })
     });
     let in_lambda = lambda_at.is_some();
+    // A `val x = …` inside the lambda is not its result: nothing wants the
+    // lambda's type there.
+    let in_initializer = lambda_at.is_some_and(|lambda| {
+        path[lambda..].iter().any(|node| node.kind == "local_variable_declaration")
+    });
     // A member in the middle of a chain (`items.m { … }.all { … }`) is
     // ranked by the type of the whole chain only where that is `Boolean`.
     let in_chain = |kind: &str| matches!(kind, "field_access" | "method_invocation");
@@ -472,9 +478,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let distance = rank;
         // Only the value's own class is ranked by how its receiver fits:
         // `filterIsInstance` of a `List` stays among the `filter*` names.
-        let looseness = receiver_text(&declaration)
+        let mut looseness = receiver_text(&declaration)
             .filter(|_| distance == 0 && !by_bound_name)
             .map_or(0, |written| ranking::looseness(&written, &receiver));
+        // In a lambda an extension of a loose receiver (`List<T?>`) is ranked
+        // with those of the supertypes, by name, not after the exact ones.
+        let loose_in_lambda = in_lambda && looseness > 0;
+        if loose_in_lambda {
+            looseness = 0;
+        }
         // An extension of the nullable own class (`List<T>?`) is ranked with
         // those of the supertypes.
         let base = ranking::receiver_rank(rank, family_size);
@@ -494,8 +506,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         // nullable own class are ranked with the others of it by name.
         // A lambda whose result nothing wants (`let { it.m }`, `R` unbound)
         // does not rank a nullable receiver apart: the names stay in order.
-        let open_lambda = in_lambda && wanted.is_none();
-        let rank = if (weighed.is_some() && in_lambda) || open_lambda { rank } else { base.max(usize::from(nullable && distance == 0)) * 2 };
+        let open_lambda = in_lambda && !in_initializer && wanted.is_none();
+        let rank = if (weighed.is_some() && in_lambda) || open_lambda { rank } else { base.max(usize::from((nullable || loose_in_lambda) && distance == 0)) * 2 };
         let fit = match weighed {
             Some(wanted) => ranking::fit(world, probe_file, at, &declaration, &found.bindings, &item.description, wanted),
             None => 0,
@@ -539,7 +551,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         for entry in &mut entries[first..] {
             entry.key.fit = fit;
             entry.key.unfitted = weighed.is_some() && fit != 0;
-            entry.key.nullable = nullable && weighed.is_none() && !in_condition && !open_lambda;
+            entry.key.nullable = nullable && weighed.is_none() && !in_condition && !in_lambda;
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
