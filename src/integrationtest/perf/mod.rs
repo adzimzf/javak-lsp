@@ -13,7 +13,9 @@
 //! measured: valgrind is missing, a server stopped, or an answer was empty,
 //! an error or wrong. The values of `main` are always measured in the same
 //! run, never read from a file. A time that is over its limit is measured a
-//! second time, and fails when it is over it both times.
+//! second time, and fails when it is over it both times. Memory that is over
+//! its limit is measured in 4 more sessions, and fails when the mean of all 5
+//! is over it.
 //!
 //! | Variable | Meaning |
 //! | --- | --- |
@@ -23,7 +25,7 @@
 //! | `JAVAK_PERF_OUT` | where the report, the profiles and the logs go (`target/perf`) |
 //!
 //! The servers read a fixed project ([`project`]) and the JDK sources of the
-//! harness. They find no build tool and no JDK of the
+//! harness. They find no build tool, no login shell and no JDK of the
 //! machine. The same steps ([`player`]) are played for each metric:
 //!
 //! - CPU ([`callgrind`]): instructions, which stay the same on a busy
@@ -36,6 +38,11 @@
 //! because each step ends when no thread of the server works. Only work that
 //! a timer starts later than that (after 200 ms for CPU, 100 ms for memory)
 //! can count for the next step.
+//!
+//! Only the server's own process is measured. The CPU and the memory of a
+//! program that it starts are in no row: Callgrind does not follow it, and
+//! the heap counter leaves it out. So a change that moves work into another
+//! process looks cheaper than it is.
 //!
 //! To see where the instructions of a step went, use
 //! `callgrind_annotate target/perf/change/Edit-7-.callgrind`, and the same
@@ -63,6 +70,8 @@ use verdict::Measured;
 const RUN_VARIABLE: &str = "JAVAK_PERF";
 /// The two binaries, in the order in which everything here has them.
 const SIDES: [&str; 2] = ["main", "change"];
+/// How often the memory is measured again when it is over its limit.
+const MORE_SESSIONS: usize = 4;
 
 #[test]
 fn a_change_costs_no_more_than_main() {
@@ -153,6 +162,14 @@ async fn compare(binaries: [Binary; 2], out: &Path) -> verdict::Verdict {
         println!("note: the two binaries are identical, so nothing was changed or built");
     }
 
+    let binaries = match copies(&binaries, out) {
+        Ok(copies) => copies,
+        Err(error) => {
+            let nothing = Measured::default();
+            return verdict::verdict(&nothing, &nothing, &[error]);
+        }
+    };
+
     // The counts do not depend on how busy the machine is, so all of them
     // are made at the same time.
     let mut counts: Vec<(usize, &str, Part<Measured>)> = Vec::new();
@@ -181,15 +198,7 @@ async fn compare(binaries: [Binary; 2], out: &Path) -> verdict::Verdict {
             }
         }
         if let Ok(counter) = &counter {
-            let (counter, binary) = (counter.clone(), binary.clone());
-            let project = Arc::clone(&project);
-            counts.push((
-                side,
-                "heap",
-                tokio::spawn(
-                    async move { heap::count(counter, binary, &project, directory).await },
-                ),
-            ));
+            counts.push((side, "heap", heap_of(counter, binary, &project, directory)));
         }
     }
     for (side, what, count) in counts {
@@ -198,13 +207,30 @@ async fn compare(binaries: [Binary; 2], out: &Path) -> verdict::Verdict {
             Err(error) => errors.push(format!("{}, {what}: {error}", SIDES[side])),
         }
     }
+    if let (Ok(counter), Some(why)) = (&counter, verdict::memory_needs_another_look(&measured)) {
+        println!("note: {why}");
+        for _ in 0..MORE_SESSIONS {
+            let sessions = [0, 1].map(|side| {
+                let directory = out.join(SIDES[side]);
+                heap_of(counter, &binaries[side], &project, directory)
+            });
+            for (side, session) in sessions.into_iter().enumerate() {
+                match result_of(session).await {
+                    Ok(values) => measured[side].join(values),
+                    Err(error) => {
+                        errors.push(format!("{}, heap, measured again: {error}", SIDES[side]));
+                    }
+                }
+            }
+        }
+    }
     let counted = started.elapsed();
 
     // The times do, so nothing else runs now.
     let binaries = Arc::new(binaries);
     match timed(&binaries, &project, out).await {
         Ok(mut times) => {
-            if let Some(why) = verdict::needs_another_look(&times) {
+            if let Some(why) = verdict::times_need_another_look(&times) {
                 println!("note: {why}");
                 match timed(&binaries, &project, out).await {
                     Ok(again) => times = verdict::calmer(times, again),
@@ -227,6 +253,31 @@ async fn compare(binaries: [Binary; 2], out: &Path) -> verdict::Verdict {
     let values = main.listed(SIDES[0]) + &change.listed(SIDES[1]);
     std::fs::write(out.join("values.txt"), values).expect("the values are writable");
     verdict::verdict(&main, &change, &errors)
+}
+
+/// Both binaries, copied in the same way one after the other. How much of a
+/// binary the system keeps in memory depends on how its file was written:
+/// one that `cp` had made took 2.7 MB more than the same one from the linker.
+fn copies(binaries: &[Binary; 2], out: &Path) -> Result<[Binary; 2], String> {
+    let mut copies = binaries.clone();
+    for (side, copy) in SIDES.iter().zip(&mut copies) {
+        let path = out.join(side).join("javak-lsp");
+        std::fs::copy(&copy.path, &path)
+            .map_err(|error| format!("{} is not copied: {error}", copy.path.display()))?;
+        copy.path = path;
+    }
+    Ok(copies)
+}
+
+fn heap_of(
+    counter: &Path,
+    binary: &Binary,
+    project: &Arc<Project>,
+    out: PathBuf,
+) -> Part<Measured> {
+    let (counter, binary) = (counter.to_owned(), binary.clone());
+    let project = Arc::clone(project);
+    tokio::spawn(async move { heap::count(counter, binary, &project, out).await })
 }
 
 async fn timed(
