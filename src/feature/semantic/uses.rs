@@ -450,11 +450,42 @@ impl Snapshot {
     /// a Java getter read from Kotlin as the property `radius`. Only a
     /// search lists these: a rename has to write each one differently.
     pub fn accessor_uses_of<'a>(&'a self, declaration: &Found<'_>) -> Vec<(&'a Url, Position)> {
+        self.accessor_uses_named(declaration)
+            .into_iter()
+            .map(|(uri, at, _)| (uri, at))
+            .collect()
+    }
+
+    /// What a rename of a Kotlin property writes where Java calls its
+    /// accessors: `(file, place, length of the old name, new name)`, the
+    /// getter and setter each named after `new_name`.
+    pub fn accessor_renames_of<'a>(
+        &'a self,
+        declaration: &Found<'_>,
+        new_name: &str,
+    ) -> Vec<(&'a Url, Position, usize, String)> {
+        if !is_kotlin_property(declaration.node) {
+            return Vec::new();
+        }
+        self.accessor_uses_named(declaration)
+            .into_iter()
+            .map(|(uri, at, written)| {
+                let renamed = interop::renamed_accessor(&declaration.name.text, &written, new_name);
+                (uri, at, written.chars().count(), renamed)
+            })
+            .collect()
+    }
+
+    /// [`Self::accessor_uses_of`] with the name each one is written by.
+    fn accessor_uses_named<'a>(
+        &'a self,
+        declaration: &Found<'_>,
+    ) -> Vec<(&'a Url, Position, String)> {
         let name = declaration.name.text.as_str();
         let Some((other, names)) = interop::accessor_names(
             declaration.file.language,
             name,
-            is_kotlin_property(declaration.node),
+            declares_kotlin_property(declaration),
             declaration.node.kind == "method_declaration"
                 && parameters_of(declaration.node).is_empty(),
         ) else {
@@ -466,7 +497,11 @@ impl Snapshot {
             for file in self.files.iter().filter(|file| {
                 !file.library && file.language == other && file.text.contains(name.as_str())
             }) {
-                places.extend(self.uses_in_file(file, name, wanted));
+                places.extend(
+                    self.uses_in_file(file, name, wanted)
+                        .into_iter()
+                        .map(|(uri, at)| (uri, at, name.clone())),
+                );
             }
         }
         places

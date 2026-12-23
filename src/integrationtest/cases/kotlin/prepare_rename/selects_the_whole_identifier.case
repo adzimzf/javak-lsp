@@ -7,5 +7,5 @@ class Main {
         return sub$0total
     }
 }
-//= expected (pending)
+//= expected
 {"placeholder":"subtotal","range":{"end":{"character":23,"line":5},"start":{"character":15,"line":5}}}

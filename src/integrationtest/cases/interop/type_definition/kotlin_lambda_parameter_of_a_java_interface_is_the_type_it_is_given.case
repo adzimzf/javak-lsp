@@ -1,0 +1,24 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+class Circle {
+}
+//- /com/demo/Visitor.java
+package com.demo;
+
+interface Visitor {
+    void visit(Circle circle);
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(visitor: Visitor) {
+    }
+
+    fun call() {
+        run(Visitor { circle -> circ$0le.hashCode() })
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.java"}]

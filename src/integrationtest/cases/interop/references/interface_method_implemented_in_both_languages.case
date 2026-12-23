@@ -1,0 +1,36 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public interface Shape {
+    double ar$0ea();
+}
+//- /com/demo/Square.java
+package com.demo;
+
+class Square implements Shape {
+    public double area() {
+        return 4.0;
+    }
+}
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle : Shape {
+    override fun area(): Double = 3.14
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    double total(Shape shape) {
+        return shape.area();
+    }
+}
+//- /com/demo/Other.kt
+package com.demo
+
+class Other {
+    fun total(shape: Shape): Double = shape.area()
+}
+//= expected
+[{"range":{"end":{"character":27,"line":4},"start":{"character":21,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":48,"line":3},"start":{"character":44,"line":3}},"uri":"file:///com/demo/Other.kt"},{"range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Shape.java"}]

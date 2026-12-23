@@ -1,0 +1,22 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+interface Greeter {
+    fun he$0llo(): String = "hi"
+}
+//- /com/demo/Casual.kt
+package com.demo
+
+class Casual : Greeter {
+    override fun hello(): String = "yo"
+}
+//- /com/demo/Formal.java
+package com.demo;
+
+class Formal implements Greeter {
+    public String hello() {
+        return "good day";
+    }
+}
+//= expected
+[{"range":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}},"uri":"file:///com/demo/Casual.kt"},{"range":{"end":{"character":23,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Formal.java"}]

@@ -1,0 +1,16 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public abstract class Shape {
+    public abstract double area();
+}
+//- /com/demo/Square.kt
+package com.demo
+
+class Square : Shape() {
+    override fun ar$0ea(): Double {
+        return 4.0
+    }
+}
+//= expected
+[{"range":{"end":{"character":31,"line":3},"start":{"character":27,"line":3}},"uri":"file:///com/demo/Shape.java"}]

@@ -175,6 +175,14 @@ impl Backend {
                 | "annotation_type_declaration"
         );
         let mut uses = snapshot.uses_in(&found, Some(&uri));
+        // A Kotlin property is `getRadius()` to Java, and a Java getter
+        // is `radius` to Kotlin.
+        uses.extend(
+            snapshot
+                .accessor_uses_of(&found)
+                .into_iter()
+                .filter(|(in_file, _)| **in_file == uri),
+        );
         // `new Point(…)` names the class as much as the constructor it
         // calls.
         if names_a_type {

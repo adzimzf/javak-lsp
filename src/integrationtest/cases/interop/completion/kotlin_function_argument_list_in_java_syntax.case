@@ -1,0 +1,19 @@
+//- /com/demo/Util.kt
+package com.demo
+
+class Util {
+    fun greet(name: String, times: Int) {
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Util util) {
+        util.gre$0
+    }
+}
+//= expected
+greet(String name, int times) · void  method
+  inserts greet(${1:name}, ${2:times}); over "gre"
+  detail Util.greet(String name, int times) : void

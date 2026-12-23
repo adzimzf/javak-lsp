@@ -691,7 +691,10 @@ impl Snapshot {
         }) {
             return Some(type_of_node(written));
         }
-        let Some(types) = self.lambda_signature(lambda, declaration.file) else {
+        let Some(types) = self
+            .lambda_signature(lambda, declaration.file)
+            .or_else(|| self.sam_constructor_parameters(lambda, declaration.file))
+        else {
             // `writer` in `StringWriter().use { writer -> … }`: a function
             // of the standard library that no source declares.
             return (at == 0)
@@ -931,7 +934,13 @@ impl Snapshot {
     pub fn lambda_method<'a>(&'a self, lambda: &Syn, file: &'a FileView) -> Option<Found<'a>> {
         let expected = self.expected_type_of(lambda, file)?;
         let interface = self.of_type(&expected, file)?;
-        for owner in self.with_supertypes(&interface) {
+        self.abstract_method_of(&interface)
+    }
+
+    /// The one abstract method of a functional interface or one of its
+    /// supertypes.
+    fn abstract_method_of<'a>(&'a self, interface: &Found<'a>) -> Option<Found<'a>> {
+        for owner in self.with_supertypes(interface) {
             let abstract_method = members_of(owner.node).into_iter().find(|(member, _)| {
                 let modifiers = member
                     .first("modifiers")
@@ -953,6 +962,28 @@ impl Snapshot {
             }
         }
         None
+    }
+
+    /// The parameter types of the interface a Kotlin lambda is the body of
+    /// as a SAM constructor: `Visitor { circle -> … }` gives `visit`'s.
+    fn sam_constructor_parameters(&self, lambda: &Syn, from: &FileView) -> Option<Vec<Type>> {
+        let path = path_to(&from.tree, lambda.start);
+        let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
+        let call = *path.get(index.checked_sub(2)?)?;
+        if call.kind != "method_invocation" || call.child("object").is_some() {
+            return None;
+        }
+        let interface = self
+            .type_named(&call.child("name")?.text, from)
+            .filter(|found| is_type_declaration(found.node))?;
+        let method = self.abstract_method_of(&interface)?;
+        Some(
+            parameters_of(method.node)
+                .into_iter()
+                .filter_map(|parameter| parameter.child("type").map(type_of_node))
+                .map(|written| substituted(written, &method.bindings))
+                .collect(),
+        )
     }
 
     /// The type of the parameter at `at` of a method or constructor.

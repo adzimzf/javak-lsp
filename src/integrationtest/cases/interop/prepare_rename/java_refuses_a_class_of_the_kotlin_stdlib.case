@@ -1,0 +1,8 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    kotlin.collections.Lis$0t<String> list;
+}
+//= expected
+null

@@ -38,8 +38,8 @@ use crate::feature::semantic::{Found, Snapshot, compiler};
 use crate::indexer::Indexer;
 use crate::language::Language;
 use crate::parser::{Finding, Fold, FoldKind, Kind, Outline, Position};
-use tower_lsp::lsp_types::Position as Position2;
 use dependencies::DependencySync;
+use tower_lsp::lsp_types::Position as Position2;
 
 use completion_items::KOTLIN_APPLY;
 use convert::*;
@@ -57,6 +57,11 @@ pub trait LanguageProtocol: Send + Sync {
     /// type hierarchy, formatting, signature help, outline and the other
     /// requests only the Java server answers.
     fn follows_jdtls(&self) -> bool {
+        false
+    }
+    /// Whether renaming a top-level type moves the file named after it.
+    /// `alone` says the type is the only declaration of its file.
+    fn moves_file_with_type(&self, _alone: bool) -> bool {
         false
     }
     /// What hover answers with the declaration's header and documentation, where the server this language matches writes them as Markdown. `None` where the code block of the header stands.
@@ -237,9 +242,8 @@ impl Backend {
         params: TypeHierarchyPrepareParams,
     ) -> Result<Option<Vec<TypeHierarchyItem>>> {
         let at = params.text_document_position_params;
-        if !self.follows_jdtls(&at.text_document.uri) {
-            return Ok(None);
-        }
+        // Both languages answer: a Kotlin class is a type of the shared
+        // index, and its supertypes and subtypes cross into Java.
         let snapshot = self.indexer.snapshot();
         let Some(file) = snapshot.file(&at.text_document.uri) else {
             return Ok(None);

@@ -1,0 +1,18 @@
+//- /com/demo/Greeter.java
+package com.demo;
+
+public class Greeter {
+    public String greet() {
+        return "hi";
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main(val first: Gre$0eter) {
+    fun make(): Greeter {
+        return Greeter()
+    }
+}
+//= expected
+[{"kind":2,"range":{"end":{"character":29,"line":2},"start":{"character":22,"line":2}}},{"kind":2,"range":{"end":{"character":23,"line":3},"start":{"character":16,"line":3}}},{"kind":2,"range":{"end":{"character":22,"line":4},"start":{"character":15,"line":4}}}]

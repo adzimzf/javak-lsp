@@ -121,6 +121,7 @@ pub(super) fn symbol_kind(kind: Kind) -> SymbolKind {
         Kind::Method => SymbolKind::METHOD,
         Kind::Constructor => SymbolKind::CONSTRUCTOR,
         Kind::Property => SymbolKind::PROPERTY,
+        Kind::Variable => SymbolKind::VARIABLE,
         Kind::Function => SymbolKind::FUNCTION,
         Kind::Object => SymbolKind::OBJECT,
     }

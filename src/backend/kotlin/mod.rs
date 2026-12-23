@@ -12,6 +12,11 @@ impl LanguageProtocol for Kotlin {
         "kotlin"
     }
 
+    /// The Kotlin LSP moves a file named after its only declaration.
+    fn moves_file_with_type(&self, alone: bool) -> bool {
+        alone
+    }
+
     /// The KDoc, then the header in a fenced block, as Markdown.
     fn hover_markup(&self, header: &str, documentation: Option<&str>) -> Option<String> {
         let mut text = String::new();

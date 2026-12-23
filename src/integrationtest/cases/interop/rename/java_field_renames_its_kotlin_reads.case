@@ -1,0 +1,16 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+    public double ra$0dius = 1.0;
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun size(circle: Circle): Double {
+        return circle.radius * 2
+    }
+}
+//= expected
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed","range":{"end":{"character":24,"line":3},"start":{"character":18,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Circle.java","version":null}},{"edits":[{"newText":"renamed","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":null}}]}

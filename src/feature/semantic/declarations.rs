@@ -78,6 +78,22 @@ pub fn is_kotlin_property(node: &Syn) -> bool {
     }
 }
 
+/// Whether the declaration is a Kotlin property. A declaration found at its
+/// name is the declarator (`variable_declarator`) of a class body property;
+/// one found from a use is the whole `field_declaration`.
+pub fn declares_kotlin_property(declaration: &Found<'_>) -> bool {
+    if is_kotlin_property(declaration.node) {
+        return true;
+    }
+    declaration.node.kind == "variable_declarator"
+        && path_to(&declaration.file.tree, declaration.name.start)
+            .iter()
+            .rev()
+            .skip_while(|node| !std::ptr::eq(**node, declaration.node))
+            .nth(1)
+            .is_some_and(|parent| parent.kind == "field_declaration")
+}
+
 /// The class Java sees a Kotlin file's top-level declarations in: the
 /// name `@file:JvmName` gives it, else the file's name and `Kt`
 /// (`Shapes.kt` is `ShapesKt`).
@@ -113,6 +129,31 @@ pub(super) fn top_level_functions(file: &FileView) -> impl Iterator<Item = &Syn>
         .children
         .iter()
         .filter(|node| node.kind == "method_declaration")
+}
+
+/// The properties declared at the top of a file, outside any type and
+/// with no receiver: each declaration with the name of one declarator.
+pub(super) fn top_level_properties(file: &FileView) -> impl Iterator<Item = (&Syn, &Syn)> {
+    file.tree
+        .children
+        .iter()
+        .filter(|node| node.kind == "field_declaration" && node.child("receiver").is_none())
+        .flat_map(|declaration| {
+            declaration
+                .all("variable_declarator")
+                .filter_map(move |declarator| Some((declaration, declarator.child("name")?)))
+        })
+}
+
+/// Whether a Kotlin property is compiled to a field of its own that Java
+/// reads by the property's name: `const val`, `@JvmField`, `lateinit`.
+pub(super) fn has_jvm_field(property: &Syn) -> bool {
+    property.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| matches!(word, "const" | "@JvmField" | "lateinit"))
+    })
 }
 
 /// Whether a type is or has among its arguments one of `parameters`.
@@ -658,7 +699,7 @@ pub fn components_of(declaration: &Syn) -> Vec<(&Syn, &Syn)> {
 /// The parameters a method or constructor declares.
 /// For each parameter of a Kotlin function, whether it has a default value:
 /// the `=` after it.
-pub(super) fn defaulted_parameters(declaration: &Syn) -> Vec<bool> {
+pub fn defaulted_parameters(declaration: &Syn) -> Vec<bool> {
     let Some(parameters) = declaration.child("parameters") else {
         return Vec::new();
     };

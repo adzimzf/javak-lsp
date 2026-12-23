@@ -1,0 +1,14 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+class Greeter(val name: String)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Greeter make() {
+        return new Gree$0ter("a");
+    }
+}
+//= expected
+null

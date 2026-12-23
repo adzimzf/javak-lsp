@@ -3,11 +3,13 @@
 //! of the JVM shape are in `interop`.
 
 use crate::feature::semantic::{
+    defaulted_parameters,
     Found, Snapshot, facade_class_name, is_type_declaration, path_to,
 };
 use crate::interop::{
     self, AccessorUse, JvmKind, JvmMember, accessor_method_names, java_hover_signature,
 };
+use crate::feature::Parameter;
 use crate::parser::Syn;
 
 /// The hover signature of `found`, a Kotlin declaration, where a Java file
@@ -114,21 +116,27 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
             returns: node
                 .child("type")
                 .map_or_else(|| "void".to_owned(), |written| java_type(&written.text)),
-            parameters: node
-                .child("parameters")
-                .map(|parameters| {
-                    parameters
-                        .children
-                        .iter()
-                        .filter_map(|parameter| {
-                            Some((
-                                java_type(&parameter.child("type")?.text),
-                                parameter.child("name")?.text.clone(),
-                            ))
+            parameters: snapshot
+                .receiver_parameter(found)
+                .map(|receiver| (java_type(&receiver.written), receiver.name))
+                .into_iter()
+                .chain(
+                    node.child("parameters")
+                        .map(|parameters| {
+                            parameters
+                                .children
+                                .iter()
+                                .filter_map(|parameter| {
+                                    Some((
+                                        java_type(&parameter.child("type")?.text),
+                                        parameter.child("name")?.text.clone(),
+                                    ))
+                                })
+                                .collect::<Vec<_>>()
                         })
-                        .collect()
-                })
-                .unwrap_or_default(),
+                        .unwrap_or_default(),
+                )
+                .collect(),
             modifiers: Vec::new(),
             constant: None,
         }),
@@ -221,6 +229,42 @@ fn qualified_facade(snapshot: &Snapshot, found: &Found<'_>) -> Option<String> {
         Some(package) if !package.is_empty() => format!("{package}.{facade}"),
         _ => facade,
     })
+}
+
+/// The signatures `@JvmOverloads` makes of a Kotlin function, each as the
+/// indexes of the parameters it keeps, the longest first: the class file
+/// has the function whole, then one more for each parameter with a default
+/// value, dropping those from the last one. Empty without the annotation or
+/// without a default value.
+pub(super) fn jvm_overloads(declaration: &Syn) -> Vec<Vec<usize>> {
+    let annotated = declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .all("annotation")
+            .any(|annotation| annotation.text.trim_start_matches('@') == "JvmOverloads")
+    });
+    if !annotated || declaration.kind != "method_declaration" {
+        return Vec::new();
+    }
+    let defaulted = defaulted_parameters(declaration);
+    let mut kept: Vec<usize> = (0..defaulted.len()).collect();
+    let mut variants = vec![kept.clone()];
+    for at in (0..defaulted.len()).rev().filter(|at| defaulted[*at]) {
+        kept.retain(|kept_at| *kept_at != at);
+        variants.push(kept.clone());
+    }
+    if variants.len() == 1 { Vec::new() } else { variants }
+}
+
+/// A Kotlin parameter as a Java signature writes it: `int times`,
+/// `int... values`.
+pub(super) fn parameter(parameter: &Parameter) -> String {
+    let spread = if parameter.spread { "..." } else { "" };
+    format!("{}{spread} {}", java_type(&parameter.written), parameter.name)
+}
+
+/// The return type of a Kotlin function as Java writes it: no type is `void`.
+pub(super) fn returns(written: Option<&str>) -> String {
+    java_type(written.unwrap_or("Unit"))
 }
 
 /// A Kotlin type as Java writes it; `Unit` is `void`, a type Java writes

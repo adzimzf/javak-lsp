@@ -1,0 +1,20 @@
+//- /com/demo/Box.java
+package com.demo;
+
+class Box<T> {
+    T content;
+}
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(box: Box<Circle>): Any {
+        return bo$0x
+    }
+}
+//= expected
+[{"range":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Box.java"}]

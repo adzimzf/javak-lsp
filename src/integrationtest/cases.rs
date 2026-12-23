@@ -149,14 +149,20 @@ suites! {
     // what one language sees of the other's declarations.
     interop {
         definition => Definition,
+        declaration => Declaration,
         type_definition => TypeDefinition,
         implementation => Implementation,
         references => References,
+        document_highlight => DocumentHighlight,
         completion => Completion,
         hover => Hover,
+        prepare_rename => PrepareRename,
         rename => Rename,
+        type_hierarchy => TypeHierarchy,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
+        call_hierarchy => CallHierarchy,
+        signature_help => SignatureHelp,
     }
 }
 

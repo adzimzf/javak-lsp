@@ -1,0 +1,16 @@
+//- /com/demo/Zephyrdepot.kt
+package com.demo
+
+object Zephyrdepot {
+    fun lookup(): Int = 1
+}
+//- /com/demo/Client.java
+package com.demo;
+
+class Client {
+    int run() {
+        return Zephyr$0depot.INSTANCE.lookup();
+    }
+}
+//= expected
+[{"containerName":"com.demo","kind":19,"location":{"range":{"end":{"character":18,"line":2},"start":{"character":7,"line":2}},"uri":"file:///com/demo/Zephyrdepot.kt"},"name":"Zephyrdepot"}]

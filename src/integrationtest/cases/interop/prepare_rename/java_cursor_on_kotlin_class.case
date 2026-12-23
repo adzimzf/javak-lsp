@@ -1,0 +1,15 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+class Greeter {
+}
+//- /com/demo/Main.java
+package com.demo
+
+class Main {
+    Gre$0eter make() {
+        return new Greeter();
+    }
+}
+//= expected
+{"end":{"character":11,"line":3},"start":{"character":4,"line":3}}

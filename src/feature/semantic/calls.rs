@@ -79,6 +79,7 @@ impl Snapshot {
             return Some(found);
         }
         self.type_named(name, file)
+            .or_else(|| self.top_level_property_named(name, file))
     }
 
     /// What declares the members a name inside `node` may mean: a type,
@@ -515,17 +516,29 @@ impl Snapshot {
         arguments: Option<&Syn>,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
+        let candidates = self.facade_candidates(object, name, from);
+        self.chosen(candidates, arguments, from)
+    }
+
+    /// Every Kotlin top-level function `name` (an extension too: it takes
+    /// its receiver as the first argument), or else the getter of a
+    /// top-level `val`, that a Java call through a file's class can mean.
+    pub(crate) fn facade_candidates<'a>(
+        &'a self,
+        object: &Syn,
+        name: &str,
+        from: &'a FileView,
+    ) -> Vec<Found<'a>> {
         if !matches!(
             object.kind.as_str(),
             "identifier" | "field_access" | "scoped_identifier"
         ) {
-            return None;
+            return Vec::new();
         }
         let written: String = object.text.split_whitespace().collect();
         let (package, class) = self.facade_target(&written, from);
         let mut candidates = Vec::new();
         for file in self.facade_files(&package, &class) {
-            // An extension is called with its receiver as the first argument.
             for function in top_level_functions(file) {
                 if let Some(named) = function.child("name").filter(|named| named.text == name) {
                     candidates.push(Found {
@@ -541,26 +554,78 @@ impl Snapshot {
             // `LimitsKt.getMaxRetries()`: the getter of a top-level `val`.
             let properties = kotlin_properties_of_accessor(name);
             for file in self.facade_files(&package, &class) {
-                for declaration in file.tree.children.iter().filter(|node| {
-                    node.kind == "field_declaration" && node.child("receiver").is_none()
-                }) {
-                    for declarator in declaration.all("variable_declarator") {
-                        if let Some(named) = declarator
-                            .child("name")
-                            .filter(|named| properties.contains(&named.text))
-                        {
-                            candidates.push(Found {
-                                file,
-                                node: declaration,
-                                name: named,
-                                bindings: Bindings::new(),
-                            });
-                        }
+                for (declaration, named) in top_level_properties(file) {
+                    if properties.contains(&named.text) {
+                        candidates.push(Found {
+                            file,
+                            node: declaration,
+                            name: named,
+                            bindings: Bindings::new(),
+                        });
                     }
                 }
             }
         }
-        self.chosen(candidates, arguments, from)
+        candidates
+    }
+
+    /// The Kotlin top-level property `name` a Java field access through a
+    /// file's class (`LimitsKt.MAX`) means: one that is a field of its own.
+    pub(super) fn facade_field<'a>(
+        &'a self,
+        object: &Syn,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if !interop::calls_through_facade_classes(from.language)
+            || !matches!(
+                object.kind.as_str(),
+                "identifier" | "field_access" | "scoped_identifier"
+            )
+        {
+            return None;
+        }
+        let written: String = object.text.split_whitespace().collect();
+        let (package, class) = self.facade_target(&written, from);
+        self.facade_files(&package, &class).find_map(|file| {
+            top_level_properties(file)
+                .find(|(declaration, named)| named.text == name && has_jvm_field(declaration))
+                .map(|(declaration, named)| Found {
+                    file,
+                    node: declaration,
+                    name: named,
+                    bindings: Bindings::new(),
+                })
+        })
+    }
+
+    /// The top-level property `name` the file at `from` sees, as `name`
+    /// alone: its own, then those of its package and of what it imports.
+    pub(super) fn top_level_property_named<'a>(
+        &'a self,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        if !features(from.language).has_top_level_functions() {
+            return None;
+        }
+        let packages = self.packages_seen(from, Some(name));
+        let found_in = |file: &'a FileView| {
+            top_level_properties(file)
+                .find(|(_, named)| named.text == name)
+                .map(|(declaration, named)| Found {
+                    file,
+                    node: declaration,
+                    name: named,
+                    bindings: Bindings::new(),
+                })
+        };
+        found_in(from).or_else(|| {
+            self.every_file()
+                .filter(|file| file.language == from.language && file.uri != from.uri)
+                .filter(|file| packages.contains(&self.package(file).unwrap_or_default()))
+                .find_map(found_in)
+        })
     }
 
     /// Whether a field access is `length` of an array.

@@ -1,0 +1,25 @@
+//- /com/demo/Registry.kt
+package com.demo
+
+object Registry {
+    fun regi$0ster(name: String): Int = name.length
+
+    fun clear() {}
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int add() {
+        Registry.INSTANCE.clear();
+        return Registry.INSTANCE.register("a");
+    }
+}
+//- /com/demo/Other.kt
+package com.demo
+
+class Other {
+    fun add(): Int = Registry.register("b")
+}
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Registry.kt"},{"range":{"end":{"character":41,"line":5},"start":{"character":33,"line":5}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":38,"line":3},"start":{"character":30,"line":3}},"uri":"file:///com/demo/Other.kt"}]

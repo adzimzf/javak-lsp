@@ -1,0 +1,16 @@
+//- /com/demo/Greeter.java
+package com.demo;
+
+public interface Greeter {
+    String greet();
+}
+//- /com/demo/Main.kt
+package com.demo
+
+object Main : Greeter {
+    override fun gre$0et(): String {
+        return "hi"
+    }
+}
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Greeter.java"}]

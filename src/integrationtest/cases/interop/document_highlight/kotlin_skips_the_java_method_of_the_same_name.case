@@ -1,0 +1,26 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    fun area(): Double = 3.14
+}
+//- /com/demo/Square.java
+package com.demo;
+
+public class Square {
+    public double area() {
+        return 4.0;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun total(square: Square, circle: Circle): Double {
+        val a = square.ar$0ea()
+        val b = circle.area()
+        return a + b + square.area()
+    }
+}
+//= expected
+[{"kind":2,"range":{"end":{"character":27,"line":4},"start":{"character":23,"line":4}}},{"kind":2,"range":{"end":{"character":34,"line":6},"start":{"character":30,"line":6}}}]

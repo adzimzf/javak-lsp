@@ -1,0 +1,17 @@
+//- /com/demo/Registry.kt
+package com.demo
+
+object Registry {
+    val size: Int = 0
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Object run() {
+        Registry registry = Registry.INSTANCE;
+        return regis$0try;
+    }
+}
+//= expected
+[{"range":{"end":{"character":15,"line":2},"start":{"character":7,"line":2}},"uri":"file:///com/demo/Registry.kt"}]

@@ -4,6 +4,7 @@
 use crate::feature::semantic::{
     FileView, Found, Snapshot, is_identifier, members_of, parameters_of, path_to,
 };
+use crate::feature::features;
 use crate::parser::{Position, Syn};
 
 pub struct Help {
@@ -18,6 +19,10 @@ pub struct Help {
     pub overloads: Vec<Overload>,
     /// Which of `overloads` is the chosen one.
     pub active_overload: usize,
+    /// The return type of the chosen overload, as the file asking writes it.
+    pub returns: Option<String>,
+    /// The markdown the chosen overload comes with, where its server has it.
+    pub documentation: Option<String>,
 }
 
 /// One signature of the overloads offered.
@@ -26,6 +31,8 @@ pub struct Overload {
     pub parameters: Vec<String>,
     /// The return type as written; `None` for a constructor.
     pub returns: Option<String>,
+    /// What the server of the file asking shows under the signature.
+    pub documentation: Option<String>,
 }
 
 /// The call the cursor is in, or `None` where it is in none.
@@ -40,7 +47,7 @@ pub fn help_at(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Hel
         .iter()
         .any(|node| node.kind == "argument_list" && node.start < at && at < node.end);
     if unclosed
-        && file.language == crate::language::Language::Java
+        && reads_java(file)
         && open_parenthesis_before(&file.text, at).is_some()
     {
         // Closed where the text does not close it, else given an argument
@@ -66,6 +73,11 @@ pub fn help_at(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Hel
         }
     }
     help_in(snapshot, file, at, &path)
+}
+
+/// Whether the file asking is Java: labels are written as jdtls writes them.
+fn reads_java(file: &FileView) -> bool {
+    file.language == crate::language::Language::Java
 }
 
 /// The commas of the call's own level between `at` and the parenthesis
@@ -132,9 +144,8 @@ fn offset_of(text: &str, at: Position) -> Option<usize> {
 }
 
 fn help_in(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn]) -> Option<Help> {
-    let java = file.language == crate::language::Language::Java;
     let mut help = help_on_path(snapshot, file, at, path)?;
-    if java {
+    if reads_java(file) {
         help.parameters = help
             .parameters
             .iter()
@@ -157,16 +168,21 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
                 }
             });
             let chosen = chosen(snapshot, file, &candidates, call, index, written)?;
-            let parameters = substituted_parameters(snapshot, chosen);
+            let parameters = substituted_parameters(snapshot, file, chosen);
             let active = active_parameter(index, &parameters, chosen.node);
-            let (overloads, active_overload) = overloads(snapshot, &candidates, chosen);
-            Some(Help {
+            let wanted = written_arguments(call, written).max(index + 1);
+            let (overloads, active_overload) =
+                overloads(snapshot, file, &candidates, chosen, wanted);
+            let parameters = of_active_overload(file, &overloads, active_overload, parameters);
+            Some(with_active_overload(Help {
                 name: called_name(chosen),
                 parameters,
                 active,
                 overloads,
                 active_overload,
-            })
+                returns: None,
+                documentation: None,
+            }))
         }
         None => {
             // The cursor on the name of a call: its signature, no
@@ -174,14 +190,23 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
             let call = on_a_call_name(path, at)?;
             let candidates = candidates_of(snapshot, file, call, at)?;
             let chosen = chosen(snapshot, file, &candidates, call, 0, 0)?;
-            let (overloads, active_overload) = overloads(snapshot, &candidates, chosen);
-            Some(Help {
+            let wanted = written_arguments(call, 0);
+            let (overloads, active_overload) =
+                overloads(snapshot, file, &candidates, chosen, wanted);
+            Some(with_active_overload(Help {
                 name: called_name(chosen),
-                parameters: substituted_parameters(snapshot, chosen),
+                parameters: of_active_overload(
+                    file,
+                    &overloads,
+                    active_overload,
+                    substituted_parameters(snapshot, file, chosen),
+                ),
                 active: None,
                 overloads,
                 active_overload,
-            })
+                returns: None,
+                documentation: None,
+            }))
         }
     }
 }
@@ -231,10 +256,11 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
         .collect();
     fitting.sort_by_key(|candidate| parameters_of(candidate.node).len());
     let chosen = fitting.first().copied().or_else(|| candidates.first())?;
-    let parameters = substituted_parameters(snapshot, chosen);
+    let parameters = substituted_parameters(snapshot, file, chosen);
     let active = active_parameter(index, &parameters, chosen.node);
-    let (overloads, active_overload) = overloads(snapshot, &candidates, chosen);
-    Some(Help {
+    let (overloads, active_overload) = overloads(snapshot, file, &candidates, chosen, index + 1);
+    let parameters = of_active_overload(file, &overloads, active_overload, parameters);
+    Some(with_active_overload(Help {
         name: called_name(chosen),
         parameters: parameters
             .iter()
@@ -243,7 +269,18 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
         active,
         overloads,
         active_overload,
-    })
+        returns: None,
+        documentation: None,
+    }))
+}
+
+/// `help` with the return type and the documentation of its active overload.
+fn with_active_overload(mut help: Help) -> Help {
+    if let Some(active) = help.overloads.get(help.active_overload) {
+        help.returns.clone_from(&active.returns);
+        help.documentation.clone_from(&active.documentation);
+    }
+    help
 }
 
 /// A parameter as JDT writes its type: type arguments joined by a comma
@@ -515,10 +552,18 @@ fn candidates_of<'a>(
                     let named = snapshot.type_named(&object.text, file)?;
                     snapshot.supertype_of(&named)?
                 }
-                Some(object) => {
-                    let receiver = snapshot.type_of_expression(object, file)?;
-                    snapshot.of_type(&receiver, file)?
-                }
+                Some(object) => match snapshot.type_of_expression(object, file) {
+                    Some(receiver) => snapshot.of_type(&receiver, file)?,
+                    // `ShapesKt.unitCircle()`: a Kotlin top-level function,
+                    // through the class its file is compiled to.
+                    None => {
+                        if !crate::interop::calls_through_facade_classes(file.language) {
+                            return None;
+                        }
+                        let called = snapshot.facade_candidates(object, &name.text, file);
+                        return Some(called);
+                    }
+                },
                 None => snapshot.enclosing(file, at)?,
             };
             let mut called = snapshot.members_called(&owner, &name.text);
@@ -535,9 +580,18 @@ fn candidates_of<'a>(
             {
                 called.extend(snapshot.members_called(&enclosing, &name.text));
             }
+            // `Box(1)`: where the language has no `new`, a call of a class's
+            // name calls its constructor.
+            if called.is_empty()
+                && call.child("object").is_none()
+                && features(file.language).constructs_without_new()
+                && let Some(created) = snapshot.type_named(&name.text, file)
+            {
+                called = snapshot.constructors_of(&created, file, false);
+            }
             // Every class is an `Object`, whether or not it says so.
             if called.is_empty()
-                && file.language == crate::language::Language::Java
+                && reads_java(file)
                 && let Some(object) = snapshot.type_named("java.lang.Object", file)
             {
                 called = snapshot.members_called(&object, &name.text);
@@ -602,19 +656,11 @@ fn is_static(declaration: &Syn) -> bool {
     })
 }
 
-/// The candidate a call with this many arguments means: one that has room
-/// for the argument being typed, and whose arguments already fit.
-fn chosen<'a>(
-    snapshot: &Snapshot,
-    file: &FileView,
-    candidates: &'a [Found<'a>],
-    call: &Syn,
-    index: usize,
-    written_in_text: usize,
-) -> Option<&'a Found<'a>> {
-    // The arguments written, an empty one between commas too:
-    // `String(, x)` has two.
-    let written = call
+/// How many arguments a call writes, an empty one between commas too:
+/// `String(, x)` has two. `written_in_text` counts the commas after the
+/// cursor, which the tree may not hold.
+fn written_arguments(call: &Syn, written_in_text: usize) -> usize {
+    call
         .children
         .iter()
         .find(|child| child.kind == "argument_list")
@@ -639,7 +685,20 @@ fn chosen<'a>(
             }
         })
         .unwrap_or(0)
-        .max(written_in_text);
+        .max(written_in_text)
+}
+
+/// The candidate a call with this many arguments means: one that has room
+/// for the argument being typed, and whose arguments already fit.
+fn chosen<'a>(
+    snapshot: &Snapshot,
+    file: &FileView,
+    candidates: &'a [Found<'a>],
+    call: &Syn,
+    index: usize,
+    written_in_text: usize,
+) -> Option<&'a Found<'a>> {
+    let written = written_arguments(call, written_in_text);
     // An empty argument list means the overload without parameters, where
     // there is one, as it does to jdtls.
     let wanted = if written == 0
@@ -661,7 +720,7 @@ fn chosen<'a>(
         .iter()
         .copied()
         .filter(|candidate| {
-            let arity = parameters_of(candidate.node).len();
+            let arity = taken(file, candidate);
             arity == wanted || (is_varargs(candidate.node) && wanted >= arity)
         })
         .collect();
@@ -669,9 +728,9 @@ fn chosen<'a>(
     let mut longer: Vec<&Found<'a>> = listed
         .iter()
         .copied()
-        .filter(|candidate| parameters_of(candidate.node).len() > wanted)
+        .filter(|candidate| taken(file, candidate) > wanted)
         .collect();
-    longer.sort_by_key(|candidate| parameters_of(candidate.node).len());
+    longer.sort_by_key(|candidate| taken(file, candidate));
     let considered = if !with_room.is_empty() {
         with_room
     } else if !longer.is_empty() {
@@ -717,22 +776,32 @@ fn fit_score(
         })
         .collect();
     let parameters = parameters_of(candidate.node);
+    // A Kotlin extension is called from Java with its receiver first.
+    let receiver = gets_receiver(file, candidate)
+        .then(|| candidate.node.child("receiver"))
+        .flatten();
+    let count = parameters.len() + usize::from(receiver.is_some());
     let mut score = 0;
     for (at, argument) in passed.iter().enumerate() {
-        let spread = is_varargs(candidate.node) && at + 1 >= parameters.len();
-        let parameter = parameters.get(at.min(parameters.len().saturating_sub(1)))?;
-        if at >= parameters.len() && !spread {
+        let spread = is_varargs(candidate.node) && at + 1 >= count;
+        if at >= count && !spread {
             return None;
         }
-        let written = parameter
-            .child("type")
-            .or_else(|| {
+        let written = match (receiver, at) {
+            (Some(receiver), 0) => Some(crate::feature::semantic::type_of_node(receiver)),
+            _ => {
+                let shifted = at - usize::from(receiver.is_some());
+                let parameter = parameters.get(shifted.min(parameters.len().saturating_sub(1)))?;
                 parameter
-                    .children
-                    .iter()
-                    .find(|child| child.kind.ends_with("_type") || child.kind == "type_identifier")
-            })
-            .map(crate::feature::semantic::type_of_node);
+                    .child("type")
+                    .or_else(|| {
+                        parameter.children.iter().find(|child| {
+                            child.kind.ends_with("_type") || child.kind == "type_identifier"
+                        })
+                    })
+                    .map(crate::feature::semantic::type_of_node)
+            }
+        };
         let given = snapshot.type_of_expression(argument, file);
         match (written, given) {
             (Some(mut wanted), Some(given)) => {
@@ -757,6 +826,17 @@ fn fit_score(
     Some(score)
 }
 
+/// Whether a Java call passes the receiver of `candidate`, a Kotlin
+/// extension, as its first argument.
+fn gets_receiver(file: &FileView, candidate: &Found<'_>) -> bool {
+    reads_java(file) && candidate.node.child("receiver").is_some()
+}
+
+/// How many arguments a call of `candidate` from `file` passes.
+fn taken(file: &FileView, candidate: &Found<'_>) -> usize {
+    parameters_of(candidate.node).len() + usize::from(gets_receiver(file, candidate))
+}
+
 /// Which parameter the argument at `index` is: the last one swallows the
 /// rest where it is varargs.
 fn active_parameter(index: usize, parameters: &[String], declaration: &Syn) -> Option<usize> {
@@ -775,16 +855,40 @@ fn is_varargs(declaration: &Syn) -> bool {
         .is_some_and(|parameter| parameter.kind == "spread_parameter")
 }
 
+/// The parameters a Java file sees at a call: those of the overload
+/// listed as the active one. `@JvmOverloads` makes that overload shorter
+/// than the Kotlin function; any other call keeps `parameters`.
+fn of_active_overload(
+    file: &FileView,
+    overloads: &[Overload],
+    active_overload: usize,
+    parameters: Vec<String>,
+) -> Vec<String> {
+    overloads
+        .get(active_overload)
+        .filter(|active| reads_java(file) || active.documentation.is_some())
+        .map_or(parameters, |active| active.parameters.clone())
+}
+
+/// A candidate, its parameter types and the parameters it keeps (all of
+/// them, unless `@JvmOverloads` drops the defaulted ones).
+type Entry<'a> = (&'a Found<'a>, Vec<String>, Option<Vec<usize>>);
+
 /// The overloads of a call as jdtls lists them, and where the chosen one
 /// is among them. A method overridden lower in the hierarchy is listed
 /// once, as the nearest type declares it. jdtls lists the fewest
-/// parameters first, and those of one count last declared first.
+/// parameters first, and those of one count last declared first. A Java
+/// file sees a Kotlin function with `@JvmOverloads` as the overloads that
+/// annotation makes, one for each count of parameters; `wanted` is how many
+/// arguments the call has, which picks the one of them it means.
 fn overloads(
     snapshot: &Snapshot,
+    file: &FileView,
     candidates: &[Found<'_>],
     chosen: &Found<'_>,
+    wanted: usize,
 ) -> (Vec<Overload>, usize) {
-    let mut kept: Vec<(&Found<'_>, Vec<String>)> = Vec::new();
+    let mut kept: Vec<Entry<'_>> = Vec::new();
     for candidate in candidates {
         // A field of the same name is no overload.
         let is_field = matches!(
@@ -795,32 +899,76 @@ fn overloads(
             continue;
         }
         let types = snapshot.parameter_types(candidate);
-        if kept.iter().any(|(_, seen)| *seen == types) {
+        if kept.iter().any(|(_, seen, _)| *seen == types) {
             continue;
         }
-        kept.push((candidate, types));
+        let variants = if reads_java(file) {
+            features(candidate.file.language).java_overloads(candidate.node)
+        } else {
+            Vec::new()
+        };
+        if variants.is_empty() {
+            kept.push((candidate, types, None));
+        } else {
+            // Fewest parameters first, as the sort below lists them.
+            for variant in variants.into_iter().rev() {
+                let of_variant = variant.iter().map(|at| types[*at].clone()).collect();
+                kept.push((candidate, of_variant, Some(variant)));
+            }
+        }
     }
     kept.reverse();
-    kept.sort_by_key(|(_, types)| types.len());
-    let active = kept
+    kept.sort_by_key(|(_, types, _)| types.len());
+    // Of the entries of the chosen declaration, the one with the fewest
+    // parameters that take every argument written; with none, the longest.
+    let own: Vec<usize> = kept
         .iter()
-        .position(|(candidate, _)| std::ptr::eq(candidate.node, chosen.node))
+        .enumerate()
+        .filter(|(_, (candidate, _, _))| std::ptr::eq(candidate.node, chosen.node))
+        .map(|(at, _)| at)
+        .collect();
+    let active = own
+        .iter()
+        .copied()
+        .find(|at| kept[*at].1.len() >= wanted)
+        .or_else(|| own.last().copied())
         .unwrap_or(0);
     let overloads = kept
         .into_iter()
-        .map(|(candidate, _)| Overload {
-            name: called_name(candidate),
-            parameters: substituted_parameters(snapshot, candidate)
-                .iter()
-                .map(|parameter| {
-                    if candidate.file.language == crate::language::Language::Java {
-                        jdt_written(parameter)
-                    } else {
-                        parameter.clone()
-                    }
-                })
-                .collect(),
-            returns: snapshot.return_written(candidate),
+        .map(|(candidate, _, keep)| {
+            // A declaration of the other language, as this file's server
+            // writes it.
+            if let Some(foreign) = features(file.language).java_signature(snapshot, candidate) {
+                return Overload {
+                    name: called_name(candidate),
+                    parameters: foreign.parameters,
+                    returns: foreign.returns,
+                    documentation: foreign.documentation,
+                };
+            }
+            let mut parameters = substituted_parameters(snapshot, file, candidate);
+            if let Some(keep) = keep {
+                parameters = keep.iter().map(|at| parameters[*at].clone()).collect();
+            }
+            Overload {
+                documentation: None,
+                name: called_name(candidate),
+                parameters: parameters
+                    .iter()
+                    .map(|parameter| {
+                        if reads_java(file) {
+                            jdt_written(parameter)
+                        } else {
+                            parameter.clone()
+                        }
+                    })
+                    .collect(),
+                returns: if reads_java(file) {
+                    snapshot.return_seen_from_java(candidate)
+                } else {
+                    snapshot.return_written(candidate)
+                },
+            }
         })
         .collect();
     (overloads, active)
@@ -833,9 +981,13 @@ fn called_name(found: &Found<'_>) -> String {
 }
 
 /// The parameters of the chosen candidate, with the type arguments of the
-/// receiver filled in.
-fn substituted_parameters(snapshot: &Snapshot, chosen: &Found<'_>) -> Vec<String> {
-    snapshot.parameters_written(chosen)
+/// receiver filled in, as the language of the file asking writes them.
+fn substituted_parameters(snapshot: &Snapshot, file: &FileView, chosen: &Found<'_>) -> Vec<String> {
+    if reads_java(file) {
+        snapshot.parameters_seen_from_java(chosen)
+    } else {
+        snapshot.parameters_written(chosen)
+    }
 }
 
 /// The identifier the cursor is in, if any: a caller uses it to tell a

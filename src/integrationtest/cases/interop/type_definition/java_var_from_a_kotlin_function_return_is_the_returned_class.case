@@ -1,0 +1,19 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle
+//- /com/demo/Factory.kt
+package com.demo
+
+fun makeCircle(): Circle = Circle()
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Object run() {
+        var made = FactoryKt.makeCircle();
+        return ma$0de;
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"}]

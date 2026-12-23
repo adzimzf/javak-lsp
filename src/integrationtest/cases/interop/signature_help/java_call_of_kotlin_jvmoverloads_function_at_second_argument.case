@@ -1,0 +1,19 @@
+//- jdk: 21
+//- /com/demo/Util.kt
+package com.demo
+
+class Util {
+    @JvmOverloads
+    fun greet(name: String, times: Int = 1, loud: Boolean = false) {
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Util util) {
+        util.greet("a", 2$0);
+    }
+}
+//= expected
+{"activeParameter":1,"activeSignature":1,"signatures":[{"label":"greet(String name) : void","parameters":[{"label":"String name"}]},{"label":"greet(String name, int times) : void","parameters":[{"label":"String name"},{"label":"int times"}]},{"label":"greet(String name, int times, boolean loud) : void","parameters":[{"label":"String name"},{"label":"int times"},{"label":"boolean loud"}]}]}

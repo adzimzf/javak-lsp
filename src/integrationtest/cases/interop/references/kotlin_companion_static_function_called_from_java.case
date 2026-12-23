@@ -1,0 +1,28 @@
+//- /com/demo/Counter.kt
+package com.demo
+
+class Counter {
+    companion object {
+        @JvmStatic
+        fun cre$0ate(): Counter = Counter()
+
+        fun reset(): Int = 0
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Counter make() {
+        int zero = Counter.reset();
+        return Counter.create();
+    }
+}
+//- /com/demo/Other.kt
+package com.demo
+
+class Other {
+    fun make(): Counter = Counter.create()
+}
+//= expected
+[{"range":{"end":{"character":18,"line":5},"start":{"character":12,"line":5}},"uri":"file:///com/demo/Counter.kt"},{"range":{"end":{"character":29,"line":5},"start":{"character":23,"line":5}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":40,"line":3},"start":{"character":34,"line":3}},"uri":"file:///com/demo/Other.kt"}]
