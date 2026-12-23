@@ -116,21 +116,27 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
             returns: node
                 .child("type")
                 .map_or_else(|| "void".to_owned(), |written| java_type(&written.text)),
-            parameters: node
-                .child("parameters")
-                .map(|parameters| {
-                    parameters
-                        .children
-                        .iter()
-                        .filter_map(|parameter| {
-                            Some((
-                                java_type(&parameter.child("type")?.text),
-                                parameter.child("name")?.text.clone(),
-                            ))
+            parameters: snapshot
+                .receiver_parameter(found)
+                .map(|receiver| (java_type(&receiver.written), receiver.name))
+                .into_iter()
+                .chain(
+                    node.child("parameters")
+                        .map(|parameters| {
+                            parameters
+                                .children
+                                .iter()
+                                .filter_map(|parameter| {
+                                    Some((
+                                        java_type(&parameter.child("type")?.text),
+                                        parameter.child("name")?.text.clone(),
+                                    ))
+                                })
+                                .collect::<Vec<_>>()
                         })
-                        .collect()
-                })
-                .unwrap_or_default(),
+                        .unwrap_or_default(),
+                )
+                .collect(),
             modifiers: Vec::new(),
             constant: None,
         }),
