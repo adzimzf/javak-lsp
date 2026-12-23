@@ -628,7 +628,17 @@ pub(super) fn push(
     length: (usize, usize),
     lambda: u8,
 ) {
-    let Some(tier) = match_tier(&item.label, prefix) else {
+    // The Kotlin LSP also matches a property by its JVM getter:
+    // `g` finds `elements` (`getElements`). An extension property (its
+    // detail names the receiver) has no getter of its own on the receiver.
+    let mut matched = vec![item.label.clone()];
+    if matches!(item.kind, Some(Kind::Property | Kind::Variable))
+        && item.detail.is_empty()
+        && let Some(getter) = interop::kotlin_getter(&item.label)
+    {
+        matched.push(getter);
+    }
+    let Some(tier) = matched.iter().filter_map(|name| match_tier(name, prefix)).min() else {
         return;
     };
     // A member is ranked by how well it matches before the class it comes
@@ -649,7 +659,7 @@ pub(super) fn push(
             width: length.1,
             ..Key::default()
         },
-        matched: vec![item.label.clone()],
+        matched,
         item,
     });
 }

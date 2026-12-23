@@ -131,7 +131,17 @@ impl Snapshot {
             "method_invocation" => {
                 let method = self.invoked(expression, from)?;
                 if is_type_declaration(method.node) || is_constructor(method.node) {
-                    return Some(Type::named(&method.name.text));
+                    // `Cache<Item>()` is a `Cache<Item>`: the type arguments
+                    // the call writes stay.
+                    let mut built = Type::named(&method.name.text);
+                    if let Some(written) = expression.first("type_arguments") {
+                        built.arguments = written
+                            .all("type_projection")
+                            .filter_map(|projection| projection.children.first())
+                            .map(type_of_node)
+                            .collect();
+                    }
+                    return Some(built);
                 }
                 let returned = self.type_of_declaration(&method)?;
                 // A type variable the arguments bind is what they bind it to,

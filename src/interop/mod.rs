@@ -437,6 +437,17 @@ pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String>
     .then(|| method.to_owned())
 }
 
+/// The JVM getter of a Kotlin property: `getElements` of `elements`. A
+/// property named `isX` is its own getter, so there is none to add.
+pub fn kotlin_getter(property: &str) -> Option<String> {
+    let mut letters = property.chars();
+    let first = letters.next()?;
+    if property.strip_prefix("is").is_some_and(|rest| rest.starts_with(char::is_uppercase)) {
+        return None;
+    }
+    Some(format!("get{}{}", first.to_uppercase(), letters.as_str()))
+}
+
 /// The setter that makes the property of a Java getter (see
 /// [`synthetic_property`]) one Kotlin can also write: `setSize` of
 /// `getSize`, `setEmpty` of `isEmpty`. Kotlin pairs the two only when the
