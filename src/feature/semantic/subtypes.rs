@@ -519,12 +519,21 @@ impl Snapshot {
         Some(features(found.file.language).return_seen_from_java(written))
     }
 
-    /// `parameters_written`, as a Java file writes them.
+    /// `parameters_written`, as a Java file writes them. A Kotlin extension
+    /// takes its receiver first, named `$this$` and the function's name, as
+    /// the Kotlin compiler names it.
     pub fn parameters_seen_from_java(&self, found: &Found<'_>) -> Vec<String> {
         let language = features(found.file.language);
-        parameters(found.node, &found.bindings)
-            .iter()
-            .map(|parameter| language.parameter_seen_from_java(parameter))
+        let receiver = found.node.child("receiver").map(|receiver| Parameter {
+            written: substituted(type_of_node(receiver), &found.bindings).written(),
+            name: format!("$this${}", found.name.text),
+            spread: false,
+            annotations: String::new(),
+        });
+        receiver
+            .into_iter()
+            .chain(parameters(found.node, &found.bindings))
+            .map(|parameter| language.parameter_seen_from_java(&parameter))
             .collect()
     }
 
