@@ -423,6 +423,48 @@ impl Session {
         self.clock.pushed.get(&self.key(path)).copied()
     }
 
+    /// The server's process, for what only the system knows of it (its
+    /// memory, whether it works). `None` for a server in this process, and
+    /// once the process is gone.
+    pub(super) fn process_id(&self) -> Option<u32> {
+        self._child.as_ref()?.id()
+    }
+
+    /// Reads and answers what the server says until `until`, for a harness
+    /// that waits for something else than a message. `false` when the
+    /// server went away.
+    pub(super) async fn listen(&mut self, until: Instant) -> bool {
+        while Instant::now() < until {
+            match self.receive(until).await {
+                Some(Arrived { message, .. }) => self.answer_server(&message).await,
+                None if Instant::now() < until => return false,
+                None => {}
+            }
+        }
+        true
+    }
+
+    /// When the diagnostics of `path` that `accepted` takes arrived, or
+    /// `None` when none came before `deadline`. Only those pushed since the
+    /// file was last opened or changed count. Unlike
+    /// [`Self::pushed_diagnostics`] it does not wait for a quiet after them,
+    /// so `accepted` must know the text they are for.
+    pub(super) async fn diagnosed_with(
+        &mut self,
+        path: &str,
+        deadline: Instant,
+        accepted: impl Fn(&Value) -> bool,
+    ) -> Option<Instant> {
+        let uri = self.key(path);
+        loop {
+            if self.published.get(&uri).is_some_and(&accepted) {
+                return self.clock.pushed.get(&uri).copied();
+            }
+            let Arrived { message, .. } = self.receive(deadline).await?;
+            self.answer_server(&message).await;
+        }
+    }
+
     /// Asks the server to stop, without waiting long for it.
     pub(super) async fn shutdown(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -891,6 +933,10 @@ impl Session {
         let answer = self
             .request("initialize", params, OnError::Panic, deadline)
             .await;
+        assert!(
+            !answer.is_null() || Instant::now() >= deadline,
+            "the server went away before it answered initialize"
+        );
         assert!(
             !answer.is_null(),
             "the server did not answer initialize within {}s",

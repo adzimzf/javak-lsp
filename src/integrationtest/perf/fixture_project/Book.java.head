@@ -1,0 +1,13 @@
+package com.demo.ledger;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reads the entries of a book. Each constant is one state: it knows what
+ * an {@link Entry} means there, changes the {@link Journal} and names the
+ * state that follows.
+ */
+public enum Book {
