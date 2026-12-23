@@ -4,7 +4,7 @@ package com.demo
 fun r$0un(names: java.util.HashMap<String, Int>): List<String> {
     return names.entries.iterator().asSequence().mapMissing { it.key }.toList()
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'it'.","range":{"end":{"character":64,"line":3},"start":{"character":62,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'mapMissing' on receiver of type 'Sequence<MutableMap.MutableEntry<String, Int>>'.","range":{"end":{"character":59,"line":3},"start":{"character":49,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'it'.","range":{"end":{"character":64,"line":3},"start":{"character":62,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'mapMissing' on receiver of type 'Sequence<MutableMap.MutableEntry<String, Int>>'.","range":{"end":{"character":59,"line":3},"start":{"character":49,"line":3}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
