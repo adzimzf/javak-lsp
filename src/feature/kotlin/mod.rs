@@ -120,10 +120,9 @@ impl LanguageFeatures for Kotlin {
         ]
     }
 
-    /// The reference server the Kotlin cases were recorded from answers no
-    /// type definition.
+    /// The Kotlin LSP answers the declaration of a symbol's type.
     fn answers_type_definition(&self) -> bool {
-        false
+        true
     }
 
     /// The Kotlin LSP lists only what a name means: a local that shares
