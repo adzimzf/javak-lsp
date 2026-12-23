@@ -424,6 +424,156 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
     }
 
     #[test]
+    fn a_receiver_smart_cast_to_an_intersection_names_both_types() {
+        let found = problems_of(r#"package com.demo
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+sealed class Either<out A, out B> {
+    class Left<out A>(val value: A) : Either<A, Nothing>()
+    class Right<out B>(val value: B) : Either<Nothing, B>()
+
+    @OptIn(ExperimentalContracts::class)
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+
+    @OptIn(ExperimentalContracts::class)
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+
+    fun isLeft(predicate: (A) -> Boolean): Boolean = this is Left<A> && predicate(value)
+
+    fun isRight(predicate: (B) -> Boolean): Boolean = this is Right<B> && predicate(value)
+}
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <L, R> Builder<Either<L, R>>.isLeft() =
+    assert("should be Left") { subject ->
+        when {
+            subject.isRight() -> {}
+            subject.isLeftMissing() -> {}
+        }
+    } as Builder<Either.Left<L>>
+"#);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].1,
+            "Unresolved reference 'isLeftMissing' on receiver of type 'Either.Left<A (of class Either<out A, out B>)> & Either<L (of fun <L, R> Builder<Either<L, R>>.isLeft), R (of fun <L, R> Builder<Either<L, R>>.isLeft)>'."
+        );
+    }
+
+    #[test]
+    fn a_member_of_a_part_of_an_intersection_is_not_reported() {
+        for text in [r#"package com.demo
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+sealed class Either<out A, out B> {
+    class Left<out A>(val value: A) : Either<A, Nothing>()
+    class Right<out B>(val value: B) : Either<Nothing, B>()
+
+    @OptIn(ExperimentalContracts::class)
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+
+    @OptIn(ExperimentalContracts::class)
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+
+    fun isLeft(predicate: (A) -> Boolean): Boolean = this is Left<A> && predicate(value)
+
+    fun isRight(predicate: (B) -> Boolean): Boolean = this is Right<B> && predicate(value)
+}
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <L, R> Builder<Either<L, R>>.isLeft() =
+    assert("should be Left") { subject ->
+        when {
+            subject.isRight() -> {}
+            subject.value() -> {}
+        }
+    } as Builder<Either.Left<L>>
+"#, r#"package com.demo
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+sealed class Either<out A, out B> {
+    class Left<out A>(val value: A) : Either<A, Nothing>()
+    class Right<out B>(val value: B) : Either<Nothing, B>()
+
+    @OptIn(ExperimentalContracts::class)
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+
+    @OptIn(ExperimentalContracts::class)
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+
+    fun isLeft(predicate: (A) -> Boolean): Boolean = this is Left<A> && predicate(value)
+
+    fun isRight(predicate: (B) -> Boolean): Boolean = this is Right<B> && predicate(value)
+}
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <L, R> Builder<Either<L, R>>.isLeft() =
+    assert("should be Left") { subject ->
+        when {
+            subject.isRight() -> {}
+            subject.isRight() -> {}
+        }
+    } as Builder<Either.Left<L>>
+"#] {
+            let found = problems_of(text);
+            assert!(found.is_empty(), "{found:?}");
+        }
+    }
+
+    #[test]
     fn a_package_is_left_out_of_a_type_in_a_message() {
         assert_eq!(without_packages("java.io.File"), "File");
         assert_eq!(
