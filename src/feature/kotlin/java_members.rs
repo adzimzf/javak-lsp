@@ -323,7 +323,9 @@ pub(super) fn java_class_members(
             continue;
         }
         // A JDK method the external annotations do not list keeps its `!`.
-        let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
+        // Of a class Kotlin maps (`spliterator()` of `Iterable`), the Kotlin
+        // compiler lists the member from its own type, with no `!`.
+        let description = if class.file.library && !class_file && !mapped && match_tier(&name.text, prefix).is_some() {
             java_method::jdk_return_type(world, class, member, &raw)
         } else {
             description
