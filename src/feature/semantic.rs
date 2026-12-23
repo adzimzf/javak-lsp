@@ -39,7 +39,7 @@ pub use self::checks::java_type_of_kotlin;
 pub use self::compound_assign::{INT_PLUS, NoApplicable};
 pub use self::declarations::*;
 pub use self::definition::*;
-pub use self::extensions::{ExtensionCandidate, TypeAlias, same_module};
+pub use self::extensions::{ExtensionCandidate, TypeAlias, mark_platform, same_module};
 pub use self::hover::*;
 use self::linker::*;
 pub use self::overrides::ComponentRename;

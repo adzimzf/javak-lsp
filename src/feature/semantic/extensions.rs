@@ -405,7 +405,7 @@ fn declares_variance(node: &Syn, index: usize) -> bool {
 }
 
 /// `String` as `String!`: Kotlin's platform type of what Java wrote.
-fn mark_platform(bound: &mut Type) {
+pub fn mark_platform(bound: &mut Type) {
     if !bound.nullable && bound.dimensions == 0 && !bound.name.ends_with('!') && bound.name != "*" && bound.name != "?" {
         bound.name.push('!');
     }

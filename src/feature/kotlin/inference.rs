@@ -93,7 +93,8 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
         }
         result.replace_range(at..at + "Captured".len(), "\u{1}");
     }
-    result.replace('\u{1}', "Captured")
+    // `T?` of a platform `T` is `JsonNode?`, not `JsonNode!?`.
+    result.replace('\u{1}', "Captured").replace("!?", "?")
 }
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
@@ -183,9 +184,10 @@ pub(super) fn call_site(
         }
         for bound in bounds {
             let (base, arguments) = split_type(bound);
-            let Some(class) = family.iter().find(|class| class.name.text == base) else {
+            let Some(at) = family.iter().position(|class| class.name.text == base) else {
                 continue;
             };
+            let class = &family[at];
             let parameters = type_parameter_names(class.node);
             for (index, argument) in arguments.iter().enumerate() {
                 let argument = without_variance(argument);
@@ -196,7 +198,13 @@ pub(super) fn call_site(
                     .get(index)
                     .and_then(|parameter| class.bindings.get(parameter))
                 {
-                    known.insert(argument.to_owned(), kotlin_written(actual));
+                    // What a Java class passes to a supertype is a platform
+                    // type for Kotlin (`Iterable<JsonNode!>` of `JsonNode`).
+                    let mut actual = actual.clone();
+                    if at > 0 && crate::feature::features(family[0].file.language).declares_platform_types() {
+                        crate::feature::semantic::mark_platform(&mut actual);
+                    }
+                    known.insert(argument.to_owned(), kotlin_written(&actual));
                 }
             }
         }
