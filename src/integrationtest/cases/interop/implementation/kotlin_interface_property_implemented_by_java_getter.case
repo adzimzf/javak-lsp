@@ -1,0 +1,16 @@
+//- /com/demo/Named.kt
+package com.demo
+
+interface Named {
+    val na$0me: String
+}
+//- /com/demo/Person.java
+package com.demo;
+
+class Person implements Named {
+    public String getName() {
+        return "x";
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":25,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Person.java"}]
