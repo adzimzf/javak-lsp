@@ -463,6 +463,10 @@ impl Resolver<'_, '_> {
                 return place(&member);
             }
         }
+        // `Type.extension`: an extension function of that type.
+        if let Some(extension) = self.snapshot.extension_function(qualifier, last, file) {
+            return place(&extension);
+        }
         let package = qualifier;
         self.snapshot
             .top_level_function_in(package, last, file)
