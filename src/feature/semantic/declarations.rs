@@ -115,6 +115,31 @@ pub(super) fn top_level_functions(file: &FileView) -> impl Iterator<Item = &Syn>
         .filter(|node| node.kind == "method_declaration")
 }
 
+/// The properties declared at the top of a file, outside any type and
+/// with no receiver: each declaration with the name of one declarator.
+pub(super) fn top_level_properties(file: &FileView) -> impl Iterator<Item = (&Syn, &Syn)> {
+    file.tree
+        .children
+        .iter()
+        .filter(|node| node.kind == "field_declaration" && node.child("receiver").is_none())
+        .flat_map(|declaration| {
+            declaration
+                .all("variable_declarator")
+                .filter_map(move |declarator| Some((declaration, declarator.child("name")?)))
+        })
+}
+
+/// Whether a Kotlin property is compiled to a field of its own that Java
+/// reads by the property's name: `const val`, `@JvmField`, `lateinit`.
+pub(super) fn has_jvm_field(property: &Syn) -> bool {
+    property.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| matches!(word, "const" | "@JvmField" | "lateinit"))
+    })
+}
+
 /// Whether a type is or has among its arguments one of `parameters`.
 pub(super) fn mentions(written: &Type, parameters: &[String]) -> bool {
     parameters.contains(&written.name)
