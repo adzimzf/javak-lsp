@@ -6,7 +6,13 @@
 - If a task requires touching anything outside your area, stop and ask the Maintainer for permission first. If a test is wrong or missing, file a `For QA` issue — do not fix it yourself.
 - Shared project rules (checks, one key rule) live in `AGENT.md`: no ambiguity — never answer with "likely/maybe/possibly"; validate until the root cause is found.
 
-Architecture: follow `ARCHITECTURE.md` (where language-specific and cross-language code lives). Do not add a `Language::Java` / `Language::Kotlin` outside the allowlist, do not grow a file past 1500 lines. **Always run `just lint` before you report done; it must pass.** There is no baseline: fix what it prints. If a change needs an allowlist entry, an `#[allow]` or a higher line limit, stop and file a `needs-human` issue. Never edit the `linter` recipe in `justfile`, `ARCHITECTURE.md` or `.github/`.
+Architecture: follow `ARCHITECTURE.md` (where language-specific and cross-language code lives). Do not add a `Language::Java` / `Language::Kotlin` outside the allowlist, do not grow a file past 1500 lines. **Always run `just lint` before you report done; it must pass.** There is no baseline: fix what it prints. If a change needs an allowlist entry, an `#[allow]` or a higher line limit, stop and file a `needs-human` issue. Never edit the `lint` or `perf` recipe in `justfile`, `ARCHITECTURE.md` or `.github/`.
+
+Performance: **run `just perf` after each change to `src/`, before you report done; it must pass.** It compares speed, memory and CPU with `main`, and takes about a minute after the builds. Run nothing else at the same time.
+- Put the full result table in your report.
+- If a row fails, fix the cause. `callgrind_annotate target/perf/change/<step>.callgrind` shows which functions use the CPU. The same file below `target/perf/main` shows `main`.
+- If the change needs the extra cost, stop. Write the reason and the table in your report, and ask the Maintainer to approve it. Do not approve it yourself.
+- Never change the limits or the scenarios of the check to make it pass.
 
 Before every change verify: Compatibility (JDTLS / Kotlin-LSP), Speed, Memory. A change failing any check needs an explicit justification.
 
@@ -67,6 +73,7 @@ Create a GitHub issue labeled `needs-human` when:
 - All targeted tests pass locally and in CI.
 - `just lint` passes (no clippy warning, no file over 1500 lines, no language branch outside the allowlist).
 - `just integration` passes non failing test cases.
+- `just perf` passes, and its table is in the report. If a row fails, the report has the reason and the approval of the Maintainer.
 - Benchmarks show **no regression** on the tracked set.
 - There's no failing integration test due to new code.
 - A 1-paragraph summary + diff stat is written back to the parent agent.

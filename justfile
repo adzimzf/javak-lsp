@@ -58,6 +58,47 @@ integration cases="":
     if [[ "$suite" == *::*::* ]]; then only="${suite##*::}"; suite="${suite%::*}"; fi
     INTEGRATION=1 CASE_ONLY="$only" cargo test --lib "integrationtest::cases::$suite"
 
+#   just perf                 this checkout against the main it started from
+#   just perf <commit>        against another commit
+#
+# About a minute after the builds; the first run also builds main. Uncommitted
+# changes count. Fails when a row is over its limit or was not measured. Needs
+# Linux and valgrind. Run nothing else at the same time: the times are real time.
+#
+# Speed, memory and CPU of this checkout against main.
+perf base="origin/main":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for tool in valgrind vgdb; do
+        command -v "$tool" >/dev/null || { echo "just perf needs $tool: install valgrind"; exit 1; }
+    done
+    if [ "{{base}}" = "origin/main" ]; then
+        git fetch --quiet origin main || echo "note: main was not fetched, the last known origin/main is used"
+    fi
+    # The commit this checkout started from, so that what main got since then
+    # does not count as a difference of this change.
+    commit=$(git merge-base "{{base}}" HEAD)
+    root="$PWD/target/perf-main"
+    main="$root/javak-lsp-$commit"
+    if [ ! -x "$main" ]; then
+        echo "== build main ($commit)"
+        rm -rf "$root/src"
+        mkdir -p "$root/src"
+        # -m: the files get the time of now. Cargo compares times, and would
+        # else take the build of another commit for this one.
+        git archive "$commit" | tar -x -m -C "$root/src"
+        (cd "$root/src" && CARGO_TARGET_DIR="$root/build" cargo build --release --locked)
+        rm -f "$root"/javak-lsp-*
+        cp "$root/build/release/javak-lsp" "$main.new"
+        mv "$main.new" "$main"
+    fi
+    echo "== build the change"
+    cargo build --release
+    cargo test --lib --no-run
+    echo "== compare with main ($commit)"
+    JAVAK_PERF=1 JAVAK_PERF_MAIN="$main" JAVAK_PERF_CHANGE="$PWD/target/release/javak-lsp" \
+        cargo test --quiet --lib integrationtest::perf::a_change_costs_no_more_than_main -- --exact --nocapture
+
 #   just benchmark                  every project, evenly spaced questions
 #   just benchmark jsoup,javapoet   only those projects
 #   just benchmark "" random        random questions; the seed is printed
