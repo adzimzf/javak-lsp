@@ -43,65 +43,29 @@ impl Times {
         self.javak.extend(&other.javak);
     }
 
-    /// `n | left out | median | avg | p90 | max`, a time as
-    /// `<reference> / <javak>`.
+    /// `n | left out | p99`, the p99 as `<reference> / <javak>`.
     fn cells(&self) -> String {
-        let (reference, javak) = (Stats::of(&self.reference), Stats::of(&self.javak));
-        let count = |stats: &Option<Stats>| stats.as_ref().map_or(0, |stats| stats.n);
-        let n = match (count(&reference), count(&javak)) {
+        let n = match (self.reference.len(), self.javak.len()) {
             (theirs, ours) if theirs == ours => theirs.to_string(),
             (theirs, ours) => format!("{theirs} / {ours}"),
         };
-        let pair = |value: fn(&Stats) -> f64| {
-            let shown = |stats: &Option<Stats>| {
-                stats
-                    .as_ref()
-                    .map_or_else(|| "–".to_owned(), |stats| shown_millis(value(stats)))
-            };
-            if reference.is_none() && javak.is_none() {
-                "not measured".to_owned()
-            } else {
-                format!("{} / {}", shown(&reference), shown(&javak))
-            }
+        let shown = |p99: Option<f64>| p99.map_or_else(|| "–".to_owned(), shown_millis);
+        let times = match (p99(&self.reference), p99(&self.javak)) {
+            (None, None) => "not measured".to_owned(),
+            (theirs, ours) => format!("{} / {}", shown(theirs), shown(ours)),
         };
-        format!(
-            "{n} | {} | {} | {} | {} | {}",
-            self.asked - self.counted,
-            pair(|stats| stats.median),
-            pair(|stats| stats.average),
-            pair(|stats| stats.p90),
-            pair(|stats| stats.max),
-        )
+        format!("{n} | {} | {times}", self.asked - self.counted)
     }
 }
 
-/// What is shown of a list of times.
-#[derive(Debug, PartialEq)]
-struct Stats {
-    n: usize,
-    /// The middle one, or the mean of the two in the middle.
-    median: f64,
-    average: f64,
-    /// The nearest rank: the shortest time that at least 90 % of the times
-    /// do not exceed. It is always one of the times, never interpolated.
-    p90: f64,
-    max: f64,
-}
-
-impl Stats {
-    fn of(times: &[f64]) -> Option<Self> {
-        let mut sorted = times.to_vec();
-        sorted.sort_by(f64::total_cmp);
-        let n = sorted.len();
-        let max = *sorted.last()?;
-        Some(Self {
-            n,
-            median: (sorted[(n - 1) / 2] + sorted[n / 2]) / 2.0,
-            average: sorted.iter().sum::<f64>() / n as f64,
-            p90: sorted[(n * 9).div_ceil(10) - 1],
-            max,
-        })
-    }
+/// The nearest rank: the shortest time that at least 99 % of `times` do not
+/// exceed. It is always one of the times, and the slowest one when there
+/// are fewer than 100.
+fn p99(times: &[f64]) -> Option<f64> {
+    let mut sorted = times.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let rank = (sorted.len() * 99).div_ceil(100);
+    sorted.get(rank.checked_sub(1)?).copied()
 }
 
 /// Milliseconds, with more digits where the time is short.
@@ -214,18 +178,13 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
              request is sent and ends when its answer arrives. After an edit, and for \
              diagnostics, it starts when the text of the file is sent. Both servers are \
              measured on the same `n` questions. A question that one of them failed, or that \
-             has no time, is left out for both. `p90` is the nearest rank: at least 90 % of \
-             the times are not longer. Read a time together with `agree`: a fast answer can \
-             be a different answer.\n"
+             has no time, is left out for both. `p99` is the shortest time that at least \
+             99 % of the times do not exceed (nearest rank). With fewer than 100 times, the \
+             p99 is the slowest one. Read a time together with `agree`: a fast answer can be a \
+             different answer.\n"
         );
-        let _ = writeln!(
-            text,
-            "| priority | request | agree | n | left out | median | avg | p90 | max |"
-        );
-        let _ = writeln!(
-            text,
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-        );
+        let _ = writeln!(text, "| priority | request | agree | n | left out | p99 |");
+        let _ = writeln!(text, "| --- | --- | --- | --- | --- | --- |");
         let mut rows: Vec<_> = latencies.by_method.iter().collect();
         rows.sort_by_key(|(method, _)| (priority_of(method), method.as_str()));
         for (method, times) in rows {
@@ -268,11 +227,8 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
                  the next question, so this work is not in the time of that question. Work that \
                  a server puts off until later is not seen here and stays in the next question.\n"
             );
-            let _ = writeln!(
-                text,
-                "| document message | n | left out | median | avg | p90 | max |"
-            );
-            let _ = writeln!(text, "| --- | --- | --- | --- | --- | --- | --- |");
+            let _ = writeln!(text, "| document message | n | left out | p99 |");
+            let _ = writeln!(text, "| --- | --- | --- | --- |");
             for (message, times) in &latencies.documents {
                 let _ = writeln!(text, "| {} | {} |", message.name(), times.cells());
             }
@@ -283,6 +239,7 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
 
 /// How long a server took to start.
 pub(super) struct Started {
+    /// Whether it was ready and quiet before the deadline.
     pub(super) ready: bool,
     /// From the start of the process until it was done and quiet.
     pub(super) settled_ms: Option<f64>,
@@ -296,7 +253,9 @@ impl From<&Recording> for Started {
     fn from(recording: &Recording) -> Self {
         let startup = recording.startup.as_ref();
         Self {
-            ready: recording.ready,
+            // A server that said it was ready and still talked at the
+            // deadline has a startup without times.
+            ready: recording.ready && startup.is_none_or(|startup| startup.ready_ms.is_some()),
             settled_ms: startup.and_then(|startup| startup.settled_ms),
             ready_ms: startup.and_then(|startup| startup.ready_ms),
             index_ms: startup.and_then(|startup| startup.index_ms),
@@ -338,41 +297,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_numbers_of_one_time_are_that_time() {
-        assert_eq!(
-            Stats::of(&[0.25]),
-            Some(Stats {
-                n: 1,
-                median: 0.25,
-                average: 0.25,
-                p90: 0.25,
-                max: 0.25,
-            })
-        );
-        assert_eq!(Stats::of(&[]), None);
-    }
-
-    #[test]
-    fn an_even_count_has_its_median_between_the_two_in_the_middle() {
-        let stats = Stats::of(&[10.0, 1.0, 2.0, 4.0]).expect("four times");
-        assert_eq!((stats.median, stats.average), (3.0, 4.25));
-        // Rank ceil(0.9 * 4) = 4.
-        assert_eq!((stats.p90, stats.max), (10.0, 10.0));
-    }
-
-    #[test]
-    fn p90_is_the_nearest_rank() {
-        let p90 = |n: u32| {
+    fn p99_is_the_nearest_rank() {
+        let p99_of = |n: u32| {
             let times: Vec<f64> = (1..=n).rev().map(f64::from).collect();
-            Stats::of(&times).expect("some times").p90
+            p99(&times).expect("some times")
         };
-        // ceil(0.9 * n), exact where 0.9 * n is whole.
+        // Rank ceil(0.99 * n): the slowest one up to 99 times.
         assert_eq!(
-            [2, 9, 10, 11, 20, 21, 100].map(p90),
-            [2.0, 9.0, 9.0, 10.0, 18.0, 19.0, 90.0]
+            [1, 2, 99, 100, 101, 200, 201].map(p99_of),
+            [1.0, 2.0, 99.0, 99.0, 100.0, 198.0, 199.0]
         );
-        let odd = Stats::of(&[3.0, 1.0, 2.0]).expect("three times");
-        assert_eq!((odd.median, odd.average, odd.p90), (2.0, 2.0, 3.0));
+        assert_eq!(p99(&[10.0, 0.25, 9.0]), Some(10.0));
+        assert_eq!(p99(&[]), None);
     }
 
     #[test]
@@ -389,12 +325,9 @@ mod tests {
         times.add(Some(&[8.0]), Some(&[1.0]));
         times.add(Some(&[9000.0]), None);
         times.add(None, Some(&[7000.0]));
-        assert_eq!(
-            times.cells(),
-            "1 | 2 | 8.00 / 1.00 | 8.00 / 1.00 | 8.00 / 1.00 | 8.00 / 1.00"
-        );
+        assert_eq!(times.cells(), "1 | 2 | 8.00 / 1.00");
         let mut nothing = Times::default();
         nothing.add(None, Some(&[1.0]));
-        assert!(nothing.cells().starts_with("0 | 1 | not measured |"));
+        assert_eq!(nothing.cells(), "0 | 1 | not measured");
     }
 }

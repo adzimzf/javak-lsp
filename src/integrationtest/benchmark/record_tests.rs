@@ -175,6 +175,7 @@ fn recorded(pulls: bool, probes: &[Probe]) -> Recording {
         },
         extra_arguments: Vec::new(),
         ready_markers: MARKERS,
+        open_progress: OpenProgress::HoldsReady,
         environment: Vec::new(),
         jdk: "25".to_owned(),
     };
@@ -366,10 +367,90 @@ fn a_quiet_the_deadline_cut_short_is_no_startup() {
         session.initialize().await;
         let markers = [("ServiceReady", Duration::from_secs(3600))];
         let deadline = Instant::now() + Duration::from_millis(READY_AFTER + 1000);
-        assert!(session.wait_until_ready("fake", &markers, deadline).await);
+        assert!(
+            session
+                .wait_until_ready("fake", &markers, OpenProgress::HoldsReady, deadline)
+                .await
+        );
         assert!(session.clock.ready.is_none());
         assert!(session.clock.settled.is_none());
     });
+}
+
+/// The clock of a wait for a server that begins a progress, says it is
+/// ready, says nothing for [`SYNCS`] and, when `ends`, ends the progress;
+/// and what the wait answered.
+fn waited(open_progress: OpenProgress, ends: bool, deadline: u64) -> (bool, Clock) {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    runtime().block_on(async {
+        let (ours, theirs) = duplex(1 << 16);
+        let mut session = session_over(ours, project.path());
+        // Held to the end: a closed pipe is a server that went away.
+        let (_hears, says) = split(theirs);
+        let says = Output::new(says.into());
+        let output = says.clone();
+        tokio::spawn(async move {
+            let progress = |token: &str, value: Value| {
+                json!({"method": "$/progress", "params": {"token": token, "value": value}})
+            };
+            let ready = json!({"method": "window/logMessage",
+                               "params": {"message": "library indexing done"}});
+            // A report on a token that never began holds nothing back.
+            say(&output, progress("other", json!({"kind": "report"}))).await;
+            say(&output, progress("sync", json!({"kind": "begin"}))).await;
+            say(&output, ready).await;
+            sleep(Duration::from_millis(SYNCS)).await;
+            if ends {
+                let end = json!({"kind": "end", "message": "Ready"});
+                say(&output, progress("sync", end)).await;
+            }
+        });
+        let markers = [("library indexing done", Duration::from_millis(SYNC_QUIET))];
+        let deadline = Instant::now() + Duration::from_millis(deadline);
+        let ready = session
+            .wait_until_ready("fake", &markers, open_progress, deadline)
+            .await;
+        drop(says);
+        (ready, session.clock)
+    })
+}
+
+/// How long the progress stays open, and the shorter quiet of the marker.
+const SYNCS: u64 = 1500;
+const SYNC_QUIET: u64 = 300;
+
+fn since_start(clock: &Clock, at: Option<Instant>) -> f64 {
+    millis_between(clock.started, at.expect("a time")).expect("a time after the start")
+}
+
+#[test]
+fn a_server_with_an_open_progress_is_done_when_the_progress_ends() {
+    let (ready, clock) = waited(OpenProgress::HoldsReady, true, 60_000);
+    assert!(ready);
+    let settled = since_start(&clock, clock.settled);
+    assert_within(settled, SYNCS, 30_000.0);
+    assert!(since_start(&clock, clock.ready) < settled - (SYNCS / 2) as f64);
+    // The quiet after the end was waited for.
+    let waited = clock.started.elapsed().as_secs_f64() * 1000.0;
+    assert!(waited >= settled + SYNC_QUIET as f64);
+}
+
+#[test]
+fn a_progress_that_never_ends_is_not_ready_at_the_deadline() {
+    let (ready, clock) = waited(OpenProgress::HoldsReady, false, 1000);
+    assert!(!ready);
+    assert!(clock.ready.is_none() && clock.settled.is_none());
+}
+
+/// As jdtls and the Kotlin LSP are waited for, by the benchmark and by the
+/// recorder of the cases: the quiet alone decides.
+#[test]
+fn an_open_progress_is_ignored_where_it_says_nothing() {
+    let (ready, clock) = waited(OpenProgress::Ignored, false, 60_000);
+    assert!(ready);
+    assert_eq!(clock.settled, clock.ready);
+    assert!(clock.ready.is_some());
+    assert!(clock.started.elapsed() < Duration::from_secs(30));
 }
 
 /// A recording made before the times were measured this way: its `millis`

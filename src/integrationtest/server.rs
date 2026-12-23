@@ -91,6 +91,16 @@ pub(super) fn failure(answer: &Value) -> Option<&str> {
     answer.get(FAILED).and_then(Value::as_str)
 }
 
+/// What a `$/progress` that has begun and not ended says about a server
+/// that said it is ready ([`Session::wait_until_ready`]).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum OpenProgress {
+    /// The server is still at work, however long it says nothing.
+    HoldsReady,
+    /// Nothing: only the quiet counts.
+    Ignored,
+}
+
 /// An initialized server with every file of a fixture open.
 pub(super) struct Session {
     writer: Writer,
@@ -298,6 +308,10 @@ impl Session {
     /// marker names how long the quiet after it must last. `false` when
     /// `deadline` passes first, or the server goes away.
     ///
+    /// With [`OpenProgress::HoldsReady`] a quiet confirms nothing while a
+    /// progress is open. The end of the progress is a message like any
+    /// other, so the quiet then starts again.
+    ///
     /// The arrival of the last marker is kept as [`Clock::ready`], when the
     /// server said it was ready, and that of the last message of any kind
     /// before the quiet as [`Clock::settled`], when it was done. The quiet
@@ -311,9 +325,12 @@ impl Session {
         &mut self,
         label: &str,
         markers: &[(&str, Duration)],
+        open_progress: OpenProgress,
         deadline: Instant,
     ) -> bool {
         let started = Instant::now();
+        // The tokens of the progress that holds the server back.
+        let mut open: HashSet<String> = HashSet::new();
         let mut heartbeat = started + HEARTBEAT;
         let mut quiet: Option<(Duration, Instant)> = None;
         let mut last_said = String::new();
@@ -321,6 +338,7 @@ impl Session {
             let now = Instant::now();
             if let Some((_, until)) = quiet
                 && now >= until
+                && open.is_empty()
             {
                 return true;
             }
@@ -330,7 +348,7 @@ impl Session {
                     started.elapsed().as_secs()
                 );
                 (self.clock.ready, self.clock.settled) = (None, None);
-                return quiet.is_some();
+                return quiet.is_some() && open.is_empty();
             }
             if now >= heartbeat {
                 eprintln!(
@@ -340,6 +358,7 @@ impl Session {
                 heartbeat = now + HEARTBEAT;
             }
             let wait = quiet
+                .filter(|_| open.is_empty())
                 .map_or(deadline, |(_, until)| until.min(deadline))
                 .min(heartbeat);
             let Arrived { message, at } = match timeout_at(wait, self.incoming.recv()).await {
@@ -355,6 +374,18 @@ impl Session {
             if !said.is_empty() && said != last_said {
                 eprintln!("    [{label}] {said}");
                 last_said = said.clone();
+            }
+            if open_progress == OpenProgress::HoldsReady && message["method"] == "$/progress" {
+                let token = message["params"]["token"].to_string();
+                match message["params"]["value"]["kind"].as_str() {
+                    Some("begin") => {
+                        open.insert(token);
+                    }
+                    Some("end") => {
+                        open.remove(&token);
+                    }
+                    _ => {}
+                }
             }
             // Servers announce readiness in their own words: a status type
             // or a message (jdtls, javak-lsp), or a notification of their

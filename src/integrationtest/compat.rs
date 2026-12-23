@@ -58,7 +58,7 @@ use super::cases::{
 };
 use super::fixture::{DEFAULT_SOURCE_LEVEL, Fixture, java_pom};
 use super::request::Kind;
-use super::server::Session;
+use super::server::{OpenProgress, Session};
 
 /// The command to run, and the suffix its answers are recorded under.
 const SERVERS: &[(&str, &str, &str)] = &[
@@ -235,7 +235,12 @@ async fn record_group(
     // the benchmark's does ([`super::benchmark::record`]).
     let deadline = tokio::time::Instant::now() + READY_DEADLINE;
     session
-        .wait_until_ready(suffix, ready_markers(language), deadline)
+        .wait_until_ready(
+            suffix,
+            ready_markers(language),
+            OpenProgress::Ignored,
+            deadline,
+        )
         .await;
     session
         .request_by(
