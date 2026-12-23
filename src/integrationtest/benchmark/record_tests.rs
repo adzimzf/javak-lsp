@@ -60,7 +60,8 @@ async fn next(input: &mut BufReader<ReadHalf<DuplexStream>>) -> Option<Value> {
     serde_json::from_slice(&body).ok()
 }
 
-async fn serve(stream: DuplexStream, pulls: bool) {
+/// `opens` is how long a `didOpen` keeps it busy.
+async fn serve(stream: DuplexStream, pulls: bool, opens: u64) {
     let (input, output) = split(stream);
     let mut input = BufReader::new(input);
     let output = Output::new(output.into());
@@ -68,7 +69,8 @@ async fn serve(stream: DuplexStream, pulls: bool) {
     while let Some(message) = next(&mut input).await {
         let method = message["method"].as_str().unwrap_or_default();
         if matches!(method, "textDocument/didOpen" | "textDocument/didChange") {
-            wait(READS).await;
+            let opened = method == "textDocument/didOpen";
+            wait(if opened { opens } else { READS }).await;
             if !pulls {
                 let (output, uri) = (
                     output.clone(),
@@ -125,6 +127,10 @@ async fn serve(stream: DuplexStream, pulls: bool) {
                 wait(ANSWERS).await;
                 json!({"kind": "full", "items": []})
             }
+            "textDocument/definition" => {
+                wait(ANSWERS).await;
+                json!([{"uri": "file:///B.java", "range": {}}])
+            }
             "textDocument/prepareCallHierarchy" => {
                 wait(ANSWERS).await;
                 json!([{"name": "a"}])
@@ -165,6 +171,10 @@ fn question(id: &str, method: Method, edited: bool) -> Probe {
 
 /// The recording of `probes`, asked of the server above.
 fn recorded(pulls: bool, probes: &[Probe]) -> Recording {
+    recorded_with(pulls, READS, probes)
+}
+
+fn recorded_with(pulls: bool, opens: u64, probes: &[Probe]) -> Recording {
     let project = tempfile::tempdir().expect("a temporary directory");
     std::fs::write(project.path().join(FILE), "class A {}\n").expect("the file is writable");
     let server = Server {
@@ -181,7 +191,7 @@ fn recorded(pulls: bool, probes: &[Probe]) -> Recording {
     };
     runtime().block_on(async {
         let (ours, theirs) = duplex(1 << 16);
-        tokio::spawn(serve(theirs, pulls));
+        tokio::spawn(serve(theirs, pulls, opens));
         let mut session = session_over(ours, project.path());
         session.initialize().await;
         converse(session, &server, "demo", "c1", project.path(), probes).await
@@ -318,6 +328,86 @@ fn only_the_question_is_in_its_time_and_the_rest_is_shown_apart() {
     assert_within(latency_of(&recording, "hover"), ANSWERS, PUSH_QUIET);
 }
 
+/// How long a `didOpen` keeps the server busy where it must be seen.
+const OPENS: u64 = 1500;
+
+#[test]
+fn the_work_after_an_open_is_in_the_definition_asked_at_once_and_in_no_other() {
+    let recording = recorded_with(
+        false,
+        OPENS,
+        &[
+            question("hover", Method::Hover, false),
+            question("definition", Method::Definition, false),
+        ],
+    );
+    assert_within(latency_of(&recording, "definition"), ANSWERS, OPENS as f64);
+    let opened = recording.open_then_definition.as_ref().expect("asked");
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].probe.id, "definition");
+    assert_eq!(opened[0].answer, recording.answers[1].answer);
+    // One open is in it, and not the close or the quiet before it.
+    let time = opened[0].latency_ms.expect("a time");
+    assert_within(time, OPENS + ANSWERS, 2.0 * OPENS as f64);
+    // The extra open is in no other time and no other answer.
+    assert_eq!(recording.answers.len(), 2);
+    assert_eq!(recording.documents.len(), 2);
+    assert!(
+        recording.is_reusable(
+            "c1",
+            "25",
+            &recording
+                .answers
+                .iter()
+                .map(|answer| answer.probe.clone())
+                .collect::<Vec<_>>()
+        )
+    );
+}
+
+#[test]
+fn a_few_definitions_of_each_file_are_asked_after_an_open() {
+    let mut probes: Vec<Probe> = (0..9)
+        .map(|index| question(&format!("a{index}"), Method::Definition, false))
+        .collect();
+    probes.push(question("edited", Method::Definition, true));
+    probes.push(question("hover", Method::Hover, false));
+    let mut other = question("b", Method::Definition, false);
+    other.file = "B.java".to_owned();
+    probes.push(other);
+    let ids: Vec<&str> = asked_after_open(&probes)
+        .into_iter()
+        .map(|probe| probe.id.as_str())
+        .collect();
+    assert_eq!(ids, ["a0", "a3", "a6", "b"]);
+}
+
+#[test]
+fn a_server_that_goes_on_talking_is_not_quiet() {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    runtime().block_on(async {
+        let (ours, theirs) = duplex(1 << 16);
+        let mut session = session_over(ours, project.path());
+        let (_hears, says) = split(theirs);
+        let says = Output::new(says.into());
+        let output = says.clone();
+        let talks = tokio::spawn(async move {
+            loop {
+                say(&output, json!({"method": "$/progress", "params": {}})).await;
+                sleep(Duration::from_millis(20)).await;
+            }
+        });
+        let quiet = Duration::from_millis(500);
+        let within = |millis| Instant::now() + Duration::from_millis(millis);
+        assert!(!session.is_quiet(quiet, within(1200)).await);
+        talks.abort();
+        assert!(session.is_quiet(quiet, within(60_000)).await);
+        // One that is gone is not quiet.
+        says.lock().await.shutdown().await.expect("the pipe closes");
+        assert!(!session.is_quiet(quiet, within(60_000)).await);
+    });
+}
+
 #[test]
 fn a_server_that_answers_nothing_has_no_time_and_is_pinged_once() {
     let project = tempfile::tempdir().expect("a temporary directory");
@@ -362,7 +452,7 @@ fn a_quiet_the_deadline_cut_short_is_no_startup() {
     let project = tempfile::tempdir().expect("a temporary directory");
     runtime().block_on(async {
         let (ours, theirs) = duplex(1 << 16);
-        tokio::spawn(serve(theirs, true));
+        tokio::spawn(serve(theirs, true, READS));
         let mut session = session_over(ours, project.path());
         session.initialize().await;
         let markers = [("ServiceReady", Duration::from_secs(3600))];
@@ -477,6 +567,11 @@ fn a_recording_without_times_is_read_but_not_reused() {
 
     startup.settled_ms = Some(8100.0);
     old.startup = Some(startup);
+    // From before a definition was asked at once after an open.
+    assert!(old.open_then_definition.is_none());
+    assert!(!old.is_reusable("c1", "25", &probes));
+
+    old.open_then_definition = Some(Vec::new());
     assert!(old.is_reusable("c1", "25", &probes));
     assert!(!old.is_reusable("c2", "25", &probes));
     assert!(!old.is_reusable("c1", "21", &probes));

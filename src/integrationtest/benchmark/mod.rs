@@ -42,8 +42,9 @@
 //!   long dependency sync says nothing else. If it is not ready before the
 //!   deadline (15 minutes), it is asked anyway. The report then says
 //!   "(not ready)" and warns that its results there are not normal results.
-//! - For each request the p99 of both servers on the same questions, beside
-//!   the count of answers that agree. The p99 is the nearest rank, so with
+//! - For each request the median and the p99 of both servers on the same
+//!   questions, beside the count of answers that agree. The median is the
+//!   middle time, or the mean of the two in the middle. The p99 is the nearest rank, so with
 //!   fewer than 100 times it is the slowest one. The recordings keep every
 //!   single time. A question that one server failed or that has no time is
 //!   left out for both, and counted. What a time covers is written at
@@ -58,6 +59,17 @@
 //!   as it is start at its `didOpen`, so they hold that time too. Work that a
 //!   server puts off (jdtls answers at once and reads the text later)
 //!   cannot be seen this way and stays in the next question.
+//! - "open a file, then definition": how long a user waits who opens a file
+//!   and asks for a definition at once. The wait after a `didOpen` takes
+//!   this time out of the `definition` row, so it is measured apart
+//!   (`record::open_then_define`): from just before the `didOpen` is written
+//!   until the answer arrives, with no message between the two. It is done
+//!   after all questions, so it changes none of them, with up to 3 of the
+//!   definition questions of each file. The file is closed and the server
+//!   quiet before each one. The file was open before, so this is a later
+//!   open. An answer that failed, found nothing or has no time is left out
+//!   for both. The answers are compared and shown, but they are in no other
+//!   count, and `JDTLS_COMPAT_STRICT` does not look at them.
 //!
 //! The harness's own work (the resolves, the masking, the recording and
 //! taking an edit back) is in no latency. A run on a busy machine measures
@@ -546,6 +558,7 @@ mod tests {
             startup: None,
             answers: Vec::new(),
             documents: Vec::new(),
+            open_then_definition: None,
         }
     }
 

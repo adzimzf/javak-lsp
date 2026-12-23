@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use super::probe::{Method, Priority};
-use super::record::{Answer, Message, Recording};
+use super::record::{Answer, Message, OPENS_PER_FILE, QUIET_BEFORE_OPEN, Recording};
 use super::report::RepoReport;
 
 /// The times of the two servers on the same questions.
@@ -43,27 +43,47 @@ impl Times {
         self.javak.extend(&other.javak);
     }
 
-    /// `n | left out | p99`, the p99 as `<reference> / <javak>`.
+    /// `n | left out | median | p99`, each time as `<reference> / <javak>`.
     fn cells(&self) -> String {
         let n = match (self.reference.len(), self.javak.len()) {
             (theirs, ours) if theirs == ours => theirs.to_string(),
             (theirs, ours) => format!("{theirs} / {ours}"),
         };
-        let shown = |p99: Option<f64>| p99.map_or_else(|| "–".to_owned(), shown_millis);
-        let times = match (p99(&self.reference), p99(&self.javak)) {
+        let shown = |time: Option<f64>| time.map_or_else(|| "–".to_owned(), shown_millis);
+        let times = |of: fn(&[f64]) -> Option<f64>| match (of(&self.reference), of(&self.javak)) {
             (None, None) => "not measured".to_owned(),
             (theirs, ours) => format!("{} / {}", shown(theirs), shown(ours)),
         };
-        format!("{n} | {} | {times}", self.asked - self.counted)
+        format!(
+            "{n} | {} | {} | {}",
+            self.asked - self.counted,
+            times(median),
+            times(p99)
+        )
     }
+}
+
+fn sorted(times: &[f64]) -> Vec<f64> {
+    let mut sorted = times.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    sorted
+}
+
+/// The middle time, or the mean of the two in the middle.
+fn median(times: &[f64]) -> Option<f64> {
+    let sorted = sorted(times);
+    let upper = *sorted.get(sorted.len() / 2)?;
+    if sorted.len() % 2 == 1 {
+        return Some(upper);
+    }
+    Some(f64::midpoint(sorted[sorted.len() / 2 - 1], upper))
 }
 
 /// The nearest rank: the shortest time that at least 99 % of `times` do not
 /// exceed. It is always one of the times, and the slowest one when there
 /// are fewer than 100.
 fn p99(times: &[f64]) -> Option<f64> {
-    let mut sorted = times.to_vec();
-    sorted.sort_by(f64::total_cmp);
+    let sorted = sorted(times);
     let rank = (sorted.len() * 99).div_ceil(100);
     sorted.get(rank.checked_sub(1)?).copied()
 }
@@ -82,6 +102,7 @@ fn shown_millis(millis: f64) -> String {
 pub(super) struct Latencies {
     by_method: BTreeMap<String, Times>,
     resolve: Times,
+    open_then_definition: Times,
     documents: BTreeMap<Message, Times>,
 }
 
@@ -115,6 +136,24 @@ impl Latencies {
                 );
             }
         }
+        // A definition that found nothing did not show the user the code, so
+        // its time is left out as well.
+        let found = |answer: &&Answer| answer.failed.is_none() && answer.answer != "[]";
+        let ours: HashMap<&str, &Answer> = javak
+            .open_then_definition
+            .iter()
+            .flatten()
+            .map(|answer| (answer.probe.id.as_str(), answer))
+            .collect();
+        for theirs in reference.open_then_definition.iter().flatten() {
+            let ours = ours.get(theirs.probe.id.as_str()).copied().filter(found);
+            let theirs = Some(theirs).filter(found);
+            let latency = |answer: Option<&Answer>| answer.and_then(|answer| answer.latency_ms);
+            latencies.open_then_definition.add(
+                latency(theirs).as_ref().map(std::slice::from_ref),
+                latency(ours).as_ref().map(std::slice::from_ref),
+            );
+        }
         let ours: HashMap<(Message, &str), Option<f64>> = javak
             .documents
             .iter()
@@ -141,6 +180,7 @@ impl Latencies {
                 .join(times);
         }
         self.resolve.join(&other.resolve);
+        self.open_then_definition.join(&other.open_then_definition);
         for (message, times) in &other.documents {
             self.documents.entry(*message).or_default().join(times);
         }
@@ -161,11 +201,14 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
     for reference in references {
         let mut latencies = Latencies::default();
         let mut agreed: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        let mut opened_agree = (0, 0);
         for report in reports
             .iter()
             .filter(|report| report.reference == reference)
         {
             latencies.join(&report.latencies);
+            opened_agree.0 += report.open_then_definition.agree;
+            opened_agree.1 += report.open_then_definition.total;
             for (method, (agree, total)) in &report.by_method {
                 let entry = agreed.entry(method).or_default();
                 entry.0 += agree;
@@ -178,31 +221,37 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
              request is sent and ends when its answer arrives. After an edit, and for \
              diagnostics, it starts when the text of the file is sent. Both servers are \
              measured on the same `n` questions. A question that one of them failed, or that \
-             has no time, is left out for both. `p99` is the shortest time that at least \
+             has no time, is left out for both. `median` is the middle time, or the mean of the \
+             two in the middle. `p99` is the shortest time that at least \
              99 % of the times do not exceed (nearest rank). With fewer than 100 times, the \
              p99 is the slowest one. Read a time together with `agree`: a fast answer can be a \
              different answer.\n"
         );
-        let _ = writeln!(text, "| priority | request | agree | n | left out | p99 |");
-        let _ = writeln!(text, "| --- | --- | --- | --- | --- | --- |");
+        let _ = writeln!(
+            text,
+            "| priority | request | agree | n | left out | median | p99 |"
+        );
+        let _ = writeln!(text, "| --- | --- | --- | --- | --- | --- | --- |");
         let mut rows: Vec<_> = latencies.by_method.iter().collect();
         rows.sort_by_key(|(method, _)| (priority_of(method), method.as_str()));
         for (method, times) in rows {
             // A request the reference failed every time has nothing to agree
             // with.
-            let agree = match agreed.get(method.as_str()) {
-                None => "–".to_owned(),
-                Some((agree, total)) => {
-                    let mark = if agree == total { "✅" } else { "❌" };
-                    format!("{mark} {agree}/{total}")
-                }
-            };
+            let agree = agree_cell(agreed.get(method.as_str()).copied().unwrap_or_default());
             let priority = priority_of(method).label();
             let _ = writeln!(
                 text,
                 "| {priority} | {method} | {agree} | {} |",
                 times.cells()
             );
+            if *method == Method::Definition.name() && latencies.open_then_definition.asked > 0 {
+                let _ = writeln!(
+                    text,
+                    "| {priority} | open a file, then definition | {} | {} |",
+                    agree_cell(opened_agree),
+                    latencies.open_then_definition.cells()
+                );
+            }
             if *method == Method::Completion.name() {
                 let _ = writeln!(
                     text,
@@ -210,6 +259,22 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
                     latencies.resolve.cells()
                 );
             }
+        }
+        if latencies.open_then_definition.asked > 0 {
+            let _ = writeln!(
+                text,
+                "\n`open a file, then definition` is how long a user waits who opens a file and \
+                 asks for a definition at once. The time starts just before `didOpen` is sent and \
+                 ends when the answer arrives. So all work after the open that delays the answer is in \
+                 it. The `definition` row starts only after the server answers again, so it does \
+                 not show the wait in the `didOpen` row below. Up to {OPENS_PER_FILE} definition questions of each file are asked \
+                 again in this way, after all other questions. Before each one the file is closed \
+                 and the server is quiet for {} s. The file was already open before in the same \
+                 run, so this is a later open and not the first one, and the server can be warm. \
+                 If one server failed, found nothing or did not become quiet, the question is \
+                 left out for both. The `agree` of this row is not in the counts above.",
+                QUIET_BEFORE_OPEN.as_secs()
+            );
         }
         if latencies.resolve.asked > 0 {
             let _ = writeln!(
@@ -227,14 +292,24 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
                  the next question, so this work is not in the time of that question. Work that \
                  a server puts off until later is not seen here and stays in the next question.\n"
             );
-            let _ = writeln!(text, "| document message | n | left out | p99 |");
-            let _ = writeln!(text, "| --- | --- | --- | --- |");
+            let _ = writeln!(text, "| document message | n | left out | median | p99 |");
+            let _ = writeln!(text, "| --- | --- | --- | --- | --- |");
             for (message, times) in &latencies.documents {
                 let _ = writeln!(text, "| {} | {} |", message.name(), times.cells());
             }
         }
     }
     text
+}
+
+/// How many answers agree, of how many; a dash when there is nothing to
+/// agree with.
+fn agree_cell((agree, total): (usize, usize)) -> String {
+    match (agree, total) {
+        (_, 0) => "–".to_owned(),
+        _ if agree == total => format!("✅ {agree}/{total}"),
+        _ => format!("❌ {agree}/{total}"),
+    }
 }
 
 /// How long a server took to start.
@@ -312,6 +387,14 @@ mod tests {
     }
 
     #[test]
+    fn median_is_the_middle_time_or_the_mean_of_two() {
+        assert_eq!(median(&[9.0, 1.0, 4.0]), Some(4.0));
+        assert_eq!(median(&[9.0, 1.0, 4.0, 2.0]), Some(3.0));
+        assert_eq!(median(&[7.5]), Some(7.5));
+        assert_eq!(median(&[]), None);
+    }
+
+    #[test]
     fn a_short_time_keeps_its_fraction() {
         assert_eq!(
             [0.034, 0.5, 9.99, 12.345].map(shown_millis),
@@ -325,9 +408,9 @@ mod tests {
         times.add(Some(&[8.0]), Some(&[1.0]));
         times.add(Some(&[9000.0]), None);
         times.add(None, Some(&[7000.0]));
-        assert_eq!(times.cells(), "1 | 2 | 8.00 / 1.00");
+        assert_eq!(times.cells(), "1 | 2 | 8.00 / 1.00 | 8.00 / 1.00");
         let mut nothing = Times::default();
         nothing.add(None, Some(&[1.0]));
-        assert_eq!(nothing.cells(), "0 | 1 | not measured");
+        assert_eq!(nothing.cells(), "0 | 1 | not measured | not measured");
     }
 }
