@@ -193,6 +193,10 @@ impl LanguageFeatures for Kotlin {
     }
 
     /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
+    fn wants_whole_chain_type(&self) -> bool {
+        true
+    }
+
     fn has_default_arguments(&self) -> bool {
         true
     }

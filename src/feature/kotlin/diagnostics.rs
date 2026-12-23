@@ -7,14 +7,18 @@ use super::abstract_members;
 use super::deprecated;
 use super::if_empty;
 use super::if_then_elvis;
+use super::if_then_elvis::{UPDATE_FILE_TEXT, offset, stamp};
 use super::inference::kotlin_written;
 use super::java_calls;
 use super::redeclared;
 use super::when_exhaustive;
 use crate::feature::Problem;
 use crate::feature::semantic::{
-    CallProblem, FileView, INT_PLUS, NoApplicable, Snapshot, ValueMismatch,
+    CallProblem, FileView, INT_PLUS, NoApplicable, ShadowedImplicitParameter, Snapshot,
+    ValueMismatch,
 };
+use crate::parser::Position;
+use serde_json::{Value, json};
 
 pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
     snapshot
@@ -130,7 +134,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     code: "NestedLambdaShadowedImplicitParameter",
                     message: "Implicit parameter 'it' of enclosing lambda is shadowed".to_owned(),
                     warning: true,
-                    data: None,
+                    data: Some(explicit_parameter_fixes(file, &shadowed)),
                 }),
         )
         .chain(abstract_members::problems(snapshot, file))
@@ -141,6 +145,45 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .chain(when_exhaustive::problems(snapshot, file))
         .chain(if_then_elvis::problems(file))
         .collect()
+}
+
+/// The two fixes the Kotlin LSP offers for a hidden `it`: name the `it` of
+/// the inner lambda, or name the one of the outer lambda. Each inserts
+/// ` it ->` after the `{` and selects the new name.
+fn explicit_parameter_fixes(file: &FileView, shadowed: &ShadowedImplicitParameter) -> Value {
+    let uri = file.uri.to_string();
+    let stamp = stamp(&file.text).to_string();
+    let fix = |name: &str, brace: Position| {
+        let after = offset(&file.text, brace) + 1;
+        json!({
+            "modCommandData": {
+                "commands": [
+                    {
+                        "edits": [{"from": after, "text": " it ->", "to": after}],
+                        "fileUrl": uri,
+                        "kind": UPDATE_FILE_TEXT,
+                    },
+                    {
+                        "caret": after + 1,
+                        "fileUrl": uri,
+                        "kind": "com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Navigate",
+                        "selectionEnd": after + 3,
+                        "selectionStart": after + 1,
+                    },
+                ],
+                "kind": "com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Composite",
+            },
+            "name": name,
+            "stamps": {uri.clone(): stamp.clone()},
+        })
+    };
+    json!({
+        "diagnosticSource": {"name": "inspection"},
+        "fixes": [
+            fix("Replace 'it' with explicit parameter", shadowed.inner),
+            fix("Add explicit parameter name to outer lambda", shadowed.outer),
+        ],
+    })
 }
 
 /// The `plus` candidates of `Int`, each with the argument it cannot take.
@@ -358,7 +401,10 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
             "package demo\n\nclass Node\n\nclass Pile<T>\n\nclass Builder<T> {\n    fun <E> assert(expected: E, block: (T) -> Unit): Builder<T> = this\n}\n\ninfix fun Builder<Pile<Node>>.hasSize(expected: Int): Builder<Pile<Node>> =\n    assert(expected) { subject ->\n        subject.sizeMissing()\n    }\n",
         );
         assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].1, "Unresolved reference 'sizeMissing' on receiver of type 'Pile<Node>'.");
+        assert_eq!(
+            found[0].1,
+            "Unresolved reference 'sizeMissing' on receiver of type 'Pile<Node>'."
+        );
     }
 
     #[test]
@@ -375,6 +421,156 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
                 16
             )]
         );
+    }
+
+    #[test]
+    fn a_receiver_smart_cast_to_an_intersection_names_both_types() {
+        let found = problems_of(r#"package com.demo
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+sealed class Either<out A, out B> {
+    class Left<out A>(val value: A) : Either<A, Nothing>()
+    class Right<out B>(val value: B) : Either<Nothing, B>()
+
+    @OptIn(ExperimentalContracts::class)
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+
+    @OptIn(ExperimentalContracts::class)
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+
+    fun isLeft(predicate: (A) -> Boolean): Boolean = this is Left<A> && predicate(value)
+
+    fun isRight(predicate: (B) -> Boolean): Boolean = this is Right<B> && predicate(value)
+}
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <L, R> Builder<Either<L, R>>.isLeft() =
+    assert("should be Left") { subject ->
+        when {
+            subject.isRight() -> {}
+            subject.isLeftMissing() -> {}
+        }
+    } as Builder<Either.Left<L>>
+"#);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].1,
+            "Unresolved reference 'isLeftMissing' on receiver of type 'Either.Left<A (of class Either<out A, out B>)> & Either<L (of fun <L, R> Builder<Either<L, R>>.isLeft), R (of fun <L, R> Builder<Either<L, R>>.isLeft)>'."
+        );
+    }
+
+    #[test]
+    fn a_member_of_a_part_of_an_intersection_is_not_reported() {
+        for text in [r#"package com.demo
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+sealed class Either<out A, out B> {
+    class Left<out A>(val value: A) : Either<A, Nothing>()
+    class Right<out B>(val value: B) : Either<Nothing, B>()
+
+    @OptIn(ExperimentalContracts::class)
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+
+    @OptIn(ExperimentalContracts::class)
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+
+    fun isLeft(predicate: (A) -> Boolean): Boolean = this is Left<A> && predicate(value)
+
+    fun isRight(predicate: (B) -> Boolean): Boolean = this is Right<B> && predicate(value)
+}
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <L, R> Builder<Either<L, R>>.isLeft() =
+    assert("should be Left") { subject ->
+        when {
+            subject.isRight() -> {}
+            subject.value() -> {}
+        }
+    } as Builder<Either.Left<L>>
+"#, r#"package com.demo
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+sealed class Either<out A, out B> {
+    class Left<out A>(val value: A) : Either<A, Nothing>()
+    class Right<out B>(val value: B) : Either<Nothing, B>()
+
+    @OptIn(ExperimentalContracts::class)
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+
+    @OptIn(ExperimentalContracts::class)
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+
+    fun isLeft(predicate: (A) -> Boolean): Boolean = this is Left<A> && predicate(value)
+
+    fun isRight(predicate: (B) -> Boolean): Boolean = this is Right<B> && predicate(value)
+}
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <L, R> Builder<Either<L, R>>.isLeft() =
+    assert("should be Left") { subject ->
+        when {
+            subject.isRight() -> {}
+            subject.isRight() -> {}
+        }
+    } as Builder<Either.Left<L>>
+"#] {
+            let found = problems_of(text);
+            assert!(found.is_empty(), "{found:?}");
+        }
     }
 
     #[test]

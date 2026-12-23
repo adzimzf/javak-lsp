@@ -7,6 +7,8 @@ use super::java_hover::{Links, inline};
 /// `<code>` is code font.
 pub(super) fn plain(text: &str) -> String {
     emphasis(&text.replace('_', "\\_"))
+        .replace("<b>", "**")
+        .replace("</b>", "**")
         .replace("<code>", "`")
         .replace("</code>", "`")
         .replace("&#92;", "\\")
@@ -22,7 +24,19 @@ fn emphasis(text: &str) -> String {
 
 /// `<h1>` to `<h6>` of a Javadoc text as Markdown headings.
 pub(super) fn headings(text: &str) -> String {
-    let mut text = text.to_owned();
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.split('\n') {
+        // A heading of the third level or below takes the empty line above
+        // it; the ones of the first two levels keep it.
+        if (3..=6).any(|level| line.trim_start().starts_with(&format!("<h{level}>")))
+            && lines.len() > 1
+            && lines.last().is_some_and(|last| last.is_empty())
+        {
+            lines.pop();
+        }
+        lines.push(line.to_owned());
+    }
+    let mut text = lines.join("\n");
     for level in 1..=6 {
         text = text
             .replace(&format!("<h{level}>"), &format!("{} ", "#".repeat(level)))

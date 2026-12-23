@@ -19,23 +19,41 @@ pub(super) fn written(bindings: &Bindings) -> Written {
         .collect()
 }
 
-/// A type as Kotlin writes it: a star projection is `*`, not Java's `?`.
+/// A type as Kotlin writes it: a star projection is `*`, not Java's `?`,
+/// and a nullable type ends in `?` after its arguments (`Group<*>?`).
 pub(super) fn kotlin_written(written: &Type) -> String {
-    let mut starred = written.clone();
-    star_projections(&mut starred);
-    starred.written().replace("? extends ", "out ")
+    kotlin_text(written).replace("? extends ", "out ")
 }
 
-fn star_projections(written: &mut Type) {
-    if written.name == "?" && written.wildcard.is_none() {
-        "*".clone_into(&mut written.name);
-    }
-    if written.nullable && written.dimensions == 0 {
-        written.name.push('?');
-        written.nullable = false;
-    }
-    for argument in &mut written.arguments {
-        star_projections(argument);
+fn kotlin_text(written: &Type) -> String {
+    let name = if written.name == "?" && written.wildcard.is_none() {
+        "*"
+    } else {
+        written.name.as_str()
+    };
+    let arguments = if written.arguments.is_empty() {
+        String::new()
+    } else {
+        let inner: Vec<String> = written.arguments.iter().map(kotlin_text).collect();
+        format!("<{}>", inner.join(", "))
+    };
+    let question = if written.nullable && written.dimensions == 0 { "?" } else { "" };
+    // A nested class is written through the class that holds it
+    // (`Either.Left<A>`); a package is not written.
+    let qualifier = written
+        .qualifier
+        .as_deref()
+        .filter(|qualifier| qualifier.starts_with(char::is_uppercase))
+        .map(|qualifier| format!("{qualifier}."))
+        .unwrap_or_default();
+    let text = format!(
+        "{}{qualifier}{name}{arguments}{question}{}",
+        written.wildcard.unwrap_or_default(),
+        "[]".repeat(written.dimensions)
+    );
+    match &written.also {
+        Some(also) => format!("{text} & {}", kotlin_text(&Type { nullable: written.nullable, ..(**also).clone() })),
+        None => text,
     }
 }
 
@@ -87,7 +105,12 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
         }
         result.replace_range(at..at + "Captured".len(), "\u{1}");
     }
-    result.replace('\u{1}', "Captured")
+    // `T?` of an intersection is nullable in every part: `A? & B?`.
+    for bound in written.values().filter(|bound| bound.contains(" & ")) {
+        result = result.replace(&format!("{bound}?"), &format!("{}?", bound.replace(" & ", "? & ")));
+    }
+    // `T?` of a platform `T` is `JsonNode?`, not `JsonNode!?`.
+    result.replace('\u{1}', "Captured").replace("!?", "?")
 }
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
@@ -177,9 +200,10 @@ pub(super) fn call_site(
         }
         for bound in bounds {
             let (base, arguments) = split_type(bound);
-            let Some(class) = family.iter().find(|class| class.name.text == base) else {
+            let Some(at) = family.iter().position(|class| class.name.text == base) else {
                 continue;
             };
+            let class = &family[at];
             let parameters = type_parameter_names(class.node);
             for (index, argument) in arguments.iter().enumerate() {
                 let argument = without_variance(argument);
@@ -190,7 +214,13 @@ pub(super) fn call_site(
                     .get(index)
                     .and_then(|parameter| class.bindings.get(parameter))
                 {
-                    known.insert(argument.to_owned(), kotlin_written(actual));
+                    // What a Java class passes to a supertype is a platform
+                    // type for Kotlin (`Iterable<JsonNode!>` of `JsonNode`).
+                    let mut actual = actual.clone();
+                    if at > 0 && crate::feature::features(family[0].file.language).declares_platform_types() {
+                        crate::feature::semantic::mark_platform(&mut actual);
+                    }
+                    known.insert(argument.to_owned(), kotlin_written(&actual));
                 }
             }
         }
@@ -249,20 +279,28 @@ pub(super) fn definitely_non_null(
         let Some(name) = without_variance(argument).strip_suffix('?') else {
             continue;
         };
-        if let Some(text) = known.get_mut(name)
-            && in_scope.contains(text)
-        {
+        let Some(text) = known.get_mut(name) else {
+            continue;
+        };
+        // A platform type (`JsonNode!`) of a Java signature is the plain one
+        // once `null` is taken away.
+        let platform = text.strip_suffix('!').filter(|bare| !bare.contains(['<', ' ', '(']));
+        if let Some(bare) = platform.map(str::to_owned) {
+            *text = bare;
+        } else if in_scope.contains(text) {
             *text = format!("{text} & Any");
-            // What a bound fixed from it says it too
-            // (`C : MutableCollection<in T>`).
-            for (other, bounds) in declared {
-                if let [bound] = bounds.as_slice()
-                    && words(bound).any(|word| word == name)
-                    && known.contains_key(other)
-                {
-                    let text = substitute(bound, known);
-                    known.insert(other.clone(), text);
-                }
+        } else {
+            continue;
+        }
+        // What a bound fixed from it says it too
+        // (`C : MutableCollection<in T>`).
+        for (other, bounds) in declared {
+            if let [bound] = bounds.as_slice()
+                && words(bound).any(|word| word == name)
+                && known.contains_key(other)
+            {
+                let text = substitute(bound, known);
+                known.insert(other.clone(), text);
             }
         }
     }

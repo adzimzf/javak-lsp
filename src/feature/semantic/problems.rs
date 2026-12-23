@@ -436,6 +436,13 @@ impl Snapshot {
         if !self.judges_members_of(&owner, call, file, words)? {
             return None;
         }
+        // A value smart cast beside its declared type has the members of both.
+        if let Some(declared) = receiver.also.as_deref() {
+            let other = self.members_holder(declared, file, object.start)?;
+            if !self.judges_members_of(&other, call, file, words)? {
+                return None;
+            }
+        }
         let declaration = self.declaration_at(&file.uri, at.start)?;
         if let Some(problem) =
             self.on_generic_lambda_parameter(&declaration, call, at, &receiver, file)
@@ -785,10 +792,16 @@ impl Snapshot {
                 .iter()
                 .any(|node| node.kind == "lambda_parameters")
             || receiver.arguments.is_empty()
-            || smart_cast(self, at, file).is_some()
         {
             return None;
         }
+        // A smart cast that keeps the declared type beside the narrowed one
+        // is an intersection; any other smart cast is not judged.
+        let declared = match (smart_cast(self, at, file), receiver.also.as_deref()) {
+            (None, _) => None,
+            (Some(_), Some(declared)) => Some(declared),
+            (Some(_), None) => return None,
+        };
         let function = *path_to(&file.tree, call.start)
             .iter()
             .rev()
@@ -797,8 +810,19 @@ impl Snapshot {
             return None;
         }
         let parameters = type_parameters_of(function)?;
-        let bound = self.written_for_message(receiver, file, at.start, &parameters)?;
-        if !receiver
+        let shown = declared.unwrap_or(receiver);
+        let mut bound = self.written_for_message(shown, file, at.start, &parameters)?;
+        if let Some(declared) = declared {
+            let narrowed = self.narrowed_for_message(receiver, declared, file, at.start)?;
+            if parameters
+                .iter()
+                .any(|(name, _)| narrowed.split(|c: char| !c.is_alphanumeric()).any(|word| word == name))
+            {
+                return None;
+            }
+            bound = format!("{narrowed} & {bound}");
+        }
+        if !shown
             .arguments
             .iter()
             .any(|argument| parameters.iter().any(|(name, _)| *name == argument.name))
@@ -831,7 +855,16 @@ impl Snapshot {
         file: &FileView,
         words: &Words<'_>,
     ) -> Option<CallProblem> {
-        const COLLECTIONS: &[&str] = &["Set", "List", "Collection", "Iterable"];
+        const COLLECTIONS: &[&str] = &[
+            "Set",
+            "List",
+            "Collection",
+            "Iterable",
+            "MutableSet",
+            "MutableList",
+            "MutableCollection",
+            "MutableIterable",
+        ];
         let inner = object.child("object")?;
         if !matches!(
             object.child("name")?.text.as_str(),
@@ -848,7 +881,10 @@ impl Snapshot {
         let receiver = self.type_of_expression(object, file)?;
         if receiver.qualifier.is_some()
             || receiver.dimensions > 0
-            || !matches!(receiver.name.as_str(), "Iterator" | "ListIterator")
+            || !matches!(
+                receiver.name.as_str(),
+                "Iterator" | "ListIterator" | "MutableIterator" | "MutableListIterator"
+            )
         {
             return None;
         }
@@ -928,6 +964,44 @@ impl Snapshot {
             text.push('?');
         }
         Some(text)
+    }
+
+    /// The narrowed part of an intersection as the Kotlin compiler words it:
+    /// each argument is a type parameter of the class of the declared type,
+    /// named with that class (`Either.Left<A (of class Either<out A, out B>)>`).
+    fn narrowed_for_message(
+        &self,
+        narrowed: &Type,
+        declared: &Type,
+        file: &FileView,
+        at: Position,
+    ) -> Option<String> {
+        let holder = self.members_holder(declared, file, at)?;
+        if holder.node.kind != "class_declaration" || narrowed.nullable || narrowed.arguments.is_empty()
+        {
+            return None;
+        }
+        let names = type_parameter_names(holder.node);
+        let listed = super::signature::type_parameters_of(holder.node);
+        let owner = format!("class {}<{}>", holder.name.text, listed.join(", "));
+        let arguments = narrowed
+            .arguments
+            .iter()
+            .map(|argument| {
+                let plain = argument.arguments.is_empty()
+                    && argument.qualifier.is_none()
+                    && argument.wildcard.is_none()
+                    && argument.dimensions == 0
+                    && !argument.nullable
+                    && names.contains(&argument.name);
+                plain.then(|| format!("{} (of {owner})", argument.name))
+            })
+            .collect::<Option<Vec<String>>>()?;
+        let qualifier = match &narrowed.qualifier {
+            Some(qualifier) => format!("{}.", qualifier.rsplit('.').next()?),
+            None => String::new(),
+        };
+        Some(format!("{qualifier}{}<{}>", narrowed.name, arguments.join(", ")))
     }
 
     /// The declaration of the one bound of a function's type parameter

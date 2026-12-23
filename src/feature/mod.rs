@@ -237,6 +237,12 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// Whether a member chain (`a.b().c`) is wanted as the type its whole
+    /// expression is wanted as, so the members after the first dot are ranked by it.
+    fn wants_whole_chain_type(&self) -> bool {
+        false
+    }
+
     /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
     fn has_default_arguments(&self) -> bool {
         false

@@ -86,12 +86,20 @@ pub(super) struct Key {
     /// An unwanted operator member matched inside its name comes after the
     /// other such members (`spliterator()` before `iterator()` for `to`).
     pub(super) unwanted_operator: bool,
+    /// An extension of a package the file does not import comes after the
+    /// imported ones of its receiver, the deprecated ones among them
+    /// (`sumBy` before `asStream` of `kotlin.streams`).
+    pub(super) unimported: bool,
     /// An extension marked `@Deprecated` comes after the others of its
     /// receiver.
     pub(super) deprecated: bool,
-    /// An extension of a package the file does not import comes after the
-    /// imported ones of its receiver.
-    pub(super) unimported: bool,
+    /// Of one rank, an extension whose result is a subtype of the type the
+    /// place wants comes first, as the nullable receiver does not split it
+    /// (`isNotEmpty` and `isNullOrEmpty` for a `Boolean`).
+    pub(super) unfitted: bool,
+    /// Of one rank, an extension of a nullable receiver comes after
+    /// those of a non-null one.
+    pub(super) nullable: bool,
     pub(super) tier: u8,
     /// Of names that hold what is typed inside a word: one that ends with it
     /// (`count` for `t`) comes before one that goes on after it (`contains`).
@@ -186,7 +194,7 @@ pub(super) fn fit(
                 .any(|(name, _)| name == result.trim_end_matches('?'))
     });
     if open {
-        return 1;
+        return 2;
     }
     let base = |text: &str| text.split(['<', ' ']).next().unwrap_or(text).to_owned();
     if returned.ends_with('?') && !wanted.ends_with('?') {
@@ -204,6 +212,8 @@ pub(super) fn fit(
         wildcard: None,
         qualifier: None,
         nullable: false,
+        platform: false,
+        also: None,
     };
     let subtype = world
         .family_at(&value, from, at)

@@ -233,6 +233,7 @@ fn substituted_at(written: Type, bindings: &Bindings, top: bool) -> Type {
         bound.dimensions += written.dimensions;
         bound.wildcard = bound.wildcard.or(written.wildcard);
         bound.nullable |= written.nullable;
+        bound.platform |= written.platform;
         return bound;
     }
     Type {
@@ -246,6 +247,8 @@ fn substituted_at(written: Type, bindings: &Bindings, top: bool) -> Type {
         wildcard: written.wildcard,
         qualifier: written.qualifier,
         nullable: written.nullable,
+        platform: written.platform,
+        also: None,
     }
 }
 

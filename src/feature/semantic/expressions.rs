@@ -131,9 +131,26 @@ impl Snapshot {
             "method_invocation" => {
                 let method = self.invoked(expression, from)?;
                 if is_type_declaration(method.node) || is_constructor(method.node) {
-                    return Some(Type::named(&method.name.text));
+                    // `Cache<Item>()` is a `Cache<Item>`: the type arguments
+                    // the call writes stay.
+                    let mut built = Type::named(&method.name.text);
+                    if let Some(written) = expression.first("type_arguments") {
+                        built.arguments = written
+                            .all("type_projection")
+                            .filter_map(|projection| projection.children.first())
+                            .map(type_of_node)
+                            .collect();
+                    }
+                    return Some(built);
                 }
-                let returned = self.type_of_declaration(&method)?;
+                let mut returned = self.type_of_declaration(&method)?;
+                // What a Java signature returns is a platform type for
+                // Kotlin, and stays one through the calls that follow.
+                if features(method.file.language).declares_platform_types()
+                    && !features(from.language).declares_platform_types()
+                {
+                    mark_platform_arguments(&mut returned);
+                }
                 // A type variable the arguments bind is what they bind it to,
                 // even to a variable of the caller's of the same name.
                 match self.inferred_from_arguments(&method, &returned, expression, from) {
@@ -721,6 +738,22 @@ impl Snapshot {
         lambda: &Syn,
         from: &FileView,
     ) -> Option<(Option<Type>, Vec<Type>)> {
+        self.lambda_function_type(lambda, from)
+            .map(|(receiver, parameters, _)| (receiver, parameters))
+    }
+
+    /// The type a Kotlin lambda must give back, written after the `->` of
+    /// the function type it is passed as: `Boolean` of `(T) -> Boolean`.
+    /// None where it is a type variable of the callee that nothing binds.
+    pub(super) fn lambda_wanted_result(&self, lambda: &Syn, from: &FileView) -> Option<Type> {
+        self.lambda_function_type(lambda, from)?.2
+    }
+
+    fn lambda_function_type(
+        &self,
+        lambda: &Syn,
+        from: &FileView,
+    ) -> Option<(Option<Type>, Vec<Type>, Option<Type>)> {
         let path = path_to(&from.tree, lambda.start);
         let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
         let parent = *path.get(index.checked_sub(1)?)?;
@@ -743,6 +776,12 @@ impl Snapshot {
         // `check<Any?> { … }`: the type arguments written stand for the
         // function's type parameters.
         let mut bindings = callee.bindings.clone();
+        // `with(node) { … }`: the arguments bind `T` of `T.() -> R`.
+        if let Some(bound) = self.bound_by_arguments(&callee, call, from) {
+            for (name, bound) in bound {
+                bindings.entry(name).or_insert(bound);
+            }
+        }
         if let Some(written) = call.first("type_arguments") {
             for (name, projection) in type_parameter_names(callee.node)
                 .into_iter()
@@ -781,7 +820,20 @@ impl Snapshot {
             .filter(is_type)
             .map(|child| substituted(type_of_node(child), &bindings))
             .collect();
-        Some((receiver, parameters))
+        let result = function
+            .children
+            .iter()
+            .skip_while(|child| child.kind != "function_type_parameters")
+            .skip(1)
+            .filter(is_type)
+            .last()
+            .map(type_of_node)
+            .filter(|result| {
+                bindings.contains_key(&result.name)
+                    || !type_parameter_names(callee.node).contains(&result.name)
+            })
+            .map(|result| substituted(result, &bindings));
+        Some((receiver, parameters, result))
     }
 
     /// The type `this` is without a label where `at` is in a Kotlin file:
@@ -1024,6 +1076,22 @@ impl Snapshot {
                 // variable, a class body of an anonymous class) is wanted as
                 // nothing: the variable it sits in is not what it yields.
                 "block" | "class_body" => return None,
+                // The last statement of a Kotlin lambda is wanted as what
+                // the lambda gives back, `Boolean` of `(T) -> Boolean`; the
+                // others as nothing.
+                "lambda_literal"
+                    if !(ancestor.start == expression.start && ancestor.end == expression.end) =>
+                {
+                    let last = ancestor
+                        .children
+                        .iter()
+                        .rev()
+                        .find(|child| !matches!(child.kind.as_str(), "{" | "}" | "->"))?;
+                    if last.start != path.get(index + 1)?.start || last.kind == "lambda_parameters" {
+                        return None;
+                    }
+                    return self.lambda_wanted_result(ancestor, file);
+                }
                 // An argument is wanted as the parameter it is passed to.
                 "argument_list" => {
                     let arguments: Vec<&Syn> = ancestor
@@ -1064,6 +1132,40 @@ impl Snapshot {
                 {
                     return Some(Type::named("boolean"));
                 }
+                // A condition of a Kotlin `if` or `while` is wanted as a
+                // `Boolean`, unless it is an argument of a call inside it.
+                "if_expression" | "while_statement"
+                    if ancestor.child("condition").is_some_and(|condition| {
+                        condition.start <= expression.start
+                            && expression.end <= condition.end
+                            && !path[index + 1..].iter().any(|inner| {
+                                inner.start >= condition.start
+                                    && matches!(inner.kind.as_str(), "value_arguments" | "lambda_literal")
+                            })
+                    }) =>
+                {
+                    return Some(Type::named("Boolean"));
+                }
+                // A condition of a `when` without a subject is wanted as a
+                // `Boolean`, unless it is an argument of a call inside it.
+                "when_entry"
+                    if index > 0
+                        && path[index - 1].kind == "when_expression"
+                        && path[index - 1].first("when_subject").is_none()
+                        && ancestor.child("condition").is_some_and(|condition| {
+                            condition.start <= expression.start
+                                && expression.end <= condition.end
+                                && !path[index + 1..].iter().any(|inner| {
+                                    inner.start >= condition.start
+                                        && matches!(
+                                            inner.kind.as_str(),
+                                            "value_arguments" | "lambda_literal"
+                                        )
+                                })
+                        }) =>
+                {
+                    return Some(Type::named("Boolean"));
+                }
                 // The right side of `node = node.|` is wanted as what the
                 // left side is.
                 "assignment_expression" => {
@@ -1078,6 +1180,14 @@ impl Snapshot {
                         return None;
                     }
                     return self.type_of_expression(left, file);
+                }
+                // The getter of a property is wanted as the property's type.
+                "getter" => {
+                    let property = path[..index]
+                        .iter()
+                        .rev()
+                        .find(|node| node.kind == "field_declaration")?;
+                    return property.child("type").map(type_of_node);
                 }
                 "return_statement" => {
                     let method = path

@@ -43,7 +43,7 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
             subject.$0isLeftMissing() -> {}
         }
     } as Builder<Either.Left<L>>
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isLeftMissing' on receiver of type 'Either.Left<A (of class Either<out A, out B>)> & Either<L (of fun <L, R> Builder<Either<L, R>>.isLeft), R (of fun <L, R> Builder<Either<L, R>>.isLeft)>'.","range":{"end":{"character":33,"line":41},"start":{"character":20,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isLeftMissing' on receiver of type 'Either.Left<A (of class Either<out A, out B>)> & Either<L (of fun <L, R> Builder<Either<L, R>>.isLeft), R (of fun <L, R> Builder<Either<L, R>>.isLeft)>'.","range":{"end":{"character":33,"line":41},"start":{"character":20,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
