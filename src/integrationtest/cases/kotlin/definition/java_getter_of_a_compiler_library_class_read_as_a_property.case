@@ -1,0 +1,13 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.psi.KtUserType
+
+class Main(val type: KtUserType) {
+    val name: String by lazy { type.te$0xt }
+}
+//= expected (pending)
+[{"range":{"end":{"character":35,"line":35},"start":{"character":28,"line":35}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/extapi/psi/ASTDelegatePsiElement.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":35,"line":35},"start":{"character":28,"line":35}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/extapi/psi/ASTDelegatePsiElement.java"}]

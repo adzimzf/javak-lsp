@@ -1,0 +1,13 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.psi.KtUserType
+
+class Main(val type: KtUserType) {
+    val name: String by lazy { type.te$0xt }
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From class: [`org.jetbrains.kotlin.com.intellij.extapi.psi.ASTDelegatePsiElement`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fcom%2Fintellij%2Fextapi%2Fpsi%2FASTDelegatePsiElement.java%22%2C6%2C22%5D)\n```java\npublic String getText()\n```\n\n**Specified by:**\n[`getText`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fcom%2Fintellij%2Fpsi%2FPsiElement.java%22%2C68%2C21%5D) in interface [`PsiElement`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fcom%2Fintellij%2Fpsi%2FPsiElement.java%22%2C6%2C17%5D)\n````kotlin\nopen fun getText(): String!\n````\n"},"range":{"end":{"character":40,"line":5},"start":{"character":36,"line":5}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"From class: [`org.jetbrains.kotlin.com.intellij.extapi.psi.ASTDelegatePsiElement`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fcom%2Fintellij%2Fextapi%2Fpsi%2FASTDelegatePsiElement.java%22%2C6%2C22%5D)\n```java\npublic String getText()\n```\n\n**Specified by:**\n[`getText`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fcom%2Fintellij%2Fpsi%2FPsiElement.java%22%2C68%2C21%5D) in interface [`PsiElement`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fcom%2Fintellij%2Fpsi%2FPsiElement.java%22%2C6%2C17%5D)\n````kotlin\nopen fun getText(): String!\n````\n"},"range":{"end":{"character":40,"line":5},"start":{"character":36,"line":5}}}
