@@ -1,0 +1,11 @@
+//- /com/demo/Base.java
+package com.demo;
+
+public class Ba$0se {
+}
+//- /com/demo/Point.kt
+package com.demo
+
+data class Point(val x: Int, val y: Int) : Base()
+//= expected
+{"items":[{"detail":"com.demo","kind":5,"name":"Base","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/Base.java"}],"subtypes":[{"detail":"com.demo","kind":5,"name":"Point","range":{"end":{"character":49,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Point.kt"}],"supertypes":[{"detail":"java.lang","kind":5,"name":"Object","range":{"end":{"character":1,"line":609},"start":{"character":0,"line":29}},"selectionRange":{"end":{"character":19,"line":37},"start":{"character":13,"line":37}},"uri":"<library>/java.base/java/lang/Object.java"}]}

@@ -1,0 +1,13 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+interface Shape {
+    fun area(): Double
+}
+//- /com/demo/Round.java
+package com.demo;
+
+interface Ro$0und extends Shape {
+}
+//= expected
+{"items":[{"detail":"com.demo","kind":11,"name":"Round","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Round.java"}],"subtypes":[],"supertypes":[{"detail":"com.demo","kind":11,"name":"Shape","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Shape.kt"}]}
