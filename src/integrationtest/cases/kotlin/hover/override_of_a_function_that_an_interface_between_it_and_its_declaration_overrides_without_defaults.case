@@ -35,7 +35,7 @@ internal class Core : Mid {
     ): List<String> =
         emptyList()
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"The declarations present in the declaration.\n\n**Params:**\n\n[`includeNested`](file:///com/demo/api/Provider.kt#12,9) – specifies whether to include nested declarations.\n\n[`includeLocal`](file:///com/demo/api/Provider.kt#13,9) – specifies whether to include local declarations.\n\n**Returns:**\n\na list of String representing the declarations in the declaration.\n````kotlin\noverride fun declarations(includeNested: Boolean = ..., includeLocal: Boolean = ...): List<String>\n````\n"},"range":{"end":{"character":29,"line":3},"start":{"character":17,"line":3}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"The declarations present in the declaration.\n\n**Params:**\n\n[`includeNested`](file:///com/demo/api/Provider.kt#12,9) – specifies whether to include nested declarations.\n\n[`includeLocal`](file:///com/demo/api/Provider.kt#13,9) – specifies whether to include local declarations.\n\n**Returns:**\n\na list of String representing the declarations in the declaration.\n````kotlin\noverride fun declarations(includeNested: Boolean = ..., includeLocal: Boolean = ...): List<String>\n````\n"},"range":{"end":{"character":29,"line":3},"start":{"character":17,"line":3}}}
