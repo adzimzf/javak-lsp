@@ -299,13 +299,19 @@ fn thrown_section(snapshot: &Snapshot, home: &str, method: &Found) -> String {
     format!("\n**Throws:**\n{}\n", links.join("\n\n"))
 }
 
-fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> {
+/// A class's qualified name with its type parameters, as the Kotlin LSP
+/// writes where a member is from: `java.util.Collection<E>`.
+fn name_with_parameters(snapshot: &Snapshot, owner: &Found) -> Option<String> {
     let mut name = qualified_name(snapshot, owner)?;
-    // A generic class with its type parameters: `java.util.Collection<E>`.
     let parameters = crate::feature::semantic::type_parameter_names(owner.node);
     if !parameters.is_empty() {
         name.push_str(&format!("<{}>", parameters.join(", ")));
     }
+    Some(name)
+}
+
+fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> {
+    let name = name_with_parameters(snapshot, owner)?;
     let link = place(
         snapshot,
         home,
@@ -366,7 +372,7 @@ pub(super) fn owner_origin(snapshot: &Snapshot, owner: &Found) -> Option<String>
         .unwrap_or_default();
     // A class of the workspace is linked where it is written.
     from_class(snapshot, &home, owner).or_else(|| {
-        let name = qualified_name(snapshot, owner)?;
+        let name = name_with_parameters(snapshot, owner)?;
         let json = format!(
             "[\"{}\",{},{}]",
             owner.file.uri, owner.name.start.line, owner.name.start.column

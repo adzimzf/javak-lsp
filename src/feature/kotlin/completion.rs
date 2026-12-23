@@ -588,10 +588,10 @@ fn java_class_members(
             if !shown(&java_hover::modifiers_of(member)) {
                 continue;
             }
-            let description = substitute(&description, &written)
-                .replace(">!", ">")
-                .trim_end_matches('!')
-                .to_owned();
+            let description = platform_or_known(
+                substitute(&description, &written).replace(">!", ">"),
+                class.file.library,
+            );
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
@@ -642,13 +642,7 @@ fn java_class_members(
             continue;
         }
         let substituted = substitute(&description, &written).replace(">!", ">");
-        // A method of a Java source keeps the `!` of its platform type; one
-        // of a library class (JDK or class file) is listed without it.
-        let description = if class.file.library {
-            substituted.trim_end_matches('!').to_owned()
-        } else {
-            substituted.clone()
-        };
+        let description = platform_or_known(substituted.clone(), class.file.library);
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
             .flatten();
@@ -713,6 +707,20 @@ fn java_class_members(
             push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
         }
         push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
+    }
+}
+
+/// A Java type as the Kotlin LSP writes it in a completion item. A type
+/// declared in the project's own Java source has no nullability the Kotlin
+/// LSP can read, so it stays a platform type (`String!`). A library class
+/// carries external annotations that decide it, so its `!` is dropped here
+/// and [`java_hover::jdk_return_type`] puts it back where the annotations
+/// leave it open.
+fn platform_or_known(written: String, library: bool) -> String {
+    if library {
+        written.trim_end_matches('!').to_owned()
+    } else {
+        written
     }
 }
 
@@ -1240,7 +1248,7 @@ pub(super) fn render(
 
 /// The static methods, fields and nested types of a Java class named
 /// before the `.` (`Checks.i`), as the Kotlin LSP lists them: each whose
-/// name matches what is typed, the best matches first and otherwise as the class declares them, with
+/// name matches what is typed, the best matches first (by name among those that start with what is typed) and otherwise as the class declares them, with
 /// Kotlin's platform types and no kind. `None` where the type is not one
 /// of the other language's.
 fn static_items(
@@ -1330,8 +1338,16 @@ fn static_items(
         listed.sort_by(|(left_tier, left), (right_tier, right)| {
             (left_tier, &left.label).cmp(&(right_tier, &right.label))
         });
-    } else {
+    } else if site.prefix.is_empty() {
         listed.sort_by_key(|(tier, _)| *tier);
+    } else {
+        // Of what is typed, the names that start with it come by name
+        // (`MAX_DEPTH` before `MAX_SIZE`, the Kotlin LSP answers); the other
+        // matches stay as the class declares them.
+        listed.sort_by(|(left_tier, left), (right_tier, right)| {
+            let by_name = |tier: &u8, item: &Item| (*tier, (*tier == 0).then(|| item.label.clone()));
+            by_name(left_tier, left).cmp(&by_name(right_tier, right))
+        });
     }
     Some(listed.into_iter().map(|(_, item)| item).collect())
 }
