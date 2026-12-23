@@ -750,6 +750,12 @@ impl Snapshot {
         // `check<Any?> { … }`: the type arguments written stand for the
         // function's type parameters.
         let mut bindings = callee.bindings.clone();
+        // `with(node) { … }`: the arguments bind `T` of `T.() -> R`.
+        if let Some(bound) = self.bound_by_arguments(&callee, call, from) {
+            for (name, bound) in bound {
+                bindings.entry(name).or_insert(bound);
+            }
+        }
         if let Some(written) = call.first("type_arguments") {
             for (name, projection) in type_parameter_names(callee.node)
                 .into_iter()
