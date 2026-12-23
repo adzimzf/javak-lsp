@@ -379,7 +379,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let looseness = receiver_text(&declaration)
             .filter(|_| distance == 0)
             .map_or(0, |written| ranking::looseness(&written, &receiver));
-        let rank = ranking::receiver_rank(rank, family_size) * 2 + usize::from(nullable);
+        // An extension of the nullable own class (`List<T>?`) is ranked with
+        // those of the supertypes.
+        let rank = ranking::receiver_rank(rank, family_size).max(usize::from(nullable && rank == 0)) * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
         let fit = match wanted.as_deref().filter(|wanted| !in_lambda && *wanted != "Unit" && rank < 4) {
@@ -424,6 +426,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         push(&mut entries, 2, rank, &site.prefix, item, length, 1);
         for entry in &mut entries[first..] {
             entry.key.fit = fit;
+            entry.key.nullable = nullable;
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
