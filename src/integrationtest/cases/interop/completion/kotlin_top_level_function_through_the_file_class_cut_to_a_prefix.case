@@ -11,7 +11,7 @@ class Main {
         return UtilKt.st$0
     }
 }
-//= expected (pending)
+//= expected
 stamp() · long  method
   inserts stamp() over "st"
   detail UtilKt.stamp() : long
