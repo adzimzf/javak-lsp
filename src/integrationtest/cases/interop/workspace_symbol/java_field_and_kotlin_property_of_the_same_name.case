@@ -1,0 +1,15 @@
+//- /com/demo/Member.kt
+package com.demo
+
+data class Member(val mailboxName: String)
+//- /com/demo/Account.java
+package com.demo;
+
+class Account {
+    String mailboxName;
+    String show(Member m) {
+        return m.getMailbox$0Name();
+    }
+}
+//= expected (pending)
+[{"containerName":"com.demo.Member","kind":13,"location":{"range":{"end":{"character":33,"line":2},"start":{"character":22,"line":2}},"uri":"file:///com/demo/Member.kt"},"name":"mailboxName"}]

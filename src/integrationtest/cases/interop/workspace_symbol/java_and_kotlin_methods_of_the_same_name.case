@@ -1,0 +1,17 @@
+//- /com/demo/Ledger.kt
+package com.demo
+
+class Ledger {
+    fun grandTotalOf(): Int = 1
+}
+//- /com/demo/Invoice.java
+package com.demo;
+
+class Invoice {
+    int grandTotalOf() { return 2; }
+    int run(Ledger ledger) {
+        return ledger.grandTotal$0Of();
+    }
+}
+//= expected (pending)
+[{"containerName":"com.demo.Ledger","kind":6,"location":{"range":{"end":{"character":20,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Ledger.kt"},"name":"grandTotalOf"}]
