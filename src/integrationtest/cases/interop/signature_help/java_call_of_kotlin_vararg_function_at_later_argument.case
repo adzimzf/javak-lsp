@@ -1,0 +1,18 @@
+//- jdk: 21
+//- /com/demo/Util.kt
+package com.demo
+
+object Util {
+    @JvmStatic
+    fun total(label: String, vararg values: Int): Int = values.sum()
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run() {
+        Util.total("a", 1, 2$0);
+    }
+}
+//= expected (pending)
+{"activeParameter":1,"activeSignature":0,"signatures":[{"label":"total(String label, int... values) : int","parameters":[{"label":"String label"},{"label":"int... values"}]}]}
