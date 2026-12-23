@@ -43,16 +43,29 @@ pub(super) fn annotated(
     {
         annotations.declaration.push("@Contract(pure = true)".into());
     }
-    if let Some(nullness) = annotations.nullness {
-        let returned = collapsed(&found.node.child("type")?.text);
-        let at = header.find(&format!("{returned} {}(", found.name.text))?;
-        header.insert_str(at, &format!("{nullness} "));
+    // A library's own sources write `@NotNull` on the method: the Kotlin LSP
+    // puts it on a line above, where the external ones go before the type.
+    let own = annotations.nullness.is_none().then(|| source_nullness(found.node)).flatten();
+    if let Some(nullness) = own {
+        annotations.declaration.push(nullness.into());
+    }
+    if let Some(nullness) = annotations.nullness.or(own) {
+        if own.is_none() {
+            let returned = collapsed(&found.node.child("type")?.text);
+            let at = header.find(&format!("{returned} {}(", found.name.text))?;
+            header.insert_str(at, &format!("{nullness} "));
+        }
         if kotlin.contains("): ") && kotlin.ends_with('!') {
             kotlin.pop();
             if nullness == "@Nullable" {
                 kotlin.push('?');
             }
         }
+    }
+    if let Some(at) = kotlin.rfind("): ") {
+        let returned = mutable_collection(&kotlin[at + 3..]);
+        kotlin.truncate(at + 3);
+        kotlin.push_str(&returned);
     }
     let removes_element = removes_element(snapshot, found, parameters.len());
     for (index, (name, declared)) in parameters.iter().enumerate() {
@@ -75,6 +88,16 @@ pub(super) fn annotated(
         header.insert_str(0, &format!("{written} \n"));
     }
     Some((header, kotlin))
+}
+
+/// The `@NotNull` or `@Nullable` a method's own modifiers write.
+fn source_nullness(method: &crate::parser::Syn) -> Option<&'static str> {
+    let written = method.first("modifiers")?;
+    written.children.iter().find_map(|modifier| match modifier.text.as_str() {
+        "@NotNull" => Some("@NotNull"),
+        "@Nullable" => Some("@Nullable"),
+        _ => None,
+    })
 }
 
 /// A Java collection type as Kotlin writes it where it can be either the
@@ -143,6 +166,35 @@ pub(super) fn inherited_block(snapshot: &crate::feature::semantic::Snapshot, hom
         owner.name.text,
         link_to(snapshot, home, &owner)?
     ))
+}
+
+/// The `**Specified by:**` and `**Overrides:**` blocks of a method.
+pub(super) fn inherited_blocks(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found<'_>) -> Vec<String> {
+    if method.node.kind != "method_declaration" {
+        return Vec::new();
+    }
+    [
+        inherited_block(snapshot, home, "Specified by", snapshot.specified_by(method)),
+        inherited_block(snapshot, home, "Overrides", snapshot.overridden_in_class(method)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The method whose Javadoc a method with none of its own shows, and the
+/// lines the Kotlin LSP writes above it: `**From interface:**` and a link to
+/// the type it is written in.
+pub(super) fn inherited_documentation<'a>(
+    snapshot: &'a crate::feature::semantic::Snapshot,
+    home: &str,
+    method: &Found<'a>,
+) -> Option<(Found<'a>, String)> {
+    let up = snapshot.documented_overridden(method)?;
+    let owner = snapshot.owner_of(&up)?;
+    let kind = if owner.node.kind == "interface_declaration" { "interface" } else { "class" };
+    let lead = format!("**From {kind}:**\n[`{}`]({})  ", owner.name.text, link_to(snapshot, home, &owner)?);
+    Some((up, lead))
 }
 
 /// `**Specified by:**` and a link to the interface method a method of a
@@ -255,4 +307,33 @@ pub(super) fn jdk_parameters(
         }
     }
     detail
+}
+
+/// `**Throws:**` and a link to each exception a method of a library
+/// declares, as the Kotlin LSP writes them under the Java header.
+pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found) -> String {
+    let Some(throws) = method.node.first("throws") else {
+        return String::new();
+    };
+    let links: Vec<String> = throws
+        .text
+        .trim_start_matches("throws")
+        .split(',')
+        .filter_map(|thrown| {
+            let name = thrown.trim();
+            let class = snapshot.type_named(name.rsplit('.').next()?, method.file)?;
+            let link = super::java_hover::place(
+                snapshot,
+                home,
+                class.file,
+                class.name.start.line,
+                class.name.start.column,
+            )?;
+            Some(format!("[`{}`]({link})", class.name.text))
+        })
+        .collect();
+    if links.is_empty() {
+        return String::new();
+    }
+    format!("\n**Throws:**\n{}\n", links.join("\n\n"))
 }

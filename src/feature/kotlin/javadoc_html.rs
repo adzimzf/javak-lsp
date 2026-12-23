@@ -28,7 +28,11 @@ pub(super) fn headings(text: &str) -> String {
     for line in text.split('\n') {
         // A heading of the third level or below takes the empty line above
         // it; the ones of the first two levels keep it.
-        if (3..=6).any(|level| line.trim_start().starts_with(&format!("<h{level}>")))
+        if (3..=6).any(|level| {
+            let tag = format!("<h{level}>");
+            let line = line.trim();
+            line.starts_with(&tag) && line != tag
+        })
             && lines.len() > 1
             && lines.last().is_some_and(|last| last.is_empty())
         {
@@ -38,9 +42,23 @@ pub(super) fn headings(text: &str) -> String {
     }
     let mut text = lines.join("\n");
     for level in 1..=6 {
-        text = text
-            .replace(&format!("<h{level}>"), &format!("{} ", "#".repeat(level)))
-            .replace(&format!("</h{level}>"), "");
+        let (open, close) = (format!("<h{level}>"), format!("</h{level}>"));
+        // A heading whose text starts on the next line stays HTML, with its
+        // closing tag.
+        let raw = format!("{open}\n");
+        let mut kept = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(&raw) {
+            kept.push_str(&rest[..at]);
+            let end = rest[at..].find(&close).map_or(rest.len(), |end| at + end + close.len());
+            kept.push_str(&rest[at..end].replace('<', "\u{1}"));
+            rest = &rest[end..];
+        }
+        kept.push_str(rest);
+        text = kept
+            .replace(&open, &format!("{} ", "#".repeat(level)))
+            .replace(&close, "")
+            .replace('\u{1}', "<");
     }
     text
 }
