@@ -179,6 +179,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // Java members that take a functional interface: an extension of the
     // same name that takes a Kotlin function stays listed beside them.
     let mut sam_names: Vec<(String, usize)> = Vec::new();
+    let mut properties: Vec<(String, usize)> = Vec::new();
     for (class_index, class) in family.iter().enumerate() {
         if class.file.language == Language::Java {
             let mut listed = JavaMembers {
@@ -249,6 +250,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 if member.kind == "formal_parameter" {
                     item.kind = Some(Kind::Variable);
                 }
+                // A property a class overrides is listed once, with the
+                // KDoc of the class that overrides it: the one of a
+                // supertype (`Collection.size`) is not its own.
+                if properties.iter().any(|(label, owner)| *label == item.label && *owner < class_index) {
+                    continue;
+                }
+                properties.push((item.label.clone(), class_index));
                 push(&mut entries, 0, class_index * 2, &site.prefix, item, (0, 0), 0);
                 continue;
             }
@@ -625,7 +633,6 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         seen.push(signature);
         items.push(entry.item);
     }
-    eprintln!("DBG tail {:?}", items.iter().rev().take(6).map(|i| format!("{}{} {}", i.label, i.detail, i.description)).collect::<Vec<_>>());
     Some(items)
 }
 
