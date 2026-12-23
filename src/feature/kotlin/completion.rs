@@ -18,6 +18,7 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
+use super::nested_names;
 use super::ranking::{self, Key};
 pub(super) use super::ranking::match_tier;
 use super::kdoc;
@@ -1311,6 +1312,13 @@ fn static_items(
         let is_method = member.kind == "method_declaration";
         for (name, detail, description, words) in entries {
             let has = |word: &str| words.iter().any(|written| written == word);
+            let declaration = Found {
+                file: owner.file,
+                node: member,
+                name,
+                bindings: Default::default(),
+            };
+            let description = nested_names::with_outer_types(world, &declaration, &description);
             let is_static = kotlin_owner || has("static") || in_interface && !is_method;
             let public = has("public") || in_interface;
             if !is_static || has("private") || has("protected") || !public && !same_package {
