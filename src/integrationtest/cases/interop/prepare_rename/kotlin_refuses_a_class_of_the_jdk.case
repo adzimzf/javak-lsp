@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(): java.util.Arr$0ayList<String> = java.util.ArrayList()
+}
+//= expected
+null

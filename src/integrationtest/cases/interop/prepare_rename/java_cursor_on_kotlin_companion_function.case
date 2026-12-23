@@ -1,0 +1,19 @@
+//- /com/demo/Maker.kt
+package com.demo
+
+class Maker {
+    companion object {
+        @JvmStatic
+        fun build(): Maker = Maker()
+    }
+}
+//- /com/demo/Main.java
+package com.demo
+
+class Main {
+    Maker run() {
+        return Maker.bu$0ild();
+    }
+}
+//= expected
+{"end":{"character":26,"line":4},"start":{"character":21,"line":4}}

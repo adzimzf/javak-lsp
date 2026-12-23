@@ -155,6 +155,7 @@ suites! {
         document_highlight => DocumentHighlight,
         completion => Completion,
         hover => Hover,
+        prepare_rename => PrepareRename,
         rename => Rename,
         type_hierarchy => TypeHierarchy,
         workspace_symbol => WorkspaceSymbol,
