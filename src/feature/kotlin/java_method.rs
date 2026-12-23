@@ -194,19 +194,23 @@ pub(super) fn jdk_return_type(
 }
 
 /// `detail`, the parameters of a JDK method as completion lists them
-/// (`(p0: Path!)`), with the `!` off each parameter the external annotations
-/// make `@NotNull` (`(p0: Path)`) and a `?` on each `@Nullable` one.
+/// (`(p0: Path!)`), run through `show` (type arguments written in, platform
+/// variances), with every `!` off each parameter the external annotations
+/// make `@NotNull` (`(p0: Path)`, `Predicate<in Layer>`) and a `?` on each
+/// `@Nullable` one.
 pub(super) fn jdk_parameters(
     snapshot: &crate::feature::semantic::Snapshot,
     owner: &Found,
     method: &crate::parser::Syn,
     detail: &str,
+    show: &dyn Fn(&str) -> String,
 ) -> String {
+    let shown_detail = show(detail);
     if !owner.file.library || is_jar_source(owner.file) {
-        return detail.to_owned();
+        return shown_detail;
     }
     let (Some(name), Some(parameters)) = (method.child("name"), method.child("parameters")) else {
-        return detail.to_owned();
+        return shown_detail;
     };
     let formal: Vec<&crate::parser::Syn> = parameters
         .children
@@ -220,9 +224,9 @@ pub(super) fn jdk_parameters(
     let Some(found) = qualified_name(snapshot, owner)
         .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &types))
     else {
-        return detail.to_owned();
+        return shown_detail;
     };
-    let mut detail = detail.to_owned();
+    let mut detail = shown_detail;
     for (index, parameter) in formal.iter().enumerate() {
         let Some(nullness) = found.parameters.get(index).copied().flatten() else {
             continue;
@@ -232,18 +236,19 @@ pub(super) fn jdk_parameters(
             continue;
         };
         let platform = kotlin_type(&declared.text);
-        let Some(bare) = platform.strip_suffix('!') else {
-            continue;
-        };
-        let shown = if nullness == "@Nullable" {
-            format!("{bare}?")
-        } else {
-            bare.to_owned()
-        };
         for label in [format!("p{index}"), written.text.clone()] {
-            let from = format!("{label}: {platform}");
+            let from = show(&format!("{label}: {platform}"));
+            if !from.contains('!') {
+                continue;
+            }
             if detail.contains(&from) {
-                detail = detail.replacen(&from, &format!("{label}: {shown}"), 1);
+                let bare = from.replace('!', "");
+                let shown = if nullness == "@Nullable" && from.ends_with('!') {
+                    format!("{bare}?")
+                } else {
+                    bare
+                };
+                detail = detail.replacen(&from, &shown, 1);
                 break;
             }
         }
