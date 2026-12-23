@@ -224,11 +224,23 @@ pub(super) fn jdk_return_type(
     method: &crate::parser::Syn,
     written: &str,
 ) -> String {
+    jdk_return_annotated(snapshot, owner, method, written).0
+}
+
+/// [`jdk_return_type`] and the type annotations the external annotations
+/// put before it (`@Unmodifiable`, `@UnmodifiableView`: `TYPE_USE`
+/// annotations, which Kotlin writes in front of the type).
+fn jdk_return_annotated(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    written: &str,
+) -> (String, Option<String>) {
     let Some(bare) = written.strip_suffix('!') else {
-        return written.to_owned();
+        return (written.to_owned(), None);
     };
     if !owner.file.library || is_jar_source(owner.file) {
-        return written.to_owned();
+        return (written.to_owned(), None);
     }
     let parameters: Vec<String> = method
         .child("parameters")
@@ -242,15 +254,20 @@ pub(super) fn jdk_return_type(
         })
         .unwrap_or_default();
     let Some(name) = method.child("name") else {
-        return written.to_owned();
+        return (written.to_owned(), None);
     };
-    let annotations = qualified_name(snapshot, owner)
-        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters));
-    match annotations.and_then(|found| found.nullness) {
+    let Some(found) = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters))
+    else {
+        return (written.to_owned(), None);
+    };
+    let on_type = found.declaration.iter().find(|text| text.starts_with("@Unmodifiable")).cloned();
+    let returned = match found.nullness {
         Some("@Nullable") => format!("{bare}?"),
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
-    }
+    };
+    (returned, on_type)
 }
 
 /// A static method of a JDK class as the Kotlin LSP lists it after the class
@@ -264,11 +281,16 @@ pub(super) fn jdk_static_signature(
     detail: &str,
     description: &str,
 ) -> (String, String) {
-    let detail = jdk_parameters(snapshot, owner, method, detail, &|text| text.to_owned());
-    let returned = jdk_return_type(snapshot, owner, method, description);
+    let detail = jdk_parameters(snapshot, owner, method, detail, &|text| text.to_owned(), true);
+    let (returned, on_type) = jdk_return_annotated(snapshot, owner, method, description);
     if !owner.file.library || is_jar_source(owner.file) {
         return (detail, returned);
     }
+    // Kotlin reads `@Unmodifiable List` as a read-only `List`.
+    let returned = match on_type {
+        Some(annotation) => format!("{annotation} {returned}"),
+        None => mutable_collection(&returned),
+    };
     let mut shown = String::new();
     let mut depth = 0;
     let mut start = 0;
@@ -295,20 +317,22 @@ pub(super) fn jdk_static_signature(
             None => shown.push_str(piece),
         }
     }
-    (format!("({shown})"), mutable_collection(&returned))
+    (format!("({shown})"), returned)
 }
 
 /// `detail`, the parameters of a JDK method as completion lists them
 /// (`(p0: Path!)`), run through `show` (type arguments written in, platform
 /// variances), with every `!` off each parameter the external annotations
 /// make `@NotNull` (`(p0: Path)`, `Predicate<in Layer>`) and a `?` on each
-/// `@Nullable` one.
+/// `@Nullable` one. `inner_platform`: only the `!` that ends the parameter
+/// goes, not those of its type arguments (a static method's `<in T!>`).
 pub(super) fn jdk_parameters(
     snapshot: &crate::feature::semantic::Snapshot,
     owner: &Found,
     method: &crate::parser::Syn,
     detail: &str,
     show: &dyn Fn(&str) -> String,
+    inner_platform: bool,
 ) -> String {
     let shown_detail = show(detail);
     if !owner.file.library || is_jar_source(owner.file) {
@@ -347,7 +371,12 @@ pub(super) fn jdk_parameters(
                 continue;
             }
             if detail.contains(&from) {
-                let bare = from.replace('!', "");
+                // A static method keeps the `!` of its type arguments.
+                let bare = if inner_platform {
+                    from.strip_suffix('!').unwrap_or(&from).to_owned()
+                } else {
+                    from.replace('!', "")
+                };
                 let shown = if nullness == "@Nullable" && from.ends_with('!') {
                     format!("{bare}?")
                 } else {

@@ -746,7 +746,7 @@ pub(super) fn annotated_detail(
 ) -> String {
     let show = |text: &str| substitute(&platform_variances(text, standing), standing);
     if match_tier(name, prefix).is_some() {
-        java_method::jdk_parameters(world, class, member, detail, &show)
+        java_method::jdk_parameters(world, class, member, detail, &show, false)
     } else {
         show(detail)
     }
