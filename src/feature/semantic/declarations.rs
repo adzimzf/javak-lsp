@@ -78,6 +78,22 @@ pub fn is_kotlin_property(node: &Syn) -> bool {
     }
 }
 
+/// Whether the declaration is a Kotlin property. A declaration found at its
+/// name is the declarator (`variable_declarator`) of a class body property;
+/// one found from a use is the whole `field_declaration`.
+pub fn declares_kotlin_property(declaration: &Found<'_>) -> bool {
+    if is_kotlin_property(declaration.node) {
+        return true;
+    }
+    declaration.node.kind == "variable_declarator"
+        && path_to(&declaration.file.tree, declaration.name.start)
+            .iter()
+            .rev()
+            .skip_while(|node| !std::ptr::eq(**node, declaration.node))
+            .nth(1)
+            .is_some_and(|parent| parent.kind == "field_declaration")
+}
+
 /// The class Java sees a Kotlin file's top-level declarations in: the
 /// name `@file:JvmName` gives it, else the file's name and `Kt`
 /// (`Shapes.kt` is `ShapesKt`).

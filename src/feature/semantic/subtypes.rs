@@ -315,6 +315,9 @@ impl Snapshot {
             }
             return answer;
         }
+        if declares_kotlin_property(&found) {
+            return self.accessors_implementing(&found);
+        }
         if found.node.kind != "method_declaration" {
             return Vec::new();
         }
@@ -358,6 +361,42 @@ impl Snapshot {
         }
         if answer.is_empty() && !at_its_declaration {
             answer.push(found);
+        }
+        answer
+    }
+}
+
+impl Snapshot {
+    /// The getters and setters the other language writes in the subtypes of
+    /// the type that declares the Kotlin property `property`: a Java
+    /// `getName()` implements `val name` of a Kotlin interface.
+    fn accessors_implementing<'a>(&'a self, property: &Found<'a>) -> Vec<Found<'a>> {
+        let Some((other, names)) = interop::accessor_names(
+            property.file.language,
+            &property.name.text,
+            true,
+            false,
+        ) else {
+            return Vec::new();
+        };
+        let Some(owner) = self.owning_type(property) else {
+            return Vec::new();
+        };
+        let mut answer = Vec::new();
+        for subtype in self.subtypes_everywhere(&owner) {
+            if subtype.file.language != other {
+                continue;
+            }
+            for (member, named) in members_of(subtype.node) {
+                if member.kind == "method_declaration" && names.contains(&named.text) {
+                    answer.push(Found {
+                        file: subtype.file,
+                        node: member,
+                        name: named,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
         }
         answer
     }
