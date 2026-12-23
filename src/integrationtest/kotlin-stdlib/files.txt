@@ -82,3 +82,5 @@ commonMain/kotlin/text/CharCategory.kt
 jvmMain/kotlin/text/CharCategoryJVM.kt
 jvmMain/kotlin/CharSequence.kt
 jvmMain/generated/_StringsJvm.kt
+commonMain/kotlin/ranges/PrimitiveRanges.kt
+commonMain/kotlin/collections/Grouping.kt
