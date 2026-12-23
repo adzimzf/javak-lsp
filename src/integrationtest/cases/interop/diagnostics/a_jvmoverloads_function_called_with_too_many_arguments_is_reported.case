@@ -13,5 +13,5 @@ class Ma$0in {
         return circle.scaled(1.0, 2.0, 3.0);
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"67108979","message":"The method scaled(double, double) in the type Circle is not applicable for the arguments (double, double, double)","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]
