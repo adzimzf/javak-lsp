@@ -1,0 +1,15 @@
+//- jdk: 21
+//- /com/demo/Util.kt
+package com.demo
+
+fun log(message: String) { println(message) }
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run() {
+        UtilKt.log("a$0");
+    }
+}
+//= expected
+{"activeParameter":0,"activeSignature":0,"signatures":[{"label":"log(String message) : void","parameters":[{"label":"String message"}]}]}

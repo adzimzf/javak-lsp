@@ -10,5 +10,5 @@ class Main {
         return ExtKt.repeat$0Times("a", 3);
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"String com.demo.ExtKt.repeatTimes(String $this$repeatTimes, int count)"},"Source: *[compat](file:///com/demo/Ext.kt#3)*"]}

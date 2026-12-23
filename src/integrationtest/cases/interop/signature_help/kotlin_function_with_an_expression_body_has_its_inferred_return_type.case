@@ -11,5 +11,5 @@ class Main {
         return UtilKt.twice(3$0);
     }
 }
-//= expected (pending)
+//= expected
 {"activeParameter":0,"activeSignature":0,"signatures":[{"label":"twice(int x) : int","parameters":[{"label":"int x"}]}]}
