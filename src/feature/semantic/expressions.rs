@@ -143,7 +143,14 @@ impl Snapshot {
                     }
                     return Some(built);
                 }
-                let returned = self.type_of_declaration(&method)?;
+                let mut returned = self.type_of_declaration(&method)?;
+                // What a Java signature returns is a platform type for
+                // Kotlin, and stays one through the calls that follow.
+                if features(method.file.language).declares_platform_types()
+                    && !features(from.language).declares_platform_types()
+                {
+                    mark_platform_arguments(&mut returned);
+                }
                 // A type variable the arguments bind is what they bind it to,
                 // even to a variable of the caller's of the same name.
                 match self.inferred_from_arguments(&method, &returned, expression, from) {

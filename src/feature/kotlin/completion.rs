@@ -18,7 +18,7 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
-use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members, platform_rewrites};
+use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members, platform_argument_rewrites, platform_rewrites};
 use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
@@ -119,6 +119,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             family = mapped_family;
         }
     }
+    // The arguments of a Kotlin receiver that come from a Java signature.
+    let argument_platform = platform_argument_rewrites(&receiver);
     // A value of a type parameter whose bound is a Kotlin type lists what
     // the bound declares after its extensions; what `Any` declares stays
     // with the members. The members of a Java bound (`CharSequence`,
@@ -461,7 +463,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
     }
     for entry in &mut entries {
-        for (written, platform) in &platform {
+        for (written, platform) in platform.iter().chain(&argument_platform) {
             entry.item.description = entry.item.description.replace(written, platform);
             entry.item.detail = entry.item.detail.replace(written, platform);
         }

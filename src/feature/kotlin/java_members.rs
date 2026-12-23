@@ -342,6 +342,35 @@ fn java_text(written: &Type) -> String {
     format!("{name}<{}>", inner.join(", "))
 }
 
+/// A Java type of mixed mutability as the Kotlin LSP writes it inside the
+/// arguments of a platform type (`(Mutable)Map.(Mutable)Entry<String!, Holder!>!`).
+fn platform_element(written: &Type) -> Option<String> {
+    // The element as an `Iterator` over it writes it.
+    java_hover::kotlin_type(&format!("Iterator<{}>", java_text(written)))
+        .strip_prefix("(Mutable)Iterator<")
+        .and_then(|element| element.strip_suffix(">!"))
+        .map(str::to_owned)
+}
+
+/// What a Kotlin receiver (`Sequence<Entry<String, Holder>>`) holds of
+/// Java types, written as the Kotlin LSP writes them in an item: pairs of
+/// the text javak writes and the text to write instead, for each argument
+/// that comes from a Java signature and is a platform type of mixed
+/// mutability.
+pub(super) fn platform_argument_rewrites(receiver: &Type) -> Vec<(String, String)> {
+    let mut rewrites = Vec::new();
+    for argument in receiver.arguments.iter().filter(|argument| argument.platform) {
+        let Some(platform) = platform_element(argument) else {
+            continue;
+        };
+        let element = kotlin_written(argument);
+        rewrites.push((format!("{element}?"), format!("{}?", platform.trim_end_matches('!'))));
+        rewrites.push((format!("{element}!"), platform.clone()));
+        rewrites.push((element, platform));
+    }
+    rewrites
+}
+
 /// What the Kotlin LSP writes for a Java receiver whose class Kotlin maps
 /// (`java` is the receiver as the Java source writes it, `mapped` the
 /// Kotlin type that stands for it) when it is a platform type of mixed
@@ -359,12 +388,7 @@ pub(super) fn platform_rewrites(java: &Type, mapped: &Type) -> Vec<(String, Stri
     rewrites.push((format!("{receiver}?"), format!("{}?", platform.trim_end_matches('!'))));
     rewrites.push((receiver, platform));
     for (argument, written) in mapped.arguments.iter().zip(&java.arguments) {
-        // The element as an `Iterator` over it writes it.
-        let Some(platform) = java_hover::kotlin_type(&format!("Iterator<{}>", java_text(written)))
-            .strip_prefix("(Mutable)Iterator<")
-            .and_then(|element| element.strip_suffix(">!"))
-            .map(str::to_owned)
-        else {
+        let Some(platform) = platform_element(written) else {
             continue;
         };
         let element = kotlin_written(argument);
