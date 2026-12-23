@@ -1,0 +1,18 @@
+//- /com/demo/Direction.java
+package com.demo;
+
+enum Direction {
+    NORTH,
+    SOUTH
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(): Any {
+        val heading: Direction = Direction.NORTH
+        return head$0ing
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":14,"line":2},"start":{"character":5,"line":2}},"uri":"file:///com/demo/Direction.java"}]
