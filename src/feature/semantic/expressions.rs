@@ -1218,7 +1218,11 @@ impl Snapshot {
                             "local_variable_declaration" | "field_declaration"
                         )
                     })?;
-                    return declaration.child("type").map(type_of_node);
+                    // `var` says no type: nothing is wanted.
+                    return declaration
+                        .child("type")
+                        .map(type_of_node)
+                        .filter(|written| written.name != "var");
                 }
                 _ => {}
             }
