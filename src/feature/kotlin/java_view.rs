@@ -2,7 +2,9 @@
 //! The Kotlin side reads its own tree into a [`JvmMember`]; the shared rules
 //! of the JVM shape are in `interop`.
 
-use crate::feature::semantic::{Found, Snapshot, facade_class_name, is_type_declaration};
+use crate::feature::semantic::{
+    Found, Snapshot, facade_class_name, is_type_declaration, path_to,
+};
 use crate::interop::{
     self, AccessorUse, JvmKind, JvmMember, accessor_method_names, java_hover_signature,
 };
@@ -47,11 +49,23 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
             constant: None,
         });
     }
+    let modifiers = modifier_text(node);
     let owner = match snapshot.owner_of(found) {
-        Some(owner) => snapshot.qualified_type_name(owner.file, owner.node),
+        Some(owner) => {
+            let outer = snapshot.qualified_type_name(owner.file, owner.node);
+            match companion_of(found, &owner) {
+                // A companion function is a member of the nested `Companion`
+                // class, unless `@JvmStatic` makes it static on the outer class.
+                Some(companion)
+                    if node.kind == "method_declaration" && !modifiers.contains("JvmStatic") =>
+                {
+                    format!("{outer}.{companion}")
+                }
+                _ => outer,
+            }
+        }
         None => qualified_facade(snapshot, found)?,
     };
-    let modifiers = modifier_text(node);
     match node.kind.as_str() {
         "method_declaration" => Some(JvmMember {
             kind: JvmKind::Method,
@@ -117,6 +131,23 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
         }
         _ => None,
     }
+}
+
+/// The name of the companion object `found` is declared directly in, when
+/// that companion sits inside `owner`.
+fn companion_of(found: &Found<'_>, owner: &Found<'_>) -> Option<String> {
+    let path = path_to(&found.file.tree, found.name.start);
+    let companion = path
+        .iter()
+        .rev()
+        .find(|node| node.kind == "companion_object" || is_type_declaration(node))
+        .filter(|node| node.kind == "companion_object" && node.start > owner.node.start)?;
+    Some(
+        companion
+            .child("name")
+            .map_or("Companion", |name| name.text.as_str())
+            .to_owned(),
+    )
 }
 
 fn method(
