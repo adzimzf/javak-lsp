@@ -13,5 +13,5 @@ class Invoice {
         return ledger.grandTotal$0Of();
     }
 }
-//= expected (pending)
+//= expected
 [{"containerName":"com.demo.Ledger","kind":6,"location":{"range":{"end":{"character":20,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Ledger.kt"},"name":"grandTotalOf"}]

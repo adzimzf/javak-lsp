@@ -60,7 +60,7 @@ fn outline_below(node: &Syn, in_a_class: bool, entries: &mut Vec<Outline>) {
                         let is_property =
                             parameter.first("val").is_some() || parameter.first("var").is_some();
                         if let Some(name) = parameter.first("identifier").filter(|_| is_property) {
-                            entries.push(entry(parameter, name, &name.text, Kind::Property));
+                            entries.push(entry(parameter, name, &name.text, Kind::Variable));
                         }
                     }
                 }
