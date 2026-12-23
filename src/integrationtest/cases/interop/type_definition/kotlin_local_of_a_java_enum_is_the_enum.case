@@ -14,5 +14,5 @@ class Main {
         return head$0ing
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":14,"line":2},"start":{"character":5,"line":2}},"uri":"file:///com/demo/Direction.java"}]

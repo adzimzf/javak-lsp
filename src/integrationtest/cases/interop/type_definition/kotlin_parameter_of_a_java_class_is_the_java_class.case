@@ -11,5 +11,5 @@ class Main {
         return squ$0are
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Square.java"}]

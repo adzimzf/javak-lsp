@@ -20,5 +20,5 @@ class Main {
         run(Visitor { circle -> circ$0le.hashCode() })
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.java"}]

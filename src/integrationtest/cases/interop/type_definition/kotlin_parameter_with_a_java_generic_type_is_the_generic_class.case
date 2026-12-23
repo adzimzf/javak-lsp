@@ -16,5 +16,5 @@ class Main {
         return bo$0x
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Box.java"}]
