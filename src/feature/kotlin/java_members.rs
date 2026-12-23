@@ -1,0 +1,297 @@
+//! The members of the Java classes a Kotlin completion lists: the Java
+//! class itself and the Java classes Kotlin collections stand for.
+
+use super::completion::{Item, Entry, annotated_detail, sam_variant, paired_setters, push, match_tier};
+use super::inference::{Written, kotlin_written, substitute};
+use super::{inference, java_hover, java_method};
+use super::ranking::Key;
+use crate::feature::semantic::{FileView, Found, Snapshot, members_of, type_parameter_names};
+use crate::interop;
+use crate::parser::Syn;
+
+/// The members of the Java classes the Kotlin collections of `family`
+/// stand for ([`interop::mapped_java_collection`]) that Kotlin shows and
+/// `family` does not declare, as the Kotlin LSP lists them: no kind,
+/// Kotlin's platform types with the receiver's type arguments written in,
+/// and no `!` after a generic type. Each is added to `member_names`.
+pub(super) fn mapped_java_members(
+    world: &Snapshot,
+    from: &FileView,
+    family: &[Found<'_>],
+    member_names: &mut Vec<(String, usize)>,
+    sam_names: &mut Vec<(String, usize)>,
+    prefix: &str,
+) -> Vec<Item> {
+    let mut items = Vec::new();
+    for class in family {
+        let package = crate::feature::semantic::package_of(world, class.file).unwrap_or_default();
+        let Some((java, mutable)) = interop::mapped_java_collection(&package, &class.name.text)
+        else {
+            continue;
+        };
+        let Some(java_class) = world.type_named(java, from) else {
+            continue;
+        };
+        let kotlin_parameters = type_parameter_names(class.node);
+        let standing: Written = type_parameter_names(java_class.node)
+            .into_iter()
+            .zip(&kotlin_parameters)
+            .filter_map(|(java_parameter, kotlin_parameter)| {
+                let bound = class.bindings.get(kotlin_parameter)?;
+                Some((java_parameter, kotlin_written(bound)))
+            })
+            .collect();
+        for (member, _) in members_of(java_class.node) {
+            if member.kind != "method_declaration" {
+                continue;
+            }
+            let Some((name, detail, description, words)) =
+                java_hover::kotlin_view(member, false)
+            else {
+                continue;
+            };
+            if words.iter().any(|word| word == "static" || word == "private")
+                || !interop::shows_mapped_java_member(java, &name.text, mutable)
+            {
+                continue;
+            }
+            let arity = java_arity(member);
+            let key = (name.text.clone(), arity);
+            if member_names.contains(&key) {
+                continue;
+            }
+            member_names.push(key.clone());
+            let item = Item {
+                label: name.text.clone(),
+                detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
+                description: substitute(&description, &standing).replace(">!", ">"),
+                kind: None,
+                declaration: Some((java_class.file.uri.clone(), name.start)),
+                documented: false,
+            };
+            if let Some(variant) = sam_variant(world, from, &item, arity) {
+                sam_names.push(key);
+                items.push(variant);
+            }
+            items.push(item);
+        }
+    }
+    items
+}
+
+/// How many parameters a Java method declares.
+pub(super) fn java_arity(method: &Syn) -> usize {
+    method.child("parameters").map_or(0, |parameters| {
+        parameters
+            .children
+            .iter()
+            .filter(|parameter| {
+                matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter")
+            })
+            .count()
+    })
+}
+
+/// Where [`java_class_members`] lists what it finds.
+pub(super) struct JavaMembers<'l> {
+    pub(super) entries: &'l mut Vec<Entry>,
+    /// The name and arity of the members listed so far.
+    pub(super) member_names: &'l mut Vec<(String, usize)>,
+    /// Those of them that take a functional interface.
+    pub(super) sam_names: &'l mut Vec<(String, usize)>,
+}
+
+/// The members of a Java class of the receiver's family as the Kotlin LSP
+/// lists them: its public instance methods as they are written in Kotlin's
+/// platform types with the receiver's type arguments in, and each getter
+/// (`getName()`, `isEmpty()` returning `boolean`) as the property it reads
+/// as (`name (from getName())`) in place of the method, in the order the
+/// class writes them. A member a class nearer the receiver has by the same
+/// name and parameter count is hidden by it, and what `Any` declares is
+/// left to `Any`.
+pub(super) fn java_class_members(
+    world: &Snapshot,
+    from: &FileView,
+    class: &Found<'_>,
+    class_index: usize,
+    group: u8,
+    prefix: &str,
+    listed: &mut JavaMembers<'_>,
+) {
+    let package = crate::feature::semantic::package_of(world, class.file).unwrap_or_default();
+    // Of a class Kotlin has a type of its own for (`CharSequence`), whose
+    // source is not read, only the JDK members Kotlin lists.
+    let mapped = interop::is_mapped_java_class(&package, &class.name.text);
+    let written = inference::written(&class.bindings);
+    let in_interface = class.node.kind == "interface_declaration";
+    let same_package = world.package(class.file) == world.package(from);
+    let hiding = listed.member_names.len();
+    // A class file has no parameter names (`p0`), and what it declares of
+    // `equals` is listed, not what `Any` declares.
+    let class_file = java_hover::is_jar_source(class.file);
+    let shown = |words: &[String]| {
+        let has = |word: &str| words.iter().any(|written| written == word);
+        let public = has("public") || in_interface;
+        !(has("static") || has("private") || has("protected") || !public && !same_package)
+    };
+    let paired = paired_setters(class, class_file, &written, &shown);
+    for (order, (member, named)) in members_of(class.node).into_iter().enumerate() {
+        // A public field is a property of its name and type (`x: Int`).
+        if member.kind == "field_declaration" {
+            let Some(description) = java_hover::kotlin_fields(member).and_then(|fields| {
+                fields
+                    .into_iter()
+                    .find(|(field, _)| field.start == named.start)
+                    .map(|(_, description)| description)
+            }) else {
+                continue;
+            };
+            let Some(tier) = match_tier(&named.text, prefix) else {
+                continue;
+            };
+            if !shown(&java_hover::modifiers_of(member)) {
+                continue;
+            }
+            let description = platform_or_known(
+                substitute(&description, &written).replace(">!", ">"),
+                class.file.library,
+            );
+            listed.entries.push(Entry {
+                key: Key {
+                    group: 0,
+                    rank: class_index * 2,
+                    tier,
+                    order,
+                    label: named.text.clone(),
+                    ..Key::default()
+                },
+                item: Item {
+                    label: named.text.clone(),
+                    detail: String::new(),
+                    description,
+                    kind: None,
+                    declaration: Some((class.file.uri.clone(), named.start)),
+                    documented: false,
+                },
+                matched: vec![named.text.clone()],
+            });
+            continue;
+        }
+        if member.kind != "method_declaration" {
+            continue;
+        }
+        let Some((name, detail, description, words)) =
+            java_hover::kotlin_view(
+                member,
+                // The JDK's abstract interface methods read from its class
+                // files have no parameter names; its default methods keep
+                // them.
+                class_file || (in_interface && member.child("body").is_none()),
+            )
+        else {
+            continue;
+        };
+        if !shown(&words) {
+            continue;
+        }
+        let arity = java_arity(member);
+        // `Any` lists what it declares of these once.
+        let any_member = matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
+            || (name.text == "equals" && arity == 1 && !class_file);
+        if any_member
+            || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
+        {
+            continue;
+        }
+        if listed.member_names[..hiding].contains(&(name.text.clone(), arity)) {
+            continue;
+        }
+        listed.member_names.push((name.text.clone(), arity));
+        // A setter is part of the property of its getter, not listed alone.
+        if arity == 1 && paired.contains(&name.text) {
+            continue;
+        }
+        let raw = substitute(&description, &written);
+        let substituted = raw.replace(">!", ">");
+        let description = platform_or_known(substituted.clone(), class.file.library);
+        let property = (arity == 0)
+            .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
+            .flatten();
+        if let Some(property) = property {
+            let matched = vec![property.clone(), name.text.clone()];
+            // `size (from getSize()/setSize())` where a setter pairs with it.
+            let mut detail = format!(" (from {}()", name.text);
+            if let Some(setter) = interop::setter_of_getter(&name.text)
+                .filter(|setter| paired.contains(setter))
+            {
+                detail.push_str(&format!("/{setter}()"));
+            }
+            detail.push(')');
+            if !matched.iter().any(|name| match_tier(name, prefix).is_some()) {
+                continue;
+            }
+            let tier = matched
+                .iter()
+                .filter_map(|name| match_tier(name, prefix))
+                .min()
+                .unwrap_or(0);
+            listed.entries.push(Entry {
+                key: Key {
+                    group: 0,
+                    rank: class_index * 2,
+                    tier,
+                    order,
+                    label: property.clone(),
+                    ..Key::default()
+                },
+                item: Item {
+                    label: property,
+                    detail,
+                    description,
+                    kind: None,
+                    declaration: None,
+                    documented: false,
+                },
+                matched,
+            });
+            continue;
+        }
+        // A JDK method the external annotations do not list keeps its `!`.
+        let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
+            java_method::jdk_return_type(world, class, member, &raw)
+        } else {
+            description
+        };
+        let detail = annotated_detail(world, class, member, &name.text, prefix, &detail, &written);
+        let item = Item {
+            label: name.text.clone(),
+            detail,
+            description,
+            kind: None,
+            declaration: Some((class.file.uri.clone(), name.start)),
+            documented: false,
+        };
+        let width = item.detail.len();
+        // A method whose one parameter is a Java functional interface is
+        // listed as the `{ … }` call too, before the one with parentheses.
+        if let Some(variant) = sam_variant(world, from, &item, arity) {
+            listed.sam_names.push((name.text.clone(), arity));
+            push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
+        }
+        push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
+    }
+}
+
+/// A Java type as the Kotlin LSP writes it in a completion item. A type
+/// declared in the project's own Java source has no nullability the Kotlin
+/// LSP can read, so it stays a platform type (`String!`). A library class
+/// carries external annotations that decide it, so its `!` is dropped here
+/// and [`java_hover::jdk_return_type`] puts it back where the annotations
+/// leave it open.
+pub(super) fn platform_or_known(written: String, library: bool) -> String {
+    if library {
+        written.trim_end_matches('!').to_owned()
+    } else {
+        written
+    }
+}
