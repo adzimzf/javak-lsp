@@ -424,7 +424,7 @@ impl Snapshot {
         let holder = self.members_holder(&receiver, file, object.start)?;
         // A value of a type parameter has the members of its bound.
         let variable = (holder.node.kind == "type_parameter")
-            .then(|| self.bounded_variable(&holder))
+            .then(|| self.bounded_variable(&holder, false))
             .flatten();
         if holder.node.kind == "type_parameter" && variable.is_none() {
             return self.unresolved_on_lambda_parameter(call, object, file, words, &holder);
@@ -723,6 +723,13 @@ impl Snapshot {
             }
         };
         let bound = parameter.node.first("type_bound")?;
+        // A bound with type arguments (`Iterable<E>`) is named whole, with
+        // the function it is of, as for a parameter of that type; the
+        // function may be an extension.
+        if untyped && bound.children.iter().any(|child| child.kind == "generic_type") {
+            let (owner, problem) = self.bounded_variable(parameter, true)?;
+            return self.judges_members_of(&owner, call, file, words)?.then_some(problem);
+        }
         let mut written = bound
             .children
             .iter()
@@ -1024,10 +1031,14 @@ impl Snapshot {
     /// (`Comparable` of `<T : Comparable<T>>`), and how the call on a value
     /// of it is reported. Only where every type parameter of the function
     /// is a plain name with at most one bound written in `<…>`, the
-    /// function has no receiver, and the bound is a plain type: a nullable,
+    /// function has no receiver (unless `extension`), and the bound is a plain type: a nullable,
     /// qualified or function type, a `where` clause, `reified` or a
     /// variance is not judged.
-    fn bounded_variable<'a>(&'a self, variable: &Found<'a>) -> Option<(Found<'a>, CallProblem)> {
+    fn bounded_variable<'a>(
+        &'a self,
+        variable: &Found<'a>,
+        extension: bool,
+    ) -> Option<(Found<'a>, CallProblem)> {
         let path = path_to(&variable.file.tree, variable.node.start);
         let function = path.iter().rev().find(|node| {
             node.child("type_parameters").is_some_and(|parameters| {
@@ -1038,7 +1049,7 @@ impl Snapshot {
             })
         })?;
         if function.kind != "method_declaration"
-            || function.child("receiver").is_some()
+            || (function.child("receiver").is_some() && !extension)
             || function.first("type_constraints").is_some()
         {
             return None;
@@ -1049,7 +1060,10 @@ impl Snapshot {
         let declaration = self.of_type(&type_of_node(written), variable.file)?;
         let problem = CallProblem::UnresolvedOnBound {
             bound: squeezed(bound)?,
-            function: function.child("name")?.text.clone(),
+            function: match function.child("receiver") {
+                Some(on) => format!("{}.{}", squeezed_type(on)?, function.child("name")?.text),
+                None => function.child("name")?.text.clone(),
+            },
             parameters,
         };
         Some((declaration, problem))
