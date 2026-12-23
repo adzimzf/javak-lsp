@@ -5,7 +5,7 @@ use super::completion::{Item, Entry, annotated_detail, sam_variant, paired_sette
 use super::inference::{Written, kotlin_written, substitute};
 use super::{inference, java_hover, java_method};
 use super::ranking::Key;
-use crate::feature::semantic::{FileView, Found, Snapshot, members_of, type_parameter_names};
+use crate::feature::semantic::{FileView, Found, Snapshot, Type, members_of, type_parameter_names};
 use crate::interop;
 use crate::parser::Syn;
 
@@ -64,7 +64,23 @@ pub(super) fn mapped_java_members(
             let item = Item {
                 label: name.text.clone(),
                 detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
-                description: substitute(&description, &standing).replace(">!", ">"),
+                description: {
+                    // The external annotations of the JDK class decide the `!`.
+                    let written = java_method::jdk_return_type(
+                        world,
+                        &java_class,
+                        member,
+                        &substitute(&description, &standing),
+                    )
+                    .replace(">!", ">");
+                    // Kotlin adds `stream()` and `parallelStream()` to its
+                    // collections itself: no platform type in them.
+                    if interop::is_kotlin_stream_member(&name.text) {
+                        written.replace('!', "")
+                    } else {
+                        written
+                    }
+                },
                 kind: None,
                 declaration: Some((java_class.file.uri.clone(), name.start)),
                 documented: false,
@@ -99,6 +115,10 @@ pub(super) struct JavaMembers<'l> {
     pub(super) member_names: &'l mut Vec<(String, usize)>,
     /// Those of them that take a functional interface.
     pub(super) sam_names: &'l mut Vec<(String, usize)>,
+    /// The receiver is a type parameter: the Kotlin LSP lists the members
+    /// of its bound by name, whichever class of the bound declares them and
+    /// wherever the class writes them.
+    pub(super) by_name: bool,
 }
 
 /// The members of a Java class of the receiver's family as the Kotlin LSP
@@ -122,7 +142,22 @@ pub(super) fn java_class_members(
     // Of a class Kotlin has a type of its own for (`CharSequence`), whose
     // source is not read, only the JDK members Kotlin lists.
     let mapped = interop::is_mapped_java_class(&package, &class.name.text);
-    let written = inference::written(&class.bindings);
+    let mut written = inference::written(&class.bindings);
+    // A type nested in the class is written with the class's name
+    // (`JsonNode.OverwriteMode!`).
+    if let Some(body) = class.node.child("body") {
+        for nested in &body.children {
+            if matches!(
+                nested.kind.as_str(),
+                "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration"
+            ) && let Some(name) = nested.child("name")
+            {
+                written
+                    .entry(name.text.clone())
+                    .or_insert_with(|| format!("{}.{}", class.name.text, name.text));
+            }
+        }
+    }
     let in_interface = class.node.kind == "interface_declaration";
     let same_package = world.package(class.file) == world.package(from);
     let hiding = listed.member_names.len();
@@ -135,6 +170,8 @@ pub(super) fn java_class_members(
         !(has("static") || has("private") || has("protected") || !public && !same_package)
     };
     let paired = paired_setters(class, class_file, &written, &shown);
+    let class_rank = if listed.by_name { 0 } else { class_index * 2 };
+    let tier_rank = if group == 1 { class_rank } else { class_index * 2 };
     for (order, (member, named)) in members_of(class.node).into_iter().enumerate() {
         // A public field is a property of its name and type (`x: Int`).
         if member.kind == "field_declaration" {
@@ -159,9 +196,9 @@ pub(super) fn java_class_members(
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
-                    rank: class_index * 2,
+                    rank: class_rank,
                     tier,
-                    order,
+                    order: if listed.by_name { 0 } else { order },
                     label: named.text.clone(),
                     ..Key::default()
                 },
@@ -196,8 +233,13 @@ pub(super) fn java_class_members(
         }
         let arity = java_arity(member);
         // `Any` lists what it declares of these once.
-        let any_member = matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
-            || (name.text == "equals" && arity == 1 && !class_file);
+        // Of a class file read for a type parameter's bound, the Kotlin LSP
+        // lists the `toString()` the class declares; `hashCode()` and what
+        // the class does not declare are `Any`'s.
+        let declared_any_member = class_file && (listed.by_name && name.text == "toString" && arity == 0);
+        let any_member = !declared_any_member
+            && (matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
+                || (name.text == "equals" && arity == 1 && !class_file));
         if any_member
             || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
         {
@@ -211,9 +253,33 @@ pub(super) fn java_class_members(
         if arity == 1 && paired.contains(&name.text) {
             continue;
         }
+        // Of a class file, the Kotlin LSP writes a Java collection it maps
+        // as either of its two Kotlin types, `!` and all.
+        let mixed = (class_file && !(name.text == "iterator" && arity == 0))
+            .then(|| mixed_mutability_signature(member))
+            .flatten();
+        let detail = match &mixed {
+            Some((parameters, _)) => parameters.iter().fold(detail, |detail, (from, to)| detail.replacen(from, to, 1)),
+            None => detail,
+        };
+        let mixed_return = mixed.and_then(|(_, returned)| returned);
         let raw = substitute(&description, &written);
         let substituted = raw.replace(">!", ">");
-        let description = platform_or_known(substituted.clone(), class.file.library);
+        let description = match &mixed_return {
+            Some(returned) => substitute(returned, &written),
+            None => platform_or_known(substituted.clone(), class.file.library && !class_file),
+        };
+        // What overrides `Any` is written as `Any` writes it.
+        let detail = if class_file && name.text == "equals" && arity == 1 {
+            detail.replacen(": Any!", ": Any?", 1)
+        } else {
+            detail
+        };
+        let description = if class_file && name.text == "toString" && arity == 0 {
+            "String".to_owned()
+        } else {
+            description
+        };
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
             .flatten();
@@ -238,9 +304,9 @@ pub(super) fn java_class_members(
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
-                    rank: class_index * 2,
+                    rank: class_rank,
                     tier,
-                    order,
+                    order: if listed.by_name { 0 } else { order },
                     label: property.clone(),
                     ..Key::default()
                 },
@@ -257,7 +323,9 @@ pub(super) fn java_class_members(
             continue;
         }
         // A JDK method the external annotations do not list keeps its `!`.
-        let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
+        // Of a class Kotlin maps (`spliterator()` of `Iterable`), the Kotlin
+        // compiler lists the member from its own type, with no `!`.
+        let description = if class.file.library && !class_file && !mapped && match_tier(&name.text, prefix).is_some() {
             java_method::jdk_return_type(world, class, member, &raw)
         } else {
             description
@@ -272,14 +340,38 @@ pub(super) fn java_class_members(
             documented: false,
         };
         let width = item.detail.len();
+        let first = listed.entries.len();
         // A method whose one parameter is a Java functional interface is
         // listed as the `{ … }` call too, before the one with parentheses.
+        // A Java `get` is an operator in Kotlin: it is listed as `[]` too.
+        if name.text == "get" && arity >= 1 {
+            let mut bracketed = item.clone();
+            bracketed.label = "[]".to_owned();
+            push(listed.entries, group, tier_rank, prefix, bracketed, (arity, width), 1);
+        }
         if let Some(variant) = sam_variant(world, from, &item, arity) {
             listed.sam_names.push((name.text.clone(), arity));
-            push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
+            push(listed.entries, group, tier_rank, prefix, variant, (arity, width), 0);
         }
-        push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
+        push(listed.entries, group, tier_rank, prefix, item, (arity, width), 1);
+        // A `@Deprecated` method comes after the others of its class, as an
+        // extension does.
+        if is_deprecated_method(member) {
+            for entry in &mut listed.entries[first..] {
+                entry.key.deprecated = true;
+            }
+        }
     }
+}
+
+/// Whether a Java method is marked `@Deprecated` among its modifiers.
+fn is_deprecated_method(member: &Syn) -> bool {
+    member.first("modifiers").is_some_and(|modifiers| {
+        modifiers.children.iter().any(|modifier| {
+            matches!(modifier.kind.as_str(), "marker_annotation" | "annotation")
+                && modifier.text.trim_start().starts_with("@Deprecated")
+        })
+    })
 }
 
 /// A Java type as the Kotlin LSP writes it in a completion item. A type
@@ -294,4 +386,112 @@ pub(super) fn platform_or_known(written: String, library: bool) -> String {
     } else {
         written
     }
+}
+
+/// A Java collection type the Kotlin LSP writes as either of its two Kotlin
+/// types: `(Mutable)List<JsonNode!>!` for `List<JsonNode>`.
+fn mixed_mutability(java: &str) -> Option<String> {
+    let (name, rest) = java.trim().split_once('<')?;
+    let name = name.trim();
+    if !matches!(name, "List" | "Set" | "Collection" | "Iterable" | "Iterator" | "ListIterator") {
+        return None;
+    }
+    let inner = rest.strip_suffix('>')?;
+    let element = java_hover::kotlin_type(&format!("Iterator<{inner}>"));
+    let element = element
+        .strip_prefix("(Mutable)Iterator<")
+        .or_else(|| element.strip_prefix("MutableIterator<"))?
+        .strip_suffix(">!")?;
+    Some(format!("(Mutable){name}<{element}>!"))
+}
+
+/// What [`mixed_mutability`] changes in a Java method's Kotlin signature:
+/// the parameters (text javak writes, text to write) and the return type.
+/// `None` when it changes nothing.
+type Rewrites = Vec<(String, String)>;
+
+fn mixed_mutability_signature(method: &Syn) -> Option<(Rewrites, Option<String>)> {
+    let mut parameters = Vec::new();
+    for parameter in &method.child("parameters")?.children {
+        if parameter.kind != "formal_parameter" {
+            continue;
+        }
+        let written = parameter.child("type")?.text.clone();
+        if let Some(mixed) = mixed_mutability(&written) {
+            parameters.push((format!(": {}", java_hover::kotlin_type(&written)), format!(": {mixed}")));
+        }
+    }
+    let returned = method.child("type").and_then(|returned| mixed_mutability(&returned.text));
+    (!parameters.is_empty() || returned.is_some()).then_some((parameters, returned))
+}
+
+/// A Java type as the Java source writes it (`Iterator<Map.Entry<String, Holder>>`).
+fn java_text(written: &Type) -> String {
+    let name = match &written.qualifier {
+        Some(outer) if outer.starts_with(char::is_uppercase) => format!("{outer}.{}", written.name),
+        _ => written.name.clone(),
+    };
+    if written.arguments.is_empty() {
+        return name;
+    }
+    let inner: Vec<String> = written.arguments.iter().map(java_text).collect();
+    format!("{name}<{}>", inner.join(", "))
+}
+
+/// A Java type of mixed mutability as the Kotlin LSP writes it inside the
+/// arguments of a platform type (`(Mutable)Map.(Mutable)Entry<String!, Holder!>!`).
+fn platform_element(written: &Type) -> Option<String> {
+    // The element as an `Iterator` over it writes it.
+    java_hover::kotlin_type(&format!("Iterator<{}>", java_text(written)))
+        .strip_prefix("(Mutable)Iterator<")
+        .and_then(|element| element.strip_suffix(">!"))
+        .map(str::to_owned)
+}
+
+/// What a Kotlin receiver (`Sequence<Entry<String, Holder>>`) holds of
+/// Java types, written as the Kotlin LSP writes them in an item: pairs of
+/// the text javak writes and the text to write instead, for each argument
+/// that comes from a Java signature and is a platform type of mixed
+/// mutability.
+pub(super) fn platform_argument_rewrites(receiver: &Type) -> Vec<(String, String)> {
+    let mut rewrites = Vec::new();
+    for argument in receiver.arguments.iter().filter(|argument| argument.platform) {
+        let Some(platform) = platform_element(argument) else {
+            continue;
+        };
+        let element = kotlin_written(argument);
+        rewrites.push((format!("{element}?"), format!("{}?", platform.trim_end_matches('!'))));
+        rewrites.push((format!("{element}!"), platform.clone()));
+        rewrites.push((element, platform));
+    }
+    rewrites
+}
+
+/// What the Kotlin LSP writes for a Java receiver whose class Kotlin maps
+/// (`java` is the receiver as the Java source writes it, `mapped` the
+/// Kotlin type that stands for it) when it is a platform type of mixed
+/// mutability, `(Mutable)Iterator<(Mutable)Map.(Mutable)Entry<String!, Holder!>!>!`:
+/// pairs of the text javak writes for the receiver and for its type
+/// arguments, and the text to write instead, longest first. Empty for a
+/// receiver written the same way (`MutableIterator<String!>!` is left alone).
+pub(super) fn platform_rewrites(java: &Type, mapped: &Type) -> Vec<(String, String)> {
+    let mut rewrites = Vec::new();
+    let platform = java_hover::kotlin_type(&java_text(java));
+    if !platform.contains("(Mutable)") {
+        return rewrites;
+    }
+    let receiver = kotlin_written(mapped);
+    rewrites.push((format!("{receiver}?"), format!("{}?", platform.trim_end_matches('!'))));
+    rewrites.push((receiver, platform));
+    for (argument, written) in mapped.arguments.iter().zip(&java.arguments) {
+        let Some(platform) = platform_element(written) else {
+            continue;
+        };
+        let element = kotlin_written(argument);
+        // Kotlin writes no `!` after the consumer of such an element.
+        rewrites.push((format!("Consumer<in {element}!>!"), format!("Consumer<in {platform}>")));
+        rewrites.push((format!("{element}!"), platform.clone()));
+        rewrites.push((element, platform));
+    }
+    rewrites
 }

@@ -803,17 +803,33 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
             let typed = world
                 .type_of_expression(receiver, probe_file)
                 .or_else(|| type_of_receiver(&world, probe_file, receiver))?;
+            // After a safe call (`value?.name`) the value is not null, so
+            // its members are those of the type without its `?`.
+            let typed = if after_safe_call(&probe_file.text, name.start) {
+                Type { nullable: false, ..typed }
+            } else {
+                typed
+            };
             // What the whole `value.name` is wanted as; none inside a longer
-            // chain (`value.name.more`), which is wanted as something else.
+            // chain (`value.name.more`), which is wanted as something else,
+            // unless the language ranks by the type of the whole chain.
+            let whole_chain = features(probe_file.language).wants_whole_chain_type();
+            let in_chain = |at: usize| {
+                at.checked_sub(1).and_then(|parent| path.get(parent)).is_some_and(|parent| {
+                    matches!(parent.kind.as_str(), "field_access" | "method_invocation")
+                })
+            };
             let expected = path
                 .iter()
                 .rposition(|node| std::ptr::eq(*node, name))
                 .and_then(|at| at.checked_sub(1))
-                .filter(|at| {
-                    at.checked_sub(1).and_then(|parent| path.get(parent)).is_none_or(|parent| {
-                        !matches!(parent.kind.as_str(), "field_access" | "method_invocation")
-                    })
+                .map(|mut at| {
+                    while whole_chain && in_chain(at) {
+                        at -= 1;
+                    }
+                    at
                 })
+                .filter(|at| whole_chain || !in_chain(*at))
                 .and_then(|at| world.expected_type_of(path[at], probe_file));
             (typed, false, expected)
         }
@@ -825,6 +841,15 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         names_type,
         expected,
     })
+}
+
+/// Whether the name at `at` follows a `?.`, where the language has one.
+fn after_safe_call(text: &str, at: Position) -> bool {
+    let Some(line) = text.lines().nth(at.line as usize) else {
+        return false;
+    };
+    line.get(..at.column as usize)
+        .is_some_and(|before| before.trim_end().ends_with("?."))
 }
 
 /// What a name written after `import ` can go on with: the types of the

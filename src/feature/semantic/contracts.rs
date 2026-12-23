@@ -42,10 +42,63 @@ impl Snapshot {
                 let owner = self.members_holder(&receiver, from, variable.start)?;
                 let function = self.member(&owner, &name.text, Some((condition, from)))?;
                 let written = contract_type(&function.node.text, truth)?;
-                written_type(&written, from.language)
+                let narrowed = written_type(&written, from.language)?;
+                Some(self.with_declared_beside(narrowed, receiver, from, variable.start))
             }
             _ => None,
         }
+    }
+}
+
+impl Snapshot {
+    /// `narrowed`, written the way the Kotlin LSP writes a nested class
+    /// (`Either.Left<A>`), and with the type the value was declared as beside
+    /// it (`Either.Left<A> & Either<L, R>`) when `narrowed` is no subtype of
+    /// that: it extends the class with other type arguments. Where the
+    /// sources cannot say, `narrowed` stands alone.
+    fn with_declared_beside(
+        &self,
+        mut narrowed: Type,
+        declared: Type,
+        from: &FileView,
+        at: Position,
+    ) -> Type {
+        let Some(holder) = self.members_holder(&narrowed, from, at) else {
+            return narrowed;
+        };
+        if narrowed.qualifier.is_none() {
+            let outer: Vec<&str> = path_to(&holder.file.tree, holder.name.start)
+                .into_iter()
+                .filter(|node| is_type_declaration(node) && !std::ptr::eq(*node, holder.node))
+                .filter_map(|node| node.child("name").map(|name| name.text.as_str()))
+                .collect();
+            if !outer.is_empty() {
+                narrowed.qualifier = Some(outer.join("."));
+            }
+        }
+        let Some(declared_holder) = self.members_holder(&declared, from, at) else {
+            return narrowed;
+        };
+        let names = type_parameter_names(declared_holder.node);
+        let differs = self
+            .with_supertypes(&holder)
+            .iter()
+            .find(|above| {
+                above.file.uri == declared_holder.file.uri
+                    && above.name.start == declared_holder.name.start
+            })
+            .is_some_and(|above| {
+                names.iter().zip(&declared.arguments).any(|(name, argument)| {
+                    above
+                        .bindings
+                        .get(name)
+                        .is_some_and(|bound| bound.written() != argument.written())
+                })
+            });
+        if differs {
+            narrowed.also = Some(Box::new(declared));
+        }
+        narrowed
     }
 }
 

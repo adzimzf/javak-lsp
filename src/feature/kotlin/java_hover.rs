@@ -19,7 +19,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
 /// [`markup`], with the declaration as Kotlin sees it at its end only where
 /// `with_kotlin` (hover has it, a completion item does not).
 fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<String> {
-    let jar = is_jar_source(found.file);
+    let jar = is_class_stub(snapshot, found.file);
     let home = snapshot
         .libraries()
         .and_then(|libraries| libraries.jdk_home())
@@ -67,11 +67,7 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
         | "enum_declaration"
         | "record_declaration"
         | "annotation_type_declaration" => (
-            if jar {
-                class_header_in(found.node, &found.name.text, &|text| {
-                    qualified_types(snapshot, found, found, text)
-                })?
-            } else {
+            {
                 class_header(found.node, &outer_names(found).into_iter().chain([found.name.text.clone()]).collect::<Vec<_>>().join("."))?
             },
             class_kotlin(found.node)?,
@@ -90,7 +86,8 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
     }
     // A library without its sources attached has no Javadoc for the Kotlin LSP
     // to show.
-    if !jar && let Some(comment) = snapshot.javadoc_comment(found) {
+    let documented = !jar || is_type_declaration(&found.node.kind);
+    if documented && let Some(comment) = snapshot.javadoc_comment(found) {
         let scope = if found.node.kind.ends_with("_declaration")
             && !matches!(
                 found.node.kind.as_str(),
@@ -322,15 +319,18 @@ fn field_header(node: &Syn, name: &Syn) -> Option<String> {
 /// types, and the modifiers it is written with.
 ///
 /// A method of a class file (`class_file`: a library read from its jar) has
-/// no parameter names there: the Kotlin LSP calls them `p0`, `p1`, …
+/// parameter names only when it has a body (the local variable table is
+/// where they come from): the Kotlin LSP calls those of an abstract method
+/// `p0`, `p1`, …
 pub(super) fn kotlin_view(
     node: &Syn,
     class_file: bool,
 ) -> Option<(&Syn, String, String, Vec<String>)> {
     let name = node.child("name")?;
     let mut parameters = Vec::new();
+    let nameless = class_file && node.child("body").is_none();
     let named = |index: usize, written: &str| {
-        if class_file {
+        if nameless {
             format!("p{index}")
         } else {
             written.to_owned()
@@ -401,6 +401,17 @@ pub(super) fn qualified_name(snapshot: &Snapshot, class: &Found) -> Option<Strin
     names.push(class.name.text.clone());
     let package = snapshot.package(class.file)?;
     Some(format!("{package}.{}", names.join(".")))
+}
+
+/// Whether `file` is the stub of a compiled class of a library, not a source
+/// file of the JDK or of a library's sources jar: only a stub has no Javadoc
+/// and writes its types qualified.
+pub(super) fn is_class_stub(snapshot: &Snapshot, file: &crate::feature::semantic::FileView) -> bool {
+    is_jar_source(file)
+        && snapshot
+            .libraries()
+            .and_then(|libraries| libraries.file_at(&file.uri))
+            .is_none_or(|entry| crate::dependency_sync::decompile::is_stubs_jar(&entry.jar))
 }
 
 /// Whether `file` is a source of a library jar, not of the JDK.
@@ -1029,7 +1040,13 @@ fn javadoc(comment: &str, link: &Links) -> String {
         .map(|line| {
             let line = line.trim_end();
             let trimmed = line.trim_start();
-            trimmed.strip_prefix('*').unwrap_or(line).to_owned()
+            match trimmed.strip_prefix('*') {
+                // `*<pre>` with no space after the star: the Kotlin LSP
+                // writes the tag after one space, as it does `* <pre>`.
+                Some(text) if text.starts_with("<pre>") || text.starts_with("</pre>") => format!(" {text}"),
+                Some(text) => text.to_owned(),
+                None => line.to_owned(),
+            }
         })
         .collect();
     let first_tag = lines
@@ -1174,8 +1191,8 @@ fn javadoc(comment: &str, link: &Links) -> String {
 }
 
 /// A `@param` entry as the Kotlin LSP writes it: the name in code font, then
-/// `&ndash;` and its description. A line break right after the name, and one
-/// before an inline tag, is a space.
+/// `&ndash;` and its description. A line break right after the name, one
+/// before an inline tag and one after an inline tag, is a space.
 fn parameter_entry(content: &str, link: &Links) -> String {
     let content = content.trim_end();
     let (name, rest) = content.split_once(char::is_whitespace).map_or((content, ""), |(name, _)| {
@@ -1186,7 +1203,11 @@ fn parameter_entry(content: &str, link: &Links) -> String {
     let mut lines = rest.split('\n');
     joined.push_str(lines.next().unwrap_or(""));
     for line in lines {
-        joined.push(if line.trim_start().starts_with("{@") { ' ' } else { '\n' });
+        // A line break before an inline tag, and one after a line that ends
+        // with one, is a space.
+        let last = joined.rsplit('\n').next().unwrap_or("").trim_end();
+        let after_tag = last.ends_with('}') && last.contains("{@");
+        joined.push(if line.trim_start().starts_with("{@") || after_tag { ' ' } else { '\n' });
         joined.push_str(line);
     }
     format!("`{name}` &ndash;{}", inline(&joined, link))
@@ -1258,6 +1279,20 @@ pub(super) fn inline(text: &str, link: &Links) -> String {
         .flatten()
         .min_by_key(|(at, ..)| *at);
         let Some((at, kind, head)) = next else { break };
+        // `<pre>{@code …}</pre>` is a fenced block of code.
+        if kind == 0
+            && rest[..at].ends_with("<pre>")
+            && rest[at..].starts_with("{@code")
+            && let Some(end) = rest[at..].find("}</pre>")
+        {
+            let body = rest[at + "{@code".len()..at + end].trim_start_matches('\n');
+            out.push_str(&plain(&rest[..at - "<pre>".len()]));
+            rest = &rest[at + end + "}</pre>".len()..];
+            // The fence ends its line, unless it ends the text.
+            let close = if rest.trim().is_empty() { "```" } else { "```\n" };
+            out.push_str(&format!("\n```java\n{}  \n{close}", body.trim_end()));
+            continue;
+        }
         out.push_str(&plain(&rest[..at]));
         if kind == 2 {
             // Where the Kotlin LSP leaves the text of a named anchor as it is.
@@ -1417,5 +1452,23 @@ mod tests {
             Some("T : JsonNode!")
         );
         assert_eq!(parameters("<T extends A & B>"), None);
+    }
+
+    #[test]
+    fn a_pre_tag_after_a_bare_star_has_one_space_and_a_param_line_after_a_tag_is_joined() {
+        let none = |_: &str| None;
+        let links = Links {
+            target: &none,
+            imported: &|_| false,
+            relative: &none,
+            owner: None,
+            inherited: &[],
+        };
+        let text = javadoc(
+            "/**\n * Text:\n *<pre>\n *   code\n *</pre>\n * @param p Compile {@code X}\n *   again\n */",
+            &links,
+        );
+        assert!(text.contains("\n <pre>\n   code\n </pre>\n"), "{text}");
+        assert!(text.contains("`X`    again"), "{text}");
     }
 }

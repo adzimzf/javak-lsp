@@ -796,7 +796,7 @@ impl Snapshot {
     /// The Kotlin extension property `name` a value of type `receiver`
     /// has, where the file at `from` sees it (`val Circle.diameter`): one
     /// declared on its type or the nearest of its supertypes.
-    pub(super) fn extension_property<'a>(
+    pub fn extension_property<'a>(
         &'a self,
         receiver: &Type,
         name: &str,
@@ -919,6 +919,25 @@ impl Snapshot {
                 .chain(self.functions_named(name, from, Some(extensions)))
                 .find(|function| self.package(function.file).as_deref() == Some(package))
         })
+    }
+
+    /// The extension function `name` declared on the type `receiver`, where
+    /// the file at `from` sees it (`Char.isWhitespace`).
+    pub fn extension_function<'a>(
+        &'a self,
+        receiver: &str,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let receivers = [receiver.to_owned()];
+        self.functions_named(name, from, Some(&receivers))
+            .into_iter()
+            .find(|function| {
+                function
+                    .node
+                    .child("receiver")
+                    .is_some_and(|written| type_of_node(written).name == receiver)
+            })
     }
 
     /// The top-level functions called `name` the file at `from` sees: its
