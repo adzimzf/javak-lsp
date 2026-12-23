@@ -399,7 +399,9 @@ fn mixed_mutability(java: &str) -> Option<String> {
 /// What [`mixed_mutability`] changes in a Java method's Kotlin signature:
 /// the parameters (text javak writes, text to write) and the return type.
 /// `None` when it changes nothing.
-fn mixed_mutability_signature(method: &Syn) -> Option<(Vec<(String, String)>, Option<String>)> {
+type Rewrites = Vec<(String, String)>;
+
+fn mixed_mutability_signature(method: &Syn) -> Option<(Rewrites, Option<String>)> {
     let mut parameters = Vec::new();
     for parameter in &method.child("parameters")?.children {
         if parameter.kind != "formal_parameter" {
