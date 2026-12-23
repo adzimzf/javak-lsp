@@ -22,6 +22,5 @@ class Main {
         return square.area() + circle.area();
     }
 }
-//= expected (pending)
-/com/demo/Circle.kt:4:9-13  fun area(): Double {
-/com/demo/Main.java:5:39-43  return square.area() + circle.area();
+//= expected
+[{"range":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Circle.kt"},{"range":{"end":{"character":42,"line":4},"start":{"character":38,"line":4}},"uri":"file:///com/demo/Main.java"}]
