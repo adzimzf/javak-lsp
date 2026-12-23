@@ -86,3 +86,5 @@ commonMain/kotlin/ranges/PrimitiveRanges.kt
 commonMain/kotlin/collections/Grouping.kt
 commonMain/kotlin/collections/MutableCollections.kt
 commonMain/kotlin/collections/Iterables.kt
+commonMain/kotlin/reflect/KClass.kt
+jvmMain/kotlin/reflect/KClass.kt
