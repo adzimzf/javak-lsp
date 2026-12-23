@@ -383,6 +383,8 @@ impl Snapshot {
                             .then(|| self.kotlin_singleton(parent, file))
                             .flatten()
                     })
+                    // `LimitsKt.MAX`: a Kotlin top-level `const val`.
+                    .or_else(|| self.facade_field(object, &name.text, file))
                     .or_else(|| self.dotted_type(parent, file))
                     .or_else(|| {
                         let means = self.name_in_scope(&name.text, file, name.start)?;
