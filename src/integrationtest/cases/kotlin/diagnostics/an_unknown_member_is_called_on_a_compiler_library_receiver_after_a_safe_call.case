@@ -1,0 +1,16 @@
+//- library: kotlin-compiler-embeddable
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.psi.KtTypeAlias
+
+class Main(private val ktTypeAlias: KtTypeAlias) {
+    val name: String by lazy {
+        val type = ktTypeAlias.getTypeReference()
+
+        type?.$0letMissing { it.text }
+            ?: throw IllegalStateException("no type")
+    }
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'it'.","range":{"end":{"character":29,"line":8},"start":{"character":27,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'letMissing' on receiver of type 'KtTypeReference'.","range":{"end":{"character":24,"line":8},"start":{"character":14,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
