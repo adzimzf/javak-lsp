@@ -14,7 +14,5 @@ class Main {
         return circle.getRadius();
     }
 }
-//= expected (pending)
-/com/demo/Circle.kt:3:18-24  class Circle(val radius: Double) {
-/com/demo/Circle.kt:5:16-22  return radius * 2
-/com/demo/Main.java:5:23-32  return circle.getRadius();
+//= expected
+[{"range":{"end":{"character":23,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Circle.kt"},{"range":{"end":{"character":21,"line":4},"start":{"character":15,"line":4}},"uri":"file:///com/demo/Circle.kt"},{"range":{"end":{"character":31,"line":4},"start":{"character":22,"line":4}},"uri":"file:///com/demo/Main.java"}]
