@@ -642,7 +642,13 @@ fn java_class_members(
             continue;
         }
         let substituted = substitute(&description, &written).replace(">!", ">");
-        let description = substituted.trim_end_matches('!').to_owned();
+        // A method of a Java source keeps the `!` of its platform type; one
+        // of a library class (JDK or class file) is listed without it.
+        let description = if class.file.library {
+            substituted.trim_end_matches('!').to_owned()
+        } else {
+            substituted.clone()
+        };
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
             .flatten();
