@@ -1040,7 +1040,13 @@ fn javadoc(comment: &str, link: &Links) -> String {
         .map(|line| {
             let line = line.trim_end();
             let trimmed = line.trim_start();
-            trimmed.strip_prefix('*').unwrap_or(line).to_owned()
+            match trimmed.strip_prefix('*') {
+                // `*<pre>` with no space after the star: the Kotlin LSP
+                // writes the tag after one space, as it does `* <pre>`.
+                Some(text) if text.starts_with("<pre>") || text.starts_with("</pre>") => format!(" {text}"),
+                Some(text) => text.to_owned(),
+                None => line.to_owned(),
+            }
         })
         .collect();
     let first_tag = lines
@@ -1185,8 +1191,8 @@ fn javadoc(comment: &str, link: &Links) -> String {
 }
 
 /// A `@param` entry as the Kotlin LSP writes it: the name in code font, then
-/// `&ndash;` and its description. A line break right after the name, and one
-/// before an inline tag, is a space.
+/// `&ndash;` and its description. A line break right after the name, one
+/// before an inline tag and one after an inline tag, is a space.
 fn parameter_entry(content: &str, link: &Links) -> String {
     let content = content.trim_end();
     let (name, rest) = content.split_once(char::is_whitespace).map_or((content, ""), |(name, _)| {
@@ -1197,7 +1203,11 @@ fn parameter_entry(content: &str, link: &Links) -> String {
     let mut lines = rest.split('\n');
     joined.push_str(lines.next().unwrap_or(""));
     for line in lines {
-        joined.push(if line.trim_start().starts_with("{@") { ' ' } else { '\n' });
+        // A line break before an inline tag, and one after a line that ends
+        // with one, is a space.
+        let last = joined.rsplit('\n').next().unwrap_or("").trim_end();
+        let after_tag = last.ends_with('}') && last.contains("{@");
+        joined.push(if line.trim_start().starts_with("{@") || after_tag { ' ' } else { '\n' });
         joined.push_str(line);
     }
     format!("`{name}` &ndash;{}", inline(&joined, link))
@@ -1442,5 +1452,23 @@ mod tests {
             Some("T : JsonNode!")
         );
         assert_eq!(parameters("<T extends A & B>"), None);
+    }
+
+    #[test]
+    fn a_pre_tag_after_a_bare_star_has_one_space_and_a_param_line_after_a_tag_is_joined() {
+        let none = |_: &str| None;
+        let links = Links {
+            target: &none,
+            imported: &|_| false,
+            relative: &none,
+            owner: None,
+            inherited: &[],
+        };
+        let text = javadoc(
+            "/**\n * Text:\n *<pre>\n *   code\n *</pre>\n * @param p Compile {@code X}\n *   again\n */",
+            &links,
+        );
+        assert!(text.contains("\n <pre>\n   code\n </pre>\n"), "{text}");
+        assert!(text.contains("`X`    again"), "{text}");
     }
 }

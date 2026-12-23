@@ -138,6 +138,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     }
     let mut sources = Sources::default();
     let operators = operators_of(&family, &mut sources);
+    let any_index = family
+        .iter()
+        .position(|class| class.name.text == "Any")
+        .unwrap_or(family.len());
     let mut entries: Vec<Entry> = Vec::new();
     let mut member_names: Vec<(String, usize)> = Vec::new();
     // Java members that take a functional interface: an extension of the
@@ -155,7 +159,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         // The Kotlin LSP lists what a mixed-mutability Java receiver has from
         // the Java class (no kind), after the extensions.
-        if !platform.is_empty() && class.name.text != "Any" {
+        let platform_class = !platform.is_empty() && class.name.text != "Any";
+        if platform_class && !has_operators(class, &operators) {
             continue;
         }
         for (member, name) in members_of(class.node) {
@@ -172,6 +177,17 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             };
             if !visible(&declaration, class, probe_file, at) {
+                continue;
+            }
+            // Of the Kotlin class behind a Java receiver, the Kotlin LSP
+            // lists only the operators (`hasNext()`) as Kotlin members; the
+            // rest it lists as the Java class's, with no kind.
+            if platform_class
+                && !modifiers_with(declaration.node, &[], class.file.library)
+                    .words
+                    .iter()
+                    .any(|word| word == "operator")
+            {
                 continue;
             }
             let found = Found {
@@ -207,10 +223,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             {
                 item.kind = Some(Kind::Operator);
             }
-            let group = if class.name.text == "Any" || !class.file.library {
-                1
+            let (group, rank) = if platform_class {
+                // Listed with the Java members, after the extensions.
+                (3, (any_index * 2).saturating_sub(1))
+            } else if class.name.text == "Any" || !class.file.library {
+                (1, class_index * 2)
             } else {
-                bound_group
+                (bound_group, class_index * 2)
             };
             let operator = item.kind == Some(Kind::Operator);
             let label = item.label.clone();
@@ -221,7 +240,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 push_function(
                     &mut entries,
                     group,
-                    class_index * 2,
+                    rank,
                     &site.prefix,
                     bracketed,
                     &declaration,
@@ -233,12 +252,12 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 lambda_variant(world, class.file, &declaration, &item, &written, &[], "")
             {
                 let length = (parameter_count(&declaration), item.detail.len());
-                push(&mut entries, group, class_index * 2, &site.prefix, variant, length, 0);
+                push(&mut entries, group, rank, &site.prefix, variant, length, 0);
             }
             push_function(
                 &mut entries,
                 group,
-                class_index * 2,
+                rank,
                 &site.prefix,
                 item,
                 &declaration,
@@ -247,10 +266,6 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     }
     // What the Java classes the Kotlin collections stand for add, after
     // the Kotlin members and before those of `Any`.
-    let any_index = family
-        .iter()
-        .position(|class| class.name.text == "Any")
-        .unwrap_or(family.len());
     for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
         let group = if platform.is_empty() { bound_group } else { 3 };
         push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
@@ -628,6 +643,13 @@ fn operators_of<'a>(family: &[Found<'a>], sources: &mut Sources<'a>) -> Vec<(Str
         }
     }
     operators
+}
+
+/// Whether the class declares a member listed in `operators`.
+fn has_operators(class: &Found<'_>, operators: &[(String, usize)]) -> bool {
+    members_of(class.node)
+        .iter()
+        .any(|(_, name)| operators.iter().any(|(operator, _)| *operator == name.text))
 }
 
 /// How many value parameters a function declares.
