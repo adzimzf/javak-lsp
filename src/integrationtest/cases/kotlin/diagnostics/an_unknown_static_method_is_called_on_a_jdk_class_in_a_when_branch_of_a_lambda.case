@@ -1,0 +1,19 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+import java.util.Collections
+
+fun check(run: (List<String>) -> Boolean) {}
+
+fun r(expected: List<String>) =
+    check { subject ->
+        when {
+            subject.isEmpty() -> false
+            Collections.indexOfSubListMi$0ssing(subject, expected) != -1 -> true
+            else -> false
+        }
+    }
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'indexOfSubListMissing'.","range":{"end":{"character":45,"line":10},"start":{"character":24,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'indexOfSubListMissing'.","range":{"end":{"character":45,"line":10},"start":{"character":24,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
