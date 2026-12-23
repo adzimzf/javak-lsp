@@ -1,0 +1,16 @@
+
+    private static final List<String> SHORT_NAMES = new ArrayList<>();
+
+    /**
+     * Reads one entry.
+     *
+     * @param entry the entry to read
+     * @param journal the journal that the state changes
+     * @return whether the state accepted the entry
+     */
+    abstract boolean read(Entry entry, Journal journal);
+
+    private static boolean isBlank(Entry entry) {
+        return entry.isBlank();
+    }
+}

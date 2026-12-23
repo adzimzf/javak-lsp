@@ -1,0 +1,85 @@
+    /**
+     * State @N@: it reads the entries of section @N@.
+     *
+     * <p>An opening entry opens an account, a transfer moves an amount, and
+     * each other entry goes to {@link #State@NEXT@}.
+     *
+     * @see Journal#transition(Book)
+     */
+    State@N@ {
+        @Override
+        boolean read(Entry entry, Journal journal) {
+            if (isBlank(entry)) {
+                return true;
+            } else if (entry.isRemark()) {
+                journal.insert@N@("remark@N@", Money.ZERO).postings().get(0).note(entry.text());
+                return true;
+            }
+            Posting posting@N@ = entry.posting();
+            String name@N@ = posting@N@.normalName();
+            switch (entry.kind()) {
+                case OPENING: {
+                    if (name@N@.equals("cash@N@") || name@N@.equals("bank@N@")) {
+                        Account opened = journal.open(posting@N@.note("opened by " + name()));
+                        if (opened.parent() != null && opened.parent().isNamed("assets", "cash@N@")) {
+                            for (Account account : journal.accounts()) {
+                                if (account.isOpen() && !account.balance().isZero()) {
+                                    Money total@N@ = account.balance().plus(posting@N@.amount());
+                                    while (total@N@.isNegative()) {
+                                        total@N@ = total@N@.plus(Money.of(@I@).times(2)).minus(Money.ZERO);
+                                        journal.insert@N@(account, "interest", total@N@);
+                                    }
+                                    // edit @N@
+                                    journal.insert@N@(account, posting@N@.name(), total@N@.plus(limit@N@(@I@)));
+                                }
+                            }
+                        } else {
+                            journal.error(this, entry);
+                            return false;
+                        }
+                    } else if (SHORT_NAMES.contains(name@N@) && journal.inScope(name@N@, "sum@N@")) {
+                        journal.insert@N@(posting@N@.copy().note(label@N@(name@N@, @I@)));
+                    } else {
+                        return anythingElse(entry, journal);
+                    }
+                    break;
+                }
+                case CLOSING: {
+                    if (!journal.inScope(name@N@)) {
+                        journal.error(this, entry);
+                        return false;
+                    }
+                    List<Account> closed@N@ = journal.accounts(account -> account.isNamed(name@N@));
+                    for (Account account : closed@N@) {
+                        Money rest = account.balance().negated();
+                        journal.insert@N@(account, label@N@("rest", @I@), rest.times(1));
+                    }
+                    journal.close(name@N@).add(posting@N@.approve());
+                    journal.transition(State@NEXT@);
+                    break;
+                }
+                case TRANSFER: {
+                    Map<String, Money> sums@N@ = new HashMap<>();
+                    for (String name : journal.each(account -> account.name())) {
+                        Account account = journal.account(name);
+                        if (account == null) {
+                            continue;
+                        }
+                        sums@N@.put(name, account.balance().plus(posting@N@.amount().hundredths()));
+                    }
+                    if (sums@N@.containsKey(name@N@)) {
+                        journal.insert@N@(name@N@, sums@N@.get(name@N@).minus(limit@N@(@I@, "EUR")));
+                    }
+                    break;
+                }
+                default:
+                    return anythingElse(entry, journal);
+            }
+            return true;
+        }
+
+        private boolean anythingElse(Entry entry, Journal journal) {
+            journal.error(label@N@("state", @I@) + entry.text());
+            return journal.process(entry, State@NEXT@);
+        }
+    }@END@

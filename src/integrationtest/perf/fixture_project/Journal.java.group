@@ -1,0 +1,33 @@
+
+    /**
+     * Inserts a posting of group @N@ into the current account.
+     *
+     * @param posting the posting to insert
+     * @return the account that holds the posting
+     */
+    public Account insert@N@(Posting posting) {
+        return current().add(posting);
+    }
+
+    /**
+     * Inserts an amount of group @N@ into the current account.
+     *
+     * @param name the name of the new posting
+     * @param amount the amount of the new posting
+     * @return the account that holds the posting
+     */
+    public Account insert@N@(String name, Money amount) {
+        return insert@N@(new Posting(name, amount));
+    }
+
+    /**
+     * Inserts an amount of group @N@ into a named account.
+     *
+     * @param target the account that receives the posting
+     * @param name the name of the new posting
+     * @param amount the amount of the new posting
+     * @return the account that holds the posting
+     */
+    public Account insert@N@(Account target, String name, Money amount) {
+        return target.add(new Posting(name, amount));
+    }

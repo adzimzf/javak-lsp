@@ -1,0 +1,113 @@
+package com.demo.ledger;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/** The accounts and postings that the {@link Book} writes. */
+public class Journal {
+    private final List<Account> stack = new ArrayList<>();
+    private final List<String> errors = new ArrayList<>();
+    private final Map<String, Account> byName = new HashMap<>();
+    private Book state;
+
+    /** The states that the book is in, one after the other. */
+    public void transition(Book next) {
+        state = next;
+    }
+
+    public Book state() {
+        return state;
+    }
+
+    /** The account that is open now. */
+    public Account current() {
+        return stack.get(stack.size() - 1);
+    }
+
+    public List<Account> accounts() {
+        return stack;
+    }
+
+    public Account account(String name) {
+        return byName.get(name);
+    }
+
+    /**
+     * Finds the accounts that a test accepts.
+     *
+     * @param test the test
+     * @return the accounts, the oldest first
+     */
+    public List<Account> accounts(Predicate<Account> test) {
+        List<Account> found = new ArrayList<>();
+        for (Account account : stack) {
+            if (test.test(account)) {
+                found.add(account);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Makes a list with one result for each open account.
+     *
+     * @param change makes the result from an account
+     * @param <T> the type of a result
+     * @return the results
+     */
+    public <T> List<T> each(Function<Account, T> change) {
+        List<T> results = new ArrayList<>();
+        for (Account account : stack) {
+            results.add(change.apply(account));
+        }
+        return results;
+    }
+
+    public boolean process(Entry entry, Book next) {
+        state = next;
+        return next.read(entry, this);
+    }
+
+    public void error(String text) {
+        errors.add(text);
+    }
+
+    public void error(Book where, Entry entry) {
+        errors.add(where.name() + ": " + entry.text());
+    }
+
+    /** Opens an account below the current one. */
+    public Account open(String name) {
+        Account account = new Account(name, stack.isEmpty() ? null : current());
+        stack.add(account);
+        byName.put(name, account);
+        return account;
+    }
+
+    public Account open(Posting posting) {
+        return open(posting.normalName()).add(posting);
+    }
+
+    public Account close() {
+        return stack.remove(stack.size() - 1).close();
+    }
+
+    public Account close(String name) {
+        Account closed = close();
+        while (!closed.isNamed(name) && !stack.isEmpty()) {
+            closed = close();
+        }
+        return closed;
+    }
+
+    public boolean inScope(String name) {
+        return byName.containsKey(name);
+    }
+
+    public boolean inScope(String first, String second) {
+        return inScope(first) || inScope(second);
+    }
