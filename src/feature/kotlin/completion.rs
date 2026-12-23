@@ -1316,6 +1316,11 @@ fn static_items(
             let Some(tier) = match_tier(&name.text, &site.prefix) else {
                 continue;
             };
+            let (detail, description) = if is_method && !kotlin_owner {
+                java_method::jdk_static_signature(world, &owner, member, &detail, &description)
+            } else {
+                (detail, description)
+            };
             listed.push((
                 tier,
                 Item {
