@@ -217,10 +217,19 @@ impl Backend {
                 return Ok(None);
             }
         }
-        Ok(Some(PrepareRenameResponse::Range(Range {
+        let range = Range {
             start: lsp_position(name.start),
             end: lsp_position(name.end),
-        })))
+        };
+        // The Kotlin LSP answers the name with the range; jdtls answers the
+        // bare range.
+        if protocol(language).follows_jdtls() {
+            return Ok(Some(PrepareRenameResponse::Range(range)));
+        }
+        Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
+            range,
+            placeholder: name.text,
+        }))
     }
 }
 
