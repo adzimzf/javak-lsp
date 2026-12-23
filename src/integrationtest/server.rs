@@ -19,6 +19,7 @@ use tokio::time::{Instant, timeout_at};
 use tower_lsp::Server;
 use tower_lsp::lsp_types::Url;
 
+use super::clock::{Arrived, Clock, Exchange};
 use super::fixture::{Fixture, FixtureFile};
 use super::places::{libraries_named, percent_decoded, percent_encoded};
 use crate::indexer::Indexer;
@@ -93,13 +94,15 @@ pub(super) fn failure(answer: &Value) -> Option<&str> {
 /// An initialized server with every file of a fixture open.
 pub(super) struct Session {
     writer: Writer,
-    incoming: mpsc::UnboundedReceiver<Value>,
+    incoming: mpsc::UnboundedReceiver<Arrived>,
     next_id: u64,
     /// The URIs the server has published diagnostics for.
     diagnosed: HashSet<String>,
     /// The latest diagnostics each URI was published with, for a server
     /// that pushes them rather than answering `textDocument/diagnostic`.
     published: HashMap<String, Value>,
+    /// When what was sent and what arrived, for the benchmark's times.
+    pub(super) clock: Clock,
     /// Where the fixture's files live, as the server sees them.
     root: Url,
     /// What `initialize` is told the workspace is: the same as [`Self::root`]
@@ -170,24 +173,41 @@ impl Session {
             &fixture.libraries,
         );
         let mut session = Self {
+            _host: Some(host),
+            _scratch: scratch,
+            ..Self::over(reader, writer, root, PATIENCE, Clock::start())
+        };
+        session.initialize().await;
+        session.load(fixture).await;
+        session
+    }
+
+    /// The conversation over a pair of pipes, before `initialize`: the
+    /// workspace is `root`, nothing is written to a disk.
+    pub(super) fn over(
+        reader: Reader,
+        writer: Writer,
+        root: Url,
+        patience: Duration,
+        clock: Clock,
+    ) -> Self {
+        Self {
             writer,
             incoming: frames(reader),
             next_id: 0,
             diagnosed: HashSet::new(),
             published: HashMap::new(),
+            clock,
             project: root.clone(),
             root,
             disk: None,
-            patience: PATIENCE,
+            patience,
             capabilities: Value::Null,
             java_home: None,
-            _host: Some(host),
+            _host: None,
             _child: None,
-            _scratch: scratch,
-        };
-        session.initialize().await;
-        session.load(fixture).await;
-        session
+            _scratch: None,
+        }
     }
 
     /// Another server, run as `program args…`, reading the fixture from
@@ -202,6 +222,7 @@ impl Session {
         project_root: &Path,
         source_root: &Path,
     ) -> Self {
+        let clock = Clock::start();
         let mut child = tokio::process::Command::new(program)
             .args(arguments)
             .stdin(std::process::Stdio::piped())
@@ -213,20 +234,16 @@ impl Session {
         let reader = child.stdout.take().expect("a piped stdout");
         let writer = child.stdin.take().expect("a piped stdin");
         let mut session = Self {
-            writer: Box::new(writer),
-            incoming: frames(Box::new(reader)),
-            next_id: 0,
-            diagnosed: HashSet::new(),
-            published: HashMap::new(),
             root: directory_url(source_root),
-            project: directory_url(project_root),
             disk: Some(source_root.to_owned()),
-            patience: CHILD_PATIENCE,
-            capabilities: Value::Null,
-            java_home: None,
-            _host: None,
             _child: Some(child),
-            _scratch: None,
+            ..Self::over(
+                Box::new(reader),
+                Box::new(writer),
+                directory_url(project_root),
+                CHILD_PATIENCE,
+                clock,
+            )
         };
         session.initialize().await;
         session
@@ -244,6 +261,7 @@ impl Session {
         patience: Duration,
         environment: &[(String, String)],
     ) -> Self {
+        let clock = Clock::start();
         let mut child = tokio::process::Command::new(program)
             .args(arguments)
             .envs(environment.iter().map(|(name, value)| (name, value)))
@@ -256,25 +274,19 @@ impl Session {
             .unwrap_or_else(|error| panic!("{program} starts: {error}"));
         let reader = child.stdout.take().expect("a piped stdout");
         let writer = child.stdin.take().expect("a piped stdin");
-        let root = directory_url(project_root);
         let mut session = Self {
-            writer: Box::new(writer),
-            incoming: frames(Box::new(reader)),
-            next_id: 0,
-            diagnosed: HashSet::new(),
-            published: HashMap::new(),
-            project: root.clone(),
-            root,
-            disk: None,
-            patience,
-            capabilities: Value::Null,
             java_home: environment
                 .iter()
                 .find(|(name, _)| name == "JAVA_HOME")
                 .map(|(_, home)| PathBuf::from(home)),
-            _host: None,
             _child: Some(child),
-            _scratch: None,
+            ..Self::over(
+                Box::new(reader),
+                Box::new(writer),
+                directory_url(project_root),
+                patience,
+                clock,
+            )
         };
         session.initialize().await;
         session
@@ -285,6 +297,10 @@ impl Session {
     /// shown message) containing one of `markers`' texts is the signal; each
     /// marker names how long the quiet after it must last. `false` when
     /// `deadline` passes first, or the server goes away.
+    ///
+    /// The arrival of the last marker is kept as [`Clock::ready`]: when the
+    /// server said it was ready, without the quiet that confirms it. A
+    /// quiet that `deadline` cut short confirmed nothing, so there is none.
     ///
     /// What the server says meanwhile is printed as `[label] …`, and a line
     /// every [`HEARTBEAT`] says how long it has been, so a long import is
@@ -311,6 +327,7 @@ impl Session {
                     "    [{label}] not ready after {}s",
                     started.elapsed().as_secs()
                 );
+                self.clock.ready = None;
                 return quiet.is_some();
             }
             if now >= heartbeat {
@@ -323,13 +340,14 @@ impl Session {
             let wait = quiet
                 .map_or(deadline, |(_, until)| until.min(deadline))
                 .min(heartbeat);
-            let message = match timeout_at(wait, self.incoming.recv()).await {
+            let Arrived { message, at } = match timeout_at(wait, self.incoming.recv()).await {
                 Err(_) => continue,
                 Ok(None) => {
                     eprintln!("    [{label}] the server went away");
+                    self.clock.ready = None;
                     return false;
                 }
-                Ok(Some(message)) => message,
+                Ok(Some(arrived)) => arrived,
             };
             let said = what_it_says(&message);
             if !said.is_empty() && said != last_said {
@@ -355,6 +373,7 @@ impl Session {
                 // The latest marker says how long to wait: a server that
                 // says it has more to do ("decompiling…") is waited for.
                 quiet = Some((*after, Instant::now() + *after));
+                self.clock.ready = Some(at);
             } else if let Some((after, _)) = quiet {
                 // Still talking: the quiet starts again.
                 quiet = Some((after, Instant::now() + after));
@@ -366,14 +385,14 @@ impl Session {
     /// Opens the file at `path` (below the root) with `text`. Diagnostics
     /// published for it before are forgotten, so the next ones are fresh.
     pub(super) async fn open_document(&mut self, path: &str, text: &str) {
-        self.published.remove(&self.key(path));
+        self.forget_published(path);
         self.did_open(path, text).await;
     }
 
     /// Replaces the open file's text, as an editor with full sync does.
     pub(super) async fn change_document(&mut self, path: &str, version: i32, text: &str) {
         let uri = self.uri(path);
-        self.published.remove(&self.key(path));
+        self.forget_published(path);
         let params = json!({
             "textDocument": {"uri": uri, "version": version},
             "contentChanges": [{"text": text}],
@@ -385,7 +404,19 @@ impl Session {
         let document = json!({"uri": self.uri(path)});
         self.notify("textDocument/didClose", json!({"textDocument": document}))
             .await;
-        self.published.remove(&self.key(path));
+        self.forget_published(path);
+    }
+
+    fn forget_published(&mut self, path: &str) {
+        let uri = self.key(path);
+        self.published.remove(&uri);
+        self.clock.pushed.remove(&uri);
+    }
+
+    /// When the diagnostics last pushed for `path` arrived, if any were
+    /// since the file was last opened or changed.
+    pub(super) fn diagnostics_arrived(&self, path: &str) -> Option<Instant> {
+        self.clock.pushed.get(&self.key(path)).copied()
     }
 
     /// Asks the server to stop, without waiting long for it.
@@ -455,6 +486,7 @@ impl Session {
         }
         self.diagnosed.clear();
         self.published.clear();
+        self.clock.pushed.clear();
     }
 
     /// Whether the server answers `textDocument/diagnostic` (pull), as it
@@ -494,7 +526,7 @@ impl Session {
                 deadline
             };
             match self.receive(wait).await {
-                Some(message) => {
+                Some(Arrived { message, .. }) => {
                     if message["method"] == "textDocument/publishDiagnostics" {
                         quiet_until = Instant::now() + QUIET;
                     }
@@ -626,7 +658,7 @@ impl Session {
                 .all(|file| session.diagnosed.contains(&session.key(&file.path)))
         };
         while !all_read(self) {
-            let Some(message) = self.receive(deadline).await else {
+            let Some(Arrived { message, .. }) = self.receive(deadline).await else {
                 return;
             };
             self.answer_server(&message).await;
@@ -654,16 +686,26 @@ impl Session {
     ) -> Value {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+        let sent = self
+            .send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
             .await;
         loop {
-            let message = self.receive(deadline).await;
-            let Some(message) = message else {
+            let Some(Arrived { message, at }) = self.receive(deadline).await else {
+                self.clock.exchanged(Exchange {
+                    sent,
+                    answered: None,
+                    refused: false,
+                });
                 return Value::Null;
             };
             if message.get("method").is_some() {
                 self.answer_server(&message).await;
             } else if message["id"] == json!(id) {
+                self.clock.exchanged(Exchange {
+                    sent,
+                    answered: Some(at),
+                    refused: message.get("error").is_some(),
+                });
                 if let Some(error) = message.get("error") {
                     match on_error {
                         OnError::Panic => panic!("{method} failed: {error}"),
@@ -694,35 +736,47 @@ impl Session {
     }
 
     async fn notify(&mut self, method: &str, params: Value) {
-        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}))
+        let sent = self
+            .send(json!({"jsonrpc": "2.0", "method": method, "params": params}))
             .await;
+        if matches!(
+            method,
+            "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose"
+        ) {
+            self.clock.document_sent = Some(sent);
+        }
     }
 
-    async fn send(&mut self, message: Value) {
+    /// Writes `message` to the server, and says when the write began.
+    async fn send(&mut self, message: Value) -> Instant {
         let body = message.to_string();
         let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        let sent = Instant::now();
         self.writer
             .write_all(frame.as_bytes())
             .await
             .expect("the server reads what it is sent");
         self.writer.flush().await.expect("the pipe flushes");
+        sent
     }
 
     /// The next message, or `None` once `deadline` passes or the server is gone.
-    async fn receive(&mut self, deadline: Instant) -> Option<Value> {
-        let message = timeout_at(deadline, self.incoming.recv())
+    async fn receive(&mut self, deadline: Instant) -> Option<Arrived> {
+        let arrived = timeout_at(deadline, self.incoming.recv())
             .await
             .ok()
             .flatten()?;
+        let message = &arrived.message;
         if message["method"] == "textDocument/publishDiagnostics"
             && let Some(uri) = message["params"]["uri"].as_str()
         {
             let uri = resolved(uri);
             self.diagnosed.insert(uri.clone());
+            self.clock.pushed.insert(uri.clone(), arrived.at);
             self.published
                 .insert(uri, message["params"]["diagnostics"].clone());
         }
-        Some(message)
+        Some(arrived)
     }
 
     /// Servers ask their client things (`workspace/configuration`,
@@ -740,7 +794,7 @@ impl Session {
             .await;
     }
 
-    async fn initialize(&mut self) {
+    pub(super) async fn initialize(&mut self) {
         let deadline = Instant::now() + self.patience.max(STARTUP_PATIENCE);
         let params = json!({
             "processId": std::process::id(),
@@ -1263,7 +1317,7 @@ pub(super) fn jdk_major(release: &str) -> Option<String> {
 }
 
 /// The `Content-Length` framed messages `reader` carries, one per item.
-fn frames(reader: Reader) -> mpsc::UnboundedReceiver<Value> {
+fn frames(reader: Reader) -> mpsc::UnboundedReceiver<Arrived> {
     let (sender, receiver) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut reader = BufReader::new(reader);
@@ -1276,7 +1330,7 @@ fn frames(reader: Reader) -> mpsc::UnboundedReceiver<Value> {
     receiver
 }
 
-async fn read_frame(reader: &mut BufReader<Reader>) -> Option<Value> {
+async fn read_frame(reader: &mut BufReader<Reader>) -> Option<Arrived> {
     let mut length = None;
     loop {
         let mut header = String::new();
@@ -1293,7 +1347,10 @@ async fn read_frame(reader: &mut BufReader<Reader>) -> Option<Value> {
     }
     let mut body = vec![0; length?];
     reader.read_exact(&mut body).await.ok()?;
-    serde_json::from_slice(&body).ok()
+    // Before the parse, which for a long completion list takes a while.
+    let at = Instant::now();
+    let message = serde_json::from_slice(&body).ok()?;
+    Some(Arrived { message, at })
 }
 
 /// jdtls's JDKs: only `JAVA_HOME`'s, the one javak-lsp reads too, rather

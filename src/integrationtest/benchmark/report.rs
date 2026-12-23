@@ -8,6 +8,7 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::process::Command;
 
+use super::latency::{self, Latencies, Started};
 use super::probe::{Method, Priority};
 use super::record::{Answer, Recording};
 use crate::integrationtest::fixture::Fixture;
@@ -18,15 +19,16 @@ use crate::integrationtest::request::without_empty_detail;
 /// The mark of a pull request comment: one per reference server, so the
 /// Java run (jdtls) and the Kotlin run (the Kotlin LSP) each keep a comment
 /// of their own instead of replacing each other's.
-pub(super) fn comment_mark(reports: &[RepoReport]) -> String {
+pub(super) fn comment_mark(reports: &[RepoReport], asked: &str) -> String {
     format!(
         "<!-- javak-lsp-{}-compat -->",
-        reference_names(reports, "-")
+        reference_names(reports, "-", asked)
     )
 }
 
-/// The reference servers of `reports`, each once, joined by `separator`.
-fn reference_names(reports: &[RepoReport], separator: &str) -> String {
+/// The reference servers of `reports`, each once, joined by `separator`;
+/// `asked`, the one the run was about, when no project was compared.
+fn reference_names(reports: &[RepoReport], separator: &str, asked: &str) -> String {
     let mut names: Vec<&str> = Vec::new();
     for report in reports {
         if !names.contains(&report.reference.as_str()) {
@@ -34,7 +36,7 @@ fn reference_names(reports: &[RepoReport], separator: &str) -> String {
         }
     }
     if names.is_empty() {
-        names.push("jdtls");
+        names.push(asked);
     }
     names.join(separator)
 }
@@ -89,24 +91,9 @@ pub(super) struct RepoReport {
     /// The questions jdtls failed on (an internal error, or no answer in
     /// time), with what it said: left out of `total` and of the counts.
     pub(super) jdtls_failed: Vec<(String, String)>,
-    pub(super) jdtls: Timing,
-    pub(super) javak: Timing,
-}
-
-pub(super) struct Timing {
-    pub(super) ready: bool,
-    pub(super) import_seconds: f64,
-    pub(super) answer_seconds: f64,
-}
-
-impl From<&Recording> for Timing {
-    fn from(recording: &Recording) -> Self {
-        Self {
-            ready: recording.ready,
-            import_seconds: recording.import_seconds,
-            answer_seconds: recording.answer_seconds,
-        }
-    }
+    pub(super) jdtls: Started,
+    pub(super) javak: Started,
+    pub(super) latencies: Latencies,
 }
 
 pub(super) struct Difference {
@@ -174,6 +161,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         jdtls_failed,
         jdtls: jdtls.into(),
         javak: javak.into(),
+        latencies: Latencies::of(jdtls, javak),
     }
 }
 
@@ -366,7 +354,7 @@ pub(super) fn diff(old: &[String], new: &[String]) -> Vec<String> {
 }
 
 /// The report as the terminal shows it.
-pub(super) fn print(reports: &[RepoReport]) {
+pub(super) fn print(reports: &[RepoReport], asked: &str) {
     let color = std::io::stderr().is_terminal();
     let paint = |code: &str, text: &str| {
         if color {
@@ -440,45 +428,47 @@ pub(super) fn print(reports: &[RepoReport]) {
             "1",
             &format!(
                 "Summary (- {}, + javak-lsp)",
-                reference_names(reports, " / ")
+                reference_names(reports, " / ", asked)
             )
         )
     );
-    eprintln!("{}", summary_table(reports));
+    eprintln!("{}", summary_table(reports, asked));
 }
 
 fn short(commit: &str) -> &str {
     &commit[..commit.len().min(10)]
 }
 
-fn summary_table(reports: &[RepoReport]) -> String {
+fn summary_table(reports: &[RepoReport], asked: &str) -> String {
     let mut table = String::new();
-    let reference = reference_names(reports, " / ");
+    let reference = reference_names(reports, " / ", asked);
     let _ = writeln!(
         table,
-        "| project | agree | {reference} import | javak import | {reference} answers | javak answers |"
+        "| project | agree | {reference} startup | javak startup | {reference} index wait | javak index wait |"
     );
     let _ = writeln!(table, "| --- | --- | --- | --- | --- | --- |");
     for report in reports {
-        let ready = |timing: &Timing| {
-            format!(
-                "{:.1}s{}",
-                timing.import_seconds,
-                if timing.ready { "" } else { " (not ready)" }
-            )
-        };
         let _ = writeln!(
             table,
-            "| {} | {}/{} | {} | {} | {:.1}s | {:.1}s |",
+            "| {} | {}/{} | {} | {} | {} | {} |",
             report.repo,
             report.agreed(),
             report.total,
-            ready(&report.jdtls),
-            ready(&report.javak),
-            report.jdtls.answer_seconds,
-            report.javak.answer_seconds,
+            report.jdtls.startup(),
+            report.javak.startup(),
+            report.jdtls.index(),
+            report.javak.index(),
         );
     }
+    let _ = writeln!(
+        table,
+        "\nStartup is the time from the start of the process until the server says that it is \
+         ready, measured once. After that the benchmark waits until the server is quiet, which \
+         is not in the startup. The index wait is how long the first `workspace/symbol` takes \
+         after this quiet, while the server can still be indexing. Each server gets a clean \
+         copy of the project, but the caches outside of it are not cleared (the build tool's, \
+         and those a server keeps in the home directory), so a startup can be warm."
+    );
     let mut methods: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for report in reports {
         for (method, (agree, total)) in &report.by_method {
@@ -505,18 +495,7 @@ fn summary_table(reports: &[RepoReport]) -> String {
         let mark = if agree == total { "✅" } else { "❌" };
         let _ = writeln!(table, "| {} | {mark} {agree}/{total} |", priority.label());
     }
-    let mut rows: Vec<_> = methods.into_iter().collect();
-    rows.sort_by_key(|(method, _)| (priority_of(method), *method));
-    let _ = writeln!(table, "\n| priority | request | agree |");
-    let _ = writeln!(table, "| --- | --- | --- |");
-    for (method, (agree, total)) in rows {
-        let mark = if agree == total { "✅" } else { "❌" };
-        let _ = writeln!(
-            table,
-            "| {} | {method} | {mark} {agree}/{total} |",
-            priority_of(method).label()
-        );
-    }
+    table.push_str(&latency::tables(reports, priority_of));
     table
 }
 
@@ -524,7 +503,7 @@ fn summary_table(reports: &[RepoReport]) -> String {
 /// differences folded away.
 /// The report as Markdown. `seed`, when the questions were random, is
 /// shown under the heading with the command that asks them again.
-pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
+pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>, asked: &str) -> String {
     let agreed: usize = reports.iter().map(RepoReport::agreed).sum();
     let total: usize = reports.iter().map(|report| report.total).sum();
     let questions = match seed {
@@ -535,7 +514,7 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
         None => "Evenly spaced questions.\n\n".to_owned(),
     };
     let failed: usize = reports.iter().map(|report| report.jdtls_failed.len()).sum();
-    let reference = reference_names(reports, " / ");
+    let reference = reference_names(reports, " / ", asked);
     let left_out = if failed == 0 {
         String::new()
     } else {
@@ -543,8 +522,8 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>) -> String {
     };
     let mut body = format!(
         "{}\n## javak-lsp vs {reference}\n\n{questions}**{agreed}/{total}** answers agree with {reference}.{left_out}\n\n{}",
-        comment_mark(reports),
-        summary_table(reports)
+        comment_mark(reports, asked),
+        summary_table(reports, asked)
     );
     let jdks: Vec<_> = reports
         .iter()
@@ -726,6 +705,7 @@ fn gh(arguments: &[&str]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::record::{DocumentMessage, Message, Startup};
     use super::*;
 
     fn lines(text: &str) -> Vec<String> {
@@ -743,7 +723,8 @@ mod tests {
                 .expect("a probe"),
                 answer: line.to_owned(),
                 cursor_line: None,
-                millis: 0,
+                latency_ms: None,
+                resolve_ms: None,
                 failed: failed.map(str::to_owned),
             })
             .collect();
@@ -754,8 +735,9 @@ mod tests {
             jdk: String::new(),
             ready: true,
             import_seconds: 0.0,
-            answer_seconds: 0.0,
+            startup: None,
             answers,
+            documents: Vec::new(),
         }
     }
 
@@ -771,14 +753,172 @@ mod tests {
         );
         // The Java comment keeps the mark it always had, so a pull request
         // that has one updates it.
-        assert_eq!(comment_mark(&[java]), "<!-- javak-lsp-jdtls-compat -->");
-        let markdown = markdown(&[kotlin], None);
+        assert_eq!(
+            comment_mark(&[java], "jdtls"),
+            "<!-- javak-lsp-jdtls-compat -->"
+        );
+        let markdown = markdown(&[kotlin], None, "jdtls");
         assert!(
             markdown
                 .starts_with("<!-- javak-lsp-kotlin-lsp-compat -->\n## javak-lsp vs kotlin-lsp")
         );
         assert!(markdown.contains("**0/1** answers agree with kotlin-lsp."));
         assert!(!markdown.contains("jdtls"));
+    }
+
+    /// A recording with times: each question is its request, its answer and
+    /// its latency.
+    fn timed(server: &str, repo: &str, asked: &[(Method, &str, Option<f64>)]) -> Recording {
+        let mut recording = recording(server, vec![("", "null", None); asked.len()]);
+        recording.repo = repo.to_owned();
+        recording.startup = Some(Startup {
+            ready_ms: Some(6250.0),
+            index_ms: Some(40.0),
+        });
+        for (index, (method, line, latency)) in asked.iter().enumerate() {
+            let answer = &mut recording.answers[index];
+            answer.probe.id = format!("{index}");
+            answer.probe.method = *method;
+            answer.answer = (*line).to_owned();
+            answer.latency_ms = *latency;
+        }
+        recording
+    }
+
+    #[test]
+    fn each_request_shows_the_times_of_both_servers_on_the_same_questions() {
+        let hover = Method::Hover;
+        let mut jdtls = timed(
+            "jdtls",
+            "demo",
+            &[
+                (hover, "1", Some(10.0)),
+                (hover, "1", Some(30.0)),
+                (hover, "1", Some(9000.0)),
+                (hover, "1", Some(20.0)),
+                (Method::Completion, "[]", Some(50.0)),
+                (Method::Rename, "1", Some(9000.0)),
+            ],
+        );
+        let mut javak = timed(
+            "javak-lsp",
+            "demo",
+            &[
+                (hover, "1", Some(0.25)),
+                (hover, "2", Some(0.75)),
+                // No time: jdtls's 9000 ms are left out too.
+                (hover, "1", None),
+                // A failure: its fast answer is no answer.
+                (hover, "1", Some(0.01)),
+                (Method::Completion, "[]", Some(5.0)),
+                (Method::Rename, "1", Some(1.0)),
+            ],
+        );
+        javak.answers[3].failed = Some("boom".to_owned());
+        jdtls.answers[5].failed = Some("boom".to_owned());
+        jdtls.answers[4].resolve_ms = Some(vec![1.0, 3.0]);
+        javak.answers[4].resolve_ms = Some(vec![0.5]);
+        for (recording, millis) in [(&mut jdtls, Some(4.0)), (&mut javak, Some(300.0))] {
+            recording.documents = vec![DocumentMessage {
+                message: Message::Opened,
+                of: "A.java".to_owned(),
+                millis,
+            }];
+        }
+        let table = summary_table(&[compare(&jdtls, &javak)], "jdtls");
+        for row in [
+            "| project | agree | jdtls startup | javak startup | jdtls index wait | javak index wait |",
+            "| demo | 4/5 | 6.25s | 6.25s | 0.04s | 0.04s |",
+            "| priority | request | agree | n | left out | median | avg | p90 | max |",
+            "| P0 | hover | ❌ 3/4 | 2 | 2 | 20.0 / 0.50 | 20.0 / 0.50 | 30.0 / 0.75 | 30.0 / 0.75 |",
+            "| P0 | completion | ✅ 1/1 | 1 | 0 | 50.0 / 5.00 | 50.0 / 5.00 | 50.0 / 5.00 | 50.0 / 5.00 |",
+            "| P0 | completionItem/resolve, one item | – | 2 / 1 | 0 | 2.00 / 0.50 | 2.00 / 0.50 | 3.00 / 0.50 | 3.00 / 0.50 |",
+            "| P1 | rename | – | 0 | 1 | not measured | not measured | not measured | not measured |",
+            "| didOpen | 1 | 0 | 4.00 / 300.0 | 4.00 / 300.0 | 4.00 / 300.0 | 4.00 / 300.0 |",
+        ] {
+            assert!(
+                table.contains(&format!("{row}\n")),
+                "{row}\nis not in\n{table}"
+            );
+        }
+    }
+
+    #[test]
+    fn projects_share_a_table_only_with_the_same_reference_server() {
+        let report = |server: &str, repo: &str, theirs: f64, ours: f64| {
+            compare(
+                &timed(server, repo, &[(Method::Hover, "1", Some(theirs))]),
+                &timed("javak-lsp", repo, &[(Method::Hover, "1", Some(ours))]),
+            )
+        };
+        let java = || {
+            vec![
+                report("jdtls", "a", 10.0, 1.0),
+                report("jdtls", "b", 20.0, 3.0),
+            ]
+        };
+        let pooled = "| P0 | hover | ✅ 2/2 | 2 | 0 | 15.0 / 2.00 | 15.0 / 2.00 | 20.0 / 3.00 | 20.0 / 3.00 |";
+        let table = summary_table(&java(), "jdtls");
+        assert!(table.contains(pooled), "{table}");
+
+        let kotlin = summary_table(&[report("kotlin-lsp", "k", 500.0, 7.0)], "jdtls");
+        assert!(kotlin.contains("`kotlin-lsp / javak-lsp`"));
+        assert!(kotlin.contains("| 500.0 / 7.00 |"));
+        assert!(!kotlin.contains("jdtls"));
+
+        let mut both = java();
+        both.push(report("kotlin-lsp", "k", 500.0, 7.0));
+        let table = summary_table(&both, "jdtls");
+        assert!(table.contains(pooled), "{table}");
+        assert!(table.contains("| P0 | hover | ✅ 1/1 | 1 | 0 | 500.0 / 7.00 |"));
+    }
+
+    #[test]
+    fn a_time_that_was_not_measured_is_never_zero() {
+        let old = recording("jdtls", vec![("one", "x", None)]);
+        let mut javak = recording("javak-lsp", vec![("one", "x", None)]);
+        javak.answers[0].latency_ms = Some(1.0);
+        javak.ready = false;
+        let table = summary_table(&[compare(&old, &javak)], "jdtls");
+        assert!(
+            table.contains(
+                "| demo | 1/1 | not measured | (not ready) | not measured | not measured |"
+            )
+        );
+        assert!(table.contains("| references | ✅ 1/1 | 0 | 1 | not measured |"));
+        assert!(!table.contains("0.00"));
+    }
+
+    #[test]
+    fn a_run_that_compared_nothing_names_the_server_it_was_about() {
+        let body = markdown(&[], None, "kotlin-lsp");
+        assert!(body.starts_with("<!-- javak-lsp-kotlin-lsp-compat -->"));
+        assert!(!body.contains("jdtls"));
+    }
+
+    #[test]
+    fn a_long_report_stays_a_comment() {
+        let reports: Vec<RepoReport> = (0..8)
+            .map(|repo| {
+                let asked = |line: &'static str| {
+                    ALL_METHODS
+                        .iter()
+                        .cycle()
+                        .take(400)
+                        .map(|method| (*method, line, Some(12345.678)))
+                        .collect::<Vec<_>>()
+                };
+                let (theirs, ours) = (r#"["a long answer"]"#, r#"["another long answer"]"#);
+                compare(
+                    &timed("jdtls", &format!("project-{repo}"), &asked(theirs)),
+                    &timed("javak-lsp", &format!("project-{repo}"), &asked(ours)),
+                )
+            })
+            .collect();
+        let body = markdown(&reports, None, "jdtls");
+        assert!(body.contains("The rest is cut"));
+        assert!(body.contains("| project-7 | "));
+        assert!(body.len() < 65_536, "{}", body.len());
     }
 
     #[test]
@@ -908,7 +1048,7 @@ mod tests {
         let report = run(paren, format!("[{a},{b},{c}]"), format!("[{c}]"));
         assert!(report.differences.is_empty());
         assert_eq!((report.agreed(), report.masked.len()), (1, 1));
-        assert!(markdown(&[report], None).contains("issue #94 mask"));
+        assert!(markdown(&[report], None, "jdtls").contains("issue #94 mask"));
         // None in common still fails.
         let report = run(paren, format!("[{a},{b}]"), format!("[{c}]"));
         assert_eq!((report.differences.len(), report.masked.len()), (1, 0));

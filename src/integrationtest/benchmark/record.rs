@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::prepare::ServerCommand;
 use super::probe::{Method, Probe};
+use crate::integrationtest::clock::millis_between;
 use crate::integrationtest::server::{FAILED, OnError, Session, failure};
 
 /// How long one request may take on a real project, unless
@@ -41,9 +42,55 @@ pub(super) struct Recording {
     /// Whether the server said it had imported the project before the
     /// deadline.
     pub(super) ready: bool,
+    /// How long the harness waited before the first question: the startup,
+    /// its own quiet wait and the index. The report shows [`Startup`].
     pub(super) import_seconds: f64,
-    pub(super) answer_seconds: f64,
+    /// Missing in a recording made before the times were measured this way.
+    #[serde(default)]
+    pub(super) startup: Option<Startup>,
     pub(super) answers: Vec<Answer>,
+    #[serde(default)]
+    pub(super) documents: Vec<DocumentMessage>,
+}
+
+/// How long the server took to start, in milliseconds.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) struct Startup {
+    /// From the start of the process until the last of its ready messages
+    /// arrived, without the quiet the harness then waits for. `None` when
+    /// it did not become ready and quiet before the deadline.
+    pub(super) ready_ms: Option<f64>,
+    /// How long the `workspace/symbol` asked after that quiet took: what
+    /// was left of the indexing by then.
+    pub(super) index_ms: Option<f64>,
+}
+
+/// A message about a document that asks nothing, whose cost would
+/// otherwise fall on the next question.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum Message {
+    Opened,
+    TakenBack,
+    Closed,
+}
+
+impl Message {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Opened => "didOpen",
+            Self::TakenBack => "didChange that takes an edit back",
+            Self::Closed => "didClose",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct DocumentMessage {
+    pub(super) message: Message,
+    /// The file, or the question whose edit is taken back.
+    pub(super) of: String,
+    /// From the message until the server answered [`PING`].
+    pub(super) millis: Option<f64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -57,7 +104,14 @@ pub(super) struct Answer {
     /// comparison needs of the file, which is gone by then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) cursor_line: Option<String>,
-    pub(super) millis: u64,
+    /// See [`latency`]. `None` when there is no honest time, and in a
+    /// recording made before the times were measured this way.
+    #[serde(default)]
+    pub(super) latency_ms: Option<f64>,
+    /// How long the server took to resolve each item of a completion, in
+    /// milliseconds. `None` when it left one unanswered or refused one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) resolve_ms: Option<Vec<f64>>,
     /// What the server said where it failed with an internal error
     /// instead of answering: such a question of jdtls's is not compared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,6 +126,21 @@ impl Recording {
     pub(super) fn save(&self, path: &Path) {
         let json = serde_json::to_string_pretty(self).expect("a recording serializes");
         std::fs::write(path, json).expect("the recording is writable");
+    }
+
+    /// Whether this recording answers `probes` about the project at `commit`
+    /// on `jdk`, with its times. One from before the times were measured
+    /// this way has none, so the server is asked again.
+    pub(super) fn is_reusable(&self, commit: &str, jdk: &str, probes: &[Probe]) -> bool {
+        self.startup.is_some()
+            && self.commit == commit
+            && self.jdk == jdk
+            && self.answers.len() == probes.len()
+            && self
+                .answers
+                .iter()
+                .zip(probes)
+                .all(|(answer, probe)| answer.probe.id == probe.id)
     }
 }
 
@@ -122,6 +191,14 @@ pub(super) const JAVAK_READY: &[(&str, Duration)] = &[
     ("libraries decompiled", Duration::from_secs(3)),
 ];
 
+/// A request no server knows: jdtls, the Kotlin LSP and javak-lsp all
+/// answer it with an error. javak-lsp answers it only when the work of the
+/// messages before it is done (measured: 127 ms after a change of jsoup's
+/// `Tokeniser.java`, 0.2 ms without one), so the answer says how long a
+/// document message blocks the server. It names no file and asks for no
+/// analysis, so it warms nothing up for the next question.
+const PING: &str = "javak-benchmark/ping";
+
 pub(super) async fn record(
     server: &Server,
     repo: &str,
@@ -130,7 +207,6 @@ pub(super) async fn record(
     probes: &[Probe],
     log: &Path,
 ) -> Recording {
-    let started = Instant::now();
     eprintln!(
         "  {}: starting, its own log goes to {}",
         server.name,
@@ -139,7 +215,7 @@ pub(super) async fn record(
     let stderr = std::fs::File::create(log).expect("the log is writable");
     let mut arguments = server.command.arguments.clone();
     arguments.extend(server.extra_arguments.iter().cloned());
-    let mut session = Session::spawn_in_project(
+    let session = Session::spawn_in_project(
         &server.command.program,
         &arguments,
         project,
@@ -148,6 +224,18 @@ pub(super) async fn record(
         &server.environment,
     )
     .await;
+    converse(session, server, repo, commit, project, probes).await
+}
+
+/// Everything [`record`] says to a server that is running.
+async fn converse(
+    mut session: Session,
+    server: &Server,
+    repo: &str,
+    commit: &str,
+    project: &Path,
+    probes: &[Probe],
+) -> Recording {
     let ready = session
         .wait_until_ready(
             server.name,
@@ -160,7 +248,8 @@ pub(super) async fn record(
     // a reference search asked meanwhile misses their uses. A workspace
     // symbol search waits for every index (WAIT_UNTIL_READY_TO_SEARCH), so
     // one is asked first and every question is answered from the whole
-    // index, the same way each run. Its time counts as importing.
+    // index, the same way each run. Its time is shown beside the startup.
+    session.clock.take_exchanges();
     session
         .request_by(
             "workspace/symbol",
@@ -168,14 +257,26 @@ pub(super) async fn record(
             tokio::time::Instant::now() + IMPORT_DEADLINE,
         )
         .await;
-    let import_seconds = started.elapsed().as_secs_f64();
+    let index_ms = session
+        .clock
+        .take_exchanges()
+        .last()
+        .and_then(|asked| millis_between(asked.sent, asked.answered?));
+    let startup = Startup {
+        ready_ms: session
+            .clock
+            .ready
+            .filter(|_| ready)
+            .and_then(|at| millis_between(session.clock.started, at)),
+        index_ms,
+    };
+    let import_seconds = session.clock.started.elapsed().as_secs_f64();
     eprintln!(
-        "  {}: {} in {import_seconds:.1}s; diagnostics are {}",
+        "  {}: {}, asked after {import_seconds:.1}s; diagnostics are {}",
         server.name,
-        if ready {
-            "ready"
-        } else {
-            "not ready, asking anyway"
+        match startup.ready_ms {
+            Some(millis) => format!("ready in {:.1}s", millis / 1000.0),
+            None => "not ready, asking anyway".to_owned(),
         },
         if session.pulls_diagnostics() {
             "pulled"
@@ -184,12 +285,13 @@ pub(super) async fn record(
         }
     );
 
-    let answered = Instant::now();
     let mut by_file: BTreeMap<&str, Vec<&Probe>> = BTreeMap::new();
     for probe in probes {
         by_file.entry(&probe.file).or_default().push(probe);
     }
     let mut answers = Vec::new();
+    let mut documents = Vec::new();
+    let mut pings = true;
     let files = by_file.len();
     for (index, (file, probes)) in by_file.into_iter().enumerate() {
         eprintln!(
@@ -201,6 +303,11 @@ pub(super) async fn record(
         let started = Instant::now();
         let text = std::fs::read_to_string(project.join(file)).unwrap_or_default();
         session.open_document(file, &text).await;
+        documents.push(DocumentMessage {
+            message: Message::Opened,
+            of: file.to_owned(),
+            millis: until_it_answers(&mut session, &mut pings).await,
+        });
         let mut version = 1;
         let count = probes.len();
         for (number, probe) in probes.into_iter().enumerate() {
@@ -230,6 +337,9 @@ pub(super) async fn record(
                     }
                 }
             };
+            // Taken before the answer is written down, which resolves the
+            // items of a completion with requests of its own.
+            let latency_ms = latency(&mut session, probe, number == 0);
             let failed = failure(&answer).map(str::to_owned);
             let written = match &failed {
                 Some(_) => answer.to_string(),
@@ -238,6 +348,7 @@ pub(super) async fn record(
                     kind.nothing_alike(kind.written(&mut session, answer).await)
                 }
             };
+            let resolve_ms = resolve_times(&mut session, probe);
             let cursor_line = (probe.method == Method::Completion).then(|| {
                 current
                     .lines()
@@ -248,13 +359,18 @@ pub(super) async fn record(
             if edited.is_some() {
                 version += 1;
                 session.change_document(file, version, &text).await;
+                documents.push(DocumentMessage {
+                    message: Message::TakenBack,
+                    of: probe.id.clone(),
+                    millis: until_it_answers(&mut session, &mut pings).await,
+                });
             }
-            let took = asked.elapsed();
             eprintln!(
-                "      [{}] {}/{count} {:.1}s {} → {}",
+                "      [{}] {}/{count} {} {} → {}",
                 server.name,
                 number + 1,
-                took.as_secs_f64(),
+                latency_ms
+                    .map_or_else(|| "(no time)".to_owned(), |millis| format!("{millis:.1}ms")),
                 probe.id,
                 preview(&written)
             );
@@ -262,11 +378,17 @@ pub(super) async fn record(
                 probe: probe.clone(),
                 answer: written.trim_end().to_owned(),
                 cursor_line,
-                millis: took.as_millis() as u64,
+                latency_ms,
+                resolve_ms,
                 failed,
             });
         }
         session.close_document(file).await;
+        documents.push(DocumentMessage {
+            message: Message::Closed,
+            of: file.to_owned(),
+            millis: until_it_answers(&mut session, &mut pings).await,
+        });
         eprintln!(
             "  {}: [{}/{files}] answered in {:.1}s",
             server.name,
@@ -282,9 +404,79 @@ pub(super) async fn record(
         jdk: server.jdk.clone(),
         ready,
         import_seconds,
-        answer_seconds: answered.elapsed().as_secs_f64(),
+        startup: Some(startup),
         answers,
+        documents,
     }
+}
+
+/// How long the server took over `probe`, just asked, in milliseconds.
+///
+/// It ends when the answer arrived: the last answer of a hierarchy's three
+/// requests, and the last push for the file where diagnostics are pushed.
+/// The quiet the harness waits for after a push is not in it.
+///
+/// It starts when the request was sent, with two exceptions that hold for
+/// every server:
+///
+/// - After an edit it starts when the `didChange` was sent, because the
+///   user waits for that too.
+/// - Diagnostics answer a text and not a request, and a push has no
+///   request, so they start when the text was sent: the `didChange`, or the
+///   `didOpen` for the file as it is. That push can arrive before the
+///   harness gets to the question, and still has its true time.
+///
+/// `None`, never 0, when a request was not answered, when the last push is
+/// older than the edit, or when diagnostics without an edit are not the
+/// `first` question about the file (the time of the questions before them
+/// would be in it).
+fn latency(session: &mut Session, probe: &Probe, first: bool) -> Option<f64> {
+    let exchanges = session.clock.take_exchanges();
+    let diagnostics = probe.method == Method::Diagnostics;
+    let from = if probe.edit.is_some() || (diagnostics && first) {
+        session.clock.document_sent?
+    } else if diagnostics {
+        return None;
+    } else {
+        exchanges.first()?.sent
+    };
+    let until = if diagnostics && !session.pulls_diagnostics() {
+        session.diagnostics_arrived(&probe.file)?
+    } else {
+        exchanges.last()?.answered?
+    };
+    millis_between(from, until)
+}
+
+/// How long each item of the completion just written down took to resolve.
+fn resolve_times(session: &mut Session, probe: &Probe) -> Option<Vec<f64>> {
+    let exchanges = session.clock.take_exchanges();
+    if probe.method != Method::Completion {
+        return None;
+    }
+    exchanges
+        .iter()
+        .map(|asked| {
+            let answered = asked.answered.filter(|_| !asked.refused)?;
+            millis_between(asked.sent, answered)
+        })
+        .collect()
+}
+
+/// From the document message just sent until the server answers [`PING`],
+/// in milliseconds. A server that leaves one unanswered is not asked again:
+/// each would cost the whole patience.
+async fn until_it_answers(session: &mut Session, pings: &mut bool) -> Option<f64> {
+    if !*pings {
+        return None;
+    }
+    let sent = session.clock.document_sent?;
+    session.clock.take_exchanges();
+    let deadline = tokio::time::Instant::now() + patience();
+    session.request_by(PING, json!({}), deadline).await;
+    let answered = session.clock.take_exchanges().last()?.answered;
+    *pings = answered.is_some();
+    millis_between(sent, answered?)
 }
 
 /// An answer in a few words: its start.
@@ -436,3 +628,7 @@ async fn hierarchy(
     }
     answer
 }
+
+#[cfg(test)]
+#[path = "record_tests.rs"]
+mod tests;

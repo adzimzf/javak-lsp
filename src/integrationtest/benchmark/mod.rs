@@ -27,6 +27,35 @@
 //!    — asked for in CI — as a comment on the branch's pull request, which
 //!    a later run updates.
 //!
+//! The report also says how long each server took ([`latency`]):
+//!
+//! - The startup of each server and project, from the start of the process
+//!   until the last of its ready messages arrived. The quiet the harness
+//!   waits for after it is not in it. What the first `workspace/symbol`
+//!   then waited for the index is shown beside it. Caches outside the
+//!   project's copy are not cleared, so a startup can be warm.
+//! - For each request the median, the average, the p90 (nearest rank) and
+//!   the maximum, for both servers on the same questions, beside the count
+//!   of answers that agree. A question that one server failed or that has
+//!   no time is left out for both, and counted. What a time covers is
+//!   written at `record::latency`: from the request, or from the
+//!   text for a question after an edit and for diagnostics, until the
+//!   answer arrived.
+//! - `completionItem/resolve`, per item, in a row of its own.
+//! - A `didOpen`, a `didClose` and the `didChange` that takes an edit back
+//!   are not questions, but a server that works on one keeps the next
+//!   question waiting. After each, the harness asks both servers a request
+//!   no server knows and waits for its answer. That time is shown per
+//!   message and is not in the next question's. The diagnostics of a file
+//!   as it is start at its `didOpen`, so they hold that time too. Work that a
+//!   server puts off (jdtls answers at once and reads the text later)
+//!   cannot be seen this way and stays in the next question.
+//!
+//! The harness's own work (the resolves, the masking, the recording and
+//! taking an edit back) is in no latency. A run on a busy machine measures
+//! the machine. A recording from before these times were measured is not
+//! reused, and one without times is shown as not measured.
+//!
 //! A question jdtls failed on with an internal error (`-32603`: a crash,
 //! such as a `NullPointerException` in its search), or did not answer
 //! within the patience, has no answer to agree with: it is listed apart and
@@ -50,7 +79,7 @@
 //! | `JDTLS_COMPAT_FILES`, `_PLACES`, `_EDITS` | how many files, places of each kind per file, and edits per file are asked about (4, 3, 2) |
 //! | `JDTLS_COMPAT_SEED` | random questions from this seed, `random` for a new one (printed); the same seed asks the same questions |
 //! | `JDTLS_COMPAT_PATIENCE` | seconds one question waits for an answer (10) |
-//! | `JDTLS_COMPAT_REUSE=1` | reuse jdtls's recorded answers when the commit and questions are unchanged |
+//! | `JDTLS_COMPAT_REUSE=1` | reuse the reference server's recorded answers and times when the commit and questions are unchanged |
 //! | `JDTLS_COMPAT_OUT` | where recordings and the report go (`target/jdtls-compat`) |
 //! | `JDTLS_COMPAT_COMMENT=1` | comment on the pull request (CI) |
 //! | `JDTLS_COMPAT_PR` | the pull request to comment on, instead of the branch's |
@@ -59,6 +88,7 @@
 
 mod catalog;
 mod jdk;
+mod latency;
 pub(super) mod prepare;
 mod probe;
 pub(super) mod record;
@@ -151,6 +181,12 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         .build()
         .expect("a tokio runtime");
 
+    // What the report is about when no project can be compared.
+    let asked = if wants(Language::Java) {
+        "jdtls"
+    } else {
+        "kotlin-lsp"
+    };
     let mut reports = Vec::new();
     let mut failures = Vec::new();
     for repo in selected {
@@ -185,11 +221,11 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
         }
     }
 
-    report::print(&reports);
+    report::print(&reports, asked);
     if let Some(replay) = &replay {
         eprintln!("random questions: {replay}");
     }
-    let mut body = report::markdown(&reports, budget.seed);
+    let mut body = report::markdown(&reports, budget.seed, asked);
     if !failures.is_empty() {
         body.push_str("\n**Not compared:**\n");
         for failure in &failures {
@@ -203,7 +239,7 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     std::fs::write(&report_file, &body).expect("the report is writable");
     eprintln!("report: {}", report_file.display());
     if asked_for("JDTLS_COMPAT_COMMENT") {
-        report::comment_on_pull_request(&report_file, &report::comment_mark(&reports));
+        report::comment_on_pull_request(&report_file, &report::comment_mark(&reports, asked));
     }
 
     assert!(
@@ -295,19 +331,10 @@ fn compare_repo(
     let reusable = asked_for("JDTLS_COMPAT_REUSE")
         .then(|| Recording::load(&jdtls_file))
         .flatten()
-        .filter(|recorded| {
-            recorded.commit == commit
-                && recorded.jdk == jdk_name
-                && recorded.answers.len() == probes.len()
-                && recorded
-                    .answers
-                    .iter()
-                    .zip(&probes)
-                    .all(|(answer, probe)| answer.probe.id == probe.id)
-        });
+        .filter(|recorded| recorded.is_reusable(&commit, &jdk_name, &probes));
     let jdtls_recording = match reusable {
         Some(recorded) => {
-            eprintln!("  jdtls: reusing {}", jdtls_file.display());
+            eprintln!("  {reference_name}: reusing {}", jdtls_file.display());
             recorded
         }
         None => {
@@ -505,8 +532,9 @@ mod tests {
             jdk: String::new(),
             ready,
             import_seconds: 910.3,
-            answer_seconds: 117.9,
+            startup: None,
             answers: Vec::new(),
+            documents: Vec::new(),
         }
     }
 
