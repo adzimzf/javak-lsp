@@ -72,6 +72,11 @@ impl LanguageFeatures for Kotlin {
         java_view::parameter(parameter)
     }
 
+    /// `@JvmOverloads`: one signature for each count of parameters.
+    fn java_overloads(&self, declaration: &Syn) -> Vec<Vec<usize>> {
+        java_view::jvm_overloads(declaration)
+    }
+
     fn return_seen_from_java(&self, written: Option<String>) -> String {
         java_view::returns(written.as_deref())
     }

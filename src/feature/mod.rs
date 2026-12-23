@@ -61,6 +61,13 @@ pub trait LanguageFeatures: Send + Sync {
     fn parameter_seen_from_java(&self, parameter: &Parameter) -> String {
         self.parameter(parameter)
     }
+    /// The signatures a Java file sees for one declaration of this language
+    /// where the language makes several of it (`@JvmOverloads`): each is
+    /// the indexes of the parameters it keeps, the longest first. Empty
+    /// where the declaration is one signature.
+    fn java_overloads(&self, _declaration: &Syn) -> Vec<Vec<usize>> {
+        Vec::new()
+    }
     /// The return type of a method of this language, as a Java file
     /// writes it; `written` is `None` where the method writes none.
     fn return_seen_from_java(&self, written: Option<String>) -> String {
