@@ -317,9 +317,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let wanted = site.expected.as_ref().map(kotlin_written);
     // Inside a lambda the type of the enclosing declaration is not what
     // the value is wanted as.
-    let in_lambda = crate::feature::semantic::path_to(&probe_file.tree, at)
+    let path = crate::feature::semantic::path_to(&probe_file.tree, at);
+    let in_lambda = path
         .iter()
         .any(|node| matches!(node.kind.as_str(), "lambda_literal" | "lambda_expression"));
+    // A member in the middle of a chain (`items.m { … }.all { … }`) is
+    // ranked by the type of the whole chain only where that is `Boolean`.
+    let in_chain = |kind: &str| matches!(kind, "field_access" | "method_invocation");
+    let mid_chain = path.len() >= 3
+        && path[path.len() - 3..path.len() - 1].iter().all(|node| in_chain(&node.kind));
     for candidate in candidates {
         let ExtensionCandidate {
             found,
@@ -384,7 +390,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let rank = ranking::receiver_rank(rank, family_size).max(usize::from(nullable && rank == 0)) * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
-        let fit = match wanted.as_deref().filter(|wanted| !in_lambda && *wanted != "Unit" && rank < 4) {
+        let weighed = wanted.as_deref().filter(|wanted| !in_lambda && *wanted != "Unit" && rank < 4 && (!mid_chain || *wanted == "Boolean"));
+        let fit = match weighed {
             Some(wanted) => ranking::fit(world, probe_file, at, &declaration, &found.bindings, &item.description, wanted),
             None => 0,
         };
@@ -425,8 +432,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         push(&mut entries, 2, rank, &site.prefix, item, length, 1);
         for entry in &mut entries[first..] {
-            entry.key.fit = fit;
-            entry.key.nullable = nullable;
+            entry.key.fit = fit.min(1) * 2;
+            entry.key.unfitted = weighed.is_some() && fit != 0;
+            entry.key.nullable = nullable && weighed.is_none();
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;

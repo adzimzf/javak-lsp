@@ -19,24 +19,28 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
         return None;
     }
     let receiver = found.node.child("receiver").map(type_of_node)?;
-    if !matches!(receiver.name.as_str(), "Iterable" | "Collection" | "List") {
+    // `C.ifEmpty` of `where C : Collection<*>` is the collection's one.
+    let bounded = receiver.name == "C" && found.node.text.contains("where C : Collection<*>");
+    if !bounded && !matches!(receiver.name.as_str(), "Iterable" | "Collection" | "List") {
         return None;
     }
     let lines: Vec<&str> = found.file.text.lines().collect();
     let (types, parameters) = signature(&lines, found.node, found.name.start)?;
-    if !names_lambda_parameters(&parameters) {
+    if !bounded && !names_lambda_parameters(&parameters) {
         return None;
     }
     let package = package_of(snapshot, found.file)?;
     let name = &found.name.text;
     snapshot
-        .library_extension_files("Array", name, &package)
+        .library_extension_files(if bounded { "*" } else { "Array" }, name, &package)
         .into_iter()
         .find_map(|file| {
             let lines: Vec<&str> = file.text.lines().collect();
             file.tree.children.iter().find_map(|node| {
                 let declared = node.child("name").filter(|declared| declared.text == *name)?;
-                if node.kind != "method_declaration" || type_of_node(node.child("receiver")?).name != "Array" {
+                let receiver = type_of_node(node.child("receiver")?).name;
+                let array = receiver == "Array" || (bounded && node.text.contains("where C : Array<*>"));
+                if node.kind != "method_declaration" || !array {
                     return None;
                 }
                 let twin = Found {
