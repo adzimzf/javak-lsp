@@ -15,5 +15,5 @@ infix fun <T : Iterable<E>, E> Builder<T>.isSorted(comparator: Comparator<E>) =
             }
         }
     }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'elementAtMissing' on receiver of type 'Iterable<E (of fun <T : Iterable<E>, E> Builder<T>.isSorted)>'.","range":{"end":{"character":96,"line":9},"start":{"character":80,"line":9}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

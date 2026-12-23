@@ -18,7 +18,7 @@ infix fun <T : Iterable<E>, E> Builder<T>.co$0ntains(elements: Collection<E>): B
             fail()
         }
     }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'containsMissing' on receiver of type 'Iterable<E (of fun <T : Iterable<E>, E> Builder<T>.contains)>'.","range":{"end":{"character":35,"line":13},"start":{"character":20,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'containsMissing' on receiver of type 'Iterable<E (of fun <T : Iterable<E>, E> Builder<T>.contains)>'.","range":{"end":{"character":35,"line":13},"start":{"character":20,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
