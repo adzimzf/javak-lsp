@@ -32,6 +32,6 @@ internal class PackageCore internal constructor(
     }
 }
 //= expected
-[]
+{"contents":{"kind":"markdown","value":"````kotlin\ninternal class PackageCore internal constructor(private val qualifiedName: String, val element: Directive)\n````\n"},"range":{"end":{"character":27,"line":26},"start":{"character":16,"line":26}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\ninternal class PackageCore internal constructor(private val qualifiedName: String, val element: Directive)\n````\n"},"range":{"end":{"character":27,"line":26},"start":{"character":16,"line":26}}}

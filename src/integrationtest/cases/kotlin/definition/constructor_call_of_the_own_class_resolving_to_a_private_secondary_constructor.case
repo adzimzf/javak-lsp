@@ -32,6 +32,6 @@ internal class PackageCore internal constructor(
     }
 }
 //= expected
-[]
+[{"range":{"end":{"character":26,"line":8},"start":{"character":15,"line":8}},"uri":"file:///com/demo/Package.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":26,"line":8},"start":{"character":15,"line":8}},"uri":"file:///com/demo/Package.kt"}]
