@@ -492,9 +492,8 @@ impl Snapshot {
             {
                 continue;
             }
-            for function in
-                top_level_functions(file).filter(|function| function.child("receiver").is_none())
-            {
+            // An extension is called with its receiver as the first argument.
+            for function in top_level_functions(file) {
                 if let Some(named) = function.child("name").filter(|named| named.text == name) {
                     candidates.push(Found {
                         file,
@@ -502,6 +501,37 @@ impl Snapshot {
                         name: named,
                         bindings: Bindings::new(),
                     });
+                }
+            }
+        }
+        if candidates.is_empty() {
+            // `LimitsKt.getMaxRetries()`: the getter of a top-level `val`.
+            let properties = kotlin_properties_of_accessor(name);
+            for file in self
+                .every_file()
+                .filter(|file| interop::has_facade_class(file.language))
+            {
+                if !package.contains(&self.package(file).unwrap_or_default())
+                    || facade_class_name(file).as_deref() != Some(class.as_str())
+                {
+                    continue;
+                }
+                for declaration in file.tree.children.iter().filter(|node| {
+                    node.kind == "field_declaration" && node.child("receiver").is_none()
+                }) {
+                    for declarator in declaration.all("variable_declarator") {
+                        if let Some(named) = declarator
+                            .child("name")
+                            .filter(|named| properties.contains(&named.text))
+                        {
+                            candidates.push(Found {
+                                file,
+                                node: declaration,
+                                name: named,
+                                bindings: Bindings::new(),
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -1034,9 +1064,8 @@ impl Snapshot {
             if !packages.contains(&self.package(file).unwrap_or_default()) {
                 continue;
             }
-            for function in
-                top_level_functions(file).filter(|function| function.child("receiver").is_none())
-            {
+            // An extension is called with its receiver as the first argument.
+            for function in top_level_functions(file) {
                 if let Some(named) = function
                     .child("name")
                     .filter(|named| named.text.starts_with(prefix))

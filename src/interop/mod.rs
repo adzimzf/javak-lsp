@@ -179,6 +179,15 @@ pub struct JvmMember {
     pub constant: Option<String>,
 }
 
+/// The `N` of `componentN`, the function a Kotlin `data class` makes for its
+/// N-th primary constructor property. `None` for any other name.
+pub fn component_number(written: &str) -> Option<usize> {
+    written
+        .strip_prefix("component")
+        .filter(|digits| !digits.starts_with('0'))
+        .and_then(|digits| digits.parse().ok())
+}
+
 /// What a Java file's name for a Kotlin property stands for.
 pub enum AccessorUse {
     /// The property's own field (`@JvmField`, `const`).
