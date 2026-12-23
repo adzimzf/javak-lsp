@@ -1,0 +1,14 @@
+//- /com/demo/Greeter.java
+package com.demo;
+
+public interface Greeter {
+    String gre$0et();
+}
+//- /com/demo/Polite.kt
+package com.demo
+
+class Polite : Greeter {
+    override fun greet(): String = "hi"
+}
+//= expected
+null

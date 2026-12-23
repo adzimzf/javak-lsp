@@ -1,0 +1,20 @@
+//- /com/demo/Base.java
+package com.demo;
+
+public class Base {
+    public String run() {
+        return "";
+    }
+}
+//- /com/demo/Child.kt
+package com.demo
+
+class Child : Base()
+//- /com/demo/Main.kt
+package com.demo
+
+fun main(child: Child) {
+    child.ru$0n()
+}
+//= expected
+null

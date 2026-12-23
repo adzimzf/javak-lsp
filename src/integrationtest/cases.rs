@@ -149,6 +149,7 @@ suites! {
     // what one language sees of the other's declarations.
     interop {
         definition => Definition,
+        declaration => Declaration,
         type_definition => TypeDefinition,
         implementation => Implementation,
         references => References,
