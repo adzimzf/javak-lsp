@@ -789,7 +789,9 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         let name = probe_node(&probe_file.tree)?;
         let path = path_to(&probe_file.tree, name.start);
         let receiver = receiver_of(&path, name)?;
-        if names_a_type(&world, probe_file, receiver) {
+        if names_a_type(&world, probe_file, receiver)
+            || names_a_nested_type(&world, probe_file, receiver)
+        {
             let named = Type {
                 name: receiver.text.trim().to_owned(),
                 ..Type::default()
