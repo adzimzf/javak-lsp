@@ -306,7 +306,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             push(&mut entries, 0, 10, &site.prefix, item, (0, 0), 1);
             continue;
         }
-        let group = if platform.is_empty() { bound_group } else { 3 };
+        // What the Java class of a mapped Kotlin bound adds is listed with the
+        // members, ranked by how its name matches, as the Kotlin LSP does.
+        let group = if platform.is_empty() { 1 } else { 3 };
         push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
@@ -340,8 +342,6 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // The place of a type parameter or `Any` receiver in a candidate's rank.
     let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
     let wanted = site.expected.as_ref().map(kotlin_written);
-    // Inside a lambda the type of the enclosing declaration is not what
-    // the value is wanted as.
     let path = crate::feature::semantic::path_to(&probe_file.tree, at);
     let lambda_at = path
         .iter()
@@ -423,10 +423,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             .map_or(0, |written| ranking::looseness(&written, &receiver));
         // An extension of the nullable own class (`List<T>?`) is ranked with
         // those of the supertypes.
-        let rank = ranking::receiver_rank(rank, family_size).max(usize::from(nullable && rank == 0)) * 2;
+        let base = ranking::receiver_rank(rank, family_size);
+        let rank = base * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
-        let weighed = wanted.as_deref().filter(|wanted| !in_lambda && *wanted != "Unit" && rank < 4 && (!mid_chain || *wanted == "Boolean"));
+        let weighed = wanted.as_deref().filter(|wanted| !in_condition && *wanted != "Unit" && rank < 4 && (!mid_chain || *wanted == "Boolean"));
+        // In a lambda whose result type weighs them, the extensions of the
+        // nullable own class are ranked with the others of it by name.
+        let rank = if weighed.is_some() && in_lambda { rank } else { base.max(usize::from(nullable && distance == 0)) * 2 };
         let fit = match weighed {
             Some(wanted) => ranking::fit(world, probe_file, at, &declaration, &found.bindings, &item.description, wanted),
             None => 0,

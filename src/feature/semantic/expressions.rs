@@ -735,6 +735,22 @@ impl Snapshot {
         lambda: &Syn,
         from: &FileView,
     ) -> Option<(Option<Type>, Vec<Type>)> {
+        self.lambda_function_type(lambda, from)
+            .map(|(receiver, parameters, _)| (receiver, parameters))
+    }
+
+    /// The type a Kotlin lambda must give back, written after the `->` of
+    /// the function type it is passed as: `Boolean` of `(T) -> Boolean`.
+    /// None where it is a type variable of the callee that nothing binds.
+    pub(super) fn lambda_wanted_result(&self, lambda: &Syn, from: &FileView) -> Option<Type> {
+        self.lambda_function_type(lambda, from)?.2
+    }
+
+    fn lambda_function_type(
+        &self,
+        lambda: &Syn,
+        from: &FileView,
+    ) -> Option<(Option<Type>, Vec<Type>, Option<Type>)> {
         let path = path_to(&from.tree, lambda.start);
         let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
         let parent = *path.get(index.checked_sub(1)?)?;
@@ -801,7 +817,20 @@ impl Snapshot {
             .filter(is_type)
             .map(|child| substituted(type_of_node(child), &bindings))
             .collect();
-        Some((receiver, parameters))
+        let result = function
+            .children
+            .iter()
+            .skip_while(|child| child.kind != "function_type_parameters")
+            .skip(1)
+            .filter(is_type)
+            .last()
+            .map(type_of_node)
+            .filter(|result| {
+                bindings.contains_key(&result.name)
+                    || !type_parameter_names(callee.node).contains(&result.name)
+            })
+            .map(|result| substituted(result, &bindings));
+        Some((receiver, parameters, result))
     }
 
     /// The type `this` is without a label where `at` is in a Kotlin file:
@@ -1016,6 +1045,22 @@ impl Snapshot {
                 // variable, a class body of an anonymous class) is wanted as
                 // nothing: the variable it sits in is not what it yields.
                 "block" | "class_body" => return None,
+                // The last statement of a Kotlin lambda is wanted as what
+                // the lambda gives back, `Boolean` of `(T) -> Boolean`; the
+                // others as nothing.
+                "lambda_literal"
+                    if !(ancestor.start == expression.start && ancestor.end == expression.end) =>
+                {
+                    let last = ancestor
+                        .children
+                        .iter()
+                        .rev()
+                        .find(|child| !matches!(child.kind.as_str(), "{" | "}" | "->"))?;
+                    if last.start != path.get(index + 1)?.start || last.kind == "lambda_parameters" {
+                        return None;
+                    }
+                    return self.lambda_wanted_result(ancestor, file);
+                }
                 // An argument is wanted as the parameter it is passed to.
                 "argument_list" => {
                     let arguments: Vec<&Syn> = ancestor
