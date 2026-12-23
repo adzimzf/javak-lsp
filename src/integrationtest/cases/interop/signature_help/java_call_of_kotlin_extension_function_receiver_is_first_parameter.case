@@ -11,5 +11,5 @@ class Main {
         ExtKt.repeatTimes("a", 3$0);
     }
 }
-//= expected (pending)
+//= expected
 {"activeParameter":1,"activeSignature":0,"signatures":[{"label":"repeatTimes(String $this$repeatTimes, int count) : String","parameters":[{"label":"String $this$repeatTimes"},{"label":"int count"}]}]}
