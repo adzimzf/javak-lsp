@@ -781,10 +781,10 @@ pub(super) fn kotlin_type(text: &str) -> String {
     let text = if text == "Object" { "Any" } else { text };
     // `? super T` is `in T`, `? extends T` is `out T`.
     if let Some(bound) = text.strip_prefix("? super ") {
-        return format!("in {}", kotlin_type(bound).trim_end_matches('!'));
+        return format!("in {}", kotlin_type(bound));
     }
     if let Some(bound) = text.strip_prefix("? extends ") {
-        return format!("out {}", kotlin_type(bound).trim_end_matches('!'));
+        return format!("out {}", kotlin_type(bound));
     }
     match text.split_once('<') {
         Some((name, rest)) => {
