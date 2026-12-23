@@ -11,5 +11,5 @@ public class CustomerKeyed {
 package com.demo
 
 fun find(key: CustomerKey$0): CustomerKeyed? = null
-//= expected (pending)
+//= expected
 [{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":21,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Aliases.kt"},"name":"CustomerKey"},{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":26,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/CustomerKeyed.java"},"name":"CustomerKeyed"}]

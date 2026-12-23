@@ -66,6 +66,13 @@ fn outline_below(node: &Syn, in_a_class: bool, entries: &mut Vec<Outline>) {
                 }
                 nested_in_a_class = true;
             }
+            "type_alias" => {
+                // The Kotlin LSP outlines a `typealias` as a class.
+                if let Some(name) = child.first("identifier") {
+                    entries.push(entry(child, name, &name.text, Kind::Class));
+                }
+                continue;
+            }
             "companion_object" => {
                 let name = child.first("identifier");
                 let at = name.or_else(|| child.first("companion")).unwrap_or(child);
