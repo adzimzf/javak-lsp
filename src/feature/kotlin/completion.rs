@@ -153,6 +153,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 entries: &mut entries,
                 member_names: &mut member_names,
                 sam_names: &mut sam_names,
+                by_name: type_parameters_at(probe_file, at).contains(&receiver.name),
             };
             // What a Java class that Kotlin maps adds to a Java class
             // above the receiver (`forEach` of the `Iterable` of
@@ -439,6 +440,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let java = entry.item.kind.is_none() && entry.item.detail.starts_with('(');
             entry.key.exact_java = java && entry.item.description == *wanted;
             entry.key.unwanted = entry.key.group == 1
+                && entry.item.label != "[]"
                 && aliases::without_expansion(&entry.item.description) != *wanted
                 && !(java && entry.item.description.strip_suffix('!') == Some(wanted.as_str()));
             // The rank of a member of group 1 is how its name matches.

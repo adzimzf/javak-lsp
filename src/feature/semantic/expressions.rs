@@ -1049,6 +1049,20 @@ impl Snapshot {
                 {
                     return Some(Type::named("boolean"));
                 }
+                // A condition of a Kotlin `if` or `while` is wanted as a
+                // `Boolean`, unless it is an argument of a call inside it.
+                "if_expression" | "while_statement"
+                    if ancestor.child("condition").is_some_and(|condition| {
+                        condition.start <= expression.start
+                            && expression.end <= condition.end
+                            && !path[index + 1..].iter().any(|inner| {
+                                inner.start >= condition.start
+                                    && matches!(inner.kind.as_str(), "value_arguments" | "lambda_literal")
+                            })
+                    }) =>
+                {
+                    return Some(Type::named("Boolean"));
+                }
                 // The right side of `node = node.|` is wanted as what the
                 // left side is.
                 "assignment_expression" => {
