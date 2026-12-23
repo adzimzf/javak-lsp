@@ -324,6 +324,47 @@ pub(super) fn members(
         }
         return offers;
     }
+    // `UtilKt.`: Java reaches the top-level declarations of a Kotlin file
+    // through the class the file is compiled to.
+    if !is_value
+        && let Some(facade) = snapshot.facade_file(receiver, file)
+        && crate::interop::calls_property_accessors(file.language, facade.language)
+    {
+        let name = Syn {
+            kind: "identifier".to_owned(),
+            field: None,
+            text: receiver
+                .text
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            start: receiver.start,
+            end: receiver.end,
+            children: Vec::new(),
+        };
+        let owner = Found {
+            file: facade,
+            node: &facade.tree,
+            name: &name,
+            bindings: Bindings::new(),
+        };
+        return visible(
+            snapshot,
+            file,
+            &owner,
+            Wanted::Static,
+            None,
+            false,
+            Ask {
+                calling,
+                expected,
+                cast,
+                request: None,
+            },
+        );
+    }
     // `Registry.INSTANCE.` and `Circle.Companion.`: Java reaches a Kotlin
     // object, or the companion of a class, through the static field it is
     // compiled to. What follows the dot is what the singleton holds.

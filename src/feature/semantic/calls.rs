@@ -462,6 +462,50 @@ impl Snapshot {
         })
     }
 
+    /// The packages and the class a name written for a file's class means
+    /// (`ShapesKt`, or `com.demo.ShapesKt` in full), seen from `from`.
+    fn facade_target(&self, written: &str, from: &FileView) -> (Vec<String>, String) {
+        match written.rsplit_once('.') {
+            Some((package, class)) => (vec![package.to_owned()], class.to_owned()),
+            None => (self.packages_seen(from, Some(written)), written.to_owned()),
+        }
+    }
+
+    /// The files whose top-level declarations compile to `class` in one of
+    /// `package`.
+    fn facade_files<'a, 'b>(
+        &'a self,
+        package: &'b [String],
+        class: &'b str,
+    ) -> impl Iterator<Item = &'a FileView> + use<'a, 'b> {
+        self.every_file().filter(move |file| {
+            interop::has_facade_class(file.language)
+                && package.contains(&self.package(file).unwrap_or_default())
+                && facade_class_name(file).as_deref() == Some(class)
+        })
+    }
+
+    /// The Kotlin file a Java receiver names as its class (`UtilKt`).
+    pub(crate) fn facade_file<'a>(
+        &'a self,
+        receiver: &Syn,
+        from: &'a FileView,
+    ) -> Option<&'a FileView> {
+        if !matches!(
+            receiver.kind.as_str(),
+            "identifier"
+                | "type_identifier"
+                | "field_access"
+                | "scoped_identifier"
+                | "scoped_type_identifier"
+        ) {
+            return None;
+        }
+        let written: String = receiver.text.split_whitespace().collect();
+        let (package, class) = self.facade_target(&written, from);
+        self.facade_files(&package, &class).next()
+    }
+
     /// The Kotlin top-level function `name` a Java call through a file's
     /// class (`ShapesKt`, or `com.demo.ShapesKt` in full) means.
     pub(super) fn facade_function<'a>(
@@ -478,20 +522,9 @@ impl Snapshot {
             return None;
         }
         let written: String = object.text.split_whitespace().collect();
-        let (package, class) = match written.rsplit_once('.') {
-            Some((package, class)) => (vec![package.to_owned()], class.to_owned()),
-            None => (self.packages_seen(from, Some(&written)), written),
-        };
+        let (package, class) = self.facade_target(&written, from);
         let mut candidates = Vec::new();
-        for file in self
-            .every_file()
-            .filter(|file| interop::has_facade_class(file.language))
-        {
-            if !package.contains(&self.package(file).unwrap_or_default())
-                || facade_class_name(file).as_deref() != Some(class.as_str())
-            {
-                continue;
-            }
+        for file in self.facade_files(&package, &class) {
             // An extension is called with its receiver as the first argument.
             for function in top_level_functions(file) {
                 if let Some(named) = function.child("name").filter(|named| named.text == name) {
@@ -507,15 +540,7 @@ impl Snapshot {
         if candidates.is_empty() {
             // `LimitsKt.getMaxRetries()`: the getter of a top-level `val`.
             let properties = kotlin_properties_of_accessor(name);
-            for file in self
-                .every_file()
-                .filter(|file| interop::has_facade_class(file.language))
-            {
-                if !package.contains(&self.package(file).unwrap_or_default())
-                    || facade_class_name(file).as_deref() != Some(class.as_str())
-                {
-                    continue;
-                }
+            for file in self.facade_files(&package, &class) {
                 for declaration in file.tree.children.iter().filter(|node| {
                     node.kind == "field_declaration" && node.child("receiver").is_none()
                 }) {
