@@ -1,0 +1,37 @@
+//- /com/demo/Package.kt
+package com.demo
+
+class Directive(val text: String)
+
+class Cache<T> {
+    fun getOrCreate(key: Directive, create: () -> T): T = create()
+}
+
+internal class PackageCore internal constructor(
+    private val qualifiedName: String,
+    val element: Directive,
+) {
+    private var directive: Directive? = null
+
+    private constructor(directive: Directive) : this(
+        directive.text,
+        directive,
+    ) {
+        this.directive = directive
+    }
+
+    internal companion object {
+        private val cache: Cache<PackageCore> = Cache()
+
+        internal fun getInstance(directive: Directive): PackageCore =
+            cache.getOrCreate(directive) {
+                PackageC$0ore(
+                    directive,
+                )
+            }
+    }
+}
+//= expected
+[]
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\ninternal class PackageCore internal constructor(private val qualifiedName: String, val element: Directive)\n````\n"},"range":{"end":{"character":27,"line":26},"start":{"character":16,"line":26}}}
