@@ -68,6 +68,9 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
                 shown.extend(["static", "final"]);
             }
             let is_val = node.first("val").is_some() || node.text.trim_start().starts_with("val ");
+            if interop::component_number(written).is_some() {
+                return Some(method(owner, written.to_owned(), returns, Vec::new()));
+            }
             match interop::accessor_use(&name, written) {
                 AccessorUse::Field if !constant && is_val => shown.push("final"),
                 AccessorUse::Field => {}
