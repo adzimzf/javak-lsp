@@ -14,5 +14,5 @@ class Main {
         return calc.tw$0ice(4)
     }
 }
-//= expected (pending)
+//= expected
 {"placeholder":"twice","range":{"end":{"character":25,"line":4},"start":{"character":20,"line":4}}}
