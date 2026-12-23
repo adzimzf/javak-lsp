@@ -643,12 +643,17 @@ impl Snapshot {
             return None;
         }
         let found = self.type_named(&object.text, file)?;
+        // A class of the other language (`Collections` of the JDK) has only
+        // its static members: no companion, no extension of one.
         let is_object = |found: &Found<'_>| {
-            found.node.kind == "class_declaration"
-                && !found.file.library
-                && found.file.language == file.language
-                && found.name.text == object.text
-                && found.node.children.iter().any(|child| child.kind == "object")
+            found.name.text == object.text
+                && if found.file.language == file.language {
+                    found.node.kind == "class_declaration"
+                        && !found.file.library
+                        && found.node.children.iter().any(|child| child.kind == "object")
+                } else {
+                    found.node.kind == "class_declaration"
+                }
         };
         if !is_object(&found) || !self.family_is_known(&found) {
             return None;
