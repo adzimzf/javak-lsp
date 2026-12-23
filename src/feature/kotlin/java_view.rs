@@ -12,6 +12,10 @@ use crate::parser::Syn;
 /// writes it as `written`. `None` for a declaration the class file has no
 /// member for.
 pub(super) fn signature(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<String> {
+    // jdtls shows an enum constant by its name alone.
+    if found.node.kind == "enum_constant" {
+        return Some(found.name.text.clone());
+    }
     member(snapshot, found, written).map(|member| java_hover_signature(&member))
 }
 
