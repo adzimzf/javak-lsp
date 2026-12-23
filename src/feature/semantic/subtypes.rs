@@ -515,7 +515,13 @@ impl Snapshot {
         let written = found
             .node
             .child("type")
-            .map(|node| substituted(type_of_node(node), &found.bindings).written());
+            .map(|node| substituted(type_of_node(node), &found.bindings).written())
+            // A method that writes no type but has an expression body
+            // (`fun twice(x: Int) = x * 2`) returns what the body has.
+            .or_else(|| {
+                self.type_of_declaration(found)
+                    .map(|inferred| substituted(inferred, &found.bindings).written())
+            });
         Some(features(found.file.language).return_seen_from_java(written))
     }
 
