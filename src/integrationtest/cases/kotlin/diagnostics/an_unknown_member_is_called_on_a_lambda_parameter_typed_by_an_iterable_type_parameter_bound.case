@@ -1,0 +1,24 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Atomic {
+    fun pass() {}
+    fun fail() {}
+}
+
+class Builder<T> {
+    fun assert(description: String, expected: Any?, block: Atomic.(T) -> Unit): Builder<T> = this
+}
+
+infix fun <T : Iterable<E>, E> Builder<T>.co$0ntains(elements: Collection<E>): Builder<T> =
+    assert("contains %s", elements.first()) { subject ->
+        if (subject.containsMissing(elements.first())) {
+            pass()
+        } else {
+            fail()
+        }
+    }
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'containsMissing' on receiver of type 'Iterable<E (of fun <T : Iterable<E>, E> Builder<T>.contains)>'.","range":{"end":{"character":35,"line":13},"start":{"character":20,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'containsMissing' on receiver of type 'Iterable<E (of fun <T : Iterable<E>, E> Builder<T>.contains)>'.","range":{"end":{"character":35,"line":13},"start":{"character":20,"line":13}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
