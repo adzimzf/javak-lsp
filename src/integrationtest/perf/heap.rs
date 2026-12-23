@@ -125,8 +125,10 @@ fn read(file: &Path, process: u32) -> Result<[f64; COUNTERS], String> {
 /// are the counters of another process than the server.
 fn counters_in(bytes: &[u8], process: u32) -> Result<[f64; COUNTERS], String> {
     let mut numbers = bytes
-        .chunks_exact(8)
-        .map(|number| i64::from_ne_bytes(number.try_into().expect("a counter has 8 bytes")));
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|number| i64::from_ne_bytes(*number));
     let mut next = || numbers.next().ok_or("the heap counters are cut short");
     let counters = [next()? as f64, next()? as f64, next()? as f64];
     let owner = next()?;
