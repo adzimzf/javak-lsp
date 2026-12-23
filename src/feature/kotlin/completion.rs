@@ -148,6 +148,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             java_class_members(world, probe_file, class, class_index, bound_group, &site.prefix, &mut listed);
             continue;
         }
+        // The Kotlin LSP lists what a mixed-mutability Java receiver has from
+        // the Java class (no kind), after the extensions.
+        if !platform.is_empty() && class.name.text != "Any" {
+            continue;
+        }
         for (member, name) in members_of(class.node) {
             let property = match member.kind.as_str() {
                 "method_declaration" => false,
@@ -242,7 +247,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .position(|class| class.name.text == "Any")
         .unwrap_or(family.len());
     for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
-        push(&mut entries, bound_group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
+        let group = if platform.is_empty() { bound_group } else { 3 };
+        push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
     if let Some(head) = family.first()
