@@ -14,7 +14,8 @@ use crate::parser::{Position, Syn};
 use sha2::{Digest, Sha256};
 
 const FIX_NAME: &str = "Replace 'if' expression with elvis expression";
-const UPDATE_FILE_TEXT: &str = "com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText";
+pub(super) const UPDATE_FILE_TEXT: &str =
+    "com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText";
 
 pub(super) fn problems(file: &FileView) -> Vec<Problem> {
     let mut reported = Vec::new();
@@ -47,8 +48,7 @@ fn problem(file: &FileView, node: &Syn, above: &[&Syn]) -> Option<Problem> {
         above.last()?.kind.as_str(),
         "return_statement" | "variable_declarator"
     );
-    let [keyword, open, condition, close, then, otherwise, other] = node.children.as_slice()
-    else {
+    let [keyword, open, condition, close, then, otherwise, other] = node.children.as_slice() else {
         return None;
     };
     if !used
@@ -137,7 +137,7 @@ fn has_error(node: &Syn) -> bool {
 }
 
 /// The offset of `at` in `text`, in UTF-16 units as the Kotlin LSP counts.
-fn offset(text: &str, at: Position) -> usize {
+pub(super) fn offset(text: &str, at: Position) -> usize {
     let mut units = 0;
     for (line, part) in (0..).zip(text.split_inclusive('\n')) {
         if line == at.line {

@@ -54,6 +54,10 @@ const ONE_PARAMETER: &[&str] = &[
 pub struct ShadowedImplicitParameter {
     pub at: Position,
     pub end: Position,
+    /// The `{` of the lambda the hiding `it` belongs to.
+    pub inner: Position,
+    /// The `{` of the nearest enclosing lambda whose `it` is hidden.
+    pub outer: Position,
 }
 
 impl Snapshot {
@@ -87,7 +91,11 @@ impl Snapshot {
         path: &[&'a Syn],
         file: &FileView,
     ) -> Option<&'a Syn> {
-        for lambda in path.iter().rev().filter(|node| node.kind == "lambda_literal") {
+        for lambda in path
+            .iter()
+            .rev()
+            .filter(|node| node.kind == "lambda_literal")
+        {
             if self.declares_implicit_parameter(lambda, file)? {
                 return Some(lambda);
             }
@@ -142,14 +150,16 @@ impl Snapshot {
                 .rev()
                 .take_while(|node| !is_type_declaration(node) && node.kind != "object_literal")
                 .filter(|node| node.kind == "lambda_literal")
-                .any(|outer| {
+                .find(|outer| {
                     used.contains(&outer.start)
                         && self.declares_implicit_parameter(outer, file) == Some(true)
                 });
-            if hidden {
+            if let Some(outer) = hidden {
                 found.push(ShadowedImplicitParameter {
                     at: node.start,
                     end: node.end,
+                    inner: owner.start,
+                    outer: outer.start,
                 });
             }
         }
@@ -199,7 +209,15 @@ fun run(s: String, n: Int) {
     fn an_it_that_hides_the_used_it_of_an_enclosing_lambda_is_reported() {
         assert_eq!(
             shadowed(PROBE),
-            vec![(4, 31), (6, 44), (7, 20), (9, 41), (10, 31), (10, 36), (11, 46)]
+            vec![
+                (4, 31),
+                (6, 44),
+                (7, 20),
+                (9, 41),
+                (10, 31),
+                (10, 36),
+                (11, 46)
+            ]
         );
     }
 
@@ -216,6 +234,29 @@ fun run(expected: String): String {
 }
 ";
         assert_eq!(shadowed(text), vec![(5, 31), (6, 51)]);
+    }
+
+    #[test]
+    fn the_nested_it_inside_an_assert_block_with_a_receiver_is_reported() {
+        let text = "package com.demo
+
+class Assertion<T> {
+    fun pass(actual: Any? = null) {}
+}
+
+class Builder<T>(val subject: T) {
+    fun assert(description: String, expected: Any?, assertion: Assertion<T>.(T) -> Unit): Builder<T> = this
+}
+
+infix fun <T : CharSequence> Builder<T>.isEqualToIgnoringWhitespace(expected: T): Builder<T> {
+    val expectedNormalized = expected.filterNot { it.isWhitespace() }
+    return assert(\"equals\", expectedNormalized) {
+        val actualNormalized = it.filterNot { it.isWhitespace() }
+        pass(actual = actualNormalized)
+    }
+}
+";
+        assert_eq!(shadowed(text), vec![(13, 46)]);
     }
 
     #[test]
