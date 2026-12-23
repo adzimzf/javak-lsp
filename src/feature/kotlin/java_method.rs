@@ -262,8 +262,7 @@ fn jdk_return_annotated(
             parameters
                 .children
                 .iter()
-                .filter(|parameter| parameter.kind == "formal_parameter")
-                .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+                .filter_map(declared_type)
                 .collect()
         })
         .unwrap_or_default();
@@ -281,7 +280,25 @@ fn jdk_return_annotated(
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
     };
-    (returned, on_type)
+    (not_null_arguments(&returned, &found.not_null_arguments), on_type)
+}
+
+/// `Comparator<T!>` as `Comparator<T & Any>` where the external annotations
+/// make type argument 1 `@NotNull` (`arguments` count from 1).
+fn not_null_arguments(returned: &str, arguments: &[usize]) -> String {
+    let (base, listed) = super::inference::split_type(returned);
+    let mut shown: Vec<String> = listed.iter().map(|argument| (*argument).to_owned()).collect();
+    for number in arguments {
+        if let Some(argument) = shown.get_mut(number.wrapping_sub(1))
+            && let Some(plain) = argument.strip_suffix('!')
+        {
+            *argument = format!("{plain} & Any");
+        }
+    }
+    if arguments.is_empty() || shown.is_empty() {
+        return returned.to_owned();
+    }
+    format!("{base}<{}>", shown.join(", "))
 }
 
 /// The type of the field `name` of a JDK class as the Kotlin LSP lists it
@@ -374,6 +391,23 @@ pub(super) fn jdk_static_signature(
     (format!("({shown})"), returned)
 }
 
+/// The type of a parameter as the external annotations name it: `T...` for
+/// a varargs parameter.
+fn declared_type(parameter: &crate::parser::Syn) -> Option<String> {
+    match parameter.kind.as_str() {
+        "formal_parameter" => Some(parameter.child("type")?.text.clone()),
+        "spread_parameter" => {
+            let (written, _) = parameter.text.rsplit_once("...")?;
+            let words: Vec<&str> = written
+                .split_whitespace()
+                .filter(|word| !word.starts_with('@') && *word != "final")
+                .collect();
+            Some(format!("{}...", words.join(" ")))
+        }
+        _ => None,
+    }
+}
+
 /// `detail`, the parameters of a JDK method as completion lists them
 /// (`(p0: Path!)`), run through `show` (type arguments written in, platform
 /// variances), with every `!` off each parameter the external annotations
@@ -398,12 +432,9 @@ pub(super) fn jdk_parameters(
     let formal: Vec<&crate::parser::Syn> = parameters
         .children
         .iter()
-        .filter(|parameter| parameter.kind == "formal_parameter")
+        .filter(|parameter| matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter"))
         .collect();
-    let types: Vec<String> = formal
-        .iter()
-        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
-        .collect();
+    let types: Vec<String> = formal.iter().copied().filter_map(declared_type).collect();
     let Some(found) = qualified_name(snapshot, owner)
         .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &types))
     else {
@@ -414,6 +445,9 @@ pub(super) fn jdk_parameters(
         let Some(nullness) = found.parameters.get(index).copied().flatten() else {
             continue;
         };
+        if parameter.kind == "spread_parameter" {
+            continue;
+        }
         let (Some(written), Some(declared)) = (parameter.child("name"), parameter.child("type"))
         else {
             continue;
@@ -471,4 +505,15 @@ pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home
         return String::new();
     }
     format!("\n**Throws:**\n{}\n", links.join("\n\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_not_null_type_argument_is_not_nullable() {
+        assert_eq!(not_null_arguments("Comparator<T!>", &[1]), "Comparator<T & Any>");
+        assert_eq!(not_null_arguments("Comparator<T!>", &[]), "Comparator<T!>");
+    }
 }

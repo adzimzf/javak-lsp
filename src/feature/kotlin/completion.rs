@@ -779,7 +779,7 @@ pub(super) fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity:
     }
     let parameter = item.detail.strip_prefix('(')?.strip_suffix(')')?;
     let (name, written) = parameter.split_once(": ")?;
-    let function = aliases::function_type_of(world, from, written.trim_end_matches('!'))?;
+    let function = aliases::function_type_of(world, from, written.trim_end_matches('?').trim_end_matches('!'))?;
     // A parameter written without a platform `!` (`@NotNull`) has none in
     // the function type either.
     let function = if written.contains('!') {
@@ -1355,17 +1355,19 @@ fn static_items(
                     place > 0 && place + site.prefix.len() < name.text.len()
                 })
             });
-            listed.push((
-                (fit, tier, goes_on),
-                Item {
-                    label: name.text.clone(),
-                    detail,
-                    description,
-                    kind: kotlin_owner.then_some(Kind::Struct),
-                    declaration: Some((owner.file.uri.clone(), name.start)),
-                    documented: false,
-                },
-            ));
+            let item = Item {
+                label: name.text.clone(),
+                detail,
+                description,
+                kind: kotlin_owner.then_some(Kind::Struct),
+                declaration: Some((owner.file.uri.clone(), name.start)),
+                documented: false,
+            };
+            // The `{ … }` call of a one functional-interface parameter comes first.
+            if is_method && !kotlin_owner && let Some(variant) = sam_variant(world, probe_file, &item, java_arity(member)) {
+                listed.push(((fit, tier, goes_on), variant));
+            }
+            listed.push(((fit, tier, goes_on), item));
         }
     }
     // Stable: the class's own order within a tier.

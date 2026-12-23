@@ -780,12 +780,14 @@ pub(super) fn kotlin_type(text: &str) -> String {
     }
     let text = if text == "Object" { "Any" } else { text };
     // `? super T` is `in T`, `? extends T` is `out T`; a class bound has no
-    // `!` (a type variable's is added by `java_method::mark_variable_bounds`).
-    if let Some(bound) = text.strip_prefix("? super ") {
-        return format!("in {}", kotlin_type(bound).trim_end_matches('!'));
-    }
-    if let Some(bound) = text.strip_prefix("? extends ") {
-        return format!("out {}", kotlin_type(bound).trim_end_matches('!'));
+    // `!` unless it has type arguments (`out Comparable<in T!>!`). A type
+    // variable's is added by `completion::platform_variances`.
+    for (wildcard, variance) in [("? super ", "in"), ("? extends ", "out")] {
+        if let Some(bound) = text.strip_prefix(wildcard) {
+            let bound = kotlin_type(bound);
+            let bound = if bound.contains('<') { bound.as_str() } else { bound.trim_end_matches('!') };
+            return format!("{variance} {bound}");
+        }
     }
     match text.split_once('<') {
         Some((name, rest)) => {

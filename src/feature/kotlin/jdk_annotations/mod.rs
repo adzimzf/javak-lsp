@@ -21,6 +21,10 @@ pub(super) struct Annotations {
     pub nullness: Option<&'static str>,
     /// The nullness of each parameter, in order, where the file lists it.
     pub parameters: Vec<Option<&'static str>>,
+    /// The type arguments of the return type (counted from 1) the file
+    /// marks `@NotNull`: `Comparator<T>` with `typePath="/1"` is
+    /// `Comparator<T & Any>`.
+    pub not_null_arguments: Vec<usize>,
 }
 
 /// The annotations of method `name` of class `class` (qualified, nested
@@ -146,7 +150,13 @@ fn read_item(body: &str) -> Annotations {
         rest = &rest[if self_closed { tag_end } else { inner_end }..];
         // An annotation on a type argument or an array element is not the
         // method's own.
-        if tag.contains("typePath") {
+        if let Some(path) = attribute(tag, "typePath") {
+            let on_argument = path.strip_prefix('/').and_then(|number| number.parse().ok());
+            if let Some(number) = on_argument
+                && attribute(tag, "name").is_some_and(|full| full.ends_with(".NotNull"))
+            {
+                found.not_null_arguments.push(number);
+            }
             continue;
         }
         let Some(full) = attribute(tag, "name") else {
