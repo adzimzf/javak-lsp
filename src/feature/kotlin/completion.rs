@@ -18,7 +18,7 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
-use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members};
+use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members, platform_rewrites};
 use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
@@ -98,6 +98,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let world = &site.world;
     let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
+    let mut platform: Vec<(String, String)> = Vec::new();
     let mut family: Vec<Found<'_>> = world.family_at(&receiver, probe_file, at);
     // A Java collection Kotlin maps (`java.util.Iterator<String>`) is the
     // Kotlin type of it for a Kotlin value: `MutableIterator<String>`.
@@ -113,6 +114,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         let mapped_family = world.family_at(&mapped, probe_file, at);
         if !mapped_family.is_empty() {
+            platform = platform_rewrites(&receiver, &mapped);
             receiver = mapped;
             family = mapped_family;
         }
@@ -407,6 +409,12 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             && entry.key.tier < any_index as u8 * 2
         {
             entry.key.rank = 0;
+        }
+    }
+    for entry in &mut entries {
+        for (written, platform) in &platform {
+            entry.item.description = entry.item.description.replace(written, platform);
+            entry.item.detail = entry.item.detail.replace(written, platform);
         }
     }
     entries.retain(|entry| {

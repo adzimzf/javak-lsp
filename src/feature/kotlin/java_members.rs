@@ -5,7 +5,7 @@ use super::completion::{Item, Entry, annotated_detail, sam_variant, paired_sette
 use super::inference::{Written, kotlin_written, substitute};
 use super::{inference, java_hover, java_method};
 use super::ranking::Key;
-use crate::feature::semantic::{FileView, Found, Snapshot, members_of, type_parameter_names};
+use crate::feature::semantic::{FileView, Found, Snapshot, Type, members_of, type_parameter_names};
 use crate::interop;
 use crate::parser::Syn;
 
@@ -294,4 +294,51 @@ pub(super) fn platform_or_known(written: String, library: bool) -> String {
     } else {
         written
     }
+}
+
+/// A Java type as the Java source writes it (`Iterator<Map.Entry<String, Holder>>`).
+fn java_text(written: &Type) -> String {
+    let name = match &written.qualifier {
+        Some(outer) if outer.starts_with(char::is_uppercase) => format!("{outer}.{}", written.name),
+        _ => written.name.clone(),
+    };
+    if written.arguments.is_empty() {
+        return name;
+    }
+    let inner: Vec<String> = written.arguments.iter().map(java_text).collect();
+    format!("{name}<{}>", inner.join(", "))
+}
+
+/// What the Kotlin LSP writes for a Java receiver whose class Kotlin maps
+/// (`java` is the receiver as the Java source writes it, `mapped` the
+/// Kotlin type that stands for it) when it is a platform type of mixed
+/// mutability, `(Mutable)Iterator<(Mutable)Map.(Mutable)Entry<String!, Holder!>!>!`:
+/// pairs of the text javak writes for the receiver and for its type
+/// arguments, and the text to write instead, longest first. Empty for a
+/// receiver written the same way (`MutableIterator<String!>!` is left alone).
+pub(super) fn platform_rewrites(java: &Type, mapped: &Type) -> Vec<(String, String)> {
+    let mut rewrites = Vec::new();
+    let platform = java_hover::kotlin_type(&java_text(java));
+    if !platform.contains("(Mutable)") {
+        return rewrites;
+    }
+    let receiver = kotlin_written(mapped);
+    rewrites.push((format!("{receiver}?"), format!("{}?", platform.trim_end_matches('!'))));
+    rewrites.push((receiver, platform));
+    for (argument, written) in mapped.arguments.iter().zip(&java.arguments) {
+        // The element as an `Iterator` over it writes it.
+        let Some(platform) = java_hover::kotlin_type(&format!("Iterator<{}>", java_text(written)))
+            .strip_prefix("(Mutable)Iterator<")
+            .and_then(|element| element.strip_suffix(">!"))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let element = kotlin_written(argument);
+        // Kotlin writes no `!` after the consumer of such an element.
+        rewrites.push((format!("Consumer<in {element}!>!"), format!("Consumer<in {platform}>")));
+        rewrites.push((format!("{element}!"), platform.clone()));
+        rewrites.push((element, platform));
+    }
+    rewrites
 }
