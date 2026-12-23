@@ -11,8 +11,5 @@ class Main {
         return Circle()
     }
 }
-//= expected (pending)
-/com/demo/Circle.java:3  public class Renamed {
-/com/demo/Main.kt:4  fun copy(circle: Renamed): Renamed {
-/com/demo/Main.kt:5  return Renamed()
-moves /com/demo/Circle.java -> /com/demo/Renamed.java
+//= expected
+{"changes":{},"documentChanges":[{"edits":[{"newText":"Renamed","range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Circle.java","version":null}},{"edits":[{"newText":"Renamed): Renamed {\n        return Renamed","range":{"end":{"character":21,"line":4},"start":{"character":21,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":null}},{"kind":"rename","newUri":"file:///com/demo/Renamed.java","oldUri":"file:///com/demo/Circle.java"}]}
