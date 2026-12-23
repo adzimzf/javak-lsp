@@ -204,6 +204,11 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// Whether Kotlin sees the types this language declares as platform types (`String!`).
+    fn declares_platform_types(&self) -> bool {
+        false
+    }
+
     /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
     fn has_default_arguments(&self) -> bool {
         false
@@ -264,6 +269,15 @@ pub trait LanguageFeatures: Send + Sync {
     /// extension is looked up: a Java array is Kotlin's `Array<T!>`.
     fn receiver_type(&self, receiver: &semantic::Type) -> semantic::Type {
         receiver.clone()
+    }
+
+    /// The type of a variadic parameter written with `element`: a Java
+    /// `String...` is `String[]`; a Kotlin `vararg x: E` is `Array<out E>`.
+    fn variadic_type(&self, element: semantic::Type) -> semantic::Type {
+        semantic::Type {
+            dimensions: element.dimensions + 1,
+            ..element
+        }
     }
 
     /// What hover shows of a Java library declaration a file of this

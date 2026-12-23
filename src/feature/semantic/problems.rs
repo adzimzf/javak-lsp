@@ -353,7 +353,7 @@ impl Snapshot {
         reported
     }
 
-    /// `value.let { … name(…) }` where the call to `name` that is unresolved
+    /// `value.let { … name(…) }` (or `use`) where the call to `name` that is unresolved
     /// ends the lambda: the lambda returns nothing the compiler can type, so
     /// `R` of `let` is not inferred, and it says so at `let`.
     fn unresolved_result_of_let(&self, call: &Syn, file: &FileView) -> Option<ReportedCall> {
@@ -370,15 +370,19 @@ impl Snapshot {
         if lambda.kind != "lambda_literal"
             || path.get(index - 2)?.kind != "annotated_lambda"
             || scope.kind != "method_invocation"
-            || name.text != "let"
+            || !matches!(name.text.as_str(), "let" | "use")
             || scope.child("object").is_none()
             || last.start != call.start
         {
             return None;
         }
-        // The `let` of the standard library, not one a project declares.
+        // The `let` or `use` of the standard library, not one a project
+        // declares.
         let callee = self.invoked(scope, file)?;
-        if !callee.file.library || self.package(callee.file).as_deref() != Some("kotlin") {
+        let package = self.package(callee.file);
+        if !callee.file.library
+            || !matches!(package.as_deref(), Some("kotlin" | "kotlin.io"))
+        {
             return None;
         }
         Some(ReportedCall {
@@ -406,6 +410,14 @@ impl Snapshot {
             _ => return None,
         };
         let receiver = self.type_of_expression(object, file)?;
+        if receiver.dimensions == 1
+            || (receiver.name == "Array"
+                && receiver.dimensions == 0
+                && receiver.arguments.len() == 1
+                && receiver.arguments[0].wildcard == Some("? extends "))
+        {
+            return self.unresolved_on_vararg(call, object, file, words, &receiver);
+        }
         if receiver.dimensions > 0 || receiver.wildcard.is_some() {
             return None;
         }
@@ -428,6 +440,13 @@ impl Snapshot {
         if let Some(problem) =
             self.on_generic_lambda_parameter(&declaration, call, at, &receiver, file)
         {
+            return Some(problem);
+        }
+        if let Some(problem) = self.on_concrete_lambda_parameter(&declaration, at, &receiver, file)
+        {
+            return Some(problem);
+        }
+        if let Some(problem) = self.on_local_of_call_result(&declaration, &receiver, file, words) {
             return Some(problem);
         }
         let hovered = self.hover_at(&file.uri, at.start)?.signature;
@@ -472,6 +491,111 @@ impl Snapshot {
             None => CallProblem::UnresolvedOn {
                 receiver: declared.to_owned(),
             },
+        })
+    }
+
+    /// `values.name(…)` where `values` is `vararg values: E` of a function
+    /// with the type parameter `E`: inside the function it is an
+    /// `Array<out E>`, and the message names `E` with the function it is
+    /// of. Only a Kotlin function without a `where` clause, whose type
+    /// parameters are plain names.
+    fn unresolved_on_vararg(
+        &self,
+        call: &Syn,
+        object: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+        receiver: &Type,
+    ) -> Option<CallProblem> {
+        // A Kotlin vararg is typed `Array<out E>`; `element` is that `E`.
+        let element = match receiver.arguments.as_slice() {
+            [argument] if receiver.dimensions == 0 => argument,
+            [] => receiver,
+            _ => return None,
+        };
+        if file.language != crate::language::Language::Kotlin
+            || object.kind != "identifier"
+            || !element.arguments.is_empty()
+            || element.dimensions > 0
+            || element.nullable
+            || receiver.wildcard.is_some()
+            || receiver.nullable
+            || smart_cast(self, object, file).is_some()
+        {
+            return None;
+        }
+        let declaration = self.declaration_at(&file.uri, object.start)?;
+        if declaration.file.uri != file.uri
+            || declaration.node.kind != "spread_parameter"
+            || declaration.name.text != object.text
+        {
+            return None;
+        }
+        let function = *path_to(&file.tree, declaration.node.start)
+            .iter()
+            .rev()
+            .find(|node| node.kind == "method_declaration")?;
+        if function.first("type_constraints").is_some() {
+            return None;
+        }
+        let parameters = type_parameters_of(function)?;
+        if !parameters.iter().any(|(name, _)| *name == element.name) {
+            return None;
+        }
+        let array = self.type_named("Array", file)?;
+        if !self.judges_members_of(&array, call, file, words)? {
+            return None;
+        }
+        let name = function.child("name")?.text.clone();
+        let function = match function.child("receiver") {
+            Some(on) => format!("{}.{name}", squeezed_type(on)?),
+            None => name,
+        };
+        Some(CallProblem::UnresolvedOnBound {
+            bound: format!("Array<out {}>", element.name),
+            function,
+            parameters,
+        })
+    }
+
+    /// `value.name(…)` where `value` is a Kotlin local or property written
+    /// without a type (`val copy = subject.toList()`) and its initializer is a call:
+    /// the type is the one the call gives, as `unresolved_on_call_result`
+    /// reads it, and the message names it.
+    fn on_local_of_call_result(
+        &self,
+        declaration: &Found<'_>,
+        receiver: &Type,
+        file: &FileView,
+        words: &Words<'_>,
+    ) -> Option<CallProblem> {
+        let node = declaration.node;
+        let initializer = node
+            .all("variable_declarator")
+            .find(|declarator| {
+                declarator
+                    .child("name")
+                    .is_some_and(|name| name.text == declaration.name.text)
+            })?
+            .child("value")?;
+        if file.language != crate::language::Language::Kotlin
+            || declaration.file.uri != file.uri
+            || !matches!(
+                node.kind.as_str(),
+                "local_variable_declaration" | "field_declaration"
+            )
+            || node.child("type")?.kind != "inferred_type"
+            || initializer.kind != "method_invocation"
+            || !words.reads_kotlin_stdlib()
+            || receiver.dimensions > 0
+            || receiver.wildcard.is_some()
+            || receiver.nullable
+        {
+            return None;
+        }
+        self.written_for_message(receiver, file, declaration.name.start, &[])?;
+        Some(CallProblem::UnresolvedOn {
+            receiver: receiver.written(),
         })
     }
 
@@ -597,6 +721,48 @@ impl Snapshot {
         Some(CallProblem::UnresolvedOn {
             receiver: named.name,
         })
+    }
+
+    /// `value.name(…)` where `value` is a lambda parameter written without a
+    /// type, and the function type of the lambda gives it a type no type
+    /// variable is part of (`ArrayList<String>` of `block: (T) -> Unit`
+    /// called on a `Builder<ArrayList<String>>`): the message names that type.
+    fn on_concrete_lambda_parameter(
+        &self,
+        declaration: &Found<'_>,
+        at: &Syn,
+        receiver: &Type,
+        file: &FileView,
+    ) -> Option<CallProblem> {
+        let untyped = declaration.file.uri == file.uri
+            && declaration.node.kind == "variable_declaration"
+            && declaration.node.text == at.text
+            && path_to(&file.tree, declaration.node.start)
+                .iter()
+                .any(|node| node.kind == "lambda_parameters");
+        if !untyped
+            || receiver.nullable
+            || smart_cast(self, at, file).is_some()
+            || !self.is_concrete(receiver, file)
+        {
+            return None;
+        }
+        Some(CallProblem::UnresolvedOn {
+            receiver: receiver.written(),
+        })
+    }
+
+    /// Whether `written` and every argument of it name a class, not a type
+    /// variable or a type nothing declares.
+    fn is_concrete(&self, written: &Type, file: &FileView) -> bool {
+        written.wildcard.is_none()
+            && self
+                .of_type(written, file)
+                .is_some_and(|found| found.node.kind != "type_parameter")
+            && written
+                .arguments
+                .iter()
+                .all(|argument| self.is_concrete(argument, file))
     }
 
     /// `value.name(…)` where `value` is a lambda parameter written without a
@@ -1000,10 +1166,47 @@ fn untyped_lambda_parameters(call: &Syn) -> Vec<ReportedCall> {
                         name: name.text.clone(),
                         problem: CallProblem::CannotInferParameter,
                     });
+                    found.extend(members_read_on(lambda, &name.text));
                 }
             }
         }
     }
+    found
+}
+
+/// The property reads `name.member` in `lambda` of the parameter `name`,
+/// which has no type: the compiler cannot find `member`. A lambda inside
+/// that names `name` again hides it and is skipped.
+fn members_read_on(lambda: &Syn, name: &str) -> Vec<ReportedCall> {
+    let mut found = Vec::new();
+    let mut pending: Vec<&Syn> = lambda.children.iter().collect();
+    while let Some(node) = pending.pop() {
+        if node.kind == "lambda_literal"
+            && node.first("lambda_parameters").is_some_and(|parameters| {
+                parameters
+                    .walk()
+                    .iter()
+                    .any(|n| n.kind == "identifier" && n.text == name)
+            })
+        {
+            continue;
+        }
+        if node.kind == "field_access"
+            && node
+                .child("object")
+                .is_some_and(|object| object.kind == "identifier" && object.text == name)
+            && let Some(field) = node.child("field")
+        {
+            found.push(ReportedCall {
+                at: field.start,
+                end: field.end,
+                name: field.text.clone(),
+                problem: CallProblem::Unresolved,
+            });
+        }
+        pending.extend(node.children.iter());
+    }
+    found.sort_by_key(|reported| reported.at);
     found
 }
 

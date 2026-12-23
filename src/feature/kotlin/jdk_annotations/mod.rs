@@ -19,6 +19,8 @@ pub(super) struct Annotations {
     /// The nullness of the return type (`@NotNull` or `@Nullable`), written
     /// before the type.
     pub nullness: Option<&'static str>,
+    /// The nullness of each parameter, in order, where the file lists it.
+    pub parameters: Vec<Option<&'static str>>,
 }
 
 /// The annotations of method `name` of class `class` (qualified, nested
@@ -28,6 +30,10 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
     let package = package_of(class)?;
     let (_, text) = table::PACKAGES.iter().find(|(known, _)| *known == package)?;
     let prefix = format!("{class} ");
+    // The file lists a method by its own item (`<header>`, for the return
+    // type and `@Contract`) and by one item per annotated parameter
+    // (`<header> <index>`); a method may have only the latter.
+    let mut matched: Option<(String, Annotations)> = None;
     for item in text.split("<item name=").skip(1) {
         // The file quotes a name with `'` or, where it holds one, `"`.
         let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
@@ -35,6 +41,12 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
         let header = unescape(header);
         let Some(signature) = header.strip_prefix(&prefix) else {
             continue;
+        };
+        let (signature, own) = match signature.rsplit_once(") ") {
+            Some((signature, index)) if index.bytes().all(|b| b.is_ascii_digit()) => {
+                (format!("{signature})"), false)
+            }
+            _ => (signature.to_owned(), true),
         };
         let Some((before, rest)) = signature.split_once('(') else {
             continue;
@@ -51,7 +63,31 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
         {
             continue;
         }
-        return Some(read_item(body.split("</item>").next().unwrap_or("")));
+        if own {
+            let found = read_item(body.split("</item>").next().unwrap_or(""));
+            matched = Some((header, found));
+            break;
+        }
+        if matched.is_none() {
+            matched = Some((format!("{prefix}{signature}"), Annotations::default()));
+        }
+    }
+    let (header, mut found) = matched?;
+    found.parameters = (0..parameters.len())
+        .map(|index| parameter_nullness(text, &header, index))
+        .collect();
+    Some(found)
+}
+
+/// The nullness the file gives parameter `index` of the method whose item
+/// is named `header`: its own item, named `<header> <index>`.
+fn parameter_nullness(text: &str, header: &str, index: usize) -> Option<&'static str> {
+    for item in text.split("<item name=").skip(1) {
+        let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+        let (name, body) = item[1..].split_once(&format!("{quote}>"))?;
+        if unescape(name) == format!("{header} {index}") {
+            return read_item(body.split("</item>").next().unwrap_or("")).nullness;
+        }
     }
     None
 }

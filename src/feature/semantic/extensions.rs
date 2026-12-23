@@ -42,6 +42,103 @@ impl Snapshot {
                 file.text.lines().find_map(|line| alias_on(line, name))
             })
     }
+    /// The `actual typealias` of a library `expect` type (`Appendable` of
+    /// the Kotlin stdlib's common source set): the alias declaration, what
+    /// it stands for as written, and its parameters. `None` for anything
+    /// else.
+    pub fn actual_alias_of<'a>(&'a self, expect: &Found<'a>) -> Option<(Found<'a>, TypeAlias)> {
+        if !expect.file.library || !is_expected(expect.node) || !is_type_declaration(expect.node) {
+            return None;
+        }
+        let name = expect.name.text.as_str();
+        let package = self.package(expect.file)?;
+        let declaring = self.libraries.as_ref()?.declaring_alias(name);
+        declaring
+            .into_iter()
+            .filter(|candidate| candidate.package == package)
+            .find_map(|candidate| {
+                let file = self.library_file(&candidate)?;
+                let alias = file.text.lines().find_map(|line| alias_on(line, name))?;
+                // Where the grammar fails on an annotation with arguments
+                // before the modifiers (`@SinceKotlin("1.1") public actual
+                // typealias`), the name is an identifier after `typealias`.
+                let (node, identifier) = file.tree.children.iter().find_map(|node| {
+                    if node.kind == "type_alias" {
+                        let identifier = node.first("identifier")?;
+                        return (identifier.text == name).then_some((node, identifier));
+                    }
+                    let walked = node.walk();
+                    let keyword = walked
+                        .iter()
+                        .position(|word| word.kind == "identifier" && word.text == "typealias")?;
+                    let named = walked[keyword + 1..]
+                        .iter()
+                        .find(|word| word.kind == "identifier")
+                        .filter(|word| word.text == name)?;
+                    Some((node, *named))
+                })?;
+                let found = Found {
+                    file,
+                    node,
+                    name: identifier,
+                    bindings: Bindings::new(),
+                };
+                Some((found, alias))
+            })
+    }
+
+    /// The header hover shows for an `actual` alias: its annotations
+    /// without arguments, then `typealias Name = Target` with the target
+    /// unqualified.
+    pub fn actual_alias_header(&self, alias: &Found<'_>, declared: &TypeAlias) -> String {
+        let line = alias.name.start.line as usize;
+        let lines: Vec<&str> = alias.file.text.lines().collect();
+        let mut annotations: Vec<String> = Vec::new();
+        let mut before = line;
+        while before > 0 && lines.get(before - 1).is_some_and(|above| above.trim_start().starts_with('@')) {
+            before -= 1;
+        }
+        for written in lines.get(before..=line).unwrap_or_default() {
+            for word in written.split_whitespace() {
+                if let Some(name) = word.strip_prefix('@') {
+                    annotations.push(format!("@{}", name.split('(').next().unwrap_or(name)));
+                }
+                if word == "typealias" {
+                    break;
+                }
+            }
+        }
+        let target = declared.target.rsplit('.').next().unwrap_or(&declared.target);
+        let mut header = String::new();
+        for annotation in annotations {
+            header.push_str(&annotation);
+            header.push('\n');
+        }
+        header.push_str(&format!("typealias {} = {target}", alias.name.text));
+        header
+    }
+
+    /// The type an `expect` library type stands for on the JVM, where its
+    /// `actual` is a type alias of a type that is not another `expect`
+    /// (`java.lang.Appendable` for the `Appendable` of `kotlin.text`).
+    pub fn actual_type_of<'a>(&'a self, expect: &Found<'a>, from: &'a FileView) -> Option<Found<'a>> {
+        let (_, alias) = self.actual_alias_of(expect)?;
+        // Only an alias that passes its parameters on in order: the
+        // bindings of the declared type are set from the written ones.
+        let passes_on = if alias.parameters.is_empty() {
+            !alias.target.contains('<')
+        } else {
+            alias.target.ends_with(&format!("<{}>", alias.parameters.join(", ")))
+        };
+        if !passes_on {
+            return None;
+        }
+        let target = alias.target.split('<').next()?.trim();
+        let (package, simple) = target.rsplit_once('.')?;
+        let actual = self.type_in_package(simple, Some(package), from.language); let actual = actual?;
+        (!is_expected(actual.node)).then_some(actual)
+    }
+
     /// The library files of `package` that declare the extension `name` of
     /// a `receiver`, each read and parsed once.
     pub fn library_extension_files(
@@ -194,6 +291,9 @@ impl Snapshot {
                     .unwrap_or(&written.name)
                     .to_owned();
                 let introduced = type_parameter_names(declaration);
+                let projected_in_receiver = declaration.child("receiver").is_some_and(|node| {
+                    node.text.contains("out ") || node.text.contains("in ")
+                });
                 let mut bindings = Bindings::new();
                 let rank = if introduced.contains(&simple) {
                     bindings.insert(simple.clone(), receiver.clone());
@@ -208,12 +308,31 @@ impl Snapshot {
                         if argument.name == "*" || argument.name == "?" {
                             continue;
                         }
+                        // `Array<out E>` is not an `Array<T?>`: only a bare
+                        // `T` takes a projected argument (by capture), and
+                        // a declaration-site `out T` needs no projection.
+                        if at == 0
+                            && argument.nullable
+                            && !projected_in_receiver
+                            && introduced.contains(&argument.name)
+                            && receiver.arguments.get(index).is_some_and(|given| given.wildcard.is_some())
+                            && !declares_variance(family[at].node, index)
+                        {
+                            fits = false;
+                        }
                         let actual = declared
                             .get(index)
                             .and_then(|parameter| family[at].bindings.get(parameter));
                         if introduced.contains(&argument.name) {
                             if let Some(actual) = actual {
-                                bindings.insert(argument.name.clone(), actual.clone());
+                                let mut bound = matched(argument, actual);
+                                // What a Java class passes to a supertype
+                                // is a platform type for Kotlin
+                                // (`Iterable<S>` of `ServiceLoader<S>`).
+                                if at > 0 && features(family[0].file.language).declares_platform_types() {
+                                    mark_platform(&mut bound);
+                                }
+                                bindings.insert(argument.name.clone(), bound);
                             }
                         } else if actual.is_some_and(|actual| {
                             actual.name != argument.name && actual.name != "*"
@@ -229,7 +348,7 @@ impl Snapshot {
                     // The builtin's own type parameters: by position.
                     for (argument, actual) in written.arguments.iter().zip(&receiver.arguments) {
                         if introduced.contains(&argument.name) {
-                            bindings.insert(argument.name.clone(), actual.clone());
+                            bindings.insert(argument.name.clone(), matched(argument, actual));
                         }
                     }
                     0
@@ -251,6 +370,35 @@ impl Snapshot {
         }
         found
     }
+}
+
+/// Whether the type parameter at `index` of the class `node` is written
+/// `out T` or `in T`.
+fn declares_variance(node: &Syn, index: usize) -> bool {
+    node.child("type_parameters")
+        .and_then(|parameters| parameters.all("type_parameter").nth(index))
+        .is_some_and(|parameter| {
+            let text = parameter.text.trim_start();
+            text.starts_with("out ") || text.starts_with("in ")
+        })
+}
+
+/// `String` as `String!`: Kotlin's platform type of what Java wrote.
+fn mark_platform(bound: &mut Type) {
+    if !bound.nullable && bound.dimensions == 0 && !bound.name.ends_with('!') && bound.name != "*" && bound.name != "?" {
+        bound.name.push('!');
+    }
+}
+
+/// What the type parameter `written` stands for, given the argument `actual`
+/// of the receiver: `T` of `Array<out T>` given `Array<out E>` is `E`, the
+/// projection is matched and is not part of what `T` stands for.
+fn matched(written: &Type, actual: &Type) -> Type {
+    let mut bound = actual.clone();
+    if written.wildcard.is_some() {
+        bound.wildcard = None;
+    }
+    bound
 }
 
 /// The part of a source file's path before its `/src/<set>/` directory: the

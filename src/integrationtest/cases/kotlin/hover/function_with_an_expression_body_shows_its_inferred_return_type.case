@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun join$0Words(first: String, second: String) = first + " " + second
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nfun joinWords(first: String, second: String): String\n````\n"},"range":{"end":{"character":13,"line":2},"start":{"character":4,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nfun joinWords(first: String, second: String): String\n````\n"},"range":{"end":{"character":13,"line":2},"start":{"character":4,"line":2}}}

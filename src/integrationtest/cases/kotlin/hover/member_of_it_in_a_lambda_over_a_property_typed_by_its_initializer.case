@@ -1,0 +1,22 @@
+//- /com/demo/Item.kt
+package com.demo
+
+data class Item(
+    val name: String,
+    val tag: String? = null,
+)
+//- /com/demo/Store.kt
+package com.demo
+
+class Store {
+    val items = mutableSetOf<Item>()
+
+    fun find(name: String): Item? =
+        items.firstOrNull {
+            it.na$0me == name
+        }
+}
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nval name: String\n````\n"},"range":{"end":{"character":19,"line":7},"start":{"character":15,"line":7}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nval name: String\n````\n"},"range":{"end":{"character":19,"line":7},"start":{"character":15,"line":7}}}

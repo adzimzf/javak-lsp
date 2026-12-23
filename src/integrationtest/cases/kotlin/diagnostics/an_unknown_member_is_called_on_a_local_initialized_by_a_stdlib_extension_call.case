@@ -1,0 +1,11 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun check(subject: List<String>): Int {
+    val copy = subject.toList()
+    return copy.$0isEmptyMissing()
+}
+//= expected
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isEmptyMissing' on receiver of type 'List<String>'.","range":{"end":{"character":30,"line":4},"start":{"character":16,"line":4}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isEmptyMissing' on receiver of type 'List<String>'.","range":{"end":{"character":30,"line":4},"start":{"character":16,"line":4}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

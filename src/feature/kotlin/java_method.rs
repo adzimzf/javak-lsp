@@ -1,0 +1,257 @@
+//! What hover shows of a method of a JDK class, for a Kotlin file: the Java
+//! header with what IntelliJ's external annotations say of it, then the
+//! method as Kotlin sees it.
+
+use crate::feature::semantic::Found;
+
+use super::java_hover::{collapsed, is_jar_source, kotlin_type, method_header_in, method_kotlin, qualified_name, returns_a_field};
+
+/// The header and the Kotlin signature of a JDK method, with what IntelliJ's
+/// external annotations say of it: `@NonNls` and the like on lines above,
+/// `@NotNull`/`@Nullable` before the return type, which also makes the
+/// Kotlin return type `String` or `String?` where it is `String!`. A method
+/// that only returns a field is `@Contract(pure = true)`, which IntelliJ
+/// infers from its body. Parameters stand one to a line, each with its own
+/// `@NotNull`/`@Nullable`.
+pub(super) fn annotated(
+    snapshot: &crate::feature::semantic::Snapshot,
+    found: &Found,
+    owner: &Found,
+) -> Option<(String, String)> {
+    let mut header = method_header_in(found.node, &|text| collapsed(text), true, true)?;
+    let mut kotlin = method_kotlin(found.node, owner)?;
+    let parameters: Vec<(String, String)> = found
+        .node
+        .child("parameters")?
+        .children
+        .iter()
+        .filter(|parameter| parameter.kind == "formal_parameter")
+        .filter_map(|parameter| {
+            Some((parameter.child("name")?.text.clone(), parameter.child("type")?.text.clone()))
+        })
+        .collect();
+    let types: Vec<String> = parameters.iter().map(|(_, declared)| declared.clone()).collect();
+    let mut annotations = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &found.name.text, &types))
+        .unwrap_or_default();
+    if !annotations
+        .declaration
+        .iter()
+        .any(|written| written.starts_with("@Contract"))
+        && returns_a_field(found.node, owner.node)
+    {
+        annotations.declaration.push("@Contract(pure = true)".into());
+    }
+    if let Some(nullness) = annotations.nullness {
+        let returned = collapsed(&found.node.child("type")?.text);
+        let at = header.find(&format!("{returned} {}(", found.name.text))?;
+        header.insert_str(at, &format!("{nullness} "));
+        if kotlin.contains("): ") && kotlin.ends_with('!') {
+            kotlin.pop();
+            if nullness == "@Nullable" {
+                kotlin.push('?');
+            }
+        }
+    }
+    let removes_element = removes_element(snapshot, found, parameters.len());
+    for (index, (name, declared)) in parameters.iter().enumerate() {
+        let nullness = annotations.parameters.get(index).copied().flatten();
+        if let Some(nullness) = nullness {
+            let written = format!("    {} {name}", collapsed(declared));
+            header = header.replacen(&written, &format!("    {nullness} {}", written.trim_start()), 1);
+        }
+        let platform = kotlin_type(declared);
+        let mut shown = mutable_collection(&platform);
+        if removes_element && declared == "Object" {
+            shown = "E".to_owned();
+        }
+        if nullness.is_some() {
+            shown = shown.trim_end_matches('!').to_owned();
+        }
+        kotlin = kotlin.replacen(&format!("{name}: {platform}"), &format!("{name}: {shown}"), 1);
+    }
+    for written in annotations.declaration.iter().rev() {
+        header.insert_str(0, &format!("{written} \n"));
+    }
+    Some((header, kotlin))
+}
+
+/// A Java collection type as Kotlin writes it where it can be either the
+/// read-only or the mutable one: `List<*>!` is `(Mutable)List<*>!`.
+fn mutable_collection(platform: &str) -> String {
+    let name = platform.split('<').next().unwrap_or(platform).trim_end_matches('!');
+    if matches!(name, "List" | "Set" | "Collection" | "Map" | "Iterable" | "ListIterator") {
+        format!("(Mutable){platform}")
+    } else {
+        platform.to_owned()
+    }
+}
+
+/// Whether the method is `remove(Object)` of a collection: Kotlin maps it
+/// to `remove(element: E)`, so its parameter is `E`, not `Any!`.
+fn removes_element(snapshot: &crate::feature::semantic::Snapshot, found: &Found, count: usize) -> bool {
+    count == 1
+        && found.name.text == "remove"
+        && snapshot
+            .specified_by(found)
+            .and_then(|specified| snapshot.owner_of(&specified))
+            .is_some_and(|owner| {
+                matches!(
+                    owner.name.text.as_str(),
+                    "Collection" | "List" | "Set" | "Queue" | "Deque" | "SequencedCollection"
+                )
+            })
+}
+
+/// A link to the place `found` is written at: in the JDK's sources or a
+/// library's jar, else where the file is.
+pub(super) fn link_to(snapshot: &crate::feature::semantic::Snapshot, home: &str, found: &Found<'_>) -> Option<String> {
+    super::java_hover::place(
+        snapshot,
+        home,
+        found.file,
+        found.name.start.line,
+        found.name.start.column,
+    )
+    .or_else(|| {
+        let json = format!(
+            "[\"{}\",{},{}]",
+            found.file.uri, found.name.start.line, found.name.start.column
+        );
+        Some(format!(
+            "command:jetbrains.navigateToLocation?{}",
+            super::java_hover::encode(&json)
+        ))
+    })
+}
+
+/// `**Specified by:**` or `**Overrides:**`, a link to the method of
+/// `overridden` and to its type, as the Kotlin LSP writes them.
+pub(super) fn inherited_block(snapshot: &crate::feature::semantic::Snapshot, home: &str, label: &str, overridden: Option<Found<'_>>) -> Option<String> {
+    let overridden = overridden?;
+    let owner = snapshot.owner_of(&overridden)?;
+    let kind = if owner.node.kind == "interface_declaration" {
+        "interface"
+    } else {
+        "class"
+    };
+    Some(format!(
+        "**{label}:**\n[`{}`]({}) in {kind} [`{}`]({})",
+        overridden.name.text,
+        link_to(snapshot, home, &overridden)?,
+        owner.name.text,
+        link_to(snapshot, home, &owner)?
+    ))
+}
+
+/// `**Specified by:**` and a link to the interface method a method of a
+/// library implements, and to the interface, as the Kotlin LSP writes them
+/// under the Java header.
+pub(super) fn specified_section(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found<'_>) -> String {
+    inherited_block(snapshot, home, "Specified by", snapshot.specified_by(method))
+        .map(|block| format!("\n{block}\n"))
+        .unwrap_or_default()
+}
+
+
+/// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
+/// of a method of a JDK class in a completion list: `@NotNull` in the
+/// external annotations makes it `String`, `@Nullable` `String?`, and a
+/// method they do not list keeps its `!` (`LocalDate!`).
+pub(super) fn jdk_return_type(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    written: &str,
+) -> String {
+    let Some(bare) = written.strip_suffix('!') else {
+        return written.to_owned();
+    };
+    if !owner.file.library || is_jar_source(owner.file) {
+        return written.to_owned();
+    }
+    let parameters: Vec<String> = method
+        .child("parameters")
+        .map(|parameters| {
+            parameters
+                .children
+                .iter()
+                .filter(|parameter| parameter.kind == "formal_parameter")
+                .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let Some(name) = method.child("name") else {
+        return written.to_owned();
+    };
+    let annotations = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters));
+    match annotations.and_then(|found| found.nullness) {
+        Some("@Nullable") => format!("{bare}?"),
+        Some(_) => bare.to_owned(),
+        None => written.to_owned(),
+    }
+}
+
+/// `detail`, the parameters of a JDK method as completion lists them
+/// (`(p0: Path!)`), run through `show` (type arguments written in, platform
+/// variances), with every `!` off each parameter the external annotations
+/// make `@NotNull` (`(p0: Path)`, `Predicate<in Layer>`) and a `?` on each
+/// `@Nullable` one.
+pub(super) fn jdk_parameters(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    detail: &str,
+    show: &dyn Fn(&str) -> String,
+) -> String {
+    let shown_detail = show(detail);
+    if !owner.file.library || is_jar_source(owner.file) {
+        return shown_detail;
+    }
+    let (Some(name), Some(parameters)) = (method.child("name"), method.child("parameters")) else {
+        return shown_detail;
+    };
+    let formal: Vec<&crate::parser::Syn> = parameters
+        .children
+        .iter()
+        .filter(|parameter| parameter.kind == "formal_parameter")
+        .collect();
+    let types: Vec<String> = formal
+        .iter()
+        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+        .collect();
+    let Some(found) = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &types))
+    else {
+        return shown_detail;
+    };
+    let mut detail = shown_detail;
+    for (index, parameter) in formal.iter().enumerate() {
+        let Some(nullness) = found.parameters.get(index).copied().flatten() else {
+            continue;
+        };
+        let (Some(written), Some(declared)) = (parameter.child("name"), parameter.child("type"))
+        else {
+            continue;
+        };
+        let platform = kotlin_type(&declared.text);
+        for label in [format!("p{index}"), written.text.clone()] {
+            let from = show(&format!("{label}: {platform}"));
+            if !from.contains('!') {
+                continue;
+            }
+            if detail.contains(&from) {
+                let bare = from.replace('!', "");
+                let shown = if nullness == "@Nullable" && from.ends_with('!') {
+                    format!("{bare}?")
+                } else {
+                    bare
+                };
+                detail = detail.replacen(&from, &shown, 1);
+                break;
+            }
+        }
+    }
+    detail
+}

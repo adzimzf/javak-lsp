@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun write(writer: Appendable) {
+    writer.app$0end("x")
+}
+//= expected
+[{"range":{"end":{"character":21,"line":74},"start":{"character":15,"line":74}},"uri":"<library>/java.base/java/lang/Appendable.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":21,"line":74},"start":{"character":15,"line":74}},"uri":"<library>/java.base/java/lang/Appendable.java"}]
