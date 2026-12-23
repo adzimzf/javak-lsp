@@ -1,0 +1,20 @@
+//- jdk: 21
+//- /com/demo/Box.java
+package com.demo;
+
+public class Box {
+    public Box(String name, int size) {
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        val box = Box("a", 3$0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"From class: [`com.demo.Box`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FBox.java%22%2C2%2C13%5D)\n```java\n@Contract(pure = true) \npublic Box(\n    String name,\n    int size\n)\n```"},"label":"Box(name: String!, size: Int)","parameters":[{"label":[4,17]},{"label":[19,28]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"From class: [`com.demo.Box`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FBox.java%22%2C2%2C13%5D)\n```java\n@Contract(pure = true) \npublic Box(\n    String name,\n    int size\n)\n```"},"label":"Box(name: String!, size: Int)","parameters":[{"label":[4,17]},{"label":[19,28]}]}]}

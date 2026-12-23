@@ -1,0 +1,21 @@
+//- jdk: 21
+//- /com/demo/Join.java
+package com.demo;
+
+public class Join {
+    public static String all(String sep, String... parts) {
+        return sep;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        Join.all(",", "a", "b"$0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"From class: [`com.demo.Join`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FJoin.java%22%2C2%2C13%5D)\n```java\n@Contract(value = \"_, _ -> param1\", pure = true) \npublic static String all(\n    String sep,\n    String... parts\n)\n```"},"label":"all(sep: String!, vararg parts: String!): String?","parameters":[{"label":[4,16]},{"label":[18,39]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"From class: [`com.demo.Join`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FJoin.java%22%2C2%2C13%5D)\n```java\n@Contract(value = \"_, _ -> param1\", pure = true) \npublic static String all(\n    String sep,\n    String... parts\n)\n```"},"label":"all(sep: String!, vararg parts: String!): String?","parameters":[{"label":[4,16]},{"label":[18,39]}]}]}

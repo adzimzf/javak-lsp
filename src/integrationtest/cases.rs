@@ -161,6 +161,7 @@ suites! {
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
         call_hierarchy => CallHierarchy,
+        signature_help => SignatureHelp,
     }
 }
 
