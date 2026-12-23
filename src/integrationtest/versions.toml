@@ -59,3 +59,15 @@ group = "com.fasterxml.jackson.core"
 version = "2.17.1"
 url = "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.17.1/jackson-annotations-2.17.1.jar"
 sha256 = "fccad82e13172c0e4384db71577219c9b8631c0820f4b18daaa57016fb661c76"
+
+# The Kotlin compiler (PSI classes such as `KtUserType`). Its sources jar
+# holds the Kotlin PSI sources only: the shaded IntelliJ classes
+# (`org.jetbrains.kotlin.com.intellij.*`, for example `ASTDelegatePsiElement`)
+# have no source in it.
+[library.kotlin-compiler-embeddable]
+group = "org.jetbrains.kotlin"
+version = "2.4.21"
+url = "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21.jar"
+sha256 = "ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02"
+sources_url = "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21-sources.jar"
+sources_sha256 = "c7d2fe069589de7cefdc9aaea962b12ee0b61022749dee15e64ff809f2cd6c0e"
