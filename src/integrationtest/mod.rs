@@ -46,6 +46,7 @@
 
 mod benchmark;
 mod cases;
+mod clock;
 mod compat;
 mod completion;
 mod fixture;
