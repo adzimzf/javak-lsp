@@ -1,0 +1,14 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val rad$0ius: Double)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    double size(Circle circle) {
+        return circle.getRadius();
+    }
+}
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"en","range":{"end":{"character":26,"line":4},"start":{"character":26,"line":4}}},{"newText":"me","range":{"end":{"character":27,"line":4},"start":{"character":27,"line":4}}},{"newText":"","range":{"end":{"character":31,"line":4},"start":{"character":28,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.java","version":1}},{"edits":[{"newText":"en","range":{"end":{"character":18,"line":2},"start":{"character":18,"line":2}}},{"newText":"me","range":{"end":{"character":19,"line":2},"start":{"character":19,"line":2}}},{"newText":"","range":{"end":{"character":23,"line":2},"start":{"character":20,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Circle.kt","version":1}}]}

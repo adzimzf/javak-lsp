@@ -1,0 +1,14 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Cir$0cle
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Circle copy(Circle circle) {
+        return new Circle();
+    }
+}
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"R","range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}}},{"newText":"named","range":{"end":{"character":10,"line":3},"start":{"character":10,"line":3}}},{"newText":"R","range":{"end":{"character":21,"line":3},"start":{"character":16,"line":3}}},{"newText":"named","range":{"end":{"character":22,"line":3},"start":{"character":22,"line":3}}},{"newText":"R","range":{"end":{"character":24,"line":4},"start":{"character":19,"line":4}}},{"newText":"named","range":{"end":{"character":25,"line":4},"start":{"character":25,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.java","version":1}},{"edits":[{"newText":"R","range":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}},{"newText":"named","range":{"end":{"character":12,"line":2},"start":{"character":12,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Circle.kt","version":1}},{"kind":"rename","newUri":"file:///com/demo/Renamed.kt","oldUri":"file:///com/demo/Circle.kt"}]}
