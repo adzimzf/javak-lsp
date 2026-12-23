@@ -322,15 +322,18 @@ fn field_header(node: &Syn, name: &Syn) -> Option<String> {
 /// types, and the modifiers it is written with.
 ///
 /// A method of a class file (`class_file`: a library read from its jar) has
-/// no parameter names there: the Kotlin LSP calls them `p0`, `p1`, …
+/// parameter names only when it has a body (the local variable table is
+/// where they come from): the Kotlin LSP calls those of an abstract method
+/// `p0`, `p1`, …
 pub(super) fn kotlin_view(
     node: &Syn,
     class_file: bool,
 ) -> Option<(&Syn, String, String, Vec<String>)> {
     let name = node.child("name")?;
     let mut parameters = Vec::new();
+    let nameless = class_file && node.child("body").is_none();
     let named = |index: usize, written: &str| {
-        if class_file {
+        if nameless {
             format!("p{index}")
         } else {
             written.to_owned()
