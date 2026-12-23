@@ -61,7 +61,7 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
                         true,
                         true,
                     )?,
-                    method_kotlin(found.node, &owner)?,
+                    method_kotlin(found.node, &owner, false)?,
                 )
             } else {
                 super::java_method::annotated(snapshot, found, &owner)?
@@ -854,7 +854,9 @@ fn kotlin_primitive(name: &str) -> &'static str {
     }
 }
 
-pub(super) fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
+/// `class_file`: the method is read from a compiled class, so an abstract one
+/// has `p0`, `p1`, … for names (see [`kotlin_view`]). The JDK is read that way.
+pub(super) fn method_kotlin(node: &Syn, owner: &Found, class_file: bool) -> Option<String> {
     let modifiers = modifier_words(node);
     let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
     let owner_final = modifier_words(owner.node)
@@ -878,7 +880,7 @@ pub(super) fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
     } else {
         "open "
     };
-    let (_, parameters, _, _) = kotlin_view(node, false)?;
+    let (_, parameters, _, _) = kotlin_view(node, class_file)?;
     let returns = kotlin_type(&node.child("type")?.text);
     let returns = if returns == "Unit" {
         String::new()

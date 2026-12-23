@@ -20,7 +20,7 @@ pub(super) fn annotated(
     owner: &Found,
 ) -> Option<(String, String)> {
     let mut header = method_header_in(found.node, &|text| collapsed(text), true, true)?;
-    let mut kotlin = method_kotlin(found.node, owner)?;
+    let mut kotlin = method_kotlin(found.node, owner, true)?;
     let parameters: Vec<(String, String)> = found
         .node
         .child("parameters")?
