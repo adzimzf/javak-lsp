@@ -1,0 +1,23 @@
+//- /com/demo/Box.java
+package com.demo;
+
+public class Box {
+    public int cou$0nt;
+    public int limit;
+
+    void bump() {
+        count = count + 1;
+    }
+}
+//- /com/demo/Use.kt
+package com.demo
+
+class Use {
+    fun fill(box: Box): Int {
+        box.count = 5
+        box.limit = 9
+        return box.count
+    }
+}
+//= expected
+[{"range":{"end":{"character":20,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Box.java"},{"range":{"end":{"character":13,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Box.java"},{"range":{"end":{"character":21,"line":7},"start":{"character":16,"line":7}},"uri":"file:///com/demo/Box.java"},{"range":{"end":{"character":17,"line":4},"start":{"character":12,"line":4}},"uri":"file:///com/demo/Use.kt"},{"range":{"end":{"character":24,"line":6},"start":{"character":19,"line":6}},"uri":"file:///com/demo/Use.kt"}]
