@@ -1070,6 +1070,26 @@ impl Snapshot {
                 {
                     return Some(Type::named("Boolean"));
                 }
+                // A condition of a `when` without a subject is wanted as a
+                // `Boolean`, unless it is an argument of a call inside it.
+                "when_entry"
+                    if index > 0
+                        && path[index - 1].kind == "when_expression"
+                        && path[index - 1].first("when_subject").is_none()
+                        && ancestor.child("condition").is_some_and(|condition| {
+                            condition.start <= expression.start
+                                && expression.end <= condition.end
+                                && !path[index + 1..].iter().any(|inner| {
+                                    inner.start >= condition.start
+                                        && matches!(
+                                            inner.kind.as_str(),
+                                            "value_arguments" | "lambda_literal"
+                                        )
+                                })
+                        }) =>
+                {
+                    return Some(Type::named("Boolean"));
+                }
                 // The right side of `node = node.|` is wanted as what the
                 // left side is.
                 "assignment_expression" => {
