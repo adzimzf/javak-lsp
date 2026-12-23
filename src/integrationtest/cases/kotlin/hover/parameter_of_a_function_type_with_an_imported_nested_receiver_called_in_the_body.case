@@ -1,0 +1,18 @@
+//- /com/demo/api/Assertion.kt
+package com.demo.api
+
+interface Assertion {
+    interface Builder<T>
+}
+//- /com/demo/Ext.kt
+package com.demo
+
+import com.demo.api.Assertion.Builder
+
+infix fun <E> Builder<E>.allIndexed(predicate: Builder<E>.(Int) -> Unit): Builder<E> = apply { predicate(0) }
+
+fun <E> Builder<E>.each(predicate: Builder<E>.(Int) -> Unit): Builder<E> = apply { pred$0icate(1) }
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"````kotlin\npredicate: Assertion.Builder<E>.(Int) -> Unit\n````\n"},"range":{"end":{"character":92,"line":6},"start":{"character":83,"line":6}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\npredicate: Assertion.Builder<E>.(Int) -> Unit\n````\n"},"range":{"end":{"character":92,"line":6},"start":{"character":83,"line":6}}}
