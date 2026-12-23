@@ -298,9 +298,11 @@ impl Session {
     /// marker names how long the quiet after it must last. `false` when
     /// `deadline` passes first, or the server goes away.
     ///
-    /// The arrival of the last marker is kept as [`Clock::ready`]: when the
-    /// server said it was ready, without the quiet that confirms it. A
-    /// quiet that `deadline` cut short confirmed nothing, so there is none.
+    /// The arrival of the last marker is kept as [`Clock::ready`], when the
+    /// server said it was ready, and that of the last message of any kind
+    /// before the quiet as [`Clock::settled`], when it was done. The quiet
+    /// is in neither. One that `deadline` cut short confirmed nothing, so
+    /// both are then `None`.
     ///
     /// What the server says meanwhile is printed as `[label] …`, and a line
     /// every [`HEARTBEAT`] says how long it has been, so a long import is
@@ -327,7 +329,7 @@ impl Session {
                     "    [{label}] not ready after {}s",
                     started.elapsed().as_secs()
                 );
-                self.clock.ready = None;
+                (self.clock.ready, self.clock.settled) = (None, None);
                 return quiet.is_some();
             }
             if now >= heartbeat {
@@ -344,7 +346,7 @@ impl Session {
                 Err(_) => continue,
                 Ok(None) => {
                     eprintln!("    [{label}] the server went away");
-                    self.clock.ready = None;
+                    (self.clock.ready, self.clock.settled) = (None, None);
                     return false;
                 }
                 Ok(Some(arrived)) => arrived,
@@ -374,9 +376,11 @@ impl Session {
                 // says it has more to do ("decompiling…") is waited for.
                 quiet = Some((*after, Instant::now() + *after));
                 self.clock.ready = Some(at);
+                self.clock.settled = Some(at);
             } else if let Some((after, _)) = quiet {
                 // Still talking: the quiet starts again.
                 quiet = Some((after, Instant::now() + after));
+                self.clock.settled = Some(at);
             }
             self.answer_server(&message).await;
         }

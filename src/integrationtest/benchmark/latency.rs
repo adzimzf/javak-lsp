@@ -284,6 +284,8 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
 /// How long a server took to start.
 pub(super) struct Started {
     pub(super) ready: bool,
+    /// From the start of the process until it was done and quiet.
+    pub(super) settled_ms: Option<f64>,
     /// From the start of the process until its ready message arrived.
     pub(super) ready_ms: Option<f64>,
     /// How long the first `workspace/symbol` then waited for the index.
@@ -295,6 +297,7 @@ impl From<&Recording> for Started {
         let startup = recording.startup.as_ref();
         Self {
             ready: recording.ready,
+            settled_ms: startup.and_then(|startup| startup.settled_ms),
             ready_ms: startup.and_then(|startup| startup.ready_ms),
             index_ms: startup.and_then(|startup| startup.index_ms),
         }
@@ -303,19 +306,31 @@ impl From<&Recording> for Started {
 
 impl Started {
     pub(super) fn startup(&self) -> String {
-        match (self.ready, self.ready_ms) {
-            (false, _) => "(not ready)".to_owned(),
-            (true, None) => "not measured".to_owned(),
-            (true, Some(millis)) => format!("{:.2}s", millis / 1000.0),
-        }
+        self.if_ready(self.settled_ms)
+    }
+
+    pub(super) fn says_ready(&self) -> String {
+        self.if_ready(self.ready_ms)
     }
 
     pub(super) fn index(&self) -> String {
-        self.index_ms.map_or_else(
-            || "not measured".to_owned(),
-            |millis| format!("{:.2}s", millis / 1000.0),
-        )
+        shown_seconds(self.index_ms)
     }
+
+    fn if_ready(&self, millis: Option<f64>) -> String {
+        if self.ready {
+            shown_seconds(millis)
+        } else {
+            "(not ready)".to_owned()
+        }
+    }
+}
+
+fn shown_seconds(millis: Option<f64>) -> String {
+    millis.map_or_else(
+        || "not measured".to_owned(),
+        |millis| format!("{:.2}s", millis / 1000.0),
+    )
 }
 
 #[cfg(test)]

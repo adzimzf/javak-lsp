@@ -34,6 +34,9 @@ pub(super) struct Clock {
     pub(super) started: Instant,
     /// The arrival of the ready message the harness went by.
     pub(super) ready: Option<Instant>,
+    /// The arrival of the last message before the quiet that confirmed the
+    /// ready message: a server can say it is ready and still be building.
+    pub(super) settled: Option<Instant>,
     /// Just before the last `didOpen`, `didChange` or `didClose` is written.
     pub(super) document_sent: Option<Instant>,
     /// The arrival of the last diagnostics pushed for a URI, forgotten
@@ -47,6 +50,7 @@ impl Clock {
         Self {
             started: Instant::now(),
             ready: None,
+            settled: None,
             document_sent: None,
             pushed: HashMap::new(),
             exchanges: Vec::new(),

@@ -444,30 +444,34 @@ fn summary_table(reports: &[RepoReport], asked: &str) -> String {
     let reference = reference_names(reports, " / ", asked);
     let _ = writeln!(
         table,
-        "| project | agree | {reference} startup | javak startup | {reference} index wait | javak index wait |"
+        "| project | agree | {reference} startup | javak startup | {reference} says ready | javak says ready | {reference} index wait | javak index wait |"
     );
-    let _ = writeln!(table, "| --- | --- | --- | --- | --- | --- |");
+    let _ = writeln!(table, "| --- | --- | --- | --- | --- | --- | --- | --- |");
     for report in reports {
         let _ = writeln!(
             table,
-            "| {} | {}/{} | {} | {} | {} | {} |",
+            "| {} | {}/{} | {} | {} | {} | {} | {} | {} |",
             report.repo,
             report.agreed(),
             report.total,
             report.jdtls.startup(),
             report.javak.startup(),
+            report.jdtls.says_ready(),
+            report.javak.says_ready(),
             report.jdtls.index(),
             report.javak.index(),
         );
     }
     let _ = writeln!(
         table,
-        "\nStartup is the time from the start of the process until the server says that it is \
-         ready, measured once. After that the benchmark waits until the server is quiet, which \
-         is not in the startup. The index wait is how long the first `workspace/symbol` takes \
-         after this quiet, while the server can still be indexing. Each server gets a clean \
-         copy of the project, but the caches outside of it are not cleared (the build tool's, \
-         and those a server keeps in the home directory), so a startup can be warm."
+        "\nStartup is the time from the start of the process until the server is done: until \
+         its last message before it stays quiet. `says ready` is the time until its ready \
+         message, and a server can say that it is ready while it still builds the project. The \
+         benchmark then waits for some seconds of quiet, which are in neither time. The index \
+         wait is how long the first `workspace/symbol` takes after this quiet. All of these are \
+         measured once. Each server gets a clean copy of the project, but the caches outside of \
+         it are not cleared (the build tool's, and those a server keeps in the home directory), \
+         so a startup can be warm."
     );
     let mut methods: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for report in reports {
@@ -772,6 +776,7 @@ mod tests {
         let mut recording = recording(server, vec![("", "null", None); asked.len()]);
         recording.repo = repo.to_owned();
         recording.startup = Some(Startup {
+            settled_ms: Some(8100.0),
             ready_ms: Some(6250.0),
             index_ms: Some(40.0),
         });
@@ -827,8 +832,8 @@ mod tests {
         }
         let table = summary_table(&[compare(&jdtls, &javak)], "jdtls");
         for row in [
-            "| project | agree | jdtls startup | javak startup | jdtls index wait | javak index wait |",
-            "| demo | 4/5 | 6.25s | 6.25s | 0.04s | 0.04s |",
+            "| project | agree | jdtls startup | javak startup | jdtls says ready | javak says ready | jdtls index wait | javak index wait |",
+            "| demo | 4/5 | 8.10s | 8.10s | 6.25s | 6.25s | 0.04s | 0.04s |",
             "| priority | request | agree | n | left out | median | avg | p90 | max |",
             "| P0 | hover | ❌ 3/4 | 2 | 2 | 20.0 / 0.50 | 20.0 / 0.50 | 30.0 / 0.75 | 30.0 / 0.75 |",
             "| P0 | completion | ✅ 1/1 | 1 | 0 | 50.0 / 5.00 | 50.0 / 5.00 | 50.0 / 5.00 | 50.0 / 5.00 |",
@@ -882,7 +887,7 @@ mod tests {
         let table = summary_table(&[compare(&old, &javak)], "jdtls");
         assert!(
             table.contains(
-                "| demo | 1/1 | not measured | (not ready) | not measured | not measured |"
+                "| demo | 1/1 | not measured | (not ready) | not measured | (not ready) | not measured | not measured |"
             )
         );
         assert!(table.contains("| references | ✅ 1/1 | 0 | 1 | not measured |"));

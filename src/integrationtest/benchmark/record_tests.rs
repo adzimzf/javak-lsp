@@ -22,7 +22,9 @@ use crate::integrationtest::clock::Clock;
 
 const FILE: &str = "A.java";
 const READY_AFTER: u64 = 150;
-/// The quiet after the ready message.
+/// How long it goes on talking after it said it is ready.
+const TALKS: u64 = 600;
+/// The quiet after its last message.
 const QUIET: u64 = 1500;
 const MARKERS: &[(&str, Duration)] = &[("ServiceReady", Duration::from_millis(QUIET))];
 const INDEX: u64 = 120;
@@ -91,6 +93,15 @@ async fn serve(stream: DuplexStream, pulls: bool) {
                        "params": {"type": "ServiceReady", "message": "ServiceReady"}}),
             )
             .await;
+            for _ in 0..4 {
+                wait(TALKS / 4).await;
+                say(
+                    &output,
+                    json!({"method": "$/progress",
+                           "params": {"value": {"kind": "report", "message": "Building"}}}),
+                )
+                .await;
+            }
         }
         let Some(id) = message.get("id") else {
             continue;
@@ -255,11 +266,18 @@ fn only_the_question_is_in_its_time_and_the_rest_is_shown_apart() {
             question("calls", Method::CallHierarchy, false),
         ],
     );
-    // The start, without the quiet; the index apart.
+    // The start holds the talking after the ready message and not the
+    // quiet; the ready message and the index are apart.
     let startup = recording.startup.expect("a startup");
-    assert_within(startup.ready_ms.expect("a time"), READY_AFTER, QUIET as f64);
+    let (settled, ready) = (
+        startup.settled_ms.expect("a time"),
+        startup.ready_ms.expect("a time"),
+    );
+    let talked = READY_AFTER + TALKS;
+    assert_within(settled, talked, (talked + QUIET) as f64);
+    assert_within(ready, READY_AFTER, settled - (TALKS / 2) as f64);
     assert_within(startup.index_ms.expect("a time"), INDEX, QUIET as f64);
-    assert!(recording.import_seconds * 1000.0 >= (READY_AFTER + QUIET + INDEX) as f64);
+    assert!(recording.import_seconds * 1000.0 >= (talked + QUIET + INDEX) as f64);
 
     // The change is in the time of the completion, the resolves are not.
     let resolves = recording.answers[1].resolve_ms.clone().expect("times");
@@ -350,6 +368,7 @@ fn a_quiet_the_deadline_cut_short_is_no_startup() {
         let deadline = Instant::now() + Duration::from_millis(READY_AFTER + 1000);
         assert!(session.wait_until_ready("fake", &markers, deadline).await);
         assert!(session.clock.ready.is_none());
+        assert!(session.clock.settled.is_none());
     });
 }
 
@@ -368,10 +387,15 @@ fn a_recording_without_times_is_read_but_not_reused() {
     assert_eq!(old.answers[0].latency_ms, None);
     assert!(!old.is_reusable("c1", "25", &probes));
 
-    old.startup = Some(Startup {
-        ready_ms: None,
-        index_ms: None,
-    });
+    // One that only knows when the server said it was ready.
+    let startup = json!({"ready_ms": 2864.0, "index_ms": 80.0});
+    let mut startup: Startup = serde_json::from_value(startup).expect("an old startup is read");
+    assert_eq!(startup.settled_ms, None);
+    old.startup = Some(startup);
+    assert!(!old.is_reusable("c1", "25", &probes));
+
+    startup.settled_ms = Some(8100.0);
+    old.startup = Some(startup);
     assert!(old.is_reusable("c1", "25", &probes));
     assert!(!old.is_reusable("c2", "25", &probes));
     assert!(!old.is_reusable("c1", "21", &probes));

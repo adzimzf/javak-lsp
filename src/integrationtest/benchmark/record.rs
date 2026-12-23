@@ -56,9 +56,14 @@ pub(super) struct Recording {
 /// How long the server took to start, in milliseconds.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(super) struct Startup {
-    /// From the start of the process until the last of its ready messages
-    /// arrived, without the quiet the harness then waits for. `None` when
-    /// it did not become ready and quiet before the deadline.
+    /// From the start of the process until the server was done: until the
+    /// last message arrived before the quiet the harness waits for, without
+    /// that quiet. `None` when it did not become ready and quiet before the
+    /// deadline, and in a recording made before this was measured.
+    #[serde(default)]
+    pub(super) settled_ms: Option<f64>,
+    /// The same until the last of its ready messages arrived. A server can
+    /// go on building after it (jdtls does).
     pub(super) ready_ms: Option<f64>,
     /// How long the `workspace/symbol` asked after that quiet took: what
     /// was left of the indexing by then.
@@ -132,7 +137,8 @@ impl Recording {
     /// on `jdk`, with its times. One from before the times were measured
     /// this way has none, so the server is asked again.
     pub(super) fn is_reusable(&self, commit: &str, jdk: &str, probes: &[Probe]) -> bool {
-        self.startup.is_some()
+        self.startup
+            .is_some_and(|startup| startup.settled_ms.is_some())
             && self.commit == commit
             && self.jdk == jdk
             && self.answers.len() == probes.len()
@@ -262,21 +268,26 @@ async fn converse(
         .take_exchanges()
         .last()
         .and_then(|asked| millis_between(asked.sent, asked.answered?));
+    let since_start = |at: Option<tokio::time::Instant>| {
+        at.filter(|_| ready)
+            .and_then(|at| millis_between(session.clock.started, at))
+    };
     let startup = Startup {
-        ready_ms: session
-            .clock
-            .ready
-            .filter(|_| ready)
-            .and_then(|at| millis_between(session.clock.started, at)),
+        settled_ms: since_start(session.clock.settled),
+        ready_ms: since_start(session.clock.ready),
         index_ms,
     };
     let import_seconds = session.clock.started.elapsed().as_secs_f64();
     eprintln!(
         "  {}: {}, asked after {import_seconds:.1}s; diagnostics are {}",
         server.name,
-        match startup.ready_ms {
-            Some(millis) => format!("ready in {:.1}s", millis / 1000.0),
-            None => "not ready, asking anyway".to_owned(),
+        match (startup.settled_ms, startup.ready_ms) {
+            (Some(settled), Some(ready)) => format!(
+                "started in {:.1}s, said ready after {:.1}s",
+                settled / 1000.0,
+                ready / 1000.0
+            ),
+            _ => "not ready, asking anyway".to_owned(),
         },
         if session.pulls_diagnostics() {
             "pulled"

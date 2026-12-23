@@ -30,10 +30,14 @@
 //! The report also says how long each server took ([`latency`]):
 //!
 //! - The startup of each server and project, from the start of the process
-//!   until the last of its ready messages arrived. The quiet the harness
-//!   waits for after it is not in it. What the first `workspace/symbol`
-//!   then waited for the index is shown beside it. Caches outside the
-//!   project's copy are not cleared, so a startup can be warm.
+//!   until the server is done: until its last message before the quiet that
+//!   the harness waits for. Any message counts, because a server that still
+//!   talks is still at work. The time until its last ready message is shown
+//!   beside it ("says ready"): jdtls says that it is ready and then still
+//!   builds the project. The quiet is in neither time. What the first
+//!   `workspace/symbol` after the quiet waited for the index is shown too.
+//!   Caches outside the project's copy are not cleared, so a startup can be
+//!   warm.
 //! - For each request the median, the average, the p90 (nearest rank) and
 //!   the maximum, for both servers on the same questions, beside the count
 //!   of answers that agree. A question that one server failed or that has
