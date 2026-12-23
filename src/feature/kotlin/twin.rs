@@ -69,7 +69,8 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
                     bindings: found.bindings.clone(),
                 };
                 let (their_types, their_parameters) = signature(&lines, node, declared.start)?;
-                (their_types == types && their_parameters == parameters).then_some(twin)
+                (their_types == types && shape(&their_parameters) == shape(&parameters))
+                    .then_some(twin)
             })
         })
 }
@@ -86,6 +87,39 @@ fn signature(lines: &[&str], node: &Syn, name: Position) -> Option<(String, Stri
             .unwrap_or_default()
     };
     Some((written("type_parameters"), written("function_value_parameters")))
+}
+
+/// `parameters` with the type of every parameter that is not a function
+/// dropped: the Kotlin LSP takes the first `Array` declaration whose type
+/// parameters, parameter names and function types agree, whatever the other
+/// parameters' types are. `Iterable<T>.zip(other: Iterable<R>, transform)`
+/// shows the KDoc of `Array<out T>.zip(other: Array<out R>, transform)` ("this
+/// array and the [other] array"), the first of the two `Array` ones, not of
+/// the one with `other: Iterable<R>`.
+fn shape(parameters: &str) -> String {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    let inner = parameters.trim().trim_start_matches('(').trim_end_matches(')');
+    for (at, character) in inner.char_indices() {
+        match character {
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&inner[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&inner[start..]);
+    parts
+        .iter()
+        .map(|part| match part.split_once(':') {
+            Some((name, _)) if !part.contains("->") => name.trim().to_string(),
+            _ => part.trim().to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Whether a function type among `parameters` names a parameter of its own:
@@ -113,7 +147,19 @@ fn names_lambda_parameters(parameters: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::names_lambda_parameters;
+    use super::{names_lambda_parameters, shape};
+
+    #[test]
+    fn only_function_types_count_in_a_shape() {
+        assert_eq!(
+            shape("(other: Iterable<R>, transform: (a: T, b: R) -> V)"),
+            shape("(other: Array<out R>, transform: (a: T, b: R) -> V)")
+        );
+        assert_ne!(
+            shape("(transform: (index: Int, T) -> Iterable<R>)"),
+            shape("(transform: (index: Int, T) -> Sequence<R>)")
+        );
+    }
 
     #[test]
     fn a_named_lambda_parameter_is_told_from_a_parameter() {
