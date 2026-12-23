@@ -207,6 +207,7 @@ fn substituted_at(written: Type, bindings: &Bindings, top: bool) -> Type {
         qualifier: written.qualifier,
         nullable: written.nullable,
         platform: written.platform,
+        also: None,
     }
 }
 

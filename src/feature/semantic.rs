@@ -252,6 +252,10 @@ pub struct Type {
     /// a platform type (`Entry<String, Holder>` is `(Mutable)Map.(Mutable)Entry<String!, Holder!>!`).
     /// Like `nullable`, it is not part of what two types are equal by.
     pub platform: bool,
+    /// The declared type a smart cast keeps beside the type it narrows to,
+    /// when that is no subtype of it: `Left<A> & Either<L, R>`. Like
+    /// `nullable`, it is not part of what two types are equal by.
+    pub also: Option<Box<Type>>,
 }
 
 impl PartialEq for Type {

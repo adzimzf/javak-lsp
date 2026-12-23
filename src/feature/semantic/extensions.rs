@@ -179,6 +179,39 @@ impl Snapshot {
         from: &'a FileView,
         at: Position,
     ) -> Vec<Found<'a>> {
+        let family = self.family_of(receiver, from, at);
+        let Some(declared) = receiver.also.as_deref() else {
+            return family;
+        };
+        // A smart cast keeps the declared type: its family comes first, and
+        // a type both families hold (`Any`) is listed once, at its last place.
+        let mut both = self.family_of(declared, from, at);
+        both.extend(family);
+        let same = |a: &Found<'_>, b: &Found<'_>| {
+            a.file.uri == b.file.uri
+                && a.name.start == b.name.start
+                && a.bindings.len() == b.bindings.len()
+                && a.bindings
+                    .iter()
+                    .all(|(name, bound)| b.bindings.get(name).is_some_and(|other| other == bound))
+        };
+        let last: Vec<bool> = (0..both.len())
+            .map(|index| !both[index + 1..].iter().any(|later| same(&both[index], later)))
+            .collect();
+        let mut index = 0;
+        both.retain(|_| {
+            index += 1;
+            last[index - 1]
+        });
+        both
+    }
+
+    fn family_of<'a>(
+        &'a self,
+        receiver: &Type,
+        from: &'a FileView,
+        at: Position,
+    ) -> Vec<Found<'a>> {
         let mut family = self.builtin_family(receiver, from);
         if !family.is_empty() {
             // An enum extends `Enum<Itself>` without saying so, and through
