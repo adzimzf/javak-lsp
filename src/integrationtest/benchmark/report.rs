@@ -834,17 +834,21 @@ mod tests {
         for row in [
             "| project | agree | jdtls startup | javak startup | jdtls says ready | javak says ready | jdtls index wait | javak index wait |",
             "| demo | 4/5 | 8.10s | 8.10s | 6.25s | 6.25s | 0.04s | 0.04s |",
-            "| priority | request | agree | n | left out | median | avg | p90 | max |",
-            "| P0 | hover | ❌ 3/4 | 2 | 2 | 20.0 / 0.50 | 20.0 / 0.50 | 30.0 / 0.75 | 30.0 / 0.75 |",
-            "| P0 | completion | ✅ 1/1 | 1 | 0 | 50.0 / 5.00 | 50.0 / 5.00 | 50.0 / 5.00 | 50.0 / 5.00 |",
-            "| P0 | completionItem/resolve, one item | – | 2 / 1 | 0 | 2.00 / 0.50 | 2.00 / 0.50 | 3.00 / 0.50 | 3.00 / 0.50 |",
-            "| P1 | rename | – | 0 | 1 | not measured | not measured | not measured | not measured |",
-            "| didOpen | 1 | 0 | 4.00 / 300.0 | 4.00 / 300.0 | 4.00 / 300.0 | 4.00 / 300.0 |",
+            "| priority | request | agree | n | left out | p99 |",
+            "| P0 | hover | ❌ 3/4 | 2 | 2 | 30.0 / 0.75 |",
+            "| P0 | completion | ✅ 1/1 | 1 | 0 | 50.0 / 5.00 |",
+            "| P0 | completionItem/resolve, one item | – | 2 / 1 | 0 | 3.00 / 0.50 |",
+            "| P1 | rename | – | 0 | 1 | not measured |",
+            "| didOpen | 1 | 0 | 4.00 / 300.0 |",
         ] {
             assert!(
                 table.contains(&format!("{row}\n")),
                 "{row}\nis not in\n{table}"
             );
+        }
+        assert!(table.contains("With fewer than 100 times, the p99 is the slowest one."));
+        for gone in ["median", "avg", "p90", "max"] {
+            assert!(!table.contains(gone), "{gone} is in\n{table}");
         }
     }
 
@@ -862,7 +866,7 @@ mod tests {
                 report("jdtls", "b", 20.0, 3.0),
             ]
         };
-        let pooled = "| P0 | hover | ✅ 2/2 | 2 | 0 | 15.0 / 2.00 | 15.0 / 2.00 | 20.0 / 3.00 | 20.0 / 3.00 |";
+        let pooled = "| P0 | hover | ✅ 2/2 | 2 | 0 | 20.0 / 3.00 |";
         let table = summary_table(&java(), "jdtls");
         assert!(table.contains(pooled), "{table}");
 

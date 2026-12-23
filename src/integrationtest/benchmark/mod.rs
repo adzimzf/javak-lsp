@@ -38,13 +38,13 @@
 //!   `workspace/symbol` after the quiet waited for the index is shown too.
 //!   Caches outside the project's copy are not cleared, so a startup can be
 //!   warm.
-//! - For each request the median, the average, the p90 (nearest rank) and
-//!   the maximum, for both servers on the same questions, beside the count
-//!   of answers that agree. A question that one server failed or that has
-//!   no time is left out for both, and counted. What a time covers is
-//!   written at `record::latency`: from the request, or from the
-//!   text for a question after an edit and for diagnostics, until the
-//!   answer arrived.
+//! - For each request the p99 of both servers on the same questions, beside
+//!   the count of answers that agree. The p99 is the nearest rank, so with
+//!   fewer than 100 times it is the slowest one. The recordings keep every
+//!   single time. A question that one server failed or that has no time is
+//!   left out for both, and counted. What a time covers is written at
+//!   `record::latency`: from the request, or from the text for a question
+//!   after an edit and for diagnostics, until the answer arrived.
 //! - `completionItem/resolve`, per item, in a row of its own.
 //! - A `didOpen`, a `didClose` and the `didChange` that takes an edit back
 //!   are not questions, but a server that works on one keeps the next
