@@ -19,6 +19,10 @@ pub struct Help {
     pub overloads: Vec<Overload>,
     /// Which of `overloads` is the chosen one.
     pub active_overload: usize,
+    /// The return type of the chosen overload, as the file asking writes it.
+    pub returns: Option<String>,
+    /// The markdown the chosen overload comes with, where its server has it.
+    pub documentation: Option<String>,
 }
 
 /// One signature of the overloads offered.
@@ -27,6 +31,8 @@ pub struct Overload {
     pub parameters: Vec<String>,
     /// The return type as written; `None` for a constructor.
     pub returns: Option<String>,
+    /// What the server of the file asking shows under the signature.
+    pub documentation: Option<String>,
 }
 
 /// The call the cursor is in, or `None` where it is in none.
@@ -168,13 +174,15 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
             let (overloads, active_overload) =
                 overloads(snapshot, file, &candidates, chosen, wanted);
             let parameters = of_active_overload(file, &overloads, active_overload, parameters);
-            Some(Help {
+            Some(with_active_overload(Help {
                 name: called_name(chosen),
                 parameters,
                 active,
                 overloads,
                 active_overload,
-            })
+                returns: None,
+                documentation: None,
+            }))
         }
         None => {
             // The cursor on the name of a call: its signature, no
@@ -185,7 +193,7 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
             let wanted = written_arguments(call, 0);
             let (overloads, active_overload) =
                 overloads(snapshot, file, &candidates, chosen, wanted);
-            Some(Help {
+            Some(with_active_overload(Help {
                 name: called_name(chosen),
                 parameters: of_active_overload(
                     file,
@@ -196,7 +204,9 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
                 active: None,
                 overloads,
                 active_overload,
-            })
+                returns: None,
+                documentation: None,
+            }))
         }
     }
 }
@@ -250,7 +260,7 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
     let active = active_parameter(index, &parameters, chosen.node);
     let (overloads, active_overload) = overloads(snapshot, file, &candidates, chosen, index + 1);
     let parameters = of_active_overload(file, &overloads, active_overload, parameters);
-    Some(Help {
+    Some(with_active_overload(Help {
         name: called_name(chosen),
         parameters: parameters
             .iter()
@@ -259,7 +269,18 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
         active,
         overloads,
         active_overload,
-    })
+        returns: None,
+        documentation: None,
+    }))
+}
+
+/// `help` with the return type and the documentation of its active overload.
+fn with_active_overload(mut help: Help) -> Help {
+    if let Some(active) = help.overloads.get(help.active_overload) {
+        help.returns.clone_from(&active.returns);
+        help.documentation.clone_from(&active.documentation);
+    }
+    help
 }
 
 /// A parameter as JDT writes its type: type arguments joined by a comma
@@ -559,6 +580,15 @@ fn candidates_of<'a>(
             {
                 called.extend(snapshot.members_called(&enclosing, &name.text));
             }
+            // `Box(1)`: where the language has no `new`, a call of a class's
+            // name calls its constructor.
+            if called.is_empty()
+                && call.child("object").is_none()
+                && features(file.language).constructs_without_new()
+                && let Some(created) = snapshot.type_named(&name.text, file)
+            {
+                called = snapshot.constructors_of(&created, file, false);
+            }
             // Every class is an `Object`, whether or not it says so.
             if called.is_empty()
                 && reads_java(file)
@@ -836,7 +866,7 @@ fn of_active_overload(
 ) -> Vec<String> {
     overloads
         .get(active_overload)
-        .filter(|_| reads_java(file))
+        .filter(|active| reads_java(file) || active.documentation.is_some())
         .map_or(parameters, |active| active.parameters.clone())
 }
 
@@ -906,11 +936,22 @@ fn overloads(
     let overloads = kept
         .into_iter()
         .map(|(candidate, _, keep)| {
+            // A declaration of the other language, as this file's server
+            // writes it.
+            if let Some(foreign) = features(file.language).java_signature(snapshot, candidate) {
+                return Overload {
+                    name: called_name(candidate),
+                    parameters: foreign.parameters,
+                    returns: foreign.returns,
+                    documentation: foreign.documentation,
+                };
+            }
             let mut parameters = substituted_parameters(snapshot, file, candidate);
             if let Some(keep) = keep {
                 parameters = keep.iter().map(|at| parameters[*at].clone()).collect();
             }
             Overload {
+                documentation: None,
                 name: called_name(candidate),
                 parameters: parameters
                     .iter()

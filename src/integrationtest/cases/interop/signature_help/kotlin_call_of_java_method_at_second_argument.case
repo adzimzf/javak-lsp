@@ -14,7 +14,7 @@ class Main {
         printer.print("page", 2$0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"From class: [`com.demo.Printer`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FPrinter.java%22%2C2%2C13%5D)\n```java\npublic void print(\n    String text,\n    int copies\n)\n```"},"label":"print(text: String!, copies: Int): Unit","parameters":[{"label":[6,19]},{"label":[21,32]}]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"From class: [`com.demo.Printer`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FPrinter.java%22%2C2%2C13%5D)\n```java\npublic void print(\n    String text,\n    int copies\n)\n```"},"label":"print(text: String!, copies: Int): Unit","parameters":[{"label":[6,19]},{"label":[21,32]}]}]}
