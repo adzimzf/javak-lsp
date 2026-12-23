@@ -37,6 +37,13 @@ pub fn calls_property_accessors(consumer: Language, owner: Language) -> bool {
     matches!((consumer, owner), (Language::Java, Language::Kotlin))
 }
 
+/// Whether `consumer` reads a Java collection class as the Kotlin collection
+/// type it maps to ([`kotlin_type_of_java_class`]), with that type's members
+/// (`entries` of a `HashMap`).
+pub fn reads_java_collections_as_kotlin(consumer: Language) -> bool {
+    matches!(consumer, Language::Kotlin)
+}
+
 /// Whether a file of `consumer` can read a property of a Java class that
 /// is a getter there.
 pub fn reads_getters_as_properties(consumer: Language) -> bool {
