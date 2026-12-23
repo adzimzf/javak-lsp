@@ -222,12 +222,18 @@ fn stray_property(text: &str, keyword: &Token) -> Option<Vec<Finding>> {
     let word = |piece: &Piece| &text[piece.start..piece.end];
     let mut at = 0;
     let mut findings = Vec::new();
-    // The property's own type parameters.
+    // The property's own type parameters. A bound (`<T : Bound>`) is no type
+    // argument: the parser reads `val < T` as a comparison and the rest is
+    // stray code.
     if word(pieces.get(at)?) == "<" {
-        while word(pieces.get(at)?) != ">" {
-            at += 1;
+        let mut close = at;
+        while word(pieces.get(close)?) != ">" {
+            close += 1;
         }
-        at += 1;
+        if pieces[at..close].iter().any(|piece| word(piece) == ":") {
+            return Some(stray_code(text, &pieces, at + 2));
+        }
+        at = close + 1;
     }
     // The receiver, with the type arguments the parser takes for operators.
     pieces
@@ -256,25 +262,53 @@ fn stray_property(text: &str, keyword: &Token) -> Option<Vec<Finding>> {
     if word(pieces.get(open)?) != "." {
         return None;
     }
-    at = open + 2;
-    for piece in pieces.get(at..)? {
+    pieces.get(open + 2..)?;
+    findings.extend(stray_code(text, &pieces, open + 2));
+    Some(findings)
+}
+
+/// The pieces from `from` up to the next declaration, each one "not a top
+/// level declaration"; a `{` is an empty error at the brace, and its block
+/// is read as one function literal.
+fn stray_code(text: &str, pieces: &[Piece], from: usize) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let mut depth = 0;
+    for piece in pieces.get(from..).unwrap_or_default() {
+        let word = &text[piece.start..piece.end];
         let starts_declaration = piece.line_start
+            && depth == 0
             && matches!(
-                word(piece),
-                "fun" | "val" | "var" | "class" | "object" | "interface"
+                word,
+                "fun" | "val" | "var" | "class" | "object" | "interface" | "infix"
             );
         if starts_declaration {
             break;
         }
-        report_range(
-            text,
-            piece.start,
-            piece.end,
-            "Expecting a top level declaration",
-            &mut findings,
-        );
+        match word {
+            "{" if depth == 0 => {
+                report_range(
+                    text,
+                    piece.start,
+                    piece.start,
+                    "Expecting a top level declaration",
+                    &mut findings,
+                );
+                depth = 1;
+                continue;
+            }
+            "{" if depth > 0 => depth += 1,
+            "}" if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            _ => report_range(
+                text,
+                piece.start,
+                piece.end,
+                "Expecting a top level declaration",
+                &mut findings,
+            ),
+        }
     }
-    Some(findings)
+    findings
 }
 
 /// The index of the token after the function `fun` begins at: its
@@ -535,6 +569,22 @@ mod tests {
         assert_eq!(found[1], (3, 12, "Expecting an element".to_owned()));
         assert_eq!(found[2], (3, 14, "Expecting an element".to_owned()));
         assert_eq!(found.len(), 3 + 9);
+    }
+
+    #[test]
+    fn a_bounded_property_after_an_open_call_is_a_comparison_then_stray_code() {
+        let text = "fun a() =\n    pick(\"x\" { 1 }\n\nval <T : B> L<T>.o: S\n  get() = g(\"a\") { o }\ninfix fun z() = 1\n";
+        let found = messages(text);
+        assert_eq!(found[0], (3, 0, "Expecting ')'".to_owned()));
+        assert_eq!(
+            found[1],
+            (3, 7, "Expecting a top level declaration".to_owned())
+        );
+        // `{` is an empty error; its block and the next `infix fun` are not reported.
+        assert_eq!(
+            found.last(),
+            Some(&(4, 17, "Expecting a top level declaration".to_owned()))
+        );
     }
 
     #[test]
