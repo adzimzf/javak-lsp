@@ -822,7 +822,7 @@ fn function(
                 let cast = body_cast_type(node).map(|written| nested(type_text(written)));
                 // A call nothing resolves has the callee's name for its
                 // type, as the Kotlin LSP writes an error type.
-                cast.or_else(|| snapshot.type_of_declaration(found).map(|inferred| inferred.written()))
+                cast.or_else(|| snapshot.type_of_declaration(found).map(|inferred| nested(inferred.written())))
                     .or_else(|| {
                         let call = node
                             .first("function_body")?
