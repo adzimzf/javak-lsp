@@ -524,7 +524,7 @@ mod tests {
             "Iterator",
             "forEachRemaining"
         ));
-        assert!(!lists_mapped_java_member(
+        assert!(lists_mapped_java_member(
             "java.lang",
             "Iterable",
             "spliterator"
