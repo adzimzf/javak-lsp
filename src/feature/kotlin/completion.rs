@@ -146,6 +146,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .unwrap_or(family.len());
     let mut entries: Vec<Entry> = Vec::new();
     let mut member_names: Vec<(String, usize)> = Vec::new();
+    let mut signatures: Vec<(String, String)> = Vec::new();
     // Java members that take a functional interface: an extension of the
     // same name that takes a Kotlin function stays listed beside them.
     let mut sam_names: Vec<(String, usize)> = Vec::new();
@@ -155,6 +156,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 entries: &mut entries,
                 member_names: &mut member_names,
                 sam_names: &mut sam_names,
+                by_name: type_parameters_at(probe_file, at).contains(&receiver.name),
             };
             // What a Java class that Kotlin maps adds to a Java class
             // above the receiver (`forEach` of the `Iterable` of
@@ -222,9 +224,17 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             }
             let arity = parameter_count(&declaration);
-            if class_index > 0 && member_names.contains(&(item.label.clone(), arity)) {
+            // Beside the declared type a smart cast keeps, a member of the
+            // narrowed type that takes other types is another member.
+            let listed = if receiver.also.is_some() {
+                signatures.contains(&(item.label.clone(), item.detail.clone()))
+            } else {
+                member_names.contains(&(item.label.clone(), arity))
+            };
+            if class_index > 0 && listed {
                 continue;
             }
+            signatures.push((item.label.clone(), item.detail.clone()));
             member_names.push((item.label.clone(), arity));
             // An override of an operator is one, written so or not
             // (`override fun iterator()` of `Collection`).
@@ -281,6 +291,16 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // What the Java classes the Kotlin collections stand for add, after
     // the Kotlin members and before those of `Any`.
     for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
+        // On a `Collection` itself the Kotlin LSP lists `stream()` and
+        // `parallelStream()` right after the extension properties
+        // (`javaClass`), before the members Kotlin declares.
+        if interop::is_kotlin_stream_member(&item.label)
+            && platform.is_empty()
+            && family.first().is_some_and(|head| head.name.text == "Collection")
+        {
+            push(&mut entries, 0, 10, &site.prefix, item, (0, 0), 1);
+            continue;
+        }
         let group = if platform.is_empty() { bound_group } else { 3 };
         push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
@@ -452,6 +472,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let java = entry.item.kind.is_none() && entry.item.detail.starts_with('(');
             entry.key.exact_java = java && entry.item.description == *wanted;
             entry.key.unwanted = entry.key.group == 1
+                && entry.item.label != "[]"
                 && aliases::without_expansion(&entry.item.description) != *wanted
                 && !(java && entry.item.description.strip_suffix('!') == Some(wanted.as_str()));
             // The rank of a member of group 1 is how its name matches.

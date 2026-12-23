@@ -193,7 +193,7 @@ pub(super) fn fit(
                 .any(|(name, _)| name == result.trim_end_matches('?'))
     });
     if open {
-        return 1;
+        return 2;
     }
     let base = |text: &str| text.split(['<', ' ']).next().unwrap_or(text).to_owned();
     if returned.ends_with('?') && !wanted.ends_with('?') {
@@ -212,6 +212,7 @@ pub(super) fn fit(
         qualifier: None,
         nullable: false,
         platform: false,
+        also: None,
     };
     let subtype = world
         .family_at(&value, from, at)

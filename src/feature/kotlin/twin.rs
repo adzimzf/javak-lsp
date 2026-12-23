@@ -6,6 +6,8 @@
 //! ("in the original array"). Without such names (`(T) -> R`) it shows the
 //! receiver's own.
 //!
+//! Also `ifEmpty` of a collection.
+//!
 //! Not covered: the Kotlin LSP also takes the `Array` KDoc for some
 //! extensions with no such name (`intersect`, `union`, `maxWith`).
 
@@ -19,28 +21,45 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
         return None;
     }
     let receiver = found.node.child("receiver").map(type_of_node)?;
-    // `C.ifEmpty` of `where C : Collection<*>` is the collection's one.
-    let bounded = receiver.name == "C" && found.node.text.contains("where C : Collection<*>");
-    if !bounded && !matches!(receiver.name.as_str(), "Iterable" | "Collection" | "List") {
+    // `ifEmpty` of a collection is written for a receiver `C` that
+    // `where C : Collection<*>` bounds; the Kotlin LSP shows the KDoc of the
+    // `Array` one ("Returns this array if it's not empty").
+    let lines: Vec<&str> = found.file.text.lines().collect();
+    let if_empty = found.name.text == "ifEmpty"
+        && lines
+            .iter()
+            .skip(found.name.start.line as usize)
+            .take(3)
+            .any(|line| line.contains("C : Collection<*>"));
+    if !if_empty && !matches!(receiver.name.as_str(), "Iterable" | "Collection" | "List") {
         return None;
     }
-    let lines: Vec<&str> = found.file.text.lines().collect();
     let (types, parameters) = signature(&lines, found.node, found.name.start)?;
-    if !bounded && !names_lambda_parameters(&parameters) {
+    if !if_empty && !names_lambda_parameters(&parameters) {
         return None;
     }
     let package = package_of(snapshot, found.file)?;
     let name = &found.name.text;
     snapshot
-        .library_extension_files(if bounded { "*" } else { "Array" }, name, &package)
+        .library_extension_files(if if_empty { "*" } else { "Array" }, name, &package)
         .into_iter()
         .find_map(|file| {
             let lines: Vec<&str> = file.text.lines().collect();
             file.tree.children.iter().find_map(|node| {
                 let declared = node.child("name").filter(|declared| declared.text == *name)?;
-                let receiver = type_of_node(node.child("receiver")?).name;
-                let array = receiver == "Array" || (bounded && node.text.contains("where C : Array<*>"));
-                if node.kind != "method_declaration" || !array {
+                if node.kind != "method_declaration" {
+                    return None;
+                }
+                let of_array = if if_empty {
+                    lines
+                        .iter()
+                        .skip(declared.start.line as usize)
+                        .take(3)
+                        .any(|line| line.contains("C : Array<*>"))
+                } else {
+                    type_of_node(node.child("receiver")?).name == "Array"
+                };
+                if !of_array {
                     return None;
                 }
                 let twin = Found {
