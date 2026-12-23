@@ -37,6 +37,40 @@ pub fn calls_property_accessors(consumer: Language, owner: Language) -> bool {
     matches!((consumer, owner), (Language::Java, Language::Kotlin))
 }
 
+/// Whether `consumer` must handle the checked exceptions that `@Throws` on a
+/// declaration of `owner` adds to the method it compiles to.
+pub fn sees_kotlin_throws(consumer: Language, owner: Language) -> bool {
+    matches!((consumer, owner), (Language::Java, Language::Kotlin))
+}
+
+/// The class names written in a `@Throws(…)` annotation, as written
+/// (`@Throws(IOException::class, exceptionClasses = [A::class])` gives
+/// `IOException` and `A`). Empty where the text is not a `@Throws`.
+pub fn throws_class_names(annotation: &str) -> Vec<String> {
+    let text = annotation.trim();
+    let Some(rest) = text.strip_prefix('@') else {
+        return Vec::new();
+    };
+    let rest = rest.strip_prefix("file:").unwrap_or(rest);
+    let Some((name, arguments)) = rest.split_once('(') else {
+        return Vec::new();
+    };
+    let name = name.trim();
+    if name != "Throws" && name != "kotlin.jvm.Throws" {
+        return Vec::new();
+    }
+    let arguments = arguments.trim_end().trim_end_matches(')');
+    arguments
+        .split(',')
+        .filter_map(|part| {
+            let part = part.rsplit('=').next().unwrap_or(part);
+            let part = part.trim().trim_start_matches('[').trim_end_matches(']');
+            let class = part.trim().strip_suffix("::class")?.trim();
+            (!class.is_empty()).then(|| class.split_whitespace().collect())
+        })
+        .collect()
+}
+
 /// Whether the Kotlin LSP answers nothing for a Kotlin call of the
 /// accessor a Java record makes for a component (`pair.left()`): the
 /// accessor is not written in the Java file.
@@ -668,5 +702,18 @@ mod tests {
         assert_eq!(jvm_type_of_kotlin("Unit", false), Some("void"));
         assert_eq!(jvm_type_of_kotlin("Any", false), Some("Object"));
         assert_eq!(jvm_type_of_kotlin("String", false), None);
+    }
+
+    #[test]
+    fn throws_annotation_names_its_classes() {
+        assert_eq!(
+            throws_class_names("@Throws(java.io.IOException::class, A::class)"),
+            ["java.io.IOException", "A"]
+        );
+        assert_eq!(
+            throws_class_names("@Throws(exceptionClasses = [IOException::class])"),
+            ["IOException"]
+        );
+        assert!(throws_class_names("@Deprecated(\"x\")").is_empty());
     }
 }
