@@ -89,3 +89,5 @@ commonMain/kotlin/collections/Iterables.kt
 commonMain/kotlin/reflect/KClass.kt
 jvmMain/kotlin/reflect/KClass.kt
 commonMain/kotlin/collections/ReversedViews.kt
+jvmMain/kotlin/io/ReadWrite.kt
+jvmMain/kotlin/text/StringBuilderJVM.kt

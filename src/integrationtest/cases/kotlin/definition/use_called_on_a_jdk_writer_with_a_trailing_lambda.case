@@ -9,7 +9,7 @@ internal fun String.render() =
             writer.write(this)
             writer.toString()
         }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":43,"line":20},"start":{"character":40,"line":20}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":43,"line":20},"start":{"character":40,"line":20}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt"}]
