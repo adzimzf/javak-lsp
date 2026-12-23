@@ -11,5 +11,5 @@ class Account {
         return m.getMailbox$0Name();
     }
 }
-//= expected (pending)
+//= expected
 [{"containerName":"com.demo.Member","kind":13,"location":{"range":{"end":{"character":33,"line":2},"start":{"character":22,"line":2}},"uri":"file:///com/demo/Member.kt"},"name":"mailboxName"}]

@@ -12,5 +12,5 @@ class Client {
         return Zephyr$0depot.INSTANCE.lookup();
     }
 }
-//= expected (pending)
+//= expected
 [{"containerName":"com.demo","kind":19,"location":{"range":{"end":{"character":18,"line":2},"start":{"character":7,"line":2}},"uri":"file:///com/demo/Zephyrdepot.kt"},"name":"Zephyrdepot"}]

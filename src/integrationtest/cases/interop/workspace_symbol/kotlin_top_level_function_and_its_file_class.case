@@ -10,5 +10,5 @@ class Caller {
         HelpersKt.greetEvery$0one();
     }
 }
-//= expected (pending)
+//= expected
 [{"containerName":"com.demo","kind":12,"location":{"range":{"end":{"character":17,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Helpers.kt"},"name":"greetEveryone"}]

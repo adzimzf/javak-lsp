@@ -10,5 +10,5 @@ class Painter {
         return Palette.CRIMSON$0TONE;
     }
 }
-//= expected (pending)
+//= expected
 [{"containerName":"com.demo.Palette","kind":22,"location":{"range":{"end":{"character":32,"line":2},"start":{"character":21,"line":2}},"uri":"file:///com/demo/Palette.kt"},"name":"CRIMSONTONE"}]
