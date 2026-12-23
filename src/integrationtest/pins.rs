@@ -46,6 +46,61 @@ pub(super) fn pin(section: &str) -> Pin {
     }
 }
 
+/// A third-party library of `versions.toml` (`[library.<name>]`): a jar and,
+/// when Maven Central has one, its sources jar. The jar's file name is the
+/// last part of its URL.
+pub(super) struct LibraryPin {
+    pub(super) name: String,
+    pub(super) group: String,
+    pub(super) jar: Pin,
+    /// The sources jar's URL and SHA-256 (`sources_url`, `sources_sha256`).
+    pub(super) sources: Option<Pin>,
+}
+
+/// The names of the libraries `versions.toml` pins, in file order.
+pub(super) fn library_names() -> Vec<String> {
+    names_in(FILE)
+}
+
+fn names_in(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix("[library.")?.strip_suffix(']'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The library `name`, or a panic that lists the pinned names: a case that
+/// asks for a library `versions.toml` does not pin is a mistake in the case.
+pub(super) fn library(name: &str) -> LibraryPin {
+    let section = format!("library.{name}");
+    assert!(
+        names_in(FILE).iter().any(|known| known == name),
+        "`//- library: {name}`: versions.toml pins no such library (it pins {})",
+        library_names().join(", ")
+    );
+    let read = |key: &str| value_in(FILE, &section, key);
+    let need = |key: &str| {
+        read(key).unwrap_or_else(|| panic!("versions.toml: [{section}] has no `{key}`"))
+    };
+    let version = need("version");
+    let sources = read("sources_url").map(|url| Pin {
+        version: version.clone(),
+        url,
+        sha256: need("sources_sha256"),
+    });
+    LibraryPin {
+        name: name.to_owned(),
+        group: need("group"),
+        jar: Pin {
+            version,
+            url: need("url"),
+            sha256: need("sha256"),
+        },
+        sources,
+    }
+}
+
 /// The SHA-256 of a file, in lower-case hex.
 pub(super) fn sha256_of(file: &Path) -> String {
     let bytes = std::fs::read(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
@@ -130,8 +185,15 @@ pub(super) fn jdk_problem(home: &Path, harness: &Path) -> Option<String> {
 fn versions_file_is_complete() {
     for section in ["jdtls", "lombok", "kotlin-lsp"] {
         let pin = pin(section);
-        assert_eq!(pin.sha256.len(), 64, "{section}: a SHA-256 is 64 hex digits");
-        assert!(pin.url.contains(&pin.version), "{section}: the URL names the version");
+        assert_eq!(
+            pin.sha256.len(),
+            64,
+            "{section}: a SHA-256 is 64 hex digits"
+        );
+        assert!(
+            pin.url.contains(&pin.version),
+            "{section}: the URL names the version"
+        );
     }
 }
 
@@ -140,4 +202,49 @@ fn value_is_read_from_its_section() {
     let text = "[a]\nx = \"1\"\n[b]\nx = \"2\"\n";
     assert_eq!(value_in(text, "b", "x").as_deref(), Some("2"));
     assert_eq!(value_in(text, "c", "x"), None);
+}
+
+#[test]
+fn every_library_is_pinned_by_url_and_sha256() {
+    let names = library_names();
+    assert!(!names.is_empty(), "versions.toml pins a library");
+    for name in names {
+        let pin = library(&name);
+        let jar = format!("{name}-{}.jar", pin.jar.version);
+        assert!(
+            pin.jar.url.starts_with("https://repo1.maven.org/maven2/")
+                && pin.jar.url.ends_with(&jar),
+            "{name}: the jar is `{jar}` on Maven Central"
+        );
+        assert_eq!(
+            pin.jar.sha256.len(),
+            64,
+            "{name}: a SHA-256 is 64 hex digits"
+        );
+        if let Some(sources) = pin.sources {
+            assert!(
+                sources
+                    .url
+                    .ends_with(&format!("{name}-{}-sources.jar", pin.jar.version)),
+                "{name}: the sources jar is `<jar name>-sources.jar`"
+            );
+            assert_eq!(
+                sources.sha256.len(),
+                64,
+                "{name}: a SHA-256 is 64 hex digits"
+            );
+        }
+    }
+}
+
+#[test]
+fn library_names_are_read_from_their_sections() {
+    let text = "[jdtls]\nversion = \"1\"\n[library.a-b]\nx = \"1\"\n[library.c]\n";
+    assert_eq!(names_in(text), vec!["a-b".to_owned(), "c".to_owned()]);
+}
+
+#[test]
+#[should_panic(expected = "versions.toml pins no such library")]
+fn a_library_that_is_not_pinned_is_refused() {
+    library("no-such-library");
 }

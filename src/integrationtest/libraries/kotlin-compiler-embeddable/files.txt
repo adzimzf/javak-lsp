@@ -1,0 +1,5 @@
+org/jetbrains/kotlin/psi/KtUserType.java
+org/jetbrains/kotlin/psi/KtElementImplStub.java
+org/jetbrains/kotlin/psi/KtTypeElement.java
+org/jetbrains/kotlin/psi/KtElement.kt
+org/jetbrains/kotlin/resolution/KtResolvable.kt

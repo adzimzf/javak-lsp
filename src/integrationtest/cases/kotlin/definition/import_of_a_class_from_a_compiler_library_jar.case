@@ -1,0 +1,11 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.psi.Kt$0UserType
+
+class Main(val type: KtUserType)
+//= expected
+[{"range":{"end":{"character":23,"line":51},"start":{"character":13,"line":51}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/psi/KtUserType.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":23,"line":51},"start":{"character":13,"line":51}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/psi/KtUserType.java"}]

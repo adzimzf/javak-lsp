@@ -1,0 +1,14 @@
+//- library: jackson-core
+//- library: jackson-databind
+//- library: jackson-annotations
+//- /com/demo/Main.kt
+package com.demo
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
+
+fun <T : JsonNode> kind(node: T): String = node.let { it.node$0Type.toString() }
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From class: [`com.fasterxml.jackson.databind.JsonNode`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjackson-databind-2.17.1.jar%2Fcom%2Ffasterxml%2Fjackson%2Fdatabind%2FJsonNode.java%22%2C41%2C22%5D)\n```java\npublic abstract JsonNodeType getNodeType()\n```\n\n---\n\n Return the type of this node\n\n \n\n**Returns:**\nthe node type as a [`JsonNodeType`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjackson-databind-2.17.1.jar%2Fcom%2Ffasterxml%2Fjackson%2Fdatabind%2Fnode%2FJsonNodeType.java%22%2C16%2C12%5D) enum value  \n\n**Since:**\n2.2\n````kotlin\nabstract fun getNodeType(): JsonNodeType!\n````\n"},"range":{"end":{"character":65,"line":5},"start":{"character":57,"line":5}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"From class: [`com.fasterxml.jackson.databind.JsonNode`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjackson-databind-2.17.1.jar%2Fcom%2Ffasterxml%2Fjackson%2Fdatabind%2FJsonNode.java%22%2C41%2C22%5D)\n```java\npublic abstract JsonNodeType getNodeType()\n```\n\n---\n\n Return the type of this node\n\n \n\n**Returns:**\nthe node type as a [`JsonNodeType`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjackson-databind-2.17.1.jar%2Fcom%2Ffasterxml%2Fjackson%2Fdatabind%2Fnode%2FJsonNodeType.java%22%2C16%2C12%5D) enum value  \n\n**Since:**\n2.2\n````kotlin\nabstract fun getNodeType(): JsonNodeType!\n````\n"},"range":{"end":{"character":65,"line":5},"start":{"character":57,"line":5}}}

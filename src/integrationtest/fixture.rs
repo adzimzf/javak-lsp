@@ -46,10 +46,25 @@
 //! //- source-level: 8
 //! //- /com/demo/Main.java
 //! ```
+//!
+//! A `//- library: <name>` line (before the first file, after any `jdk:` or
+//! `source-level:` line; one line per library) puts a pinned third-party
+//! library on the project's classpath, for the Kotlin LSP when it is
+//! recorded and for this crate's server when it replays
+//! ([`super::library`]). `<name>` is a `[library.<name>]` section of
+//! `versions.toml`, which is also the artifact id; a library's own
+//! dependencies are not added, so a case names each jar it needs.
+//!
+//! ```text
+//! //- library: jackson-core
+//! //- library: jackson-databind
+//! //- /com/demo/Main.kt
+//! ```
 
 const FILE_HEADER: &str = "//- /";
 const JDK_HEADER: &str = "//- jdk:";
 const SOURCE_LEVEL_HEADER: &str = "//- source-level:";
+const LIBRARY_HEADER: &str = "//- library:";
 /// The Java level of the project a case without a `//- source-level:` line
 /// is read in.
 pub(super) const DEFAULT_SOURCE_LEVEL: &str = "21";
@@ -89,6 +104,9 @@ pub(super) struct Fixture {
     /// The Java level the project's `pom.xml` declares (`8`), when the
     /// case does not take [`DEFAULT_SOURCE_LEVEL`].
     pub(super) source_level: Option<String>,
+    /// The pinned libraries (`versions.toml`) the case puts on the
+    /// classpath, in the order the case names them.
+    pub(super) libraries: Vec<String>,
 }
 
 pub(super) struct FixtureFile {
@@ -119,6 +137,7 @@ impl Fixture {
         let mut files: Vec<FixtureFile> = Vec::new();
         let mut jdk = DEFAULT_JDK.to_owned();
         let mut source_level = None;
+        let mut libraries: Vec<String> = Vec::new();
         for line in source.trim_start().lines() {
             if let Some(version) = line.strip_prefix(JDK_HEADER).filter(|_| files.is_empty()) {
                 jdk = version.trim().to_owned();
@@ -129,6 +148,17 @@ impl Fixture {
                 .filter(|_| files.is_empty())
             {
                 source_level = Some(level.trim().to_owned());
+                continue;
+            }
+            if let Some(name) = line
+                .strip_prefix(LIBRARY_HEADER)
+                .filter(|_| files.is_empty())
+            {
+                let name = name.trim().to_owned();
+                assert!(!name.is_empty(), "`//- library:` names a library");
+                if !libraries.contains(&name) {
+                    libraries.push(name);
+                }
                 continue;
             }
             if let Some(header) = line.strip_prefix(FILE_HEADER) {
@@ -155,6 +185,7 @@ impl Fixture {
             selection_end,
             jdk,
             source_level,
+            libraries,
         }
     }
 }
@@ -208,6 +239,7 @@ impl Fixture {
             selection_end: None,
             jdk: DEFAULT_JDK.to_owned(),
             source_level: None,
+            libraries: Vec::new(),
         }
     }
 
@@ -295,4 +327,21 @@ fn the_pom_of_a_level_names_it_as_source_and_target() {
     assert!(pom.contains("<maven.compiler.source>8</maven.compiler.source>"));
     assert!(pom.contains("<maven.compiler.target>8</maven.compiler.target>"));
     assert!(java_pom(DEFAULT_SOURCE_LEVEL).contains("<maven.compiler.source>21<"));
+}
+
+#[test]
+fn library_lines_name_the_libraries_before_the_first_file() {
+    let fixture = Fixture::parse(
+        "//- jdk: 17\n//- library: jackson-core\n//- library: jackson-databind\n//- library: jackson-core\n//- /A.kt\nclass A$0\n",
+    );
+    assert_eq!(fixture.jdk, "17");
+    assert_eq!(fixture.libraries, ["jackson-core", "jackson-databind"]);
+    assert_eq!(fixture.files[0].text, "class A\n");
+
+    let fixture = Fixture::parse("//- /A.kt\nclass A$0\n//- library: jackson-core\n");
+    assert!(
+        fixture.libraries.is_empty(),
+        "inside a file it is the file's text"
+    );
+    assert!(fixture.files[0].text.contains("//- library: jackson-core"));
 }

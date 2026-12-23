@@ -136,27 +136,19 @@ async fn record(program: String, arguments: Vec<String>, suffix: &str, language:
         eprintln!("{suffix}: nothing to record, every case holds an answer already");
         return;
     }
-    // A case that declares a source level (`//- source-level: 8`) needs a
-    // project of that level imported before its first request, so it is
-    // asked of a server of its own; every other case shares one.
+    // A case that declares a source level (`//- source-level: 8`) or a
+    // library (`//- library: jackson-core`) needs a project of that kind
+    // imported before its first request, so it is asked of a server of its
+    // own; every other case shares one.
     let mut disagreements = Vec::new();
-    for level in source_levels(&cases) {
+    for project in projects(&cases) {
         let group: Vec<(PathBuf, Kind)> = cases
             .iter()
-            .filter(|(file, _)| source_level_of(file) == level)
+            .filter(|(file, _)| project_of(file) == project)
             .cloned()
             .collect();
-        disagreements.extend(
-            record_group(
-                &program,
-                &arguments,
-                suffix,
-                language,
-                level.as_deref(),
-                &group,
-            )
-            .await,
-        );
+        disagreements
+            .extend(record_group(&program, &arguments, suffix, language, &project, &group).await);
     }
     eprintln!(
         "\n{suffix}: {} of {} cases answered what the case asks; \
@@ -176,23 +168,36 @@ fn skip_recorded() -> bool {
     asked_for(SKIP_VARIABLE)
 }
 
-/// The source level a case file declares, if any.
-fn source_level_of(file: &Path) -> Option<String> {
-    Fixture::parse(&Case::read(file).fixture).source_level
+/// What makes a project of its own: the source level and the libraries a
+/// case file declares, if any.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Project {
+    level: Option<String>,
+    libraries: Vec<String>,
 }
 
-/// Every source level the cases ask for, each once, the default project
-/// (`None`) first when some case wants it.
-fn source_levels(cases: &[(PathBuf, Kind)]) -> Vec<Option<String>> {
-    let mut levels: Vec<Option<String>> = Vec::new();
+fn project_of(file: &Path) -> Project {
+    let fixture = Fixture::parse(&Case::read(file).fixture);
+    let mut libraries = fixture.libraries;
+    libraries.sort();
+    Project {
+        level: fixture.source_level,
+        libraries,
+    }
+}
+
+/// Every project the cases ask for, each once, the default project first
+/// when some case wants it.
+fn projects(cases: &[(PathBuf, Kind)]) -> Vec<Project> {
+    let mut projects: Vec<Project> = Vec::new();
     for (file, _) in cases {
-        let level = source_level_of(file);
-        if !levels.contains(&level) {
-            levels.push(level);
+        let project = project_of(file);
+        if !projects.contains(&project) {
+            projects.push(project);
         }
     }
-    levels.sort();
-    levels
+    projects.sort();
+    projects
 }
 
 /// Starts one server in a fresh project (at `level`, or the default one)
@@ -202,12 +207,21 @@ async fn record_group(
     arguments: &[String],
     suffix: &str,
     language: &str,
-    level: Option<&str>,
+    wanted: &Project,
     cases: &[(PathBuf, Kind)],
 ) -> Vec<String> {
     let project = tempfile::tempdir().expect("a temporary directory");
     let project_root = project.path().to_owned();
-    write_project_marks(&project_root, language, level);
+    // The pinned jars as a Maven repository the project's pom names; it
+    // stays on disk as long as the server reads the project.
+    let repository =
+        (!wanted.libraries.is_empty()).then(|| super::library::maven_repository(&wanted.libraries));
+    write_project_marks(
+        &project_root,
+        language,
+        wanted,
+        repository.as_ref().map(|dir| dir.path()),
+    );
     let mut session = Session::spawn(
         program,
         arguments,
@@ -254,7 +268,12 @@ async fn record_group(
         session.unload(&fixture).await;
         if fixture.files.iter().any(|file| file.path == "pom.xml") {
             // The case brought its own build file and took it away again.
-            write_project_marks(&project_root, language, level);
+            write_project_marks(
+                &project_root,
+                language,
+                wanted,
+                repository.as_ref().map(|dir| dir.path()),
+            );
         }
         write_answer_block(file, suffix, &actual);
         if let Some(difference) = kind.difference(&case.expected, &actual, &fixture) {
@@ -407,7 +426,8 @@ fn cases_of(language: &str) -> Vec<(PathBuf, Kind)> {
 /// What makes the temporary directory a project the server will open: a
 /// build file naming one source root, so every case's package resolves the
 /// same way it does in [`super::server`].
-fn write_project_marks(root: &Path, language: &str, level: Option<&str>) {
+fn write_project_marks(root: &Path, language: &str, project: &Project, repository: Option<&Path>) {
+    let level = project.level.as_deref();
     std::fs::create_dir_all(root.join(source_directory(language)))
         .expect("the source root is writable");
     let pom = match language {
@@ -418,10 +438,26 @@ fn write_project_marks(root: &Path, language: &str, level: Option<&str>) {
         "java" => java_pom(level.unwrap_or(DEFAULT_SOURCE_LEVEL)),
         // The Kotlin server reads the source root and the standard library
         // from the build file, as it would in any Maven project.
-        "kotlin" => KOTLIN_POM.to_owned(),
+        "kotlin" => kotlin_pom(&project.libraries, repository),
         other => panic!("no project is described for {other} yet"),
     };
     std::fs::write(root.join("pom.xml"), pom).expect("the build file is writable");
+}
+
+/// The Kotlin project's `pom.xml`: the stdlib, and the pinned libraries a
+/// case names ([`super::library`]), found in the local repository
+/// `repository` holds them in.
+fn kotlin_pom(libraries: &[String], repository: Option<&Path>) -> String {
+    let (repositories, dependencies) = super::library::pom_parts(libraries, repository);
+    KOTLIN_POM
+        .replace(
+            "  <dependencies>\n",
+            &format!("{repositories}  <dependencies>\n"),
+        )
+        .replace(
+            "  </dependencies>\n",
+            &format!("{dependencies}  </dependencies>\n"),
+        )
 }
 
 const KOTLIN_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -454,7 +490,7 @@ const KOTLIN_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
 "#;
 
 #[test]
-fn a_declared_source_level_is_a_session_of_its_own() {
+fn a_declared_source_level_or_library_is_a_session_of_its_own() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let write = |name: &str, text: &str| {
         let file = directory.path().join(name);
@@ -471,9 +507,46 @@ fn a_declared_source_level_is_a_session_of_its_own() {
             "eight_again.case",
             "//- source-level: 8\n//- /A.java\nclass A$0 {}\n//= expected\n",
         ),
+        write(
+            "jackson.case",
+            "//- library: jackson-databind\n//- library: jackson-core\n//- /A.kt\nclass A$0\n//= expected\n",
+        ),
+        write(
+            "jackson_again.case",
+            "//- library: jackson-core\n//- library: jackson-databind\n//- /A.kt\nclass A$0\n//= expected\n",
+        ),
     ];
-    assert_eq!(source_levels(&cases), vec![None, Some("8".to_owned())]);
-    assert_eq!(source_level_of(&cases[1].0).as_deref(), Some("8"));
+    let eight = Project {
+        level: Some("8".to_owned()),
+        libraries: Vec::new(),
+    };
+    let jackson = Project {
+        level: None,
+        libraries: vec!["jackson-core".to_owned(), "jackson-databind".to_owned()],
+    };
+    assert_eq!(
+        projects(&cases),
+        vec![Project::default(), jackson.clone(), eight.clone()]
+    );
+    assert_eq!(project_of(&cases[1].0), eight);
+    assert_eq!(project_of(&cases[3].0), jackson);
+}
+
+#[test]
+fn the_kotlin_pom_names_the_libraries_a_case_asks_for() {
+    let names = vec!["jackson-databind".to_owned()];
+    let pom = kotlin_pom(&names, Some(Path::new("/tmp/repo")));
+    assert!(pom.contains("<artifactId>jackson-databind</artifactId>"));
+    assert!(pom.contains("<url>file:///tmp/repo</url>"));
+    assert!(
+        pom.contains("<artifactId>kotlin-stdlib</artifactId>"),
+        "the stdlib stays"
+    );
+    assert_eq!(
+        kotlin_pom(&[], None),
+        KOTLIN_POM,
+        "no library, the pom every case shares"
+    );
 }
 
 /// `cargo test compat -- --ignored` passes the command as one string, so a
@@ -487,7 +560,9 @@ fn split_command(command: &str) -> (String, Vec<String>) {
 #[test]
 fn the_recorded_project_is_named_as_the_harness_workspace() {
     let name = format!("<artifactId>{}</artifactId>", super::server::PROJECT_NAME);
-    assert!(java_pom(DEFAULT_SOURCE_LEVEL).contains(&name) && KOTLIN_POM.contains(&name));
+    assert!(
+        java_pom(DEFAULT_SOURCE_LEVEL).contains(&name) && kotlin_pom(&[], None).contains(&name)
+    );
 }
 
 #[cfg(test)]
