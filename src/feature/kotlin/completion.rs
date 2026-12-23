@@ -427,7 +427,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let rank = base * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
-        let weighed = wanted.as_deref().filter(|wanted| *wanted != "Unit" && rank < 4 && (!mid_chain || *wanted == "Boolean"));
+        let weighed = wanted.as_deref().filter(|wanted| !in_condition && *wanted != "Unit" && rank < 4 && (!mid_chain || *wanted == "Boolean"));
         // In a lambda whose result type weighs them, the extensions of the
         // nullable own class are ranked with the others of it by name.
         let rank = if weighed.is_some() && in_lambda { rank } else { base.max(usize::from(nullable && distance == 0)) * 2 };
