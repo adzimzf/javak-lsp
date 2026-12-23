@@ -554,8 +554,9 @@ pub fn shows_mapped_java_member(java: &str, name: &str, mutable: bool) -> bool {
 /// read-only Kotlin type.
 pub fn hides_mapped_java_member(name: &str, mutable: bool) -> bool {
     const PROPERTIES: &[&str] = &["size", "keySet", "values", "entrySet"];
-    // Added by JDK 21; Kotlin has `first()` and `last()` for them.
-    const HIDDEN: &[&str] = &["getFirst", "getLast"];
+    // Added by JDK 21; Kotlin has `first()` and `last()` for them, and
+    // `reversed()` of `Iterable` stands for `List.reversed()`.
+    const HIDDEN: &[&str] = &["getFirst", "getLast", "reversed"];
     const CHANGING: &[&str] = &[
         "add",
         "addAll",
