@@ -1,0 +1,22 @@
+//- library: kotlin-compiler-embeddable
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.psi.KtPackageDirective
+
+class Main {
+    private var directive: KtPackageDirective? = null
+
+    val name: String by lazy {
+        if (directive == null) {
+            ""
+        } else if (directive?.fqName != FqName.ROOT) {
+            directive?.fqName.$0toStringMissing()
+        } else {
+            ""
+        }
+    }
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toStringMissing' on receiver of type 'FqName?'.","range":{"end":{"character":45,"line":12},"start":{"character":30,"line":12}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
