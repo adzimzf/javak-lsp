@@ -117,9 +117,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             family = mapped_family;
         }
     }
-    // A value of a type parameter lists what its bound declares after its
-    // extensions; what `Any` declares stays with the members.
-    let bound_group = if world.builtin_family(&receiver, probe_file).is_empty() {
+    // A value of a type parameter whose bound is a Kotlin type lists what
+    // the bound declares after its extensions; what `Any` declares stays
+    // with the members. The members of a Java bound (`CharSequence`,
+    // `JsonNode`) are ranked with them, by how their names match.
+    let java_bound = family
+        .first()
+        .is_some_and(|head| head.file.language == Language::Java);
+    let bound_group = if !java_bound && world.builtin_family(&receiver, probe_file).is_empty() {
         3
     } else {
         1
