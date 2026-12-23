@@ -1266,6 +1266,7 @@ fn static_items(
     let body = owner.node.child("body")?;
     // Members of an interface are public and static without saying so.
     let in_interface = owner.node.kind == "interface_declaration";
+    let owner_name = owner.name.text.clone();
     let mut listed: Vec<(u8, Item)> = Vec::new();
     for member in &body.children {
         if kotlin_owner && !java_hover::is_type_declaration(member.kind.as_str()) {
@@ -1279,6 +1280,14 @@ fn static_items(
                     continue;
                 };
                 vec![(name, detail, description, words)]
+            }
+            // An enum constant is a public static field of the enum.
+            "enum_constant" => {
+                let Some(name) = member.child("name") else {
+                    continue;
+                };
+                let words = vec!["public".to_owned(), "static".to_owned()];
+                vec![(name, String::new(), owner_name.clone(), words)]
             }
             "field_declaration" => {
                 let Some(names) = java_hover::kotlin_fields(member) else {
@@ -1417,6 +1426,7 @@ fn declaration_named_at<'a>(
                 "field_declaration" => child
                     .all("variable_declarator")
                     .find_map(|declarator| declarator.child("name")),
+                "enum_constant" => child.child("name"),
                 kind if java_hover::is_type_declaration(kind) => child.child("name"),
                 _ => None,
             };

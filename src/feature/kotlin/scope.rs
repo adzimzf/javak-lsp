@@ -55,12 +55,57 @@ pub fn items(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec<I
             }
         }
     }
+    ranked.extend(other_language_types(snapshot, file, &prefix));
     if ranked.is_empty() {
         return None;
     }
     // A stable sort keeps the class order inside one tier.
     ranked.sort_by_key(|(tier, _)| *tier);
     Some(ranked.into_iter().map(|(_, item)| item).collect())
+}
+
+/// The top-level types of the project's files in the other language whose
+/// name matches `prefix`, as the Kotlin LSP lists a Java class: its package
+/// beside the name, and no kind. Types of the library are not listed.
+fn other_language_types(
+    snapshot: &Snapshot,
+    file: &FileView,
+    prefix: &str,
+) -> Vec<(u8, Item)> {
+    let mut types: Vec<(u8, Item)> = Vec::new();
+    for other in snapshot
+        .project_files()
+        .filter(|other| !other.library && other.language != file.language)
+    {
+        let package = snapshot.package(other).unwrap_or_default();
+        for declaration in other.tree.children.iter().filter(|node| is_type_declaration(node)) {
+            let Some(name) = declaration.child("name") else {
+                continue;
+            };
+            let Some(tier) = match_tier(&name.text, prefix) else {
+                continue;
+            };
+            types.push((
+                tier,
+                Item {
+                    label: name.text.clone(),
+                    detail: if package.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({package})")
+                    },
+                    description: String::new(),
+                    kind: None,
+                    declaration: Some((other.uri.clone(), name.start)),
+                    documented: false,
+                },
+            ));
+        }
+    }
+    types.sort_by(|(left_tier, left), (right_tier, right)| {
+        (left_tier, &left.label).cmp(&(right_tier, &right.label))
+    });
+    types
 }
 
 /// The companion objects a class declares.

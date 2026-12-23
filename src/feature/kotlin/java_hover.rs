@@ -301,6 +301,10 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
             field_header(found.node, found.name)?,
         ),
+        "enum_constant" => {
+            let owner = snapshot.owner_of(found)?;
+            (owner_origin(snapshot, &owner)?, super::java_purity::enum_constant(&owner, found)?.0)
+        }
         kind if is_type_declaration(kind) => {
             let mut names = outer_names(found);
             names.push(found.name.text.clone());
