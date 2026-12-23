@@ -796,7 +796,7 @@ impl Snapshot {
     /// The Kotlin extension property `name` a value of type `receiver`
     /// has, where the file at `from` sees it (`val Circle.diameter`): one
     /// declared on its type or the nearest of its supertypes.
-    pub(super) fn extension_property<'a>(
+    pub fn extension_property<'a>(
         &'a self,
         receiver: &Type,
         name: &str,
