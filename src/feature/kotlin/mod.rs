@@ -8,6 +8,7 @@ mod deprecated;
 mod if_then_elvis;
 mod diagnostics;
 mod hover;
+pub mod imports;
 mod if_empty;
 mod inference;
 mod java_calls;

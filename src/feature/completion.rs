@@ -824,3 +824,33 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         expected,
     })
 }
+
+/// What a name written after `import ` can go on with: the types of the
+/// package `qualifier` (`""` for none) and the packages one segment below
+/// it, whose names start with `prefix`, each as a full dotted name, sorted.
+pub fn import_names(snapshot: &Snapshot, qualifier: &str, prefix: &str) -> (Vec<String>, Vec<String>) {
+    let types = if qualifier.is_empty() {
+        Vec::new()
+    } else {
+        types_in_package(snapshot, qualifier, prefix)
+            .into_iter()
+            .map(|offer| offer.name)
+            .collect()
+    };
+    let start = if qualifier.is_empty() {
+        prefix.to_owned()
+    } else {
+        format!("{qualifier}.{prefix}")
+    };
+    let below = if qualifier.is_empty() {
+        0
+    } else {
+        qualifier.len() + 1
+    };
+    let packages = packages(snapshot, &start)
+        .into_iter()
+        .map(|offer| offer.name)
+        .filter(|name| !name[below..].contains('.'))
+        .collect();
+    (types, packages)
+}
