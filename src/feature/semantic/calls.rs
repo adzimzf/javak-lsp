@@ -492,9 +492,8 @@ impl Snapshot {
             {
                 continue;
             }
-            for function in
-                top_level_functions(file).filter(|function| function.child("receiver").is_none())
-            {
+            // An extension is called with its receiver as the first argument.
+            for function in top_level_functions(file) {
                 if let Some(named) = function.child("name").filter(|named| named.text == name) {
                     candidates.push(Found {
                         file,
@@ -1034,9 +1033,8 @@ impl Snapshot {
             if !packages.contains(&self.package(file).unwrap_or_default()) {
                 continue;
             }
-            for function in
-                top_level_functions(file).filter(|function| function.child("receiver").is_none())
-            {
+            // An extension is called with its receiver as the first argument.
+            for function in top_level_functions(file) {
                 if let Some(named) = function
                     .child("name")
                     .filter(|named| named.text.starts_with(prefix))
