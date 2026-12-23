@@ -13,7 +13,7 @@ fun r(expected: List<String>) =
             else -> false
         }
     }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'indexOfSubListMissing'.","range":{"end":{"character":45,"line":10},"start":{"character":24,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'indexOfSubListMissing'.","range":{"end":{"character":45,"line":10},"start":{"character":24,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
