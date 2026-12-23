@@ -255,7 +255,12 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
             Some(class(snapshot, found, declaration, library))
         }
         "class_parameter" => Some(class_parameter(node, false)),
-        "parameter" => Some(parameter(node, &[])),
+        "parameter" => Some(with_outer_types(
+            snapshot,
+            found,
+            declaration,
+            &parameter(node, &[]),
+        )),
         "variable_declaration" => loop_variable(snapshot, found, node),
         "type_parameter" => Some(type_parameter(node)),
         "enum_entry" => Some(name_of(node)?.text.clone()),
