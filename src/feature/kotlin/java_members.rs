@@ -108,6 +108,10 @@ pub(super) struct JavaMembers<'l> {
     pub(super) member_names: &'l mut Vec<(String, usize)>,
     /// Those of them that take a functional interface.
     pub(super) sam_names: &'l mut Vec<(String, usize)>,
+    /// The receiver is a type parameter: the Kotlin LSP lists the members
+    /// of its bound by name, whichever class of the bound declares them and
+    /// wherever the class writes them.
+    pub(super) by_name: bool,
 }
 
 /// The members of a Java class of the receiver's family as the Kotlin LSP
@@ -159,6 +163,8 @@ pub(super) fn java_class_members(
         !(has("static") || has("private") || has("protected") || !public && !same_package)
     };
     let paired = paired_setters(class, class_file, &written, &shown);
+    let class_rank = if listed.by_name { 0 } else { class_index * 2 };
+    let tier_rank = if group == 1 { class_rank } else { class_index * 2 };
     for (order, (member, named)) in members_of(class.node).into_iter().enumerate() {
         // A public field is a property of its name and type (`x: Int`).
         if member.kind == "field_declaration" {
@@ -183,9 +189,9 @@ pub(super) fn java_class_members(
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
-                    rank: class_index * 2,
+                    rank: class_rank,
                     tier,
-                    order,
+                    order: if listed.by_name { 0 } else { order },
                     label: named.text.clone(),
                     ..Key::default()
                 },
@@ -262,9 +268,9 @@ pub(super) fn java_class_members(
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
-                    rank: class_index * 2,
+                    rank: class_rank,
                     tier,
-                    order,
+                    order: if listed.by_name { 0 } else { order },
                     label: property.clone(),
                     ..Key::default()
                 },
@@ -299,11 +305,17 @@ pub(super) fn java_class_members(
         let first = listed.entries.len();
         // A method whose one parameter is a Java functional interface is
         // listed as the `{ … }` call too, before the one with parentheses.
+        // A Java `get` is an operator in Kotlin: it is listed as `[]` too.
+        if name.text == "get" && arity >= 1 {
+            let mut bracketed = item.clone();
+            bracketed.label = "[]".to_owned();
+            push(listed.entries, group, tier_rank, prefix, bracketed, (arity, width), 1);
+        }
         if let Some(variant) = sam_variant(world, from, &item, arity) {
             listed.sam_names.push((name.text.clone(), arity));
-            push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
+            push(listed.entries, group, tier_rank, prefix, variant, (arity, width), 0);
         }
-        push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
+        push(listed.entries, group, tier_rank, prefix, item, (arity, width), 1);
         // A `@Deprecated` method comes after the others of its class, as an
         // extension does.
         if is_deprecated_method(member) {
