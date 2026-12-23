@@ -417,6 +417,21 @@ impl Session {
         }
     }
 
+    /// Whether the server says nothing for `quiet` before `deadline`.
+    pub(super) async fn is_quiet(&mut self, quiet: Duration, deadline: Instant) -> bool {
+        loop {
+            let until = Instant::now() + quiet;
+            if until > deadline {
+                return false;
+            }
+            match self.receive(until).await {
+                Some(Arrived { message, .. }) => self.answer_server(&message).await,
+                // Nothing came before `until`, or the server is gone.
+                None => return Instant::now() >= until,
+            }
+        }
+    }
+
     /// Opens the file at `path` (below the root) with `text`. Diagnostics
     /// published for it before are forgotten, so the next ones are fresh.
     pub(super) async fn open_document(&mut self, path: &str, text: &str) {

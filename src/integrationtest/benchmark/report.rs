@@ -94,6 +94,16 @@ pub(super) struct RepoReport {
     pub(super) jdtls: Started,
     pub(super) javak: Started,
     pub(super) latencies: Latencies,
+    pub(super) open_then_definition: Reopened,
+}
+
+/// The answers to the definitions asked at once after a `didOpen`. They are
+/// questions asked a second time, so they are in no other count.
+#[derive(Default)]
+pub(super) struct Reopened {
+    pub(super) agree: usize,
+    pub(super) total: usize,
+    pub(super) differences: Vec<Difference>,
 }
 
 pub(super) struct Difference {
@@ -162,7 +172,36 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         jdtls: jdtls.into(),
         javak: javak.into(),
         latencies: Latencies::of(jdtls, javak),
+        open_then_definition: compare_reopened(jdtls, javak),
     }
+}
+
+fn compare_reopened(jdtls: &Recording, javak: &Recording) -> Reopened {
+    let mut reopened = Reopened::default();
+    for expected in jdtls.open_then_definition.iter().flatten() {
+        if expected.failed.is_some() {
+            continue;
+        }
+        reopened.total += 1;
+        let actual = javak
+            .open_then_definition
+            .iter()
+            .flatten()
+            .find(|answer| answer.probe.id == expected.probe.id);
+        let diff = match actual {
+            Some(actual) => differs(expected, actual),
+            None => Some(vec!["+ (not asked)".to_owned()]),
+        };
+        match diff {
+            None => reopened.agree += 1,
+            Some(diff) => reopened.differences.push(Difference {
+                id: format!("{} (at once after didOpen)", expected.probe.id),
+                priority: expected.probe.method.priority(),
+                diff,
+            }),
+        }
+    }
+    reopened
 }
 
 /// MASK for https://github.com/adzimzf/javak-lsp/issues/94 (remove it when
@@ -397,7 +436,11 @@ pub(super) fn print(reports: &[RepoReport], asked: &str) {
                 report.reference
             );
         }
-        for difference in &report.differences {
+        for difference in report
+            .differences
+            .iter()
+            .chain(&report.open_then_definition.differences)
+        {
             eprintln!(
                 "\n{} {}",
                 paint("33", "✗"),
@@ -596,16 +639,23 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>, asked: &str) -
     }
     let mut truncated = false;
     for report in reports {
-        if report.differences.is_empty() {
+        let reopened = &report.open_then_definition.differences;
+        if report.differences.is_empty() && reopened.is_empty() {
             continue;
         }
         let mut section = format!(
-            "\n<details><summary><b>{}</b> @ <code>{}</code>: {} differ</summary>\n\n",
+            "\n<details><summary><b>{}</b> @ <code>{}</code>: {} differ{}</summary>\n\n",
             report.repo,
             short(&report.commit),
-            report.differences.len()
+            report.differences.len(),
+            if reopened.is_empty() {
+                String::new()
+            } else {
+                format!(", and {} asked at once after didOpen", reopened.len())
+            }
         );
-        for difference in &report.differences {
+        // The few that were asked after an open come first: a cut keeps them.
+        for difference in reopened.iter().chain(&report.differences) {
             let mut block = format!(
                 "**{}** `{}`\n```diff\n",
                 difference.priority.label(),
@@ -771,6 +821,7 @@ mod tests {
             startup: None,
             answers,
             documents: Vec::new(),
+            open_then_definition: None,
         }
     }
 
@@ -863,12 +914,13 @@ mod tests {
         for row in [
             "| project | agree | jdtls startup | javak startup | jdtls says ready | javak says ready | jdtls index wait | javak index wait |",
             "| demo | 4/5 | 8.10s | 8.10s | 6.25s | 6.25s | 0.04s | 0.04s |",
-            "| priority | request | agree | n | left out | p99 |",
-            "| P0 | hover | ❌ 3/4 | 2 | 2 | 30.0 / 0.75 |",
-            "| P0 | completion | ✅ 1/1 | 1 | 0 | 50.0 / 5.00 |",
-            "| P0 | completionItem/resolve, one item | – | 2 / 1 | 0 | 3.00 / 0.50 |",
-            "| P1 | rename | – | 0 | 1 | not measured |",
-            "| didOpen | 1 | 0 | 4.00 / 300.0 |",
+            "| priority | request | agree | n | left out | median | p99 |",
+            "| P0 | hover | ❌ 3/4 | 2 | 2 | 20.0 / 0.50 | 30.0 / 0.75 |",
+            "| P0 | completion | ✅ 1/1 | 1 | 0 | 50.0 / 5.00 | 50.0 / 5.00 |",
+            "| P0 | completionItem/resolve, one item | – | 2 / 1 | 0 | 2.00 / 0.50 | 3.00 / 0.50 |",
+            "| P1 | rename | – | 0 | 1 | not measured | not measured |",
+            "| document message | n | left out | median | p99 |",
+            "| didOpen | 1 | 0 | 4.00 / 300.0 | 4.00 / 300.0 |",
         ] {
             assert!(
                 table.contains(&format!("{row}\n")),
@@ -876,9 +928,70 @@ mod tests {
             );
         }
         assert!(table.contains("With fewer than 100 times, the p99 is the slowest one."));
-        for gone in ["median", "avg", "p90", "max"] {
+        assert!(
+            table.contains("`median` is the middle time, or the mean of the two in the middle.")
+        );
+        assert!(!table.contains("open a file"));
+        for gone in ["avg", "p90", "max"] {
             assert!(!table.contains(gone), "{gone} is in\n{table}");
         }
+    }
+
+    #[test]
+    fn a_definition_at_once_after_an_open_has_a_row_and_no_other_count() {
+        let place = r#"[{"uri":"a"}]"#;
+        let recorded = |server: &str, opened: &[(&str, Option<f64>, Option<&str>)]| {
+            let mut recording = timed(server, "demo", &[(Method::Definition, place, Some(2.0))]);
+            let answers = opened.iter().enumerate();
+            recording.open_then_definition = Some(
+                answers
+                    .map(|(index, (answer, latency, failed))| {
+                        let mut asked = recording.answers[0].clone();
+                        asked.probe.id = format!("q{index}");
+                        asked.answer = (*answer).to_owned();
+                        asked.latency_ms = *latency;
+                        asked.failed = failed.map(str::to_owned);
+                        asked
+                    })
+                    .collect(),
+            );
+            recording
+        };
+        let failure = r#"{"failed":"boom"}"#;
+        let jdtls = recorded(
+            "jdtls",
+            &[
+                (place, Some(60.0), None),
+                (place, Some(80.0), None),
+                (place, Some(9000.0), None),
+                (failure, Some(9000.0), Some("boom")),
+                (place, None, None),
+                (place, Some(9000.0), None),
+            ],
+        );
+        let javak = recorded(
+            "javak-lsp",
+            &[
+                (place, Some(500.0), None),
+                // Another place: in the times, and shown as a difference.
+                (r#"[{"uri":"b"}]"#, Some(700.0), None),
+                // Nothing found, a failure of the other server, no time,
+                // and not asked: left out for both.
+                ("[]", Some(0.1), None),
+                (place, Some(0.1), None),
+                (place, Some(0.1), None),
+            ],
+        );
+        let body = markdown(&[compare(&jdtls, &javak)], None, "jdtls");
+        let rows = "| P0 | definition | ✅ 1/1 | 1 | 0 | 2.00 / 2.00 | 2.00 / 2.00 |\n\
+             | P0 | open a file, then definition | ❌ 2/5 | 2 | 4 | 70.0 / 600.0 | 80.0 / 700.0 |\n";
+        assert!(body.contains(rows), "{body}");
+        assert!(body.contains("this is a later open and not the first one"));
+        assert!(body.contains("**1/1** answers agree with jdtls."));
+        assert!(body.contains("| demo | 1/1 |"));
+        assert!(body.contains("0 differ, and 3 asked at once after didOpen</summary>"));
+        assert!(body.contains("`q1 (at once after didOpen)`\n```diff\n- "));
+        assert!(body.contains("`q5 (at once after didOpen)`\n```diff\n+ (not asked)"));
     }
 
     #[test]
@@ -895,7 +1008,7 @@ mod tests {
                 report("jdtls", "b", 20.0, 3.0),
             ]
         };
-        let pooled = "| P0 | hover | ✅ 2/2 | 2 | 0 | 20.0 / 3.00 |";
+        let pooled = "| P0 | hover | ✅ 2/2 | 2 | 0 | 15.0 / 2.00 | 20.0 / 3.00 |";
         let table = summary_table(&java(), "jdtls");
         assert!(table.contains(pooled), "{table}");
 
@@ -908,7 +1021,7 @@ mod tests {
         both.push(report("kotlin-lsp", "k", 500.0, 7.0));
         let table = summary_table(&both, "jdtls");
         assert!(table.contains(pooled), "{table}");
-        assert!(table.contains("| P0 | hover | ✅ 1/1 | 1 | 0 | 500.0 / 7.00 |"));
+        assert!(table.contains("| P0 | hover | ✅ 1/1 | 1 | 0 | 500.0 / 7.00 | 500.0 / 7.00 |"));
     }
 
     #[test]
@@ -925,7 +1038,7 @@ mod tests {
         );
         assert!(table.contains("**demo: javak-lsp was not ready when it was asked"));
         assert!(!table.contains("demo: jdtls was not ready"));
-        assert!(table.contains("| references | ✅ 1/1 | 0 | 1 | not measured |"));
+        assert!(table.contains("| references | ✅ 1/1 | 0 | 1 | not measured | not measured |"));
         assert!(!table.contains("0.00"));
     }
 
@@ -956,7 +1069,7 @@ mod tests {
         ));
         assert!(body.contains("**demo: javak-lsp was not ready when it was asked"));
         // The answers are compared as ever.
-        assert!(body.contains("| P0 | hover | ✅ 1/1 | 1 | 0 | 1.00 / 1.00 |"));
+        assert!(body.contains("| P0 | hover | ✅ 1/1 | 1 | 0 | 1.00 / 1.00 | 1.00 / 1.00 |"));
     }
 
     #[test]

@@ -51,6 +51,11 @@ pub(super) struct Recording {
     pub(super) answers: Vec<Answer>,
     #[serde(default)]
     pub(super) documents: Vec<DocumentMessage>,
+    /// The definitions asked at once after a `didOpen`
+    /// ([`open_then_define`]). `None` in a recording made before they were
+    /// asked.
+    #[serde(default)]
+    pub(super) open_then_definition: Option<Vec<Answer>>,
 }
 
 /// How long the server took to start, in milliseconds.
@@ -109,7 +114,7 @@ pub(super) struct Answer {
     /// comparison needs of the file, which is gone by then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) cursor_line: Option<String>,
-    /// See [`latency`]. `None` when there is no honest time, and in a
+    /// See [`latency`] and [`open_then_define`]. `None` when there is no honest time, and in a
     /// recording made before the times were measured this way.
     #[serde(default)]
     pub(super) latency_ms: Option<f64>,
@@ -137,17 +142,45 @@ impl Recording {
     /// on `jdk`, with its times. One from before the times were measured
     /// this way has none, so the server is asked again.
     pub(super) fn is_reusable(&self, commit: &str, jdk: &str, probes: &[Probe]) -> bool {
+        let answers = |answers: &[Answer], probes: &[&Probe]| {
+            answers.len() == probes.len()
+                && answers
+                    .iter()
+                    .zip(probes)
+                    .all(|(answer, probe)| answer.probe.id == probe.id)
+        };
         self.startup
             .is_some_and(|startup| startup.settled_ms.is_some())
             && self.commit == commit
             && self.jdk == jdk
-            && self.answers.len() == probes.len()
+            && answers(&self.answers, &probes.iter().collect::<Vec<_>>())
             && self
-                .answers
-                .iter()
-                .zip(probes)
-                .all(|(answer, probe)| answer.probe.id == probe.id)
+                .open_then_definition
+                .as_ref()
+                .is_some_and(|opened| answers(opened, &asked_after_open(probes)))
     }
+}
+
+/// How many definitions are asked at once after a `didOpen`, per file.
+pub(super) const OPENS_PER_FILE: usize = 3;
+
+/// The definition questions that are asked again at once after a `didOpen`:
+/// up to [`OPENS_PER_FILE`] of each file, evenly spaced, so with the usual
+/// budget they are a call, a type and a field. The same for every server.
+fn asked_after_open(probes: &[Probe]) -> Vec<&Probe> {
+    let mut by_file: BTreeMap<&str, Vec<&Probe>> = BTreeMap::new();
+    for probe in probes {
+        if probe.method == Method::Definition && probe.edit.is_none() {
+            by_file.entry(&probe.file).or_default().push(probe);
+        }
+    }
+    by_file
+        .into_values()
+        .flat_map(|questions| {
+            let count = questions.len().min(OPENS_PER_FILE);
+            (0..count).map(move |index| questions[index * questions.len() / count])
+        })
+        .collect()
 }
 
 /// Which server is asked, and how it says it has read the project.
@@ -220,6 +253,11 @@ pub(super) const JAVAK_READY: &[(&str, Duration)] = &[
 /// document message blocks the server. It names no file and asks for no
 /// analysis, so it warms nothing up for the next question.
 const PING: &str = "javak-benchmark/ping";
+
+/// How long a server must say nothing before a file is opened again, and
+/// how long that is waited for.
+pub(super) const QUIET_BEFORE_OPEN: Duration = Duration::from_secs(1);
+const QUIET_DEADLINE: Duration = Duration::from_secs(10);
 
 pub(super) async fn record(
     server: &Server,
@@ -368,14 +406,7 @@ async fn converse(
             // Taken before the answer is written down, which resolves the
             // items of a completion with requests of its own.
             let latency_ms = latency(&mut session, probe, number == 0);
-            let failed = failure(&answer).map(str::to_owned);
-            let written = match &failed {
-                Some(_) => answer.to_string(),
-                None => {
-                    let kind = probe.method.kind();
-                    kind.nothing_alike(kind.written(&mut session, answer).await)
-                }
-            };
+            let (written, failed) = written_down(&mut session, probe, answer).await;
             let resolve_ms = resolve_times(&mut session, probe);
             let cursor_line = (probe.method == Method::Completion).then(|| {
                 current
@@ -424,6 +455,23 @@ async fn converse(
             started.elapsed().as_secs_f64()
         );
     }
+    // Last, so that these opens change nothing about the questions above.
+    let mut open_then_definition = Vec::new();
+    let mut pings = true;
+    for probe in asked_after_open(probes) {
+        let text = std::fs::read_to_string(project.join(&probe.file)).unwrap_or_default();
+        let answer = open_then_define(&mut session, probe, &text, &mut pings).await;
+        eprintln!(
+            "      [{}] {} open, then {} → {}",
+            server.name,
+            answer
+                .latency_ms
+                .map_or_else(|| "(no time)".to_owned(), |millis| format!("{millis:.1}ms")),
+            probe.id,
+            preview(&answer.answer)
+        );
+        open_then_definition.push(answer);
+    }
     session.shutdown().await;
     Recording {
         server: server.name.to_owned(),
@@ -435,7 +483,71 @@ async fn converse(
         startup: Some(startup),
         answers,
         documents,
+        open_then_definition: Some(open_then_definition),
     }
+}
+
+/// Opens the file of `probe`, a definition, and asks it at once: what a
+/// user waits for who opens a file and goes to a definition. The time runs
+/// from just before the `didOpen` is written until the answer arrived, and
+/// no [`PING`] is between the two messages, so all work after the open
+/// that delays the answer is in it. The `definition` questions are asked
+/// only after the ping.
+///
+/// The file is closed before and after. It was open before in this session
+/// (its questions were asked), so this is never its first open. If the
+/// server does not settle first, older work can be in the time, so the
+/// question is asked and has no time.
+async fn open_then_define(
+    session: &mut Session,
+    probe: &Probe,
+    text: &str,
+    pings: &mut bool,
+) -> Answer {
+    let settled = until_it_answers(session, pings).await.is_some()
+        && session
+            .is_quiet(
+                QUIET_BEFORE_OPEN,
+                tokio::time::Instant::now() + QUIET_DEADLINE,
+            )
+            .await;
+    session.clock.take_exchanges();
+    session.open_document(&probe.file, text).await;
+    let opened = session.clock.document_sent;
+    let answer = ask(session, probe, text).await;
+    let answered = session
+        .clock
+        .take_exchanges()
+        .last()
+        .and_then(|asked| asked.answered);
+    let latency_ms = opened
+        .filter(|_| settled)
+        .zip(answered)
+        .and_then(|(opened, answered)| millis_between(opened, answered));
+    let (written, failed) = written_down(session, probe, answer).await;
+    session.close_document(&probe.file).await;
+    Answer {
+        probe: probe.clone(),
+        answer: written.trim_end().to_owned(),
+        cursor_line: None,
+        latency_ms,
+        resolve_ms: None,
+        failed,
+    }
+}
+
+/// `answer` as it is recorded, and what the server said if it failed.
+async fn written_down(
+    session: &mut Session,
+    probe: &Probe,
+    answer: Value,
+) -> (String, Option<String>) {
+    if let Some(said) = failure(&answer).map(str::to_owned) {
+        return (answer.to_string(), Some(said));
+    }
+    let kind = probe.method.kind();
+    let written = kind.nothing_alike(kind.written(session, answer).await);
+    (written, None)
 }
 
 /// How long the server took over `probe`, just asked, in milliseconds.
