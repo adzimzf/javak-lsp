@@ -13,12 +13,52 @@ use crate::parser::Syn;
 /// The hover signature of `found`, a Kotlin declaration, where a Java file
 /// writes it as `written`. `None` for a declaration the class file has no
 /// member for.
-pub(super) fn signature(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<String> {
+pub(super) fn signature(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    written: &str,
+    constructs: bool,
+) -> Option<String> {
     // jdtls shows an enum constant by its name alone.
     if found.node.kind == "enum_constant" {
         return Some(found.name.text.clone());
     }
+    if constructs && is_type_declaration(found.node) {
+        return constructor(snapshot, found).map(|member| java_hover_signature(&member));
+    }
     member(snapshot, found, written).map(|member| java_hover_signature(&member))
+}
+
+/// The constructor a `new` expression calls on a class: the primary one
+/// (a Kotlin class with none has the no-argument one).
+fn constructor(snapshot: &Snapshot, found: &Found<'_>) -> Option<JvmMember> {
+    let node = found.node;
+    if node.kind != "class_declaration" {
+        return None;
+    }
+    let parameters = node
+        .first("formal_parameters")
+        .map(|parameters| {
+            parameters
+                .all("formal_parameter")
+                .filter_map(|parameter| {
+                    Some((
+                        java_type(&parameter.child("type")?.text),
+                        parameter.child("name")?.text.clone(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(JvmMember {
+        kind: JvmKind::Constructor,
+        owner: snapshot.qualified_type_name(found.file, node),
+        name: found.name.text.clone(),
+        returns: String::new(),
+        parameters,
+        modifiers: Vec::new(),
+        constant: None,
+    })
 }
 
 fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMember> {

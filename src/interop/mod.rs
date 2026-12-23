@@ -157,6 +157,8 @@ pub enum JvmKind {
     Class,
     Field,
     Method,
+    /// A constructor, shown as `Owner.Name(parameters)`.
+    Constructor,
 }
 
 /// A member of a class as the class file has it: where a Java file sees a
@@ -245,6 +247,19 @@ pub fn java_hover_signature(member: &JvmMember) -> String {
             format!(
                 "{modifiers}{} {}.{}{value}",
                 member.returns, member.owner, member.name
+            )
+        }
+        JvmKind::Constructor => {
+            let parameters: Vec<String> = member
+                .parameters
+                .iter()
+                .map(|(written, name)| format!("{written} {name}"))
+                .collect();
+            format!(
+                "{}.{}({})",
+                member.owner,
+                member.name,
+                parameters.join(", ")
             )
         }
         JvmKind::Method => {

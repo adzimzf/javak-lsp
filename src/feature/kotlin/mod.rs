@@ -73,8 +73,9 @@ impl LanguageFeatures for Kotlin {
         snapshot: &Snapshot,
         found: &Found<'_>,
         written: &str,
+        constructs: bool,
     ) -> Option<String> {
-        java_view::signature(snapshot, found, written)
+        java_view::signature(snapshot, found, written, constructs)
     }
 
     /// The header and the KDoc, as the Kotlin LSP writes them.
