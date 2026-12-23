@@ -296,6 +296,13 @@ pub(super) fn jdk_static_signature(
     description: &str,
 ) -> (String, String) {
     let detail = jdk_parameters(snapshot, owner, method, detail, &|text| text.to_owned(), true);
+    // A bound that is a type variable of the method is a platform type:
+    // `Comparable<in T!>`, `Collection<out T!>`; a class bound is not.
+    let variables: super::inference::Written = crate::feature::semantic::type_parameter_names(method)
+        .into_iter()
+        .map(|name| (name, String::new()))
+        .collect();
+    let detail = super::completion::platform_variances(&detail, &variables);
     let (returned, on_type) = jdk_return_annotated(snapshot, owner, method, description);
     if !owner.file.library || is_jar_source(owner.file) {
         return (detail, returned);

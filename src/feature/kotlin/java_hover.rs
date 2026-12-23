@@ -779,12 +779,13 @@ pub(super) fn kotlin_type(text: &str) -> String {
         return kotlin_primitive(text).to_owned();
     }
     let text = if text == "Object" { "Any" } else { text };
-    // `? super T` is `in T`, `? extends T` is `out T`.
+    // `? super T` is `in T`, `? extends T` is `out T`; a class bound has no
+    // `!` (a type variable's is added by `java_method::mark_variable_bounds`).
     if let Some(bound) = text.strip_prefix("? super ") {
-        return format!("in {}", kotlin_type(bound));
+        return format!("in {}", kotlin_type(bound).trim_end_matches('!'));
     }
     if let Some(bound) = text.strip_prefix("? extends ") {
-        return format!("out {}", kotlin_type(bound));
+        return format!("out {}", kotlin_type(bound).trim_end_matches('!'));
     }
     match text.split_once('<') {
         Some((name, rest)) => {
