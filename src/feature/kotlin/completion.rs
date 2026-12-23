@@ -154,7 +154,19 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 member_names: &mut member_names,
                 sam_names: &mut sam_names,
             };
-            java_class_members(world, probe_file, class, class_index, bound_group, &site.prefix, &mut listed);
+            // What a Java class that Kotlin maps adds to a Java class
+            // above the receiver (`forEach` of the `Iterable` of
+            // `JsonNode`) is listed after the extensions.
+            let group = if class_index > 0
+                && interop::is_mapped_java_class(
+                    &crate::feature::semantic::package_of(world, class.file).unwrap_or_default(),
+                    &class.name.text,
+                ) {
+                3
+            } else {
+                bound_group
+            };
+            java_class_members(world, probe_file, class, class_index, group, &site.prefix, &mut listed);
             continue;
         }
         // The Kotlin LSP lists what a mixed-mutability Java receiver has from
@@ -393,6 +405,17 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
         let length = (count, item.detail.len());
         let first = entries.len();
+        // The `{ … }` call of an extension that a Java member already lists
+        // the same way (`forEach { action: (JsonNode!) -> Unit }` of the
+        // Java `Iterable`) is that member's, not listed twice.
+        let variant = variant.filter(|variant| {
+            let written = variant.detail.split_once(" for ").map_or("", |(written, _)| written);
+            !entries.iter().any(|entry| {
+                entry.item.label == variant.label
+                    && entry.item.kind.is_none()
+                    && entry.item.detail == written
+            })
+        });
         if let Some(variant) = variant {
             push(&mut entries, 2, rank, &site.prefix, variant, length, 0);
         }

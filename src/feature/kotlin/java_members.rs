@@ -287,6 +287,7 @@ pub(super) fn java_class_members(
             documented: false,
         };
         let width = item.detail.len();
+        let first = listed.entries.len();
         // A method whose one parameter is a Java functional interface is
         // listed as the `{ … }` call too, before the one with parentheses.
         if let Some(variant) = sam_variant(world, from, &item, arity) {
@@ -294,7 +295,24 @@ pub(super) fn java_class_members(
             push(listed.entries, group, class_index * 2, prefix, variant, (arity, width), 0);
         }
         push(listed.entries, group, class_index * 2, prefix, item, (arity, width), 1);
+        // A `@Deprecated` method comes after the others of its class, as an
+        // extension does.
+        if is_deprecated_method(member) {
+            for entry in &mut listed.entries[first..] {
+                entry.key.deprecated = true;
+            }
+        }
     }
+}
+
+/// Whether a Java method is marked `@Deprecated` among its modifiers.
+fn is_deprecated_method(member: &Syn) -> bool {
+    member.first("modifiers").is_some_and(|modifiers| {
+        modifiers.children.iter().any(|modifier| {
+            matches!(modifier.kind.as_str(), "marker_annotation" | "annotation")
+                && modifier.text.trim_start().starts_with("@Deprecated")
+        })
+    })
 }
 
 /// A Java type as the Kotlin LSP writes it in a completion item. A type
