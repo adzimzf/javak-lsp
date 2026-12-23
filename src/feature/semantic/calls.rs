@@ -921,6 +921,25 @@ impl Snapshot {
         })
     }
 
+    /// The extension function `name` declared on the type `receiver`, where
+    /// the file at `from` sees it (`Char.isWhitespace`).
+    pub fn extension_function<'a>(
+        &'a self,
+        receiver: &str,
+        name: &str,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
+        let receivers = [receiver.to_owned()];
+        self.functions_named(name, from, Some(&receivers))
+            .into_iter()
+            .find(|function| {
+                function
+                    .node
+                    .child("receiver")
+                    .is_some_and(|written| type_of_node(written).name == receiver)
+            })
+    }
+
     /// The top-level functions called `name` the file at `from` sees: its
     /// own, then those of its package, of what it imports and of its
     /// language's default imports, in the workspace and in its libraries.
