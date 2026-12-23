@@ -298,7 +298,10 @@ impl Snapshot {
                     None if is_type_declaration(ancestor) || is_anonymous_class(ancestor) => self
                         .enclosing(file, ancestor.start)
                         .filter(|owner| std::ptr::eq(owner.node, *ancestor))
-                        .and_then(|owner| self.member(&owner, &name.text, passed)),
+                        .and_then(|owner| self.member(&owner, &name.text, passed))
+                        // The class's own secondary constructor is answered
+                        // with the class, below, as the Kotlin LSP does.
+                        .filter(|found| !is_constructor(found.node)),
                     None => None,
                 };
                 if found.is_some() {
@@ -332,7 +335,14 @@ impl Snapshot {
         }
         let class = self.type_named(&name.text, file)?;
         let constructor = self.member(&class, &class.name.text, passed);
-        constructor.or(Some(class))
+        // A class that calls its own secondary constructor is answered with
+        // the class, as the Kotlin LSP does.
+        let inside_class = std::ptr::eq(class.file, file)
+            && class.node.start <= name.start
+            && name.end <= class.node.end;
+        constructor
+            .filter(|found| !(inside_class && is_constructor(found.node)))
+            .or(Some(class))
     }
 
     /// `Shape.Edge(3)` or `outer.Inner()`, where the language calls a class to
