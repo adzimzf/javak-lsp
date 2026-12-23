@@ -25,5 +25,5 @@ class TypeAliasCore(private val name: String?) {
         name ?: throw Inter$0nalException("Type alias has no specified type.")
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":23,"line":7},"start":{"character":6,"line":7}},"uri":"file:///com/demo/Exceptions.kt"}]

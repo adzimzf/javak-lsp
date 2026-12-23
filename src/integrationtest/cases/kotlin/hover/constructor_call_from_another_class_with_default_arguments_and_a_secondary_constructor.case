@@ -25,5 +25,5 @@ class TypeAliasCore(private val name: String?) {
         name ?: throw Inter$0nalException("Type alias has no specified type.")
     }
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\nclass InternalException(message: String, cause: Throwable? = ..., provider: Provider? = ...) : BaseException()\n````\n"},"range":{"end":{"character":39,"line":4},"start":{"character":22,"line":4}}}
