@@ -499,6 +499,17 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.unwanted_operator = entry.key.unwanted
                 && entry.key.rank == 2
                 && entry.item.kind == Some(Kind::Operator);
+            // In a `when` condition the Kotlin LSP files the members of `Any`
+            // (`equals`) and the operators the class only inherits
+            // (`iterator`) as unwanted, in one alphabetical group.
+            if in_condition && entry.key.group == 1 {
+                let any_tier = any_index as u8 * 2;
+                if entry.key.tier == any_tier {
+                    entry.key.unwanted = true;
+                } else if entry.key.unwanted && entry.item.kind == Some(Kind::Operator) && entry.key.tier < any_tier {
+                    entry.key.tier = any_tier;
+                }
+            }
         }
     }
     // Where the place wants no type, an operator of the receiver's own class
