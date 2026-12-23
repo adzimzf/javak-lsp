@@ -61,14 +61,15 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     qualified_types(snapshot, found, found, text)
                 })?
             } else {
-                class_header(found.node, &found.name.text)?
+                class_header(found.node, &outer_names(found).into_iter().chain([found.name.text.clone()]).collect::<Vec<_>>().join("."))?
             },
             class_kotlin(found.node)?,
             match outer_of(found) {
-                Some(owner) => from_class(snapshot, &home, &owner)?,
+                Some(owner) => from_class(snapshot, &home, &owner).or_else(|| package_origin(snapshot, found))?,
                 None => format!("From package: `{}`", snapshot.package(found.file)?),
             },
         ),
+        "constructor_declaration" => super::java_constructor_hover::parts(snapshot, found)?,
         _ => return None,
     };
     let mut text = format!("{origin}\n```java\n{java}\n```\n");
@@ -157,6 +158,10 @@ fn annotated_jdk_method(
         header.insert_str(0, &format!("{written} \n"));
     }
     Some((header, kotlin))
+}
+
+fn package_origin(snapshot: &Snapshot, class: &Found) -> Option<String> {
+    Some(format!("From package: `{}`", snapshot.package(class.file)?))
 }
 
 /// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
@@ -353,7 +358,7 @@ fn field_kotlin(node: &Syn, name: &Syn) -> Option<String> {
 
 /// `From class: [`com.demo.Checks`](…)`: the class a member is from, linked
 /// to where it is written.
-fn owner_origin(snapshot: &Snapshot, owner: &Found) -> Option<String> {
+pub(super) fn owner_origin(snapshot: &Snapshot, owner: &Found) -> Option<String> {
     let home = snapshot
         .libraries()
         .and_then(|libraries| libraries.jdk_home())
@@ -666,11 +671,11 @@ fn parameter_count(node: &Syn) -> Option<usize> {
     )
 }
 
-fn collapsed(text: &str) -> String {
+pub(super) fn collapsed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn modifier_words(node: &Syn) -> Vec<String> {
+pub(super) fn modifier_words(node: &Syn) -> Vec<String> {
     node.first("modifiers")
         .map(|modifiers| {
             modifiers
@@ -778,6 +783,9 @@ fn class_header_in(node: &Syn, name: &str, written: &dyn Fn(&str) -> String) -> 
     if let Some(parameters) = node.first("type_parameters") {
         head.push_str(&written(&parameters.text));
     }
+    if node.kind == "annotation_type_declaration" {
+        head.push_str("\nextends java.lang.annotation.Annotation");
+    }
     for part in ["superclass", "interfaces", "extends_interfaces"] {
         if let Some(part) = node.first(part).or_else(|| node.child(part)) {
             head.push('\n');
@@ -846,7 +854,7 @@ fn qualified_types(snapshot: &Snapshot, declaration: &Found, class: &Found, text
 }
 
 /// A Java type as Kotlin writes the platform type of it.
-fn kotlin_type(text: &str) -> String {
+pub(super) fn kotlin_type(text: &str) -> String {
     let text = text.trim();
     if let Some(element) = text.strip_suffix("[]") {
         return match element {
@@ -1029,7 +1037,7 @@ fn kotlin_type_parameters(declared: &Syn) -> Option<String> {
         .map(|parameters| parameters.join(", "))
 }
 
-fn class_kotlin(node: &Syn) -> Option<String> {
+pub(super) fn class_kotlin(node: &Syn) -> Option<String> {
     let modifiers = modifier_words(node);
     let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
     let mut words = String::new();
