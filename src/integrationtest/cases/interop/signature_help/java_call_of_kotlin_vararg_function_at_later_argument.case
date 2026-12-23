@@ -14,5 +14,5 @@ class Main {
         Util.total("a", 1, 2$0);
     }
 }
-//= expected (pending)
+//= expected
 {"activeParameter":1,"activeSignature":0,"signatures":[{"label":"total(String label, int... values) : int","parameters":[{"label":"String label"},{"label":"int... values"}]}]}

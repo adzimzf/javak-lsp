@@ -11,5 +11,5 @@ class Main {
         Point p = new Point(1, 2$0);
     }
 }
-//= expected (pending)
+//= expected
 {"activeParameter":1,"activeSignature":0,"signatures":[{"label":"Point(int x, int y)","parameters":[{"label":"int x"},{"label":"int y"}]}]}
