@@ -194,7 +194,16 @@ impl Backend {
         let Some(name) = self.indexer.syntax(language).name_at(&text, at) else {
             return Ok(None);
         };
-        let is_the_workspaces = !name.in_package_or_import && self.indexer.is_declared(&name.text);
+        // A name the workspace never declares can still be the other
+        // language's name for a declaration: `getRadius()` of a Kotlin
+        // property `radius`.
+        let is_the_workspaces = !name.in_package_or_import
+            && (self.indexer.is_declared(&name.text)
+                || self
+                    .indexer
+                    .snapshot()
+                    .declaration_at(&uri, at)
+                    .is_some_and(|found| !found.file.library));
         if !is_the_workspaces {
             return Ok(None);
         }

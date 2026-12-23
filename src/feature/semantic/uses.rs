@@ -454,7 +454,7 @@ impl Snapshot {
         let Some((other, names)) = interop::accessor_names(
             declaration.file.language,
             name,
-            is_kotlin_property(declaration.node),
+            declares_kotlin_property(declaration),
             declaration.node.kind == "method_declaration"
                 && parameters_of(declaration.node).is_empty(),
         ) else {
