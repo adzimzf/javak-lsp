@@ -167,6 +167,7 @@ impl Session {
             workspace,
             &fixture.jdk,
             fixture.files.iter().any(|file| file.path.ends_with(".kt")),
+            &fixture.libraries,
         );
         let mut session = Self {
             writer,
@@ -1002,12 +1003,18 @@ fn write_file(directory: &Path, file: &FixtureFile) {
 /// This crate's server on the other end of an in-memory pipe, its
 /// workspace pinned at `workspace`, reading JDK `jdk` ([`harness_jdk`]) and,
 /// for a case with Kotlin files, the Kotlin stdlib sources too.
-fn in_memory(workspace: PathBuf, jdk: &str, kotlin: bool) -> (Reader, Writer, Url, Host) {
+fn in_memory(
+    workspace: PathBuf,
+    jdk: &str,
+    kotlin: bool,
+    libraries: &[String],
+) -> (Reader, Writer, Url, Host) {
     let (client_side, server_side) = tokio::io::duplex(PIPE_CAPACITY);
     let (server_reader, server_writer) = tokio::io::split(server_side);
     let root = directory_url(&workspace);
-    let (service, socket) =
-        crate::backend::service::service(Arc::new(pinned_indexer(workspace, jdk, kotlin)));
+    let (service, socket) = crate::backend::service::service(Arc::new(pinned_indexer(
+        workspace, jdk, kotlin, libraries,
+    )));
     let server = tokio::spawn(
         Server::new(server_reader, server_writer, socket)
             .concurrency_level(64)
@@ -1023,9 +1030,9 @@ fn in_memory(workspace: PathBuf, jdk: &str, kotlin: bool) -> (Reader, Writer, Ur
 /// What the server derives from the root (a file's package from its
 /// directory) and what it reads below it are the fixture's alone, never
 /// the directory the tests run in.
-fn pinned_indexer(workspace: PathBuf, jdk: &str, kotlin: bool) -> Indexer {
+fn pinned_indexer(workspace: PathBuf, jdk: &str, kotlin: bool, libraries: &[String]) -> Indexer {
     let mut indexer = Indexer::new();
-    indexer.libraries = harness_jdk(jdk, kotlin);
+    indexer.libraries = harness_jdk(jdk, kotlin, libraries);
     indexer.workspace_pinned.store(true, Ordering::Relaxed);
     let _ = indexer.workspace_root.set(workspace);
     indexer
@@ -1109,7 +1116,9 @@ pub(super) fn jdk_home(version: &str) -> PathBuf {
     Path::new(JDK_HOMES).join(version)
 }
 
-type JdkCache = std::sync::Mutex<HashMap<(String, bool), (Arc<tempfile::TempDir>, Arc<Libraries>)>>;
+type JdkCache = std::sync::Mutex<
+    HashMap<(String, bool, Vec<String>), (Arc<tempfile::TempDir>, Arc<Libraries>)>,
+>;
 
 /// The JDK every in-memory server of a case reads: `jdk_home(version)`'s
 /// `src.zip`, indexed once per test run and version. A case may name
@@ -1121,34 +1130,40 @@ type JdkCache = std::sync::Mutex<HashMap<(String, bool), (Arc<tempfile::TempDir>
 /// A case with Kotlin files also reads the harness's Kotlin stdlib
 /// sources ([`KOTLIN_STDLIB_JAR`]), as the Kotlin LSP reads the stdlib's
 /// `-sources.jar` next to the stdlib it resolves against.
-fn harness_jdk(version: &str, kotlin: bool) -> Arc<Libraries> {
+fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> {
     static JDKS: OnceLock<JdkCache> = OnceLock::new();
     let mut jdks = JDKS
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (_, libraries) = jdks.entry((version.to_owned(), kotlin)).or_insert_with(|| {
-        let zip = jdk_home(version).join("lib/src.zip");
-        assert!(
-            zip.is_file(),
-            "no harness JDK {version}: {} is missing (see `rebuild_jdk`)",
-            zip.display()
-        );
-        let extracted = tempfile::tempdir().expect("a temporary directory");
-        let libraries = Libraries::extracting_into(extracted.path().join("sources"));
-        let mut zips = vec![zip];
-        if kotlin {
-            let stdlib = Path::new(KOTLIN_STDLIB_JAR);
+    let (_, libraries) = jdks
+        .entry((version.to_owned(), kotlin, named.to_vec()))
+        .or_insert_with(|| {
+            let zip = jdk_home(version).join("lib/src.zip");
             assert!(
-                stdlib.is_file(),
-                "no harness Kotlin stdlib: {} is missing (see `rebuild_kotlin_stdlib`)",
-                stdlib.display()
+                zip.is_file(),
+                "no harness JDK {version}: {} is missing (see `rebuild_jdk`)",
+                zip.display()
             );
-            zips.push(stdlib.to_owned());
-        }
-        libraries.replace(&zips);
-        (Arc::new(extracted), Arc::new(libraries))
-    });
+            let extracted = tempfile::tempdir().expect("a temporary directory");
+            let libraries = Libraries::extracting_into(extracted.path().join("sources"));
+            let mut zips = vec![zip];
+            if kotlin {
+                let stdlib = Path::new(KOTLIN_STDLIB_JAR);
+                assert!(
+                    stdlib.is_file(),
+                    "no harness Kotlin stdlib: {} is missing (see `rebuild_kotlin_stdlib`)",
+                    stdlib.display()
+                );
+                zips.push(stdlib.to_owned());
+            }
+            // The libraries a case names (`//- library:`): the sources cut from
+            // the pinned jars ([`super::library`]), as the Kotlin LSP reads the
+            // sources jar of the jar it resolves against.
+            zips.extend(super::library::committed_sources_of(named));
+            libraries.replace(&zips);
+            (Arc::new(extracted), Arc::new(libraries))
+        });
     Arc::clone(libraries)
 }
 
@@ -1318,7 +1333,6 @@ fn java_runtimes(started_with: Option<&Path>) -> Value {
         "runtimes": runtimes,
     })
 }
-
 
 /// `uri` with the symlinks of a `file:` path resolved: jdtls publishes
 /// diagnostics for `/private/var/folders/…` to a file opened as

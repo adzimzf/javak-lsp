@@ -41,13 +41,15 @@
 //! Kotlin stdlib 2.2.20: the real sources of the files
 //! `kotlin-stdlib/files.txt` lists, cut from its `-sources.jar` into
 //! `kotlin-stdlib/kotlin-stdlib-2.2.20-sources.jar` (`rebuild_kotlin_stdlib`).
-//! Everything else a case uses it declares.
+//! A case can add a pinned third-party library with a `//- library: <name>`
+//! line ([`fixture`], [`library`]). Everything else a case uses it declares.
 
 mod benchmark;
 mod cases;
 mod compat;
 mod completion;
 mod fixture;
+mod library;
 mod pins;
 mod places;
 mod request;
