@@ -471,7 +471,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let rank = base * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
-        let weighed = wanted.as_deref().filter(|wanted| !in_condition && *wanted != "Unit" && rank < 4 && (!mid_chain || *wanted == "Boolean"));
+        // A type parameter of the place (`E`) is no type to weigh by: the
+        // Kotlin LSP lists the extensions by name then.
+        let weighed = wanted.as_deref().filter(|wanted| {
+            !in_condition
+                && *wanted != "Unit"
+                && rank < 4
+                && (!mid_chain || *wanted == "Boolean")
+                && !scope_parameters.iter().any(|parameter| parameter == wanted)
+        });
         // In a lambda whose result type weighs them, the extensions of the
         // nullable own class are ranked with the others of it by name.
         // A lambda whose result nothing wants (`let { it.m }`, `R` unbound)
@@ -625,7 +633,6 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         seen.push(signature);
         items.push(entry.item);
     }
-    eprintln!("DBG tail {:?}", items.iter().rev().take(6).map(|i| format!("{}{} {}", i.label, i.detail, i.description)).collect::<Vec<_>>());
     Some(items)
 }
 
