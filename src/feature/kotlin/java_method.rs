@@ -90,6 +90,20 @@ pub(super) fn annotated(
     Some((header, kotlin))
 }
 
+/// The return type `written` of a method of a library's own source as the
+/// Kotlin LSP writes it where the method itself carries `@NotNull` (`String`)
+/// or `@Nullable` (`String?`) in place of the platform type (`String!`).
+pub(super) fn source_return_type(method: &crate::parser::Syn, written: &str) -> String {
+    let Some(bare) = written.strip_suffix('!') else {
+        return written.to_owned();
+    };
+    match source_nullness(method) {
+        Some("@Nullable") => format!("{bare}?"),
+        Some(_) => bare.to_owned(),
+        None => written.to_owned(),
+    }
+}
+
 /// The `@NotNull` or `@Nullable` a method's own modifiers write.
 fn source_nullness(method: &crate::parser::Syn) -> Option<&'static str> {
     let written = method.first("modifiers")?;

@@ -1120,6 +1120,15 @@ fn lambda_variant(
     })
 }
 
+/// Whether the value of an expression body is a chain with a `?.` in it.
+fn ends_in_safe_call(node: &Syn) -> bool {
+    node.children.iter().any(|child| {
+        child.text == "?."
+            || (matches!(child.kind.as_str(), "navigation_expression" | "call_expression")
+                && ends_in_safe_call(child))
+    })
+}
+
 /// The item of a function or property declaration, `None` where it is
 /// neither.
 pub(super) fn render(
@@ -1156,9 +1165,11 @@ pub(super) fn render(
                         .first("function_body")
                         .is_some_and(|body| body.first("=").is_some());
                     if expression {
-                        snapshot
-                            .type_of_declaration(found)
-                            .map(|inferred| kotlin_written(&inferred))
+                        snapshot.type_of_declaration(found).map(|inferred| {
+                            // The value of `a?.b` is null when `a` is.
+                            let safe = node.first("function_body").is_some_and(ends_in_safe_call);
+                            kotlin_written(&Type { nullable: inferred.nullable || safe, ..inferred })
+                        })
                     } else {
                         None
                     }

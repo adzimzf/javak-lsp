@@ -318,6 +318,8 @@ pub(super) fn java_class_members(
         };
         let description = if name.text == "toString" && arity == 0 {
             "String".to_owned()
+        } else if class_file {
+            java_method::source_return_type(member, &description)
         } else {
             description
         };

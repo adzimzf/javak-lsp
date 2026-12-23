@@ -179,6 +179,12 @@ impl Snapshot {
                 })
             }
             "cast_expression" => expression.child("type").map(type_of_node),
+            // `value as Type` is a `Type`, `value as? Type` a `Type?`.
+            "as_expression" => {
+                let safe = expression.children.iter().any(|child| child.text == "as?");
+                let written = type_of_node(expression.children.last()?);
+                Some(Type { nullable: written.nullable || safe, ..written })
+            }
             "parenthesized_expression" => {
                 let inner = first_expression(expression)?;
                 self.type_of_expression(inner, from)
