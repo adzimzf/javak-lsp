@@ -18,6 +18,7 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
+use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
 pub(super) use super::ranking::match_tier;
@@ -193,7 +194,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             {
                 item.kind = Some(Kind::Operator);
             }
-            let group = if class.name.text == "Any" {
+            let group = if class.name.text == "Any" || !class.file.library {
                 1
             } else {
                 bound_group
@@ -237,14 +238,24 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .iter()
         .position(|class| class.name.text == "Any")
         .unwrap_or(family.len());
-    for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names) {
+    for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
         push(&mut entries, bound_group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
     if let Some(head) = family.first()
         && head.name.text.ends_with("Array")
     {
-        let written = receiver.written();
+        // Read through an `out` projection, the element is the type
+        // captured for it.
+        let projected = receiver
+            .arguments
+            .first()
+            .map(kotlin_written)
+            .filter(|element| element.starts_with("out ") && receiver.arguments.len() == 1);
+        let written = projected.map_or_else(
+            || receiver.written(),
+            |element| format!("{}<Captured({element})>", receiver.name),
+        );
         let item = Item {
             label: "clone".to_owned(),
             detail: "()".to_owned(),
@@ -458,6 +469,7 @@ fn mapped_java_members(
     family: &[Found<'_>],
     member_names: &mut Vec<(String, usize)>,
     sam_names: &mut Vec<(String, usize)>,
+    prefix: &str,
 ) -> Vec<Item> {
     let mut items = Vec::new();
     for class in family {
@@ -500,7 +512,7 @@ fn mapped_java_members(
             member_names.push(key.clone());
             let item = Item {
                 label: name.text.clone(),
-                detail: substitute(&platform_variances(&detail, &standing), &standing),
+                detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
                 description: substitute(&description, &standing).replace(">!", ">"),
                 kind: None,
                 declaration: Some((java_class.file.uri.clone(), name.start)),
@@ -618,7 +630,13 @@ fn java_class_members(
             continue;
         }
         let Some((name, detail, description, words)) =
-            java_hover::kotlin_view(member, class_file)
+            java_hover::kotlin_view(
+                member,
+                // The JDK's abstract interface methods read from its class
+                // files have no parameter names; its default methods keep
+                // them.
+                class_file || (in_interface && member.child("body").is_none()),
+            )
         else {
             continue;
         };
@@ -642,7 +660,8 @@ fn java_class_members(
         if arity == 1 && paired.contains(&name.text) {
             continue;
         }
-        let substituted = substitute(&description, &written).replace(">!", ">");
+        let raw = substitute(&description, &written);
+        let substituted = raw.replace(">!", ">");
         let description = platform_or_known(substituted.clone(), class.file.library);
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
@@ -688,13 +707,14 @@ fn java_class_members(
         }
         // A JDK method the external annotations do not list keeps its `!`.
         let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
-            java_hover::jdk_return_type(world, class, member, &substituted)
+            java_method::jdk_return_type(world, class, member, &raw)
         } else {
             description
         };
+        let detail = annotated_detail(world, class, member, &name.text, prefix, &detail, &written);
         let item = Item {
             label: name.text.clone(),
-            detail: substitute(&platform_variances(&detail, &written), &written),
+            detail,
             description,
             kind: None,
             declaration: Some((class.file.uri.clone(), name.start)),
@@ -791,6 +811,28 @@ fn paired_setters(
         .collect()
 }
 
+/// The parameters of a Java method as Kotlin lists them in a completion: the
+/// receiver's type arguments written in and `!` on a platform type, but not
+/// on a parameter the JDK's external annotations mark `@NotNull` or
+/// `@Nullable` (`Predicate<in Layer>`, `p0: Path`). Only a method `prefix` matches is
+/// looked up in the annotations.
+fn annotated_detail(
+    world: &Snapshot,
+    class: &Found<'_>,
+    member: &Syn,
+    name: &str,
+    prefix: &str,
+    detail: &str,
+    standing: &Written,
+) -> String {
+    let show = |text: &str| substitute(&platform_variances(text, standing), standing);
+    if match_tier(name, prefix).is_some() {
+        java_method::jdk_parameters(world, class, member, detail, &show)
+    } else {
+        show(detail)
+    }
+}
+
 /// `Consumer<in T>` of a Java method as `Consumer<in T!>`, where `T` is a
 /// type parameter `standing` gives a type: the type that stands for it is a
 /// platform type, as `Iterator<T!>` has it. A bound written as a class stays
@@ -818,8 +860,15 @@ fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity: usize) -> 
     let parameter = item.detail.strip_prefix('(')?.strip_suffix(')')?;
     let (name, written) = parameter.split_once(": ")?;
     let function = aliases::function_type_of(world, from, written.trim_end_matches('!'))?;
+    // A parameter written without a platform `!` (`@NotNull`) has none in
+    // the function type either.
+    let function = if written.contains('!') {
+        function.replace("!!", "!")
+    } else {
+        function.replace('!', "")
+    };
     Some(Item {
-        detail: format!(" {{ {name}: {} }}", function.replace("!!", "!")),
+        detail: format!(" {{ {name}: {function} }}"),
         ..item.clone()
     })
 }

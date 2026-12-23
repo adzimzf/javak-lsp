@@ -14,6 +14,7 @@ mod inference;
 mod java_calls;
 mod java_constructor_hover;
 mod java_hover;
+mod java_method;
 mod java_purity;
 mod javadoc_html;
 mod java_view;
@@ -222,6 +223,31 @@ impl LanguageFeatures for Kotlin {
 
     fn receiver_type(&self, receiver: &Type) -> Type {
         platform_array(receiver)
+    }
+
+    fn variadic_type(&self, element: Type) -> Type {
+        let primitive = match element.name.as_str() {
+            "Int" | "Long" | "Short" | "Byte" | "Char" | "Float" | "Double" | "Boolean"
+                if element.dimensions == 0 && !element.nullable =>
+            {
+                Some(format!("{}Array", element.name))
+            }
+            _ => None,
+        };
+        if let Some(name) = primitive {
+            return Type {
+                name,
+                ..Type::default()
+            };
+        }
+        Type {
+            name: "Array".to_owned(),
+            arguments: vec![Type {
+                wildcard: Some("? extends "),
+                ..element
+            }],
+            ..Type::default()
+        }
     }
 
     fn java_hover(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {

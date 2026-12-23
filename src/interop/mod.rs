@@ -44,6 +44,13 @@ pub fn finds_no_record_accessor(consumer: Language, owner: Language) -> bool {
     matches!((consumer, owner), (Language::Kotlin, Language::Java))
 }
 
+/// Whether `consumer` reads a Java collection class as the Kotlin collection
+/// type it maps to ([`kotlin_type_of_java_class`]), with that type's members
+/// (`entries` of a `HashMap`).
+pub fn reads_java_collections_as_kotlin(consumer: Language) -> bool {
+    matches!(consumer, Language::Kotlin)
+}
+
 /// Whether a file of `consumer` can read a property of a Java class that
 /// is a getter there.
 pub fn reads_getters_as_properties(consumer: Language) -> bool {
@@ -326,7 +333,7 @@ pub fn lists_mapped_java_member(package: &str, class: &str, name: &str) -> bool 
     matches!(
         (package, class, name),
         ("java.lang", "CharSequence", "chars" | "codePoints")
-            | ("java.lang", "Iterable", "forEach")
+            | ("java.lang", "Iterable", "forEach" | "spliterator")
             | ("java.util", "Iterator", "forEachRemaining")
     )
 }
@@ -432,6 +439,12 @@ pub fn kotlin_declares_mapped_member(package: &str, name: &str, member: &str) ->
         ("java.lang", "Iterable") => {
             Some(member == "iterator" || lists_mapped_java_member(package, name, member))
         }
+        // The Kotlin collections declare the members of their Java classes
+        // and these names only they have.
+        ("java.util", "Collection" | "List" | "Set" | "Map" | "Iterator" | "ListIterator") => {
+            Some(matches!(member, "keys" | "entries" | "removeAt"))
+        }
+        ("java.util", "Entry") => Some(matches!(member, "key" | "value")),
         _ => None,
     }
 }
@@ -518,7 +531,7 @@ mod tests {
             "Iterator",
             "forEachRemaining"
         ));
-        assert!(!lists_mapped_java_member(
+        assert!(lists_mapped_java_member(
             "java.lang",
             "Iterable",
             "spliterator"

@@ -399,17 +399,27 @@ fn written_type(node: &Syn) -> Syn {
         .children
         .iter()
         .map(|child| match child.kind.as_str() {
-            "type_projection" => child
-                .children
-                .iter()
-                .find(|inner| {
+            "type_projection" => {
+                let bound = child.children.iter().find(|inner| {
                     !is_punctuation(inner)
                         && !matches!(
                             inner.kind.as_str(),
                             "type_projection_modifiers" | "variance_modifier"
                         )
-                })
-                .map_or_else(|| leaf(child, "wildcard"), written_type),
+                });
+                let out = child.children.iter().any(|inner| {
+                    inner.kind == "variance_modifier" && inner.text.trim() == "out"
+                });
+                match bound {
+                    // `out E` is the shape of `? extends E`: a read through
+                    // it has the type captured for it.
+                    Some(bound) if out => {
+                        spanning("wildcard", None, child, vec![written_type(bound)])
+                    }
+                    Some(bound) => written_type(bound),
+                    None => leaf(child, "wildcard"),
+                }
+            }
             _ => leaf(child, &child.kind),
         })
         .collect();

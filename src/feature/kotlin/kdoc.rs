@@ -104,18 +104,29 @@ pub(super) fn markdown(
             resolver.text(tag.text.trim())
         ));
     }
+    // `@param [name]` names the parameter as `@param name` does.
+    fn named<'a>(names: &[&str], target: &'a str) -> &'a str {
+        match names {
+            ["param"] | ["property"] => target
+                .strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .unwrap_or(target),
+            _ => target,
+        }
+    }
     let entries = |names: &[&str],
                    keep: &dyn Fn(&str) -> bool,
                    resolve: &dyn Fn(&str) -> Option<String>|
      -> Option<String> {
         let listed: Vec<String> = with(names)
             .into_iter()
-            .filter(|tag| keep(tag.text.split_whitespace().next().unwrap_or_default()))
+            .filter(|tag| keep(named(names, tag.text.split_whitespace().next().unwrap_or_default())))
             .map(|tag| {
                 let trimmed = tag.text.trim_start();
                 let (target, rest) = trimmed
                     .split_once(char::is_whitespace)
                     .unwrap_or((trimmed, ""));
+                let target = named(names, target);
                 let label = match resolve(target) {
                     Some(href) => format!("[`{target}`]({href})"),
                     None => format!("`{target}`"),
@@ -161,7 +172,11 @@ pub(super) fn markdown(
     }
     // The Kotlin LSP says nothing of a `@sample`; it leaves a blank line
     // where the sample is the only tag.
-    if !with(&["sample"]).is_empty() && sections.is_empty() {
+    // A `@sample` straight under the text (no blank line) leaves one
+    // line break, not a blank line.
+    let sample_only = !with(&["sample"]).is_empty() && sections.is_empty();
+    let sample_under_text = sample_only && first_tag > 0 && !lines[first_tag - 1].trim().is_empty();
+    if sample_only && !sample_under_text {
         sections.push(String::new());
     }
     // A blank line left above the closing `*/` is kept.
@@ -177,6 +192,9 @@ pub(super) fn markdown(
             }
             text.push_str(&section);
         }
+    }
+    if sample_under_text && !text.is_empty() {
+        text.push('\n');
     }
     if ends_blank && !text.is_empty() {
         text.push('\n');
@@ -344,6 +362,14 @@ impl Resolver<'_, '_> {
     /// parameter declared `val` or `var`, or one of the body.
     fn property(&self, name: &str) -> Option<String> {
         let node = self.declaration.node;
+        let in_body = node.first("class_body").and_then(|body| {
+            body.children
+                .iter()
+                .filter(|member| member.kind == "property_declaration")
+                .filter_map(|member| member.first("variable_declaration"))
+                .filter_map(|declared| declared.first("identifier"))
+                .find(|identifier| identifier.text == name)
+        });
         let parameter = node
             .first("primary_constructor")
             .and_then(|constructor| constructor.first("class_parameters"))
@@ -354,8 +380,9 @@ impl Resolver<'_, '_> {
                             .first("identifier")
                             .is_some_and(|identifier| identifier.text == name)
                 })
-            })?;
-        let identifier = parameter.first("identifier")?;
+            })
+            .and_then(|parameter| parameter.first("identifier"));
+        let identifier = parameter.or(in_body)?;
         Some(self.href(self.found.file.uri.as_str(), self.shifted(identifier.start)))
     }
 

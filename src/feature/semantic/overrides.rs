@@ -509,6 +509,15 @@ impl Snapshot {
         self.overridden_in(method, Some(true))
     }
 
+    /// The nearest superclass method `method` overrides: what the Kotlin
+    /// LSP's hover lists under `Overrides:`.
+    pub fn overridden_in_class<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+        if method.node.kind != "method_declaration" {
+            return None;
+        }
+        self.overridden_in(method, Some(false))
+    }
+
     /// The nearest method `method` overrides, the superclass's side first.
     pub fn overridden_once<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
         self.overridden_in(method, None)

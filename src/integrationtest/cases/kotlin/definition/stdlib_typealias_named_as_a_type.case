@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(writer: Appen$0dable) {}
+//= expected
+[{"range":{"end":{"character":54,"line":9},"start":{"character":44,"line":9}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/text/TypeAliases.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":54,"line":9},"start":{"character":44,"line":9}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/text/TypeAliases.kt"}]

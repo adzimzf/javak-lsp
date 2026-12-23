@@ -8,8 +8,10 @@ impl Snapshot {
     /// means, or for a Kotlin type written by its import alias
     /// (`Round` of `import a.Circle as Round`), the alias itself.
     pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
-        self.alias_at(uri, at)
-            .or_else(|| self.declaration_at(uri, at))
+        self.alias_at(uri, at).or_else(|| {
+            let found = self.declaration_at(uri, at)?;
+            Some(self.actual_alias_of(&found).map_or(found, |(alias, _)| alias))
+        })
     }
 
     pub(super) fn alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {

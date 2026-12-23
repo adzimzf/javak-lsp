@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(writer: Appen$0dable) {}
+//= expected
+{"contents":{"kind":"markdown","value":"An object to which char sequences and values can be appended.\n````kotlin\n@SinceKotlin\ntypealias Appendable = Appendable\n````\n"},"range":{"end":{"character":26,"line":2},"start":{"character":16,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"An object to which char sequences and values can be appended.\n````kotlin\n@SinceKotlin\ntypealias Appendable = Appendable\n````\n"},"range":{"end":{"character":26,"line":2},"start":{"character":16,"line":2}}}

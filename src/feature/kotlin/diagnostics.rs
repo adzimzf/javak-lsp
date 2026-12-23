@@ -353,6 +353,15 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
     }
 
     #[test]
+    fn a_lambda_parameter_of_a_member_called_on_an_extension_receiver_has_its_type_argument() {
+        let found = problems_of(
+            "package demo\n\nclass Node\n\nclass Pile<T>\n\nclass Builder<T> {\n    fun <E> assert(expected: E, block: (T) -> Unit): Builder<T> = this\n}\n\ninfix fun Builder<Pile<Node>>.hasSize(expected: Int): Builder<Pile<Node>> =\n    assert(expected) { subject ->\n        subject.sizeMissing()\n    }\n",
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1, "Unresolved reference 'sizeMissing' on receiver of type 'Pile<Node>'.");
+    }
+
+    #[test]
     fn a_lambda_parameter_of_a_generic_function_names_its_type_parameters() {
         let found = problems_of(
             "package demo\n\nsealed class Either<out A, out B>\n\nclass Builder<T>\n\nfun <T> Builder<T>.check(block: (T) -> Unit) {}\n\nfun <L, R> Builder<Either<L, R>>.isLeft() =\n    check { subject ->\n        subject.isRightMissing()\n    }\n",

@@ -109,6 +109,7 @@ impl Snapshot {
                         .member(&owner, &field.text, None)
                         .filter(|member| !is_private_java_field(member, from))
                         .or_else(|| self.java_getter(&owner, &field.text, from))
+                        .or_else(|| self.mapped_collection_member(&owner, &field.text, from))
                         .or_else(|| {
                             let receiver = self.type_of_expression(object, from)?;
                             let receiver = self.extension_receiver(&receiver, from, object.start);
@@ -255,6 +256,18 @@ impl Snapshot {
             return None;
         }
         let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
+        // `mutableSetOf<Item>()`: the type arguments written bind the
+        // type parameters in order, whatever the arguments tell.
+        if let Some(written) = call.first("type_arguments") {
+            for (name, projection) in type_parameter_names(method.node)
+                .into_iter()
+                .zip(written.all("type_projection"))
+            {
+                if let Some(inner) = projection.children.first() {
+                    bindings.insert(name, type_of_node(inner));
+                }
+            }
+        }
         if let Some(trailing) = call.first("annotated_lambda") {
             self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
         }
@@ -425,13 +438,47 @@ impl Snapshot {
         self.type_of_expression(body, from)
     }
 
+    /// The type a Kotlin function with an expression body (`= value`) and no
+    /// written return type returns: the type of its value. A function that
+    /// calls itself, directly or not, has none.
+    pub fn type_of_expression_body(&self, declaration: &Found<'_>) -> Option<Type> {
+        thread_local! {
+            static DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        }
+        let node = declaration.node;
+        if node.kind != "method_declaration" || node.child("type").is_some() {
+            return None;
+        }
+        let body = node.child("body")?;
+        // A block body has its braces; an expression body only the value.
+        if body.children.iter().any(|child| child.kind == "{") {
+            return None;
+        }
+        let value = body
+            .children
+            .iter()
+            .find(|child| child.kind == "return_statement")?
+            .children
+            .first()?;
+        if DEPTH.with(|depth| depth.get()) >= 8 {
+            return None;
+        }
+        DEPTH.with(|depth| depth.set(depth.get() + 1));
+        let inferred = self.type_of_expression(value, declaration.file);
+        DEPTH.with(|depth| depth.set(depth.get() - 1));
+        Some(substituted(inferred?, &declaration.bindings))
+    }
+
     /// The type of what a declaration declares: a field's or a local's
     /// written type, a method's return type, a record component's type,
     /// with the type parameters of its class filled in.
     pub fn type_of_declaration(&self, declaration: &Found<'_>) -> Option<Type> {
         let node = declaration.node;
         let written = match node.kind.as_str() {
-            "method_declaration" => node.child("type").map(type_of_node),
+            "method_declaration" => match node.child("type") {
+                Some(written) => Some(type_of_node(written)),
+                None => return self.type_of_expression_body(declaration),
+            },
             "catch_formal_parameter" => node
                 .child("type")
                 .or_else(|| {
@@ -454,10 +501,7 @@ impl Snapshot {
                         || child.kind == "type_identifier"
                 })
                 .map(type_of_node)
-                .map(|element| Type {
-                    dimensions: element.dimensions + 1,
-                    ..element
-                }),
+                .map(|element| features(declaration.file.language).variadic_type(element)),
             "instanceof_expression" | "lambda_expression" => self.inferred(declaration),
             // A Kotlin lambda's parameter: written, or what the call gives.
             "variable_declaration" => {
@@ -630,9 +674,14 @@ impl Snapshot {
         }) {
             return Some(type_of_node(written));
         }
-        self.lambda_signature(lambda, declaration.file)?
-            .into_iter()
-            .nth(at)
+        let Some(types) = self.lambda_signature(lambda, declaration.file) else {
+            // `writer` in `StringWriter().use { writer -> … }`: a function
+            // of the standard library that no source declares.
+            return (at == 0)
+                .then(|| self.stdlib_lambda_parameter(lambda, declaration.file))
+                .flatten();
+        };
+        types.into_iter().nth(at)
     }
 
     /// `it` in a Kotlin lambda written without parameters: the one
@@ -775,7 +824,7 @@ impl Snapshot {
             None => self.implicit_receiver(from, call.start)?,
         };
         match name.text.as_str() {
-            "let" | "also" | "takeIf" | "takeUnless" => Some(receiver),
+            "let" | "also" | "takeIf" | "takeUnless" | "use" => Some(receiver),
             "filter" | "filterNot" | "map" | "mapNotNull" | "flatMap" | "forEach" | "onEach"
             | "any" | "all" | "none" | "count" | "first" | "firstOrNull" | "last"
             | "lastOrNull" | "find" | "findLast" | "takeWhile" | "dropWhile" | "partition"
@@ -1101,6 +1150,10 @@ impl Snapshot {
             None if by_package => return None,
             None => self.type_named(&written.name, from)?,
         };
+        // A library `expect` type is the type its JVM `actual` alias names.
+        if let Some(actual) = self.actual_type_of(&declaration, from) {
+            declaration = actual;
+        }
         declaration.bindings = bound(declaration.node, &written.arguments);
         // A bare `?` stands for its parameter's bound, as javac captures
         // it: `Builder<?, ?>` of `Builder<C extends X, B extends Builder<C, B>>`

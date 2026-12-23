@@ -5,6 +5,7 @@ java.base/java/io/PrintStream.java
 java.base/java/time/LocalDate.java
 java.base/java/time/temporal/ChronoUnit.java
 java.base/java/lang/AssertionError.java
+java.base/java/lang/Appendable.java
 java.base/java/lang/AutoCloseable.java
 java.base/java/lang/CharSequence.java
 java.base/java/lang/Class.java
@@ -45,6 +46,7 @@ java.base/java/util/Iterator.java
 java.base/java/util/List.java
 java.base/java/util/Locale.java
 java.base/java/util/Map.java
+java.base/java/util/ServiceLoader.java
 java.base/java/util/Set.java
 java.base/java/util/concurrent/TimeUnit.java
 java.base/java/util/function/BiConsumer.java
@@ -213,3 +215,18 @@ java.base/java/nio/charset/CharsetEncoder.java
 java.base/java/nio/charset/StandardCharsets.java
 java.base/java/nio/charset/spi/CharsetProvider.java
 java.base/java/io/OutputStreamWriter.java
+java.base/java/util/RandomAccess.java
+java.base/java/io/StringWriter.java
+java.base/java/io/Writer.java
+java.base/java/io/Flushable.java
+java.base/java/nio/CharBuffer.java
+java.base/java/util/ConcurrentModificationException.java
+java.base/java/util/concurrent/atomic/LongAdder.java
+java.base/java/util/concurrent/ForkJoinPool.java
+java.base/java/nio/file/Watchable.java
+java.base/java/nio/file/FileSystem.java
+java.base/java/lang/Readable.java
+java.base/java/util/concurrent/atomic/Striped64.java
+java.base/java/util/concurrent/AbstractExecutorService.java
+java.base/java/util/concurrent/ExecutorService.java
+java.base/java/util/concurrent/Executor.java

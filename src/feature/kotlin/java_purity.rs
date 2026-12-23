@@ -92,3 +92,27 @@ pub(super) fn enum_constant(owner: &Found, found: &Found) -> Option<(String, Str
         found.name.text.clone(),
     ))
 }
+
+/// Whether a constructor is `@Contract(pure = true)`: its body is empty, or
+/// only assigns fields a new object, a name or a literal.
+pub(super) fn constructor_is_pure(constructor: &Syn) -> bool {
+    let Some(body) = constructor.child("body") else {
+        return false;
+    };
+    body.children
+        .iter()
+        .filter(|child| child.kind.ends_with("statement"))
+        .all(|statement| {
+            statement.kind == "expression_statement"
+                && statement
+                    .first("assignment_expression")
+                    .and_then(|assignment| assignment.child("right"))
+                    .is_some_and(|value| {
+                        let text = value.text.trim();
+                        text.strip_prefix("new ").map_or_else(
+                            || text.chars().all(|c| c.is_alphanumeric() || c == '_'),
+                            |created| created.ends_with("()") && created.matches('(').count() == 1,
+                        )
+                    })
+        })
+}

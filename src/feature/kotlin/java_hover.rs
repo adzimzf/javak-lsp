@@ -13,6 +13,12 @@ use super::javadoc_html::{
 /// The hover of `found`, a Java declaration of the JDK, for a Kotlin file.
 /// `None` where the declaration is none of those this writes.
 pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
+    markup_of(snapshot, found, true)
+}
+
+/// [`markup`], with the declaration as Kotlin sees it at its end only where
+/// `with_kotlin` (hover has it, a completion item does not).
+fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<String> {
     let jar = is_jar_source(found.file);
     let home = snapshot
         .libraries()
@@ -39,7 +45,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     method_kotlin(found.node, &owner)?,
                 )
             } else {
-                annotated_jdk_method(snapshot, found, &owner)?
+                super::java_method::annotated(snapshot, found, &owner)?
             };
             (header, kotlin, owner_origin(snapshot, &owner)?)
         }
@@ -79,7 +85,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
     };
     let mut text = format!("{origin}\n```java\n{java}\n```\n");
     if jar && found.node.kind == "method_declaration" {
-        text.push_str(&specified_section(snapshot, &home, found));
+        text.push_str(&super::java_method::specified_section(snapshot, &home, found));
         text.push_str(&thrown_section(snapshot, &home, found));
     }
     // A library without its sources attached has no Javadoc for the Kotlin LSP
@@ -88,12 +94,23 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
         let scope = if found.node.kind.ends_with("_declaration")
             && !matches!(
                 found.node.kind.as_str(),
-                "method_declaration" | "field_declaration"
+                "method_declaration" | "field_declaration" | "constructor_declaration"
             )
         {
             Some(found.clone())
         } else {
             snapshot.owner_of(found)
+        };
+        let inherited: Vec<String> = if found.node.kind == "method_declaration" {
+            [
+                super::java_method::inherited_block(snapshot, &home, "Specified by", snapshot.specified_by(found)),
+                super::java_method::inherited_block(snapshot, &home, "Overrides", snapshot.overridden_in_class(found)),
+            ]
+            .into_iter()
+                .flatten()
+                .collect()
+        } else {
+            Vec::new()
         };
         let doc = javadoc(
             comment,
@@ -108,132 +125,19 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
                     link_of(snapshot, &home, found, scope.as_ref(), &class)
                 },
                 owner: scope.as_ref().map(|owner| owner.name.text.as_str()),
+                inherited: &inherited,
             },
         );
         text.push_str(&format!("\n---\n\n{doc}\n"));
     }
-    text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
+    if with_kotlin {
+        text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
+    }
     Some(text)
-}
-
-/// The header and the Kotlin signature of a JDK method, with what IntelliJ's
-/// external annotations say of it: `@NonNls` and the like on lines above,
-/// `@NotNull`/`@Nullable` before the return type, which also makes the
-/// Kotlin return type `String` or `String?` where it is `String!`. A method
-/// that only returns a field is `@Contract(pure = true)`, which IntelliJ
-/// infers from its body.
-fn annotated_jdk_method(
-    snapshot: &Snapshot,
-    found: &Found,
-    owner: &Found,
-) -> Option<(String, String)> {
-    let mut header = method_header(found.node, true)?;
-    let mut kotlin = method_kotlin(found.node, owner)?;
-    let parameters: Vec<String> = found
-        .node
-        .child("parameters")?
-        .children
-        .iter()
-        .filter(|parameter| parameter.kind == "formal_parameter")
-        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
-        .collect();
-    let mut annotations = qualified_name(snapshot, owner)
-        .and_then(|class| super::jdk_annotations::of_method(&class, &found.name.text, &parameters))
-        .unwrap_or_default();
-    if !annotations
-        .declaration
-        .iter()
-        .any(|written| written.starts_with("@Contract"))
-        && super::java_purity::returns_a_pure_value(found.node, owner.node)
-    {
-        annotations.declaration.push("@Contract(pure = true)".into());
-    }
-    if let Some(nullness) = annotations.nullness {
-        let returned = collapsed(&found.node.child("type")?.text);
-        let at = header.find(&format!("{returned} {}(", found.name.text))?;
-        header.insert_str(at, &format!("{nullness} "));
-        if kotlin.contains("): ") && kotlin.ends_with('!') {
-            kotlin.pop();
-            if nullness == "@Nullable" {
-                kotlin.push('?');
-            }
-        }
-    }
-    for written in annotations.declaration.iter().rev() {
-        header.insert_str(0, &format!("{written} \n"));
-    }
-    Some((header, kotlin))
 }
 
 fn package_origin(snapshot: &Snapshot, class: &Found) -> Option<String> {
     Some(format!("From package: `{}`", snapshot.package(class.file)?))
-}
-
-/// How the Kotlin LSP ends the return type `written` (platform type, `String!`)
-/// of a method of a JDK class in a completion list: `@NotNull` in the
-/// external annotations makes it `String`, `@Nullable` `String?`, and a
-/// method they do not list keeps its `!` (`LocalDate!`).
-pub(super) fn jdk_return_type(
-    snapshot: &Snapshot,
-    owner: &Found,
-    method: &Syn,
-    written: &str,
-) -> String {
-    let Some(bare) = written.strip_suffix('!').filter(|bare| !bare.ends_with('>')) else {
-        return written.to_owned();
-    };
-    if !owner.file.library || is_jar_source(owner.file) {
-        return written.to_owned();
-    }
-    let parameters: Vec<String> = method
-        .child("parameters")
-        .map(|parameters| {
-            parameters
-                .children
-                .iter()
-                .filter(|parameter| parameter.kind == "formal_parameter")
-                .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-    let Some(name) = method.child("name") else {
-        return written.to_owned();
-    };
-    let annotations = qualified_name(snapshot, owner)
-        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters));
-    match annotations.and_then(|found| found.nullness) {
-        Some("@Nullable") => format!("{bare}?"),
-        Some(_) => bare.to_owned(),
-        None => written.to_owned(),
-    }
-}
-
-/// `**Specified by:**` and a link to the interface method a method of a
-/// library implements, and to the interface, as the Kotlin LSP writes them
-/// under the Java header.
-fn specified_section(snapshot: &Snapshot, home: &str, method: &Found) -> String {
-    let Some(specified) = snapshot.specified_by(method) else {
-        return String::new();
-    };
-    let Some(owner) = snapshot.owner_of(&specified) else {
-        return String::new();
-    };
-    let at = |found: &Found| {
-        place(
-            snapshot,
-            home,
-            found.file,
-            found.name.start.line,
-            found.name.start.column,
-        )
-    };
-    let (Some(method_link), Some(owner_link)) = (at(&specified), at(&owner)) else {
-        return String::new();
-    };
-    format!(
-        "\n**Specified by:**\n[`{}`]({method_link}) in interface [`{}`]({owner_link})\n",
-        specified.name.text, owner.name.text
-    )
 }
 
 /// `**Throws:**` and a link to each exception a method of a library
@@ -292,6 +196,14 @@ fn from_class(snapshot: &Snapshot, home: &str, owner: &Found) -> Option<String> 
 /// method or a field the class it is from, linked, then its Java header; for
 /// a nested class the package it is in, then its header.
 pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
+    // A method of the JDK has its annotated header and its Javadoc, as hover.
+    if found.node.kind == "method_declaration"
+        && found.file.library
+        && !is_jar_source(found.file)
+        && let Some(text) = markup_of(snapshot, found, false)
+    {
+        return Some(text);
+    }
     let (origin, header) = match found.node.kind.as_str() {
         "method_declaration" => (
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
@@ -499,7 +411,7 @@ pub(super) fn is_jar_source(file: &crate::feature::semantic::FileView) -> bool {
 /// The `command:` link that opens `line`:`column` of a JDK source file, or
 /// of a file of a library's jar, as the Kotlin LSP writes it: the whole JSON
 /// of the command, URL-encoded.
-fn place(
+pub(super) fn place(
     snapshot: &Snapshot,
     home: &str,
     file: &crate::feature::semantic::FileView,
@@ -522,7 +434,7 @@ fn place(
     ))
 }
 
-fn encode(text: &str) -> String {
+pub(super) fn encode(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' => {
@@ -671,9 +583,6 @@ pub(super) fn modifier_words(node: &Syn) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn method_header(node: &Syn, own_line: bool) -> Option<String> {
-    method_header_in(node, &|text| collapsed(text), own_line, own_line)
-}
 
 /// The header of a method with each written type passed through `written`:
 /// a class file has no imports, so its types are written in full, and its
@@ -932,7 +841,7 @@ fn kotlin_primitive(name: &str) -> &'static str {
     }
 }
 
-fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
+pub(super) fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
     let modifiers = modifier_words(node);
     let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
     let owner_final = modifier_words(owner.node)
@@ -1101,6 +1010,8 @@ pub(super) struct Links<'a> {
     pub(super) relative: &'a dyn Fn(&str) -> Option<String>,
     /// The simple name of the type that declares the documented member.
     owner: Option<&'a str>,
+    /// Blocks the Kotlin LSP writes before the tags: `**Specified by:**`.
+    inherited: &'a [String],
 }
 
 /// The Javadoc `comment` as the Kotlin LSP writes it as Markdown.
@@ -1164,7 +1075,7 @@ fn javadoc(comment: &str, link: &Links) -> String {
     }
     let ends_blank = description.ends_with('\n') || description.is_empty();
     let mut text = inline(&description, link);
-    if tags.is_empty() && returned.is_none() {
+    if tags.is_empty() && returned.is_none() && link.inherited.is_empty() {
         return text;
     }
     text.push_str(if ends_blank { "\n \n\n" } else { "\n\n" });
@@ -1206,7 +1117,7 @@ fn javadoc(comment: &str, link: &Links) -> String {
         let name = entries[at].0.as_str();
         let same = entries[at..].iter().take_while(|(other, _)| other == name).count();
         // The references and the authors make one block each.
-        let group = &entries[at..at + if matches!(name, "see" | "author") { same } else { 1 }];
+        let group = &entries[at..at + if matches!(name, "see" | "author" | "param") { same } else { 1 }];
         at += group.len();
         let content = group[0].1.trim_end();
         if has_plain_label(name) {
@@ -1233,6 +1144,11 @@ fn javadoc(comment: &str, link: &Links) -> String {
                 })
                 .collect::<Vec<_>>()
                 .join(",  \n"),
+            "param" => group
+                .iter()
+                .map(|(_, content)| parameter_entry(content, link))
+                .collect::<Vec<_>>()
+                .join("  \n"),
             "author" => {
                 let names: Vec<&str> = group.iter().map(|(_, content)| content.trim_end()).collect();
                 inline(&names.join(", "), link)
@@ -1245,6 +1161,9 @@ fn javadoc(comment: &str, link: &Links) -> String {
         blocks.push((format!("**{label}:**\n{body}"), "  \n\n"));
     }
     blocks.extend(type_block.map(|block| (block, "  \n\n")));
+    for (index, block) in link.inherited.iter().enumerate() {
+        blocks.insert(index, (block.clone(), "  \n\n"));
+    }
     for (index, (block, separator)) in blocks.iter().enumerate() {
         text.push_str(block);
         if index + 1 < blocks.len() {
@@ -1252,6 +1171,25 @@ fn javadoc(comment: &str, link: &Links) -> String {
         }
     }
     text
+}
+
+/// A `@param` entry as the Kotlin LSP writes it: the name in code font, then
+/// `&ndash;` and its description. A line break right after the name, and one
+/// before an inline tag, is a space.
+fn parameter_entry(content: &str, link: &Links) -> String {
+    let content = content.trim_end();
+    let (name, rest) = content.split_once(char::is_whitespace).map_or((content, ""), |(name, _)| {
+        (name, &content[name.len()..])
+    });
+    let rest = rest.strip_prefix('\n').map_or(rest.to_owned(), |after| format!(" {after}"));
+    let mut joined = String::with_capacity(rest.len());
+    let mut lines = rest.split('\n');
+    joined.push_str(lines.next().unwrap_or(""));
+    for line in lines {
+        joined.push(if line.trim_start().starts_with("{@") { ' ' } else { '\n' });
+        joined.push_str(line);
+    }
+    format!("`{name}` &ndash;{}", inline(&joined, link))
 }
 
 /// A `@throws` entry as the Kotlin LSP writes it: the exception as a link,
@@ -1296,6 +1234,12 @@ pub(super) fn inline(text: &str, link: &Links) -> String {
     if let Some((before, quoted, after)) = split_blockquote(text) {
         return format!("{}{quoted}{}", inline(before, link), inline(after, link));
     }
+    // A line with only `<p>` on it is an empty line.
+    let text: String = text
+        .split('\n')
+        .map(|line| if line.trim() == "<p>" { "" } else { line })
+        .collect::<Vec<_>>()
+        .join("\n");
     let text = lists(&headings(&text.replace("<p> ", "").replace("<p>", "")));
     let text = text.replace("</p>", "");
     let mut out = String::with_capacity(text.len());

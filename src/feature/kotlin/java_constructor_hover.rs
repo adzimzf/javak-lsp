@@ -29,13 +29,10 @@ pub(super) fn parts(snapshot: &Snapshot, found: &Found) -> Option<(String, Strin
     let mut words = modifier_words(found.node);
     words.push(format!("{}{list}", found.name.text));
     let mut header = words.join(" ");
-    // IntelliJ infers that a constructor with an empty body is pure.
-    let empty = found.node.child("body").is_some_and(|body| {
-        body.children
-            .iter()
-            .all(|child| !child.kind.ends_with("statement"))
-    });
-    if empty {
+    // IntelliJ infers that a constructor is pure when its body is empty or
+    // only assigns fields a new object, a name or a literal.
+    let pure = super::java_purity::constructor_is_pure(found.node);
+    if pure {
         header.insert_str(0, "@Contract(pure = true) \n");
     }
     let kotlin_parameters: Vec<String> = parameters
