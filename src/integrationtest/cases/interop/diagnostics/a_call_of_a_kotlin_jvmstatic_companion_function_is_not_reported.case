@@ -15,5 +15,5 @@ class Ma$0in {
         return Circle.unit();
     }
 }
-//= expected (pending)
+//= expected
 []

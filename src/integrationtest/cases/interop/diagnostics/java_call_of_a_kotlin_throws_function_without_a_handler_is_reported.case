@@ -14,5 +14,5 @@ class Ma$0in {
         door.open();
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"16777384","message":"Unhandled exception type IOException","range":{"end":{"character":19,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]
