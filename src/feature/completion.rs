@@ -811,16 +811,25 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
                 typed
             };
             // What the whole `value.name` is wanted as; none inside a longer
-            // chain (`value.name.more`), which is wanted as something else.
+            // chain (`value.name.more`), which is wanted as something else,
+            // unless the language ranks by the type of the whole chain.
+            let whole_chain = features(probe_file.language).wants_whole_chain_type();
+            let in_chain = |at: usize| {
+                at.checked_sub(1).and_then(|parent| path.get(parent)).is_some_and(|parent| {
+                    matches!(parent.kind.as_str(), "field_access" | "method_invocation")
+                })
+            };
             let expected = path
                 .iter()
                 .rposition(|node| std::ptr::eq(*node, name))
                 .and_then(|at| at.checked_sub(1))
-                .filter(|at| {
-                    at.checked_sub(1).and_then(|parent| path.get(parent)).is_none_or(|parent| {
-                        !matches!(parent.kind.as_str(), "field_access" | "method_invocation")
-                    })
+                .map(|mut at| {
+                    while whole_chain && in_chain(at) {
+                        at -= 1;
+                    }
+                    at
                 })
+                .filter(|at| whole_chain || !in_chain(*at))
                 .and_then(|at| world.expected_type_of(path[at], probe_file));
             (typed, false, expected)
         }

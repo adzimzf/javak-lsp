@@ -1085,6 +1085,14 @@ impl Snapshot {
                     }
                     return self.type_of_expression(left, file);
                 }
+                // The getter of a property is wanted as the property's type.
+                "getter" => {
+                    let property = path[..index]
+                        .iter()
+                        .rev()
+                        .find(|node| node.kind == "field_declaration")?;
+                    return property.child("type").map(type_of_node);
+                }
                 "return_statement" => {
                     let method = path
                         .iter()

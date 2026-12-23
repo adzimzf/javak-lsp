@@ -92,6 +92,10 @@ pub(super) struct Key {
     /// An extension of a package the file does not import comes after the
     /// imported ones of its receiver.
     pub(super) unimported: bool,
+    /// Of one rank, an extension whose result is a subtype of the type the
+    /// place wants comes first, as the nullable receiver does not split it
+    /// (`isNotEmpty` and `isNullOrEmpty` for a `Boolean`).
+    pub(super) unfitted: bool,
     /// Of one rank, an extension of a nullable receiver comes after
     /// those of a non-null one.
     pub(super) nullable: bool,
