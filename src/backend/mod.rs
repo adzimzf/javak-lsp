@@ -15,6 +15,7 @@ pub mod java;
 pub mod kotlin;
 mod lifecycle;
 mod progress;
+mod publisher;
 mod references;
 mod rename;
 pub mod service;
@@ -46,6 +47,7 @@ use convert::*;
 use definition::*;
 use diagnostics::*;
 use hierarchy::*;
+use publisher::Publisher;
 use symbols::*;
 
 /// How the protocol names a language.
@@ -99,35 +101,26 @@ pub fn protocol(language: Language) -> &'static dyn LanguageProtocol {
 pub fn backend_over(indexer: Arc<Indexer>, client: Client) -> Backend {
     let indexer_for_debug = Arc::clone(&indexer);
     let diagnostic_tags = Arc::new(AtomicBool::new(false));
+    let publisher = Arc::new(Publisher::new(
+        Arc::clone(&indexer),
+        client.clone(),
+        Arc::clone(&diagnostic_tags),
+    ));
     let dependencies = Arc::new(DependencySync::default());
     // What was said of the open files while the libraries were not indexed
     // (an unknown supertype, a missing import) is said again once they are.
     {
-        let (indexer, client, tags) = (
-            Arc::clone(&indexer),
-            client.clone(),
-            Arc::clone(&diagnostic_tags),
-        );
+        let (indexer, publisher) = (Arc::clone(&indexer), Arc::clone(&publisher));
         dependencies.on_indexed(move || {
-            let (indexer, client, tags) = (Arc::clone(&indexer), client.clone(), Arc::clone(&tags));
-            tokio::spawn(async move {
-                for uri in indexer.open_uris() {
-                    let tagged = tags.load(Ordering::Relaxed);
-                    let found = {
-                        let (indexer, uri) = (Arc::clone(&indexer), uri.clone());
-                        tokio::task::spawn_blocking(move || diagnostics(&indexer, tagged, &uri))
-                            .await
-                    };
-                    if let Ok(found) = found {
-                        client.publish_diagnostics(uri, found, None).await;
-                    }
-                }
-            });
+            for uri in indexer.open_uris() {
+                publisher.publish(uri);
+            }
         });
     }
     Backend {
         indexer,
         client,
+        publisher,
         dependencies,
         debug: Arc::new(DebugCommands::new(indexer_for_debug)),
         symbol_tags: AtomicBool::new(false),
@@ -144,6 +137,8 @@ pub fn backend_over(indexer: Arc<Indexer>, client: Client) -> Backend {
 pub struct Backend {
     indexer: Arc<Indexer>,
     client: Client,
+    /// Tells the client the diagnostics of the open files.
+    publisher: Arc<Publisher>,
     dependencies: Arc<DependencySync>,
     /// The `vscode.java.*` commands of jdtls' debug plugin.
     debug: Arc<DebugCommands>,
@@ -360,15 +355,8 @@ impl Backend {
         self.dependencies
             .start(Arc::clone(&self.indexer), self.client.clone());
         for uri in self.indexer.open_uris() {
-            self.publish(uri).await;
+            self.publisher.publish(uri);
         }
-    }
-
-    async fn publish(&self, uri: Url) {
-        let diagnostics = self.diagnostics(&uri);
-        self.client
-            .publish_diagnostics(uri, diagnostics, None)
-            .await;
     }
 }
 
