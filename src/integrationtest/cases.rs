@@ -157,6 +157,7 @@ suites! {
         rename => Rename,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
+        call_hierarchy => CallHierarchy,
     }
 }
 

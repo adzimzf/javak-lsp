@@ -1,0 +1,19 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+class Greeter {
+    fun gr$0eet(name: String): String {
+        return "Hello " + name
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String welcome(Greeter greeter) {
+        greeter.greet("a");
+        return greeter.greet("b");
+    }
+}
+//= expected (pending)
+{"incomingCalls":[{"from":{"detail":"com.demo.Main","kind":6,"name":"welcome(Greeter) : String","range":{"end":{"character":5,"line":6},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":26,"line":4},"start":{"character":16,"line":4}},"uri":"file:///com/demo/Main.java"},"fromRanges":[{"end":{"character":26,"line":4},"start":{"character":16,"line":4}},{"end":{"character":33,"line":5},"start":{"character":23,"line":5}}]}],"items":[{"detail":"com.demo.Greeter","kind":6,"name":"greet(String) : String","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Greeter.kt"}],"outgoingCalls":[]}
