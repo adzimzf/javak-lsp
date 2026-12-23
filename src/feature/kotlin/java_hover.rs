@@ -19,7 +19,7 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
 /// [`markup`], with the declaration as Kotlin sees it at its end only where
 /// `with_kotlin` (hover has it, a completion item does not).
 fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<String> {
-    let jar = is_jar_source(found.file);
+    let jar = is_class_stub(snapshot, found.file);
     let home = snapshot
         .libraries()
         .and_then(|libraries| libraries.jdk_home())
@@ -404,6 +404,17 @@ pub(super) fn qualified_name(snapshot: &Snapshot, class: &Found) -> Option<Strin
     names.push(class.name.text.clone());
     let package = snapshot.package(class.file)?;
     Some(format!("{package}.{}", names.join(".")))
+}
+
+/// Whether `file` is the stub of a compiled class of a library, not a source
+/// file of the JDK or of a library's sources jar: only a stub has no Javadoc
+/// and writes its types qualified.
+pub(super) fn is_class_stub(snapshot: &Snapshot, file: &crate::feature::semantic::FileView) -> bool {
+    is_jar_source(file)
+        && snapshot
+            .libraries()
+            .and_then(|libraries| libraries.file_at(&file.uri))
+            .is_none_or(|entry| crate::dependency_sync::decompile::is_stubs_jar(&entry.jar))
 }
 
 /// Whether `file` is a source of a library jar, not of the JDK.
