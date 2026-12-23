@@ -12,5 +12,5 @@ class Circle : Shape {
         return 3.14
     }
 }
-//= expected (pending)
-/com/demo/Circle.kt:4:18-22  override fun area(): Double {
+//= expected
+[{"range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}},"uri":"file:///com/demo/Circle.kt"}]

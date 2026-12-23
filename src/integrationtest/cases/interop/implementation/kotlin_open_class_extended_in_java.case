@@ -17,7 +17,5 @@ class Main {
         Sha$0pe shape = new Square();
     }
 }
-//= expected (pending)
-/com/demo/Shape.kt:3:12-17  open class Shape
-/com/demo/Shape.kt:5:7-13  class Circle : Shape()
-/com/demo/Square.java:3:7-13  class Square extends Shape {
+//= expected
+[{"range":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Shape.kt"},{"range":{"end":{"character":12,"line":4},"start":{"character":6,"line":4}},"uri":"file:///com/demo/Shape.kt"},{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Square.java"}]
