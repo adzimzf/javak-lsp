@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+package com.demo
+
+import java.io.StringWriter
+
+internal fun String.render() =
+    StringWriter()
+        .u$0se { writer ->
+            writer.write(this)
+            writer.toString()
+        }
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Executes the given [block](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt#21,45) function on this resource and then closes it down correctly whether an exception\nis thrown or not.\n\n**Params:**\n\n[`block`](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt#21,45) – a function to process this Closeable resource.\n\n**Returns:**\n\nthe result of [block](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt#21,45) function invoked on this resource.\n````kotlin\n@InlineOnly\ninline fun <T : Closeable?, R> T.use(block: (T) -> R): R\n````\n"},"range":{"end":{"character":12,"line":6},"start":{"character":9,"line":6}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Executes the given [block](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt#21,45) function on this resource and then closes it down correctly whether an exception\nis thrown or not.\n\n**Params:**\n\n[`block`](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt#21,45) – a function to process this Closeable resource.\n\n**Returns:**\n\nthe result of [block](<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt#21,45) function invoked on this resource.\n````kotlin\n@InlineOnly\ninline fun <T : Closeable?, R> T.use(block: (T) -> R): R\n````\n"},"range":{"end":{"character":12,"line":6},"start":{"character":9,"line":6}}}
