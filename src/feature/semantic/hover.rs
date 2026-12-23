@@ -49,8 +49,12 @@ impl Snapshot {
         let same_language = asking.is_none_or(|asking| asking.language == found.file.language);
         if !same_language
             && let Some(written) = self.identifier_in(uri, at)
-            && let Some(signature) =
-                features(found.file.language).hover_seen_from_java(self, &found, &written.text)
+            && let Some(signature) = features(found.file.language).hover_seen_from_java(
+                self,
+                &found,
+                &written.text,
+                self.names_created_type(uri, written),
+            )
         {
             return Some(HoverText {
                 found,
@@ -139,6 +143,20 @@ impl Snapshot {
 }
 
 impl Snapshot {
+    /// Whether `name` is written in the type of a `new` expression
+    /// (`new Point(1, 2)`), not in its arguments.
+    fn names_created_type(&self, uri: &Url, name: &Syn) -> bool {
+        let Some(file) = self.file(uri) else {
+            return false;
+        };
+        path_to(&file.tree, name.start).iter().any(|node| {
+            node.kind == "object_creation_expression"
+                && node
+                    .child("type")
+                    .is_some_and(|created| created.start <= name.start && name.end <= created.end)
+        })
+    }
+
     /// What the call of a generic Java method at `at` binds each of the
     /// method's type parameters to: the type arguments written in the call
     /// (`Collections.<String>emptyList()`), else what its arguments give
