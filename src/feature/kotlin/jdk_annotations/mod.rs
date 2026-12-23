@@ -79,6 +79,20 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
     Some(found)
 }
 
+/// The annotations of field `name` of class `class`; `None` where the file
+/// has no entry for it.
+pub(super) fn of_field(class: &str, name: &str) -> Option<Annotations> {
+    let package = package_of(class)?;
+    let (_, text) = table::PACKAGES.iter().find(|(known, _)| *known == package)?;
+    let wanted = format!("{class} {name}");
+    items(text).find_map(|item| {
+        let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+        let (header, body) = item[1..].split_once(&format!("{quote}>"))?;
+        (unescape(header) == wanted)
+            .then(|| read_item(body.split("</item>").next().unwrap_or("")))
+    })
+}
+
 /// The nullness the file gives parameter `index` of the method whose item
 /// is named `header`: its own item, named `<header> <index>`.
 fn parameter_nullness(text: &str, header: &str, index: usize) -> Option<&'static str> {

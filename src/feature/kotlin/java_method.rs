@@ -284,6 +284,39 @@ fn jdk_return_annotated(
     (returned, on_type)
 }
 
+/// The type of the field `name` of a JDK class as the Kotlin LSP lists it
+/// when the external annotations make a raw generic type read-only
+/// (`@Unmodifiable List`): the range of its arguments, as
+/// `(@Unmodifiable List<Any?>..@Unmodifiable List<*>)`. `written` is the
+/// type as listed without it.
+pub(super) fn jdk_static_field_type(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    name: &str,
+    written: &str,
+) -> String {
+    let Some(base) = written.strip_suffix('!').filter(|base| !base.contains('<')) else {
+        return written.to_owned();
+    };
+    if !owner.file.library || is_jar_source(owner.file) {
+        return written.to_owned();
+    }
+    let Some(annotation) = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_field(&class, name))
+        .and_then(|found| found.declaration.into_iter().find(|text| text.starts_with("@Unmodifiable")))
+    else {
+        return written.to_owned();
+    };
+    let arguments = snapshot
+        .type_named(base, owner.file)
+        .map_or(0, |class| crate::feature::semantic::type_parameter_names(class.node).len());
+    if arguments == 0 {
+        return written.to_owned();
+    }
+    let join = |each: &str| vec![each; arguments].join(", ");
+    format!("({annotation} {base}<{}>..{annotation} {base}<{}>)", join("Any?"), join("*"))
+}
+
 /// A static method of a JDK class as the Kotlin LSP lists it after the class
 /// name: its parameters and return type through the external annotations
 /// (`!` off `@NotNull`), and the collections Kotlin maps written as

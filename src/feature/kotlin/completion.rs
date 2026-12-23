@@ -101,14 +101,15 @@ fn names_an_object(world: &Snapshot, file: &FileView, name: &str) -> bool {
 /// The items after the `.` at `at` of a value, in the order to list them;
 /// none when the cursor is not after one.
 pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec<Item>> {
-    let site = member_site(snapshot, file, at);
-    let site = site?;
+    let mut site = member_site(snapshot, file, at)?;
     let world = &site.world;
     // The name of a Kotlin `object` is a value too: its members are listed
     // as those of an instance, not as static ones.
     if site.names_type && !names_an_object(world, file, &site.receiver.name) {
-        return static_items(&site, file);
+        return static_items(&site, file, at);
     }
+    // What the place wants is ranked by the type of a value, not of a name.
+    site.expected = site.expected.take().filter(|_| !site.names_type);
     let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
     let mut platform: Vec<(String, String)> = Vec::new();
@@ -1251,6 +1252,7 @@ pub(super) fn render(
 fn static_items(
     site: &crate::feature::completion::MemberSite,
     file: &FileView,
+    at: Position,
 ) -> Option<Vec<Item>> {
     let world = &site.world;
     let probe_file = world.file(&file.uri)?;
@@ -1263,7 +1265,7 @@ fn static_items(
     // Members of an interface are public and static without saying so.
     let in_interface = owner.node.kind == "interface_declaration";
     let owner_name = owner.name.text.clone();
-    let mut listed: Vec<(u8, Item)> = Vec::new();
+    let mut listed: Vec<((u8, u8, bool), Item)> = Vec::new();
     for member in &body.children {
         if kotlin_owner && !java_hover::is_type_declaration(member.kind.as_str()) {
             continue;
@@ -1329,16 +1331,32 @@ fn static_items(
             if !is_static || has("private") || has("protected") || !public && !same_package {
                 continue;
             }
-            let Some(tier) = match_tier(&name.text, &site.prefix) else {
+            let Some(tier) = super::ranking::static_match_tier(&name.text, &site.prefix) else {
                 continue;
             };
             let (detail, description) = if is_method && !kotlin_owner {
                 java_method::jdk_static_signature(world, &owner, member, &detail, &description)
+            } else if !is_method && !kotlin_owner {
+                let described = java_method::jdk_static_field_type(world, &owner, &name.text, &description);
+                (detail, described)
             } else {
                 (detail, description)
             };
+            // A place that wants a type lists first what returns it.
+            let fit = match (&site.expected, is_method && !kotlin_owner) {
+                (Some(wanted), true) => {
+                    ranking::static_fit(world, probe_file, at, member, &description, wanted)
+                }
+                (Some(_), false) => 2,
+                _ => 0,
+            };
+            let goes_on = site.prefix.chars().next().is_some_and(|_| {
+                name.text.to_lowercase().find(&site.prefix.to_lowercase()).is_some_and(|place| {
+                    place > 0 && place + site.prefix.len() < name.text.len()
+                })
+            });
             listed.push((
-                tier,
+                (fit, tier, goes_on),
                 Item {
                     label: name.text.clone(),
                     detail,
@@ -1353,16 +1371,23 @@ fn static_items(
     // Stable: the class's own order within a tier.
     // The Kotlin LSP lists nested Kotlin types by name within a tier.
     if kotlin_owner {
-        listed.sort_by(|(left_tier, left), (right_tier, right)| {
+        listed.sort_by(|((_, left_tier, _), left), ((_, right_tier, _), right)| {
             (left_tier, &left.label).cmp(&(right_tier, &right.label))
         });
     } else if site.prefix.is_empty() {
-        listed.sort_by_key(|(tier, _)| *tier);
+        listed.sort_by_key(|((_, tier, _), _)| *tier);
+    } else if site.expected.is_some() {
+        // A place that wants a type: what returns it, then by how the name
+        // matches (one that ends with what is typed before one that goes
+        // on), then by name.
+        listed.sort_by(|(left_key, left), (right_key, right)| {
+            (left_key, &left.label).cmp(&(right_key, &right.label))
+        });
     } else {
         // Of what is typed, the names that start with it come by name
         // (`MAX_DEPTH` before `MAX_SIZE`, the Kotlin LSP answers); the other
         // matches stay as the class declares them.
-        listed.sort_by(|(left_tier, left), (right_tier, right)| {
+        listed.sort_by(|((_, left_tier, _), left), ((_, right_tier, _), right)| {
             let by_name = |tier: &u8, item: &Item| (*tier, (*tier == 0).then(|| item.label.clone()));
             by_name(left_tier, left).cmp(&by_name(right_tier, right))
         });

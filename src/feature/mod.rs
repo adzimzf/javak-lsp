@@ -243,6 +243,11 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// Whether an operand of a comparison (`a.b != 1`) is wanted as the type of the other operand.
+    fn wants_type_of_other_operand(&self) -> bool {
+        false
+    }
+
     /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
     fn has_default_arguments(&self) -> bool {
         false

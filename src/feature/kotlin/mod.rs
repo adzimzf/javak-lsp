@@ -198,6 +198,10 @@ impl LanguageFeatures for Kotlin {
         true
     }
 
+    fn wants_type_of_other_operand(&self) -> bool {
+        true
+    }
+
     fn has_default_arguments(&self) -> bool {
         true
     }
