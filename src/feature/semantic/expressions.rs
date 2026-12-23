@@ -1146,6 +1146,18 @@ impl Snapshot {
                 {
                     return Some(Type::named("Boolean"));
                 }
+                // A condition the parser could not close (`if (value.na|`)
+                // is wanted as a `Boolean` all the same.
+                "ERROR"
+                    if ancestor.children.windows(3).any(|part| {
+                        matches!(part[0].kind.as_str(), "if" | "while")
+                            && part[1].kind == "("
+                            && part[2].start == expression.start
+                            && part[2].end == expression.end
+                    }) =>
+                {
+                    return Some(Type::named("Boolean"));
+                }
                 // A condition of a `when` without a subject is wanted as a
                 // `Boolean`, unless it is an argument of a call inside it.
                 "when_entry"
