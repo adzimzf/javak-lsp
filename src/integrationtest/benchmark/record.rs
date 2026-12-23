@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::prepare::ServerCommand;
 use super::probe::{Method, Probe};
 use crate::integrationtest::clock::millis_between;
-use crate::integrationtest::server::{FAILED, OnError, Session, failure};
+use crate::integrationtest::server::{FAILED, OnError, OpenProgress, Session, failure};
 
 /// How long one request may take on a real project, unless
 /// `JDTLS_COMPAT_PATIENCE` says otherwise (seconds).
@@ -159,12 +159,23 @@ pub(super) struct Server {
     /// The texts of the messages that mean "the project is read", and how
     /// long the server must stay quiet after one.
     pub(super) ready_markers: &'static [(&'static str, Duration)],
+    /// Whether a progress it left open means that it is not ready yet.
+    pub(super) open_progress: OpenProgress,
     /// The process's `JAVA_HOME` and `PATH` ([`super::jdk::Selection`]):
     /// every server of a project runs on the same JDK.
     pub(super) environment: Vec<(String, String)>,
     /// What the JDK is called in the recording.
     pub(super) jdk: String,
 }
+
+/// How an open progress is read for jdtls and the Kotlin LSP: not at all.
+/// Their progress is no sign that can be relied on: jdtls reports on tokens
+/// it never began (3 to 13 times per start), and the Kotlin LSP begins an
+/// "Indexing" again and again after it is ready. The quiet is enough for
+/// them. In traces of jsoup, eladmin and a small Maven project, they were
+/// silent with a progress open for at most 4.1 s and 7.6 s, and the quiet
+/// that applied then was longer or had not started.
+pub(super) const REFERENCE_PROGRESS: OpenProgress = OpenProgress::Ignored;
 
 /// jdtls says `ServiceReady` once the import and the first build are done.
 pub(in crate::integrationtest) const JDTLS_READY: &[(&str, Duration)] =
@@ -189,6 +200,11 @@ pub(in crate::integrationtest) const KOTLIN_LSP_READY: &[(&str, Duration)] = &[
 ///
 /// Libraries without (all their) sources are decompiled after the sync:
 /// the first time, that takes minutes and says nothing until it is done.
+///
+/// A sync that takes long also says nothing: the only sign of it is the
+/// progress "Resolving dependencies", which ends with "Ready". So javak-lsp
+/// is asked with [`OpenProgress::HoldsReady`]. A cold sync of eladmin took
+/// 31 s in a trace, longer than the quiet after "library indexing done".
 pub(super) const JAVAK_READY: &[(&str, Duration)] = &[
     ("dependencies synced", Duration::from_secs(3)),
     ("dependency sync failed", Duration::from_secs(3)),
@@ -246,6 +262,7 @@ async fn converse(
         .wait_until_ready(
             server.name,
             server.ready_markers,
+            server.open_progress,
             tokio::time::Instant::now() + IMPORT_DEADLINE,
         )
         .await;

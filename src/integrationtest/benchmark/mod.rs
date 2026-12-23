@@ -38,6 +38,10 @@
 //!   `workspace/symbol` after the quiet waited for the index is shown too.
 //!   Caches outside the project's copy are not cleared, so a startup can be
 //!   warm.
+//! - javak-lsp is not done while a `$/progress` of it is open, because a
+//!   long dependency sync says nothing else. If it is not ready before the
+//!   deadline (15 minutes), it is asked anyway. The report then says
+//!   "(not ready)" and warns that its results there are not normal results.
 //! - For each request the p99 of both servers on the same questions, beside
 //!   the count of answers that agree. The p99 is the nearest rank, so with
 //!   fewer than 100 times it is the slowest one. The recordings keep every
@@ -102,6 +106,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cases::asked_for;
+use super::server::OpenProgress;
 use catalog::{Language, REPOS, Repo};
 use probe::{Budget, Priority};
 use record::{Recording, Server};
@@ -349,6 +354,7 @@ fn compare_repo(
                 command: reference.clone(),
                 extra_arguments,
                 ready_markers,
+                open_progress: record::REFERENCE_PROGRESS,
                 environment: environment.clone(),
                 jdk: jdk_name.clone(),
             };
@@ -376,6 +382,7 @@ fn compare_repo(
         command: javak.clone(),
         extra_arguments: Vec::new(),
         ready_markers: record::JAVAK_READY,
+        open_progress: OpenProgress::HoldsReady,
         environment,
         jdk: jdk_name,
     };

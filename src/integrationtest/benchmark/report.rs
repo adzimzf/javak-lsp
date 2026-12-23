@@ -439,6 +439,19 @@ fn short(commit: &str) -> &str {
     &commit[..commit.len().min(10)]
 }
 
+/// The servers that were asked about the project of `report` before they
+/// were ready.
+fn not_ready(report: &RepoReport) -> Vec<&str> {
+    [
+        (&report.jdtls, report.reference.as_str()),
+        (&report.javak, "javak-lsp"),
+    ]
+    .into_iter()
+    .filter(|(started, _)| !started.ready)
+    .map(|(_, server)| server)
+    .collect()
+}
+
 fn summary_table(reports: &[RepoReport], asked: &str) -> String {
     let mut table = String::new();
     let reference = reference_names(reports, " / ", asked);
@@ -450,8 +463,13 @@ fn summary_table(reports: &[RepoReport], asked: &str) -> String {
     for report in reports {
         let _ = writeln!(
             table,
-            "| {} | {}/{} | {} | {} | {} | {} | {} | {} |",
+            "| {}{} | {}/{} | {} | {} | {} | {} | {} | {} |",
             report.repo,
+            if not_ready(report).is_empty() {
+                ""
+            } else {
+                " ⚠️ not ready"
+            },
             report.agreed(),
             report.total,
             report.jdtls.startup(),
@@ -461,6 +479,17 @@ fn summary_table(reports: &[RepoReport], asked: &str) -> String {
             report.jdtls.index(),
             report.javak.index(),
         );
+    }
+    for report in reports {
+        for server in not_ready(report) {
+            let _ = writeln!(
+                table,
+                "\n⚠️ **{}: {server} was not ready when it was asked.** \
+                 It had not finished its startup, so its answers, its agree count and its times \
+                 there are not normal results. They are in the numbers of this report.",
+                report.repo
+            );
+        }
     }
     let _ = writeln!(
         table,
@@ -891,9 +920,11 @@ mod tests {
         let table = summary_table(&[compare(&old, &javak)], "jdtls");
         assert!(
             table.contains(
-                "| demo | 1/1 | not measured | (not ready) | not measured | (not ready) | not measured | not measured |"
+                "| demo ⚠️ not ready | 1/1 | not measured | (not ready) | not measured | (not ready) | not measured | not measured |"
             )
         );
+        assert!(table.contains("**demo: javak-lsp was not ready when it was asked"));
+        assert!(!table.contains("demo: jdtls was not ready"));
         assert!(table.contains("| references | ✅ 1/1 | 0 | 1 | not measured |"));
         assert!(!table.contains("0.00"));
     }
@@ -903,6 +934,29 @@ mod tests {
         let body = markdown(&[], None, "kotlin-lsp");
         assert!(body.starts_with("<!-- javak-lsp-kotlin-lsp-compat -->"));
         assert!(!body.contains("jdtls"));
+    }
+
+    /// It said it was ready and was still at work at the deadline.
+    #[test]
+    fn a_server_that_was_not_done_at_the_deadline_is_not_ready() {
+        let asked = [(Method::Hover, "1", Some(1.0))];
+        let jdtls = timed("jdtls", "demo", &asked);
+        let mut javak = timed("javak-lsp", "demo", &asked);
+        let ready = summary_table(&[compare(&jdtls, &javak)], "jdtls");
+        assert!(!ready.contains("not ready"), "{ready}");
+
+        javak.startup = Some(Startup {
+            settled_ms: None,
+            ready_ms: None,
+            index_ms: Some(40.0),
+        });
+        let body = markdown(&[compare(&jdtls, &javak)], None, "jdtls");
+        assert!(body.contains(
+            "| demo ⚠️ not ready | 1/1 | 8.10s | (not ready) | 6.25s | (not ready) | 0.04s | 0.04s |"
+        ));
+        assert!(body.contains("**demo: javak-lsp was not ready when it was asked"));
+        // The answers are compared as ever.
+        assert!(body.contains("| P0 | hover | ✅ 1/1 | 1 | 0 | 1.00 / 1.00 |"));
     }
 
     #[test]

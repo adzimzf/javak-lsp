@@ -239,6 +239,7 @@ pub(super) fn tables(reports: &[RepoReport], priority_of: impl Fn(&str) -> Prior
 
 /// How long a server took to start.
 pub(super) struct Started {
+    /// Whether it was ready and quiet before the deadline.
     pub(super) ready: bool,
     /// From the start of the process until it was done and quiet.
     pub(super) settled_ms: Option<f64>,
@@ -252,7 +253,9 @@ impl From<&Recording> for Started {
     fn from(recording: &Recording) -> Self {
         let startup = recording.startup.as_ref();
         Self {
-            ready: recording.ready,
+            // A server that said it was ready and still talked at the
+            // deadline has a startup without times.
+            ready: recording.ready && startup.is_none_or(|startup| startup.ready_ms.is_some()),
             settled_ms: startup.and_then(|startup| startup.settled_ms),
             ready_ms: startup.and_then(|startup| startup.ready_ms),
             index_ms: startup.and_then(|startup| startup.index_ms),
