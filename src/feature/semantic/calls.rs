@@ -849,7 +849,9 @@ impl Snapshot {
             let mut bindings = Bindings::new();
             let distance = if introduced.contains(&written.name) {
                 bindings.insert(written.name.clone(), receiver.clone());
-                anywhere
+                // `T : Closeable?` is as near as `Closeable` is: the more
+                // specific bound wins over `T : AutoCloseable?`.
+                bound_distance(candidate.node, &written.name, &family).unwrap_or(anywhere)
             } else if written.name == "Any" {
                 anywhere
             } else if let Some(at) = family
@@ -1231,4 +1233,21 @@ impl Snapshot {
         }
         names
     }
+}
+
+/// Where in `family` the bound of the type parameter `variable` of
+/// `declaration` is, when the receiver's type has it.
+fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Option<usize> {
+    let parameter = declaration
+        .child("type_parameters")?
+        .all("type_parameter")
+        .find(|parameter| {
+            parameter
+                .first("type_identifier")
+                .is_some_and(|name| name.text == variable)
+        })?;
+    let bound = erased_bound_of(parameter)?;
+    family
+        .iter()
+        .position(|member| member.name.text == bound.name)
 }
