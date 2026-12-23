@@ -14,6 +14,7 @@ mod inference;
 mod java_calls;
 mod java_constructor_hover;
 mod java_hover;
+mod java_purity;
 mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
