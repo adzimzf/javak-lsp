@@ -340,9 +340,35 @@ impl Snapshot {
         let inside_class = std::ptr::eq(class.file, file)
             && class.node.start <= name.start
             && name.end <= class.node.end;
+        // A Kotlin call whose arguments fit the primary constructor, with its
+        // default values, is answered with the class too.
+        let primary = features(class.file.language).has_default_arguments()
+            && passed.is_some_and(|(arguments, _)| self.fits_primary(&class, arguments));
         constructor
-            .filter(|found| !(inside_class && is_constructor(found.node)))
+            .filter(|found| !((inside_class || primary) && is_constructor(found.node)))
             .or(Some(class))
+    }
+
+    /// Whether a call with `arguments` fits the primary constructor of
+    /// `class`: as many arguments as it has parameters, or fewer where the
+    /// rest have a default value.
+    fn fits_primary(&self, class: &Found<'_>, arguments: &Syn) -> bool {
+        let Some(list) = class.node.child("parameters") else {
+            return false;
+        };
+        // A class parameter keeps its default as `=` inside the parameter.
+        let parameters: Vec<&Syn> = list
+            .children
+            .iter()
+            .filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter"))
+            .collect();
+        let declared = parameters.len();
+        let required = parameters
+            .iter()
+            .filter(|parameter| parameter.children.iter().all(|part| part.text != "="))
+            .count();
+        let passed = super::checks::arguments_of(arguments).len();
+        (required..=declared).contains(&passed)
     }
 
     /// `Shape.Edge(3)` or `outer.Inner()`, where the language calls a class to
