@@ -67,11 +67,7 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
         | "enum_declaration"
         | "record_declaration"
         | "annotation_type_declaration" => (
-            if jar {
-                class_header_in(found.node, &found.name.text, &|text| {
-                    qualified_types(snapshot, found, found, text)
-                })?
-            } else {
+            {
                 class_header(found.node, &outer_names(found).into_iter().chain([found.name.text.clone()]).collect::<Vec<_>>().join("."))?
             },
             class_kotlin(found.node)?,
@@ -90,7 +86,8 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
     }
     // A library without its sources attached has no Javadoc for the Kotlin LSP
     // to show.
-    if !jar && let Some(comment) = snapshot.javadoc_comment(found) {
+    let documented = !jar || is_type_declaration(&found.node.kind);
+    if documented && let Some(comment) = snapshot.javadoc_comment(found) {
         let scope = if found.node.kind.ends_with("_declaration")
             && !matches!(
                 found.node.kind.as_str(),
@@ -1272,6 +1269,20 @@ pub(super) fn inline(text: &str, link: &Links) -> String {
         .flatten()
         .min_by_key(|(at, ..)| *at);
         let Some((at, kind, head)) = next else { break };
+        // `<pre>{@code …}</pre>` is a fenced block of code.
+        if kind == 0
+            && rest[..at].ends_with("<pre>")
+            && rest[at..].starts_with("{@code")
+            && let Some(end) = rest[at..].find("}</pre>")
+        {
+            let body = rest[at + "{@code".len()..at + end].trim_start_matches('\n');
+            out.push_str(&plain(&rest[..at - "<pre>".len()]));
+            rest = &rest[at + end + "}</pre>".len()..];
+            // The fence ends its line, unless it ends the text.
+            let close = if rest.trim().is_empty() { "```" } else { "```\n" };
+            out.push_str(&format!("\n```java\n{}  \n{close}", body.trim_end()));
+            continue;
+        }
         out.push_str(&plain(&rest[..at]));
         if kind == 2 {
             // Where the Kotlin LSP leaves the text of a named anchor as it is.
