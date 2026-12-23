@@ -684,7 +684,7 @@ fn modifier_words(node: &Syn) -> Vec<String> {
 }
 
 fn method_header(node: &Syn, own_line: bool) -> Option<String> {
-    method_header_in(node, &|text| collapsed(text), false, own_line)
+    method_header_in(node, &|text| collapsed(text), own_line, own_line)
 }
 
 /// The header of a method with each written type passed through `written`:
@@ -953,24 +953,19 @@ fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
         );
     let prefix = if has("abstract") {
         "abstract "
-    } else if has("static") || has("final") || has("private") || owner_final {
+    } else if has("static")
+        || has("final")
+        || has("private")
+        || owner_final
+        // An interface method with no body is abstract; Kotlin writes no
+        // modifier for it.
+        || (owner.node.kind == "interface_declaration" && node.child("body").is_none())
+    {
         ""
     } else {
         "open "
     };
-    let parameters: Vec<String> = node
-        .child("parameters")?
-        .children
-        .iter()
-        .filter(|parameter| parameter.kind == "formal_parameter")
-        .filter_map(|parameter| {
-            Some(format!(
-                "{}: {}",
-                parameter.child("name")?.text,
-                kotlin_type(&parameter.child("type")?.text)
-            ))
-        })
-        .collect();
+    let (_, parameters, _, _) = kotlin_view(node, false)?;
     let returns = kotlin_type(&node.child("type")?.text);
     let returns = if returns == "Unit" {
         String::new()
@@ -982,9 +977,8 @@ fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
         None => String::new(),
     };
     Some(format!(
-        "{prefix}fun {type_parameters}{}({}){returns}",
-        node.child("name")?.text,
-        parameters.join(", ")
+        "{prefix}fun {type_parameters}{}{parameters}{returns}",
+        node.child("name")?.text
     ))
 }
 
