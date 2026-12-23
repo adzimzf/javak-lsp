@@ -12,7 +12,7 @@ class Main {
         return Registry.INST$0
     }
 }
-//= expected (pending)
+//= expected
 INSTANCE · Registry  field
   inserts INSTANCE over "INST"
   detail Registry.INSTANCE : Registry
