@@ -18,6 +18,7 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
+use super::java_method;
 use super::ranking::{self, Key};
 pub(super) use super::ranking::match_tier;
 use super::kdoc;
@@ -628,7 +629,13 @@ fn java_class_members(
             continue;
         }
         let Some((name, detail, description, words)) =
-            java_hover::kotlin_view(member, class_file)
+            java_hover::kotlin_view(
+                member,
+                // The JDK's abstract interface methods read from its class
+                // files have no parameter names; its default methods keep
+                // them.
+                class_file || (in_interface && member.child("body").is_none()),
+            )
         else {
             continue;
         };
@@ -699,7 +706,7 @@ fn java_class_members(
         }
         // A JDK method the external annotations do not list keeps its `!`.
         let description = if class.file.library && !class_file && match_tier(&name.text, prefix).is_some() {
-            java_hover::jdk_return_type(world, class, member, &raw)
+            java_method::jdk_return_type(world, class, member, &raw)
         } else {
             description
         };
@@ -792,7 +799,7 @@ fn paired_setters(
 /// The parameters of a Java method as Kotlin lists them in a completion: the
 /// receiver's type arguments written in and `!` on a platform type, but not
 /// on a parameter the JDK's external annotations mark `@NotNull` or
-/// `@Nullable` (`Predicate<in Layer>`). Only a method `prefix` matches is
+/// `@Nullable` (`Predicate<in Layer>`, `p0: Path`). Only a method `prefix` matches is
 /// looked up in the annotations.
 fn annotated_detail(
     world: &Snapshot,
@@ -804,14 +811,11 @@ fn annotated_detail(
     standing: &Written,
 ) -> String {
     let show = |text: &str| substitute(&platform_variances(text, standing), standing);
-    let mut shown = show(detail);
     if match_tier(name, prefix).is_some() {
-        for parameter in super::java_method::jdk_annotated_parameters(world, class, member) {
-            let marked = show(&parameter);
-            shown = shown.replacen(&marked, &marked.replace('!', ""), 1);
-        }
+        java_method::jdk_parameters(world, class, member, detail, &show)
+    } else {
+        show(detail)
     }
-    shown
 }
 
 /// `Consumer<in T>` of a Java method as `Consumer<in T!>`, where `T` is a

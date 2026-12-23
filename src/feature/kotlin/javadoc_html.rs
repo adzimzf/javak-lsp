@@ -92,6 +92,24 @@ pub(super) fn split_blockquote(text: &str) -> Option<(&str, String, &str)> {
     let at = text.find(OPEN)?;
     let end = at + text[at..].find(CLOSE)?;
     let mut inner = text[at + OPEN.len()..end].to_owned();
+    if only_emphasis(&inner) {
+        // A quote of plain text and emphasis is Markdown: its lines lose
+        // their indent, and the empty ones around it go.
+        while let Some(start) = inner.find("{@code ") {
+            let Some(stop) = inner[start..].find('}') else { break };
+            let code = inner[start + "{@code ".len()..start + stop].to_owned();
+            inner.replace_range(start..=start + stop, &format!("`{code}`"));
+        }
+        let lines: Vec<String> = emphasis(inner.trim())
+            .split('\n')
+            .map(|line| format!(" > {}", line.trim_start()))
+            .collect();
+        return Some((
+            text[..at].trim_end_matches([' ', '\n']),
+            format!("\n\n{}", lines.join("\n")),
+            &text[end + CLOSE.len()..],
+        ));
+    }
     while let Some(start) = inner.find("{@code ") {
         let Some(stop) = inner[start..].find('}') else { break };
         let code = inner[start + "{@code ".len()..start + stop].to_owned();
@@ -103,6 +121,16 @@ pub(super) fn split_blockquote(text: &str) -> Option<(&str, String, &str)> {
         quoted.join("\n"),
         &text[end + CLOSE.len()..],
     ))
+}
+
+/// Whether `text` has no tag but `<i>`, `<em>` and `{@code …}`.
+fn only_emphasis(text: &str) -> bool {
+    let bare = text
+        .replace("<i>", "")
+        .replace("</i>", "")
+        .replace("<em>", "")
+        .replace("</em>", "");
+    !bare.contains('<') && !bare.contains("{@link")
 }
 
 /// `<ul>` and `<ol>` items of a Javadoc text as Markdown bullets: four
