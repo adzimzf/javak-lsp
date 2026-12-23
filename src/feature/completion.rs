@@ -803,6 +803,13 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
             let typed = world
                 .type_of_expression(receiver, probe_file)
                 .or_else(|| type_of_receiver(&world, probe_file, receiver))?;
+            // After a safe call (`value?.name`) the value is not null, so
+            // its members are those of the type without its `?`.
+            let typed = if after_safe_call(&probe_file.text, name.start) {
+                Type { nullable: false, ..typed }
+            } else {
+                typed
+            };
             // What the whole `value.name` is wanted as; none inside a longer
             // chain (`value.name.more`), which is wanted as something else.
             let expected = path
@@ -825,6 +832,15 @@ pub fn member_site(snapshot: &Snapshot, file: &FileView, at: Position) -> Option
         names_type,
         expected,
     })
+}
+
+/// Whether the name at `at` follows a `?.`, where the language has one.
+fn after_safe_call(text: &str, at: Position) -> bool {
+    let Some(line) = text.lines().nth(at.line as usize) else {
+        return false;
+    };
+    line.get(..at.column as usize)
+        .is_some_and(|before| before.trim_end().ends_with("?."))
 }
 
 /// What a name written after `import ` can go on with: the types of the

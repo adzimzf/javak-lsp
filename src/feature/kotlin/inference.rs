@@ -19,24 +19,30 @@ pub(super) fn written(bindings: &Bindings) -> Written {
         .collect()
 }
 
-/// A type as Kotlin writes it: a star projection is `*`, not Java's `?`.
+/// A type as Kotlin writes it: a star projection is `*`, not Java's `?`,
+/// and a nullable type ends in `?` after its arguments (`Group<*>?`).
 pub(super) fn kotlin_written(written: &Type) -> String {
-    let mut starred = written.clone();
-    star_projections(&mut starred);
-    starred.written().replace("? extends ", "out ")
+    kotlin_text(written).replace("? extends ", "out ")
 }
 
-fn star_projections(written: &mut Type) {
-    if written.name == "?" && written.wildcard.is_none() {
-        "*".clone_into(&mut written.name);
-    }
-    if written.nullable && written.dimensions == 0 {
-        written.name.push('?');
-        written.nullable = false;
-    }
-    for argument in &mut written.arguments {
-        star_projections(argument);
-    }
+fn kotlin_text(written: &Type) -> String {
+    let name = if written.name == "?" && written.wildcard.is_none() {
+        "*"
+    } else {
+        written.name.as_str()
+    };
+    let arguments = if written.arguments.is_empty() {
+        String::new()
+    } else {
+        let inner: Vec<String> = written.arguments.iter().map(kotlin_text).collect();
+        format!("<{}>", inner.join(", "))
+    };
+    let question = if written.nullable && written.dimensions == 0 { "?" } else { "" };
+    format!(
+        "{}{name}{arguments}{question}{}",
+        written.wildcard.unwrap_or_default(),
+        "[]".repeat(written.dimensions)
+    )
 }
 
 /// `text` with each type parameter `written` names written as what it
