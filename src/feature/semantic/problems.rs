@@ -4,6 +4,7 @@
 //! a gap in what is read is a missing report, never a false one.
 
 use super::*;
+use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
 /// What is wrong with a call.
 pub enum CallProblem {
@@ -509,11 +510,47 @@ impl Snapshot {
         if !(plain && base == named) {
             return None;
         }
-        Some(match variable {
-            Some((_, problem)) => problem,
-            None => CallProblem::UnresolvedOn {
-                receiver: declared.to_owned(),
-            },
+        if let Some((_, problem)) = variable {
+            return Some(problem);
+        }
+        // The compiler names each type parameter of a function in a
+        // declared type with the function it is of (`List<E (of fun …)>`).
+        if let Some(problem) = self.of_function_type_parameters(&declaration, declared, file) {
+            return Some(problem);
+        }
+        Some(CallProblem::UnresolvedOn {
+            receiver: declared.to_owned(),
+        })
+    }
+
+    /// The declared type `declared` of a parameter or local of a Kotlin
+    /// function when it names a type parameter of that function. Not where
+    /// the function has a `where` clause or a type parameter that is not a
+    /// plain name.
+    fn of_function_type_parameters(
+        &self,
+        declaration: &Found<'_>,
+        declared: &str,
+        file: &FileView,
+    ) -> Option<CallProblem> {
+        if file.language != crate::language::Language::Kotlin || declaration.file.uri != file.uri {
+            return None;
+        }
+        let function = *path_to(&file.tree, declaration.node.start)
+            .iter()
+            .rev()
+            .find(|node| node.kind == "method_declaration")?;
+        if function.first("type_constraints").is_some() {
+            return None;
+        }
+        let parameters = type_parameters_of(function)?;
+        let names_one = declared
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| parameters.iter().any(|(name, _)| name == word));
+        names_one.then_some(CallProblem::UnresolvedOnBound {
+            bound: declared.to_owned(),
+            function: function_with_receiver(function)?,
+            parameters,
         })
     }
 
@@ -569,11 +606,7 @@ impl Snapshot {
         if !self.judges_members_of(&array, call, file, words)? {
             return None;
         }
-        let name = function.child("name")?.text.clone();
-        let function = match function.child("receiver") {
-            Some(on) => format!("{}.{name}", squeezed_type(on)?),
-            None => name,
-        };
+        let function = function_with_receiver(function)?;
         Some(CallProblem::UnresolvedOnBound {
             bound: format!("Array<out {}>", element.name),
             function,
@@ -857,11 +890,7 @@ impl Snapshot {
         {
             return None;
         }
-        let name = function.child("name")?.text.clone();
-        let function = match function.child("receiver") {
-            Some(on) => format!("{}.{name}", squeezed_type(on)?),
-            None => name,
-        };
+        let function = function_with_receiver(function)?;
         Some(CallProblem::UnresolvedOnBound {
             bound,
             function,
@@ -1124,43 +1153,6 @@ impl Snapshot {
             .map(|(name, _)| name)
             .collect()
     }
-}
-
-/// A node's text without its whitespace, the way the compiler words a type
-/// in a message (`Builder<Either<L,R>>` is `Builder<Either<L, R>>`); `None`
-/// for a nullable, function or annotated type, or a projection, which are
-/// not judged.
-fn squeezed_type(node: &Syn) -> Option<String> {
-    let text: String = node.text.split_whitespace().collect::<Vec<_>>().join("");
-    (!text.contains(['?', '(', '@', '*'])).then(|| text.replace(',', ", "))
-}
-
-/// `squeezed_type` of a type that is not qualified.
-fn squeezed(node: &Syn) -> Option<String> {
-    squeezed_type(node).filter(|text| !text.contains('.'))
-}
-
-/// Each type parameter of `function` with its bound, as written. Only where
-/// every one is a plain name with at most one bound written in `<…>`.
-pub(super) fn type_parameters_of(function: &Syn) -> Option<Vec<(String, Option<String>)>> {
-    let mut parameters = Vec::new();
-    for parameter in function.child("type_parameters")?.all("type_parameter") {
-        if parameter
-            .children
-            .iter()
-            .any(|child| !matches!(child.kind.as_str(), "type_identifier" | ":" | "type_bound"))
-            || parameter.all("type_bound").count() > 1
-        {
-            return None;
-        }
-        let name = parameter.first("type_identifier")?.text.clone();
-        let bound = match parameter.first("type_bound") {
-            Some(bound) => Some(squeezed(bound)?),
-            None => None,
-        };
-        parameters.push((name, bound));
-    }
-    Some(parameters)
 }
 
 /// Whether `name` is a member every Java object has, which Kotlin's

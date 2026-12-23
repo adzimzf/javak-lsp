@@ -179,7 +179,7 @@ impl Snapshot {
         let [found] = functions.as_slice() else {
             return None;
         };
-        let parameters = super::problems::type_parameters_of(found.node)?;
+        let parameters = super::type_parameters::type_parameters_of(found.node)?;
         let [(parameter, _)] = parameters.as_slice() else {
             return None;
         };
