@@ -138,6 +138,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     {
         family.push(any);
     }
+    let by_bound_name = type_parameters_at(probe_file, at).contains(&receiver.name);
     let mut sources = Sources::default();
     let operators = operators_of(&family, &mut sources);
     let any_index = family
@@ -250,6 +251,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let (group, rank) = if platform_class {
                 // Listed with the Java members, after the extensions.
                 (3, (any_index * 2).saturating_sub(1))
+            } else if class.name.text == "Any" && java_bound && by_bound_name {
+                // Of a type parameter's Java bound, `Any`'s members are
+                // ranked by name with the bound's.
+                (1, 0)
             } else if class.name.text == "Any" || !class.file.library {
                 (1, class_index * 2)
             } else {

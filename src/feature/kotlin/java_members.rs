@@ -226,8 +226,13 @@ pub(super) fn java_class_members(
         }
         let arity = java_arity(member);
         // `Any` lists what it declares of these once.
-        let any_member = matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
-            || (name.text == "equals" && arity == 1 && !class_file);
+        // Of a class file read for a type parameter's bound, the Kotlin LSP
+        // lists the `toString()` the class declares; `hashCode()` and what
+        // the class does not declare are `Any`'s.
+        let declared_any_member = class_file && (listed.by_name && name.text == "toString" && arity == 0);
+        let any_member = !declared_any_member
+            && (matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
+                || (name.text == "equals" && arity == 1 && !class_file));
         if any_member
             || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
         {
@@ -256,6 +261,17 @@ pub(super) fn java_class_members(
         let description = match &mixed_return {
             Some(returned) => substitute(returned, &written),
             None => platform_or_known(substituted.clone(), class.file.library && !class_file),
+        };
+        // What overrides `Any` is written as `Any` writes it.
+        let detail = if class_file && name.text == "equals" && arity == 1 {
+            detail.replacen(": Any!", ": Any?", 1)
+        } else {
+            detail
+        };
+        let description = if class_file && name.text == "toString" && arity == 0 {
+            "String".to_owned()
+        } else {
+            description
         };
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
