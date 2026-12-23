@@ -18,5 +18,5 @@ class Main {
         }
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'toStringMissing' on receiver of type 'FqName?'.","range":{"end":{"character":45,"line":12},"start":{"character":30,"line":12}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
