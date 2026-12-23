@@ -831,7 +831,16 @@ impl Snapshot {
         file: &FileView,
         words: &Words<'_>,
     ) -> Option<CallProblem> {
-        const COLLECTIONS: &[&str] = &["Set", "List", "Collection", "Iterable"];
+        const COLLECTIONS: &[&str] = &[
+            "Set",
+            "List",
+            "Collection",
+            "Iterable",
+            "MutableSet",
+            "MutableList",
+            "MutableCollection",
+            "MutableIterable",
+        ];
         let inner = object.child("object")?;
         if !matches!(
             object.child("name")?.text.as_str(),
@@ -848,7 +857,10 @@ impl Snapshot {
         let receiver = self.type_of_expression(object, file)?;
         if receiver.qualifier.is_some()
             || receiver.dimensions > 0
-            || !matches!(receiver.name.as_str(), "Iterator" | "ListIterator")
+            || !matches!(
+                receiver.name.as_str(),
+                "Iterator" | "ListIterator" | "MutableIterator" | "MutableListIterator"
+            )
         {
             return None;
         }
