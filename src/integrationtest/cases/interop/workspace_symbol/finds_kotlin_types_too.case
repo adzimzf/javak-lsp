@@ -12,6 +12,5 @@ class CircleTest {
 package com.demo
 
 class Square
-//= expected (pending)
-Circle  class in com.demo  /com/demo/Circle.kt:3
-CircleTest  class in com.demo  /com/demo/CircleTest.java:3
+//= expected
+[{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"},"name":"Circle"},{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":16,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/CircleTest.java"},"name":"CircleTest"}]
