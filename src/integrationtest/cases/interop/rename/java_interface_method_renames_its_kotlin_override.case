@@ -1,0 +1,16 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public interface Shape {
+    double ar$0ea();
+}
+//- /com/demo/Square.kt
+package com.demo
+
+class Square : Shape {
+    override fun area(): Double {
+        return 4.0
+    }
+}
+//= expected
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed","range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Shape.java","version":null}},{"edits":[{"newText":"renamed","range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Square.kt","version":null}}]}

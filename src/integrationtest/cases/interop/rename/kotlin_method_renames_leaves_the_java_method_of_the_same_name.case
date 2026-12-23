@@ -1,0 +1,26 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle {
+    fun ar$0ea(): Double {
+        return 3.14
+    }
+}
+//- /com/demo/Square.java
+package com.demo;
+
+class Square {
+    double area() {
+        return 4.0;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    double total(Square square, Circle circle) {
+        return square.area() + circle.area();
+    }
+}
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"","range":{"end":{"character":39,"line":4},"start":{"character":38,"line":4}}},{"newText":"n","range":{"end":{"character":41,"line":4},"start":{"character":41,"line":4}}},{"newText":"med","range":{"end":{"character":42,"line":4},"start":{"character":42,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.java","version":1}},{"edits":[{"newText":"","range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}},{"newText":"n","range":{"end":{"character":11,"line":3},"start":{"character":11,"line":3}}},{"newText":"med","range":{"end":{"character":12,"line":3},"start":{"character":12,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Circle.kt","version":1}}]}
