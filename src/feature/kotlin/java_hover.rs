@@ -43,6 +43,11 @@ pub(super) fn markup(snapshot: &Snapshot, found: &Found) -> Option<String> {
             };
             (header, kotlin, owner_origin(snapshot, &owner)?)
         }
+        "enum_constant" => {
+            let owner = snapshot.owner_of(found)?;
+            let (header, kotlin) = super::java_purity::enum_constant(&owner, found)?;
+            (header, kotlin, owner_origin(snapshot, &owner)?)
+        }
         "field_declaration" => {
             let owner = snapshot.owner_of(found)?;
             (
@@ -121,7 +126,6 @@ fn annotated_jdk_method(
     found: &Found,
     owner: &Found,
 ) -> Option<(String, String)> {
-    let mut header = method_header(found.node, true)?;
     let mut kotlin = method_kotlin(found.node, owner)?;
     let parameters: Vec<String> = found
         .node
@@ -138,10 +142,13 @@ fn annotated_jdk_method(
         .declaration
         .iter()
         .any(|written| written.starts_with("@Contract"))
-        && returns_a_field(found.node, owner.node)
+        && super::java_purity::returns_a_pure_value(found.node, owner.node)
     {
         annotations.declaration.push("@Contract(pure = true)".into());
     }
+    // A header with a `@Contract` line has its parameters one to a line.
+    let stacked = !parameters.is_empty() && !annotations.declaration.is_empty();
+    let mut header = method_header_in(found.node, &|text| collapsed(text), stacked, true)?;
     if let Some(nullness) = annotations.nullness {
         let returned = collapsed(&found.node.child("type")?.text);
         let at = header.find(&format!("{returned} {}(", found.name.text))?;
@@ -196,45 +203,6 @@ pub(super) fn jdk_return_type(
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
     }
-}
-
-/// Whether a method is `return field;` (or `return this.field;`) of a field
-/// the class declares.
-fn returns_a_field(method: &Syn, class: &Syn) -> bool {
-    let Some(body) = method.child("body") else {
-        return false;
-    };
-    let statements: Vec<&Syn> = body
-        .children
-        .iter()
-        .filter(|child| child.kind.ends_with("statement") || child.kind.ends_with("declaration"))
-        .collect();
-    let [statement] = statements.as_slice() else {
-        return false;
-    };
-    if statement.kind != "return_statement" {
-        return false;
-    }
-    let returned = statement
-        .text
-        .trim()
-        .trim_start_matches("return")
-        .trim()
-        .trim_end_matches(';')
-        .trim();
-    let name = returned.strip_prefix("this.").unwrap_or(returned);
-    !name.is_empty()
-        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
-        && class
-            .first("class_body")
-            .is_some_and(|body| declares_field(body, name))
-}
-
-fn declares_field(body: &Syn, name: &str) -> bool {
-    body.children.iter().any(|member| {
-        member.kind == "field_declaration"
-            && kotlin_fields(member).is_some_and(|fields| fields.iter().any(|(field, _)| field.text == name))
-    })
 }
 
 /// `**Specified by:**` and a link to the interface method a method of a
@@ -339,13 +307,20 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
 
 /// A Java field as Kotlin shows it: `var x: Int`, `val` for a `final` one.
 fn field_kotlin(node: &Syn, name: &Syn) -> Option<String> {
-    let keyword = if modifier_words(node).iter().any(|word| word == "final") {
+    let words = modifier_words(node);
+    let keyword = if words.iter().any(|word| word == "final") {
         "val"
     } else {
         "var"
     };
+    // The Kotlin LSP marks a static field `static`.
+    let marker = if words.iter().any(|word| word == "static") {
+        "static "
+    } else {
+        ""
+    };
     Some(format!(
-        "{keyword} {}: {}",
+        "{marker}{keyword} {}: {}",
         name.text,
         kotlin_type(&node.child("type")?.text)
     ))
@@ -953,7 +928,7 @@ fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
         );
     let prefix = if has("abstract") {
         "abstract "
-    } else if has("static") || has("final") || has("private") || owner_final {
+    } else if has("final") || has("private") || owner_final {
         ""
     } else {
         "open "
