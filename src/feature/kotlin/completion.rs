@@ -273,15 +273,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             signatures.push((item.label.clone(), item.detail.clone()));
             member_names.push((item.label.clone(), arity));
+            let overrides = modifiers_with(declaration.node, &[], class.file.library)
+                .words
+                .iter()
+                .any(|word| word == "override");
             // An override of an operator is one, written so or not
             // (`override fun iterator()` of `Collection`).
-            if item.kind == Some(Kind::Method)
-                && operators.contains(&(item.label.clone(), arity))
-                && modifiers_with(declaration.node, &[], class.file.library)
-                    .words
-                    .iter()
-                    .any(|word| word == "override")
-            {
+            if item.kind == Some(Kind::Method) && overrides && operators.contains(&(item.label.clone(), arity)) {
                 item.kind = Some(Kind::Operator);
             }
             let (group, rank) = if platform_class {
@@ -295,6 +293,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 (1, (any_index * 2).saturating_sub(1))
             } else if class.name.text == "Any" || !class.file.library {
                 (1, class_index * 2)
+            } else if overrides {
+                // The Kotlin LSP lists a library member that only overrides
+                // one (`List.contains`) with `Any`'s, in one run by name.
+                (1, any_index * 2)
             } else if java_twin {
                 (bound_group, (any_index * 2).saturating_sub(1))
             } else {
