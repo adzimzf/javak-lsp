@@ -256,6 +256,7 @@ impl Snapshot {
         if !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
+        let origin = at;
         let family = self.family_at(receiver, from, at);
         let mut names: Vec<String> = family
             .iter()
@@ -265,6 +266,17 @@ impl Snapshot {
             names.push(receiver.name.clone());
         }
         let generic_rank = names.len();
+        // The Kotlin type a Java collection of the family is, beside the
+        // read-only one: a Java `Iterable` is a `MutableIterable` too.
+        let mutable_names: Vec<Option<&'static str>> = family
+            .iter()
+            .map(|member| {
+                (member.file.language == Language::Java)
+                    .then(|| package_of(self, member.file).unwrap_or_default())
+                    .and_then(|package| crate::interop::kotlin_type_of_java_class(&package, &member.name.text))
+            })
+            .collect();
+        names.extend(mutable_names.iter().flatten().map(|name| (*name).to_owned()));
         let packages = self.packages_seen(from, None);
         let mut files: Vec<&'a FileView> = vec![from];
         let mut unseen: Vec<&'a FileView> = Vec::new();
@@ -354,8 +366,9 @@ impl Snapshot {
                     generic_rank
                 } else if simple == "Any" {
                     generic_rank
-                } else if let Some(at) = family.iter().position(|member| member.name.text == simple)
-                {
+                } else if let Some(at) = family.iter().enumerate().position(|(index, member)| {
+                    member.name.text == simple || mutable_names[index] == Some(simple.as_str())
+                }) {
                     let declared = type_parameter_names(family[at].node);
                     let mut fits = true;
                     for (index, argument) in written.arguments.iter().enumerate() {
@@ -388,8 +401,40 @@ impl Snapshot {
                                 }
                                 bindings.insert(argument.name.clone(), bound);
                             }
+                        } else if let Some(actual) = actual
+                            && actual.name != argument.name
+                            && let Some(inner) = self
+                                .family_at(actual, from, origin)
+                                .into_iter()
+                                .find(|member| member.name.text == argument.name)
+                            && !argument.arguments.is_empty()
+                        {
+                            // A type that is one (`JsonNode` is an
+                            // `Iterable<JsonNode>`) gives the arguments
+                            // of that one.
+                            let declared_inner = type_parameter_names(inner.node);
+                            for (position, written_inner) in argument.arguments.iter().enumerate() {
+                                if introduced.contains(&written_inner.name)
+                                    && let Some(given) = declared_inner
+                                        .get(position)
+                                        .and_then(|parameter| inner.bindings.get(parameter))
+                                {
+                                    let mut bound = matched(written_inner, given);
+                                    if features(inner.file.language).declares_platform_types() {
+                                        mark_platform(&mut bound);
+                                    }
+                                    bindings.insert(written_inner.name.clone(), bound);
+                                }
+                            }
                         } else if actual.is_some_and(|actual| {
-                            actual.name != argument.name && actual.name != "*"
+                            actual.name != argument.name
+                                && actual.name != "*"
+                                // A type that is one (`JsonNode` is an
+                                // `Iterable<JsonNode>`) fits as well.
+                                && !self
+                                    .family_at(actual, from, origin)
+                                    .iter()
+                                    .any(|member| member.name.text == argument.name)
                         }) {
                             fits = false;
                         }
