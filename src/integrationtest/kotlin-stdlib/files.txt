@@ -88,3 +88,4 @@ commonMain/kotlin/collections/MutableCollections.kt
 commonMain/kotlin/collections/Iterables.kt
 commonMain/kotlin/reflect/KClass.kt
 jvmMain/kotlin/reflect/KClass.kt
+commonMain/kotlin/collections/ReversedViews.kt
