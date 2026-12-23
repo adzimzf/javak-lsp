@@ -34,7 +34,7 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
     // type and `@Contract`) and by one item per annotated parameter
     // (`<header> <index>`); a method may have only the latter.
     let mut matched: Option<(String, Annotations)> = None;
-    for item in text.split("<item name=").skip(1) {
+    for item in items(text) {
         // The file quotes a name with `'` or, where it holds one, `"`.
         let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
         let (header, body) = item[1..].split_once(&format!("{quote}>"))?;
@@ -82,7 +82,7 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
 /// The nullness the file gives parameter `index` of the method whose item
 /// is named `header`: its own item, named `<header> <index>`.
 fn parameter_nullness(text: &str, header: &str, index: usize) -> Option<&'static str> {
-    for item in text.split("<item name=").skip(1) {
+    for item in items(text) {
         let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
         let (name, body) = item[1..].split_once(&format!("{quote}>"))?;
         if unescape(name) == format!("{header} {index}") {
@@ -90,6 +90,12 @@ fn parameter_nullness(text: &str, header: &str, index: usize) -> Option<&'static
         }
     }
     None
+}
+
+/// The text after `name=` of each `<item`: IntelliJ's files sometimes put
+/// the name on a line of its own.
+fn items(text: &str) -> impl Iterator<Item = &str> {
+    text.split("<item").skip(1).filter_map(|chunk| chunk.trim_start().strip_prefix("name="))
 }
 
 fn package_of(class: &str) -> Option<&str> {

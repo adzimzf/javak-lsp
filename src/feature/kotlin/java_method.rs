@@ -102,9 +102,16 @@ fn source_nullness(method: &crate::parser::Syn) -> Option<&'static str> {
 
 /// A Java collection type as Kotlin writes it where it can be either the
 /// read-only or the mutable one: `List<*>!` is `(Mutable)List<*>!`.
-fn mutable_collection(platform: &str) -> String {
+pub(super) fn mutable_collection(platform: &str) -> String {
     let name = platform.split('<').next().unwrap_or(platform).trim_end_matches('!');
+    if name == "MutableIterator" {
+        return format!("(Mutable)Iterator{}", &platform["MutableIterator".len()..]);
+    }
     if matches!(name, "List" | "Set" | "Collection" | "Map" | "Iterable" | "ListIterator") {
+        // A `? super T` argument only takes a mutable collection.
+        if platform[name.len()..].starts_with("<in ") {
+            return format!("Mutable{platform}");
+        }
         format!("(Mutable){platform}")
     } else {
         platform.to_owned()
@@ -244,6 +251,51 @@ pub(super) fn jdk_return_type(
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
     }
+}
+
+/// A static method of a JDK class as the Kotlin LSP lists it after the class
+/// name: its parameters and return type through the external annotations
+/// (`!` off `@NotNull`), and the collections Kotlin maps written as
+/// `(Mutable)List<*>`, as hover writes them.
+pub(super) fn jdk_static_signature(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    detail: &str,
+    description: &str,
+) -> (String, String) {
+    let detail = jdk_parameters(snapshot, owner, method, detail, &|text| text.to_owned());
+    let returned = jdk_return_type(snapshot, owner, method, description);
+    if !owner.file.library || is_jar_source(owner.file) {
+        return (detail, returned);
+    }
+    let mut shown = String::new();
+    let mut depth = 0;
+    let mut start = 0;
+    let inner = detail.strip_prefix('(').and_then(|text| text.strip_suffix(')')).unwrap_or("");
+    let mut pieces = Vec::new();
+    for (at, character) in inner.char_indices() {
+        match character {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                pieces.push(&inner[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    pieces.push(&inner[start..]);
+    for (index, piece) in pieces.iter().enumerate() {
+        if index > 0 {
+            shown.push(',');
+        }
+        match piece.split_once(": ") {
+            Some((name, type_)) => shown.push_str(&format!("{name}: {}", mutable_collection(type_))),
+            None => shown.push_str(piece),
+        }
+    }
+    (format!("({shown})"), mutable_collection(&returned))
 }
 
 /// `detail`, the parameters of a JDK method as completion lists them
