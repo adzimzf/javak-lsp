@@ -38,8 +38,8 @@ use crate::feature::semantic::{Found, Snapshot, compiler};
 use crate::indexer::Indexer;
 use crate::language::Language;
 use crate::parser::{Finding, Fold, FoldKind, Kind, Outline, Position};
-use tower_lsp::lsp_types::Position as Position2;
 use dependencies::DependencySync;
+use tower_lsp::lsp_types::Position as Position2;
 
 use completion_items::KOTLIN_APPLY;
 use convert::*;
@@ -57,6 +57,11 @@ pub trait LanguageProtocol: Send + Sync {
     /// type hierarchy, formatting, signature help, outline and the other
     /// requests only the Java server answers.
     fn follows_jdtls(&self) -> bool {
+        false
+    }
+    /// Whether renaming a top-level type moves the file named after it.
+    /// `alone` says the type is the only declaration of its file.
+    fn moves_file_with_type(&self, _alone: bool) -> bool {
         false
     }
     /// What hover answers with the declaration's header and documentation, where the server this language matches writes them as Markdown. `None` where the code block of the header stands.

@@ -261,6 +261,18 @@ pub fn accessor_method_names(name: &str) -> (String, String) {
     }
 }
 
+/// What Java's `written` name of the Kotlin property `property` becomes when
+/// the property is renamed to `new_name`: the getter, the setter or the field
+/// keeps its own prefix.
+pub fn renamed_accessor(property: &str, written: &str, new_name: &str) -> String {
+    let (getter, setter) = accessor_method_names(new_name);
+    match accessor_use(property, written) {
+        AccessorUse::Field => new_name.to_owned(),
+        AccessorUse::Getter => getter,
+        AccessorUse::Setter => setter,
+    }
+}
+
 /// What hover of a Java file shows of a member, as JDT writes a class file
 /// member: `double com.demo.Circle.getRadius()`,
 /// `static final int com.demo.Limits.MAX = 3`.

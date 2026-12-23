@@ -16,6 +16,11 @@ impl LanguageProtocol for Java {
         true
     }
 
+    /// jdtls moves a file named after a public type, whatever else it holds.
+    fn moves_file_with_type(&self, _alone: bool) -> bool {
+        true
+    }
+
     /// As the Eclipse compiler (jdtls) words it: a file without a package
     /// declares `""`, reported at the start of the file, and a different
     /// package at its name. A file that declares nothing is not compiled, so
