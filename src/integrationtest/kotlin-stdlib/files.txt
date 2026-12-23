@@ -80,3 +80,5 @@ commonMain/kotlin/collections/Arrays.kt
 commonMain/kotlin/collections/Iterators.kt
 commonMain/kotlin/text/CharCategory.kt
 jvmMain/kotlin/text/CharCategoryJVM.kt
+jvmMain/kotlin/CharSequence.kt
+jvmMain/generated/_StringsJvm.kt
