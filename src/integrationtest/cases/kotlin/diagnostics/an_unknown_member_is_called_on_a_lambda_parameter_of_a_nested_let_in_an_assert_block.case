@@ -1,0 +1,28 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Assertion<T> {
+    fun pass(actual: Any? = null) {}
+    fun fail(actual: Any? = null) {}
+}
+
+class Builder<T>(val subject: T) {
+    fun assert(description: String, expected: Any?, assertion: Assertion<T>.(T) -> Unit): Builder<T> = this
+}
+
+infix fun <T : CharSequence> Builder<T>.matchesIgnoringCase(expected: Regex): Builder<T> =
+    assert("matches", expected) { subject ->
+        val isMatch =
+            Regex(expected.pattern, RegexOption.IGNORE_CASE).let {
+                subject.matchesMis$0sing(it)
+            }
+        if (isMatch) {
+            pass(actual = subject)
+        } else {
+            fail(actual = subject)
+        }
+    }
+//= expected
+[{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R'. Specify it explicitly.","range":{"end":{"character":64,"line":14},"start":{"character":61,"line":14}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'matchesMissing' on receiver of type 'CharSequence'.","range":{"end":{"character":38,"line":15},"start":{"character":24,"line":15}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R'. Specify it explicitly.","range":{"end":{"character":64,"line":14},"start":{"character":61,"line":14}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'matchesMissing' on receiver of type 'CharSequence'.","range":{"end":{"character":38,"line":15},"start":{"character":24,"line":15}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

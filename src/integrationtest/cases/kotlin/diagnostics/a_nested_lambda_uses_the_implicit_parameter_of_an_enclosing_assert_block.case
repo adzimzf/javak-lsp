@@ -1,0 +1,29 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Assertion<T> {
+    fun pass(actual: Any? = null) {}
+    fun fail(actual: Any? = null) {}
+}
+
+class Builder<T>(val subject: T) {
+    fun assert(description: String, expected: Any?, assertion: Assertion<T>.(T) -> Unit): Builder<T> = this
+}
+
+infix fun <T : CharSequence> Builder<T>.isEqualToIgnoringWhitespace(expected: T): Builder<T> {
+    val expectedNormalized = expected.filterNot { it.isWhitespace() }
+    return assert("equals %s (ignoring whitespace)", expectedNormalized) {
+        val actualNormalized = it.filterNot { it.isWhitespace() }
+        if (actualNormalized.contentEquals(expectedNormalized)) {
+            pass(actual = actualNormalized)
+        } else {
+            fail(actual = actualNormalized)
+        }
+    }
+}
+
+fun r$0un() {}
+//= expected (pending)
+[{"code":"NestedLambdaShadowedImplicitParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[{"modCommandData":{"commands":[{"edits":[{"from":547,"text":" it ->","to":547}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},{"caret":548,"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Navigate","selectionEnd":550,"selectionStart":548}],"kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Composite"},"name":"Replace 'it' with explicit parameter","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"-3178241778292973496"}},{"modCommandData":{"commands":[{"edits":[{"from":501,"text":" it ->","to":501}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},{"caret":502,"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Navigate","selectionEnd":504,"selectionStart":502}],"kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Composite"},"name":"Add explicit parameter name to outer lambda","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"-3178241778292973496"}}]},"message":"Implicit parameter 'it' of enclosing lambda is shadowed","range":{"end":{"character":48,"line":14},"start":{"character":46,"line":14}},"severity":2}]
+//= kotlinlsp
+[{"code":"NestedLambdaShadowedImplicitParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[{"modCommandData":{"commands":[{"edits":[{"from":547,"text":" it ->","to":547}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},{"caret":548,"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Navigate","selectionEnd":550,"selectionStart":548}],"kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Composite"},"name":"Replace 'it' with explicit parameter","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"-3178241778292973496"}},{"modCommandData":{"commands":[{"edits":[{"from":501,"text":" it ->","to":501}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},{"caret":502,"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Navigate","selectionEnd":504,"selectionStart":502}],"kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.Composite"},"name":"Add explicit parameter name to outer lambda","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"-3178241778292973496"}}]},"message":"Implicit parameter 'it' of enclosing lambda is shadowed","range":{"end":{"character":48,"line":14},"start":{"character":46,"line":14}},"severity":2}]
