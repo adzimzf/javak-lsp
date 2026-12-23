@@ -3,7 +3,7 @@
 //! it names, as `file:///…#line,column` (both counted from 1).
 
 use super::hover::Declaration;
-use crate::feature::semantic::{Found, Snapshot, is_type_declaration, path_to};
+use crate::feature::semantic::{Found, Snapshot, is_type_declaration, path_to, type_of_node};
 use crate::parser::{Position, Syn};
 
 /// One block tag: `@param name text`.
@@ -300,12 +300,20 @@ impl Resolver<'_, '_> {
         if !found.file.library || !uri.contains("/jvmMain/") {
             return own;
         }
-        let Ok(common) =
-            tower_lsp::lsp_types::Url::parse(&uri.replace("/jvmMain/", "/commonMain/"))
+        // The platform file may carry a `JVM` suffix (`CharJVM.kt` holds
+        // the actuals of `Char.kt`).
+        let common_uri = uri.replace("/jvmMain/", "/commonMain/");
+        let without_suffix = common_uri
+            .strip_suffix("JVM.kt")
+            .map(|stem| format!("{stem}.kt"));
+        let Some((common, file)) = std::iter::once(common_uri)
+            .chain(without_suffix)
+            .filter_map(|candidate| tower_lsp::lsp_types::Url::parse(&candidate).ok())
+            .find_map(|candidate| {
+                let file = self.snapshot.read_library_at(&candidate)?;
+                Some((candidate, file))
+            })
         else {
-            return own;
-        };
-        let Some(file) = self.snapshot.read_library_at(&common) else {
             return own;
         };
         let wanted = &found.name.text;
@@ -418,6 +426,14 @@ impl Resolver<'_, '_> {
             })
         {
             return place(&member);
+        }
+        // An extension property of the type the documented function
+        // extends (`[category]` in the KDoc of `Char.isLowerCase`).
+        if !target.contains('.')
+            && let Some(receiver) = self.found.node.child("receiver").map(type_of_node)
+            && let Some(property) = self.snapshot.extension_property(&receiver, target, file)
+        {
+            return place(&property);
         }
         if let Some(declared) = self.snapshot.type_named(target, file) {
             return place(&declared);
