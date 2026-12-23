@@ -1,0 +1,12 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.psi.KtElement
+
+internal class Main(private val ktElement: KtElement) {
+    val psiElement: Psi$0Element by lazy { ktElement }
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From package: `org.jetbrains.kotlin.com.intellij.psi`\n```java\npublic interface PsiElement\nextends org.jetbrains.kotlin.com.intellij.openapi.util.Iconable, org.jetbrains.kotlin.com.intellij.openapi.util.UserDataHolder\n```\n````kotlin\ninterface PsiElement : Iconable, UserDataHolder\n````\n"},"range":{"end":{"character":30,"line":6},"start":{"character":20,"line":6}}}

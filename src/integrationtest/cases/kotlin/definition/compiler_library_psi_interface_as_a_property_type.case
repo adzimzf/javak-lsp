@@ -1,0 +1,12 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.psi.KtElement
+
+internal class Main(private val ktElement: KtElement) {
+    val psiElement: Psi$0Element by lazy { ktElement }
+}
+//= expected (pending)
+[{"range":{"end":{"character":27,"line":6},"start":{"character":17,"line":6}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/psi/PsiElement.java"}]
