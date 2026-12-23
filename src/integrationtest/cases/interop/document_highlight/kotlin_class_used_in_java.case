@@ -1,0 +1,15 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Circle make(Cir$0cle other) {
+        Circle copy = new Circle(other.getRadius());
+        return copy;
+    }
+}
+//= expected
+[{"kind":2,"range":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}}},{"kind":2,"range":{"end":{"character":22,"line":3},"start":{"character":16,"line":3}}},{"kind":2,"range":{"end":{"character":14,"line":4},"start":{"character":8,"line":4}}},{"kind":2,"range":{"end":{"character":32,"line":4},"start":{"character":26,"line":4}}}]

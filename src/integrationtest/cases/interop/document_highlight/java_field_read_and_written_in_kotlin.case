@@ -1,0 +1,19 @@
+//- /com/demo/Box.java
+package com.demo;
+
+public class Box {
+    public int size;
+    public int count;
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(box: Box): Int {
+        box.si$0ze = 3
+        box.count = box.size + 1
+        return box.size
+    }
+}
+//= expected
+[{"kind":3,"range":{"end":{"character":16,"line":4},"start":{"character":12,"line":4}}},{"kind":2,"range":{"end":{"character":28,"line":5},"start":{"character":24,"line":5}}},{"kind":2,"range":{"end":{"character":23,"line":6},"start":{"character":19,"line":6}}}]

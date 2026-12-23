@@ -152,6 +152,7 @@ suites! {
         type_definition => TypeDefinition,
         implementation => Implementation,
         references => References,
+        document_highlight => DocumentHighlight,
         completion => Completion,
         hover => Hover,
         rename => Rename,
