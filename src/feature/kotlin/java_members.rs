@@ -122,7 +122,22 @@ pub(super) fn java_class_members(
     // Of a class Kotlin has a type of its own for (`CharSequence`), whose
     // source is not read, only the JDK members Kotlin lists.
     let mapped = interop::is_mapped_java_class(&package, &class.name.text);
-    let written = inference::written(&class.bindings);
+    let mut written = inference::written(&class.bindings);
+    // A type nested in the class is written with the class's name
+    // (`JsonNode.OverwriteMode!`).
+    if let Some(body) = class.node.child("body") {
+        for nested in &body.children {
+            if matches!(
+                nested.kind.as_str(),
+                "class_declaration" | "interface_declaration" | "enum_declaration" | "record_declaration"
+            ) && let Some(name) = nested.child("name")
+            {
+                written
+                    .entry(name.text.clone())
+                    .or_insert_with(|| format!("{}.{}", class.name.text, name.text));
+            }
+        }
+    }
     let in_interface = class.node.kind == "interface_declaration";
     let same_package = world.package(class.file) == world.package(from);
     let hiding = listed.member_names.len();
@@ -213,7 +228,7 @@ pub(super) fn java_class_members(
         }
         let raw = substitute(&description, &written);
         let substituted = raw.replace(">!", ">");
-        let description = platform_or_known(substituted.clone(), class.file.library);
+        let description = platform_or_known(substituted.clone(), class.file.library && !class_file);
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
             .flatten();
