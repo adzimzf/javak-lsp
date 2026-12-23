@@ -82,8 +82,29 @@ impl Snapshot {
         from: &'a FileView,
         at: Position,
     ) -> Vec<Found<'a>> {
-        let family = self.builtin_family(receiver, from);
+        let mut family = self.builtin_family(receiver, from);
         if !family.is_empty() {
+            // An enum extends `Enum<Itself>` without saying so, and through
+            // it `Comparable<Itself>`: what the extensions of those need.
+            if let Some(name) = family
+                .first()
+                .filter(|owner| owner.node.kind == "enum_declaration")
+                .map(|owner| owner.name.text.clone())
+            {
+                let mut written = Type::named("Enum");
+                written.arguments.push(Type::named(&name));
+                if let Some(base) = self.of_type(&written, from) {
+                    for supertype in self.with_supertypes(&base) {
+                        let known = family.iter().any(|found| {
+                            found.file.uri == supertype.file.uri
+                                && found.name.start == supertype.name.start
+                        });
+                        if !known {
+                            family.push(supertype);
+                        }
+                    }
+                }
+            }
             return family;
         }
         self.members_holder(receiver, from, at)

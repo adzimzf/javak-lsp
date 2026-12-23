@@ -239,6 +239,12 @@ impl Snapshot {
         self.every_file().find(|file| &file.uri == uri)
     }
 
+    /// The files the snapshot was taken with: the project's, without the
+    /// library files read since.
+    pub fn project_files(&self) -> impl Iterator<Item = &FileView> {
+        self.files.iter()
+    }
+
     /// The files the snapshot was taken with, then the library files read
     /// since.
     pub(super) fn every_file(&self) -> impl Iterator<Item = &FileView> {

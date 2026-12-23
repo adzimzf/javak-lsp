@@ -324,6 +324,7 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
             owner_origin(snapshot, &snapshot.owner_of(found)?)?,
             field_header(found.node, found.name)?,
         ),
+        "enum_constant" => enum_constant_markup(snapshot, found)?,
         kind if is_type_declaration(kind) => {
             let mut names = outer_names(found);
             names.push(found.name.text.clone());
@@ -335,6 +336,13 @@ pub(super) fn completion_markup(snapshot: &Snapshot, found: &Found) -> Option<St
         _ => return None,
     };
     Some(format!("{origin}\n```java\n{header}\n```"))
+}
+
+fn enum_constant_markup(snapshot: &Snapshot, found: &Found) -> Option<(String, String)> {
+    let owner = snapshot.owner_of(found)?;
+    let ordinal = (owner.node.child("body")?.all("enum_constant")).position(|constant| constant.start == found.node.start)?;
+    let header = format!("{} {}()\n// Enum constant ordinal: {ordinal}", owner.name.text, found.name.text);
+    owner_origin(snapshot, &owner).map(|origin| (origin, header))
 }
 
 /// A Java field as Kotlin shows it: `var x: Int`, `val` for a `final` one.
