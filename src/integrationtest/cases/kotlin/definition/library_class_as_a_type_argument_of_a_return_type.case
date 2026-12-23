@@ -1,0 +1,14 @@
+//- library: jackson-core
+//- library: jackson-databind
+//- library: jackson-annotations
+//- /com/demo/Main.kt
+package com.demo
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
+
+fun <T : JsonNode> asObject(node: T): List<Obj$0ectNode> = emptyList()
+//= expected
+[{"range":{"end":{"character":23,"line":20},"start":{"character":13,"line":20}},"uri":"<library>/jackson-databind-2.17.1.jar/com/fasterxml/jackson/databind/node/ObjectNode.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":23,"line":20},"start":{"character":13,"line":20}},"uri":"<library>/jackson-databind-2.17.1.jar/com/fasterxml/jackson/databind/node/ObjectNode.java"}]
