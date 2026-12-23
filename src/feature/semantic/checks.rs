@@ -383,7 +383,7 @@ fn clearly_unfit(wanted: &str, given: &str) -> bool {
 }
 
 /// The expressions an argument list passes.
-fn arguments_of(arguments: &Syn) -> Vec<&Syn> {
+pub(super) fn arguments_of(arguments: &Syn) -> Vec<&Syn> {
     arguments
         .children
         .iter()
