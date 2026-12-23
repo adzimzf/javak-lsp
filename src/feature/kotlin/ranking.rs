@@ -86,12 +86,13 @@ pub(super) struct Key {
     /// An unwanted operator member matched inside its name comes after the
     /// other such members (`spliterator()` before `iterator()` for `to`).
     pub(super) unwanted_operator: bool,
+    /// An extension of a package the file does not import comes after the
+    /// imported ones of its receiver, the deprecated ones among them
+    /// (`sumBy` before `asStream` of `kotlin.streams`).
+    pub(super) unimported: bool,
     /// An extension marked `@Deprecated` comes after the others of its
     /// receiver.
     pub(super) deprecated: bool,
-    /// An extension of a package the file does not import comes after the
-    /// imported ones of its receiver.
-    pub(super) unimported: bool,
     /// Of one rank, an extension whose result is a subtype of the type the
     /// place wants comes first, as the nullable receiver does not split it
     /// (`isNotEmpty` and `isNullOrEmpty` for a `Boolean`).
