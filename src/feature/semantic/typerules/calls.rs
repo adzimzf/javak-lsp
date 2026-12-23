@@ -697,10 +697,13 @@ impl Snapshot {
             .any(|child| child.kind == "class_body");
         let Some(declaration) = self
             .of_type(&type_of_node(created), file)
-            .filter(|found| found.file.language == crate::language::Language::Java)
         else {
             return reports;
         };
+        if declaration.file.language == crate::language::Language::Kotlin {
+            reports.extend(self.kotlin_constructor_call(file, &declaration, creation));
+            return reports;
+        }
         let type_node = if created.kind == "generic_type" {
             created.children.first().unwrap_or(created)
         } else {
@@ -735,6 +738,71 @@ impl Snapshot {
         ));
         reports.extend(self.deprecated_constructor(file, creation));
         reports
+    }
+
+    /// `new X(…)` of a Kotlin class whose one constructor is the primary
+    /// one: Java has that constructor only, with one parameter for each of
+    /// the primary parameters. A class with a secondary constructor, a
+    /// default value, `@JvmOverloads`, a modifier on the constructor or a
+    /// shape Java cannot `new` is left to the other checks.
+    fn kotlin_constructor_call(
+        &self,
+        file: &FileView,
+        class: &Found<'_>,
+        creation: &Syn,
+    ) -> Vec<Report> {
+        let node = class.node;
+        let plain = !class.file.library
+            && node.kind == "class_declaration"
+            && node.first("object").is_none()
+            && node.child("type_parameters").is_none()
+            && !node.text.contains("@JvmOverloads")
+            && !modifiers_say(node, "abstract")
+            && !modifiers_say(node, "sealed")
+            && !modifiers_say(node, "inline")
+            && !modifiers_say(node, "value")
+            && !creation
+                .children
+                .iter()
+                .any(|child| child.kind == "class_body");
+        if !plain
+            || node.walk().iter().any(|inner| {
+                inner.kind.contains("constructor") && inner.kind != "formal_parameters"
+            })
+        {
+            return Vec::new();
+        }
+        let declared = node
+            .first("formal_parameters")
+            .map(|parameters| parameters.all("formal_parameter").collect::<Vec<_>>())
+            .unwrap_or_default();
+        if declared.iter().any(|parameter| {
+            parameter.text.contains('=') || parameter.text.contains("vararg")
+        }) {
+            return Vec::new();
+        }
+        let Some(arguments) = creation.child("arguments") else {
+            return Vec::new();
+        };
+        let Some(given) = arguments_of(arguments)
+            .into_iter()
+            .map(|argument| self.given(argument, file))
+            .collect::<Option<Vec<Given>>>()
+        else {
+            return Vec::new();
+        };
+        if given.len() == declared.len() {
+            return Vec::new();
+        }
+        vec![error(
+            creation.start,
+            creation.end,
+            format!(
+                "The constructor {}({}) is undefined",
+                class.name.text,
+                Self::given_shown(&given)
+            ),
+        )]
     }
 
     /// A call of a library constructor that says `@Deprecated(since = ..)`.

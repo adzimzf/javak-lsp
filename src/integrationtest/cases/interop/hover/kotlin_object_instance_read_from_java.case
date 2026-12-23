@@ -10,5 +10,5 @@ class Main {
         return Registry.INSTA$0NCE;
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"com.demo.Registry com.demo.Registry.INSTANCE"},"Source: *[compat](file:///com/demo/Registry.kt#3)*"]}

@@ -188,14 +188,24 @@ impl Snapshot {
         }
         // A Kotlin default value or `@JvmOverloads` gives Java more than one
         // signature, a `vararg` or an extension another one.
+        let overloaded = kotlin && method.node.text.contains("@JvmOverloads");
         if kotlin
-            && (method.node.text.contains("@JvmOverloads")
-                || method.node.child("receiver").is_some()
-                || declared.iter().any(|parameter| {
-                    parameter.text.contains('=') || parameter.text.contains("vararg")
-                }))
+            && (method.node.child("receiver").is_some()
+                || declared.iter().any(|parameter| parameter.text.contains("vararg"))
+                || !overloaded
+                    && parameters_without_default(method.node) < declared.len())
         {
             return None;
+        }
+        // `@JvmOverloads` makes one Java method per count from the
+        // parameters without a default up to all of them: a call with
+        // another count is the error, and a call within is left to the
+        // type checks of the other rules.
+        if overloaded {
+            let required = parameters_without_default(method.node);
+            if (required..=declared.len()).contains(&passed.len()) {
+                return None;
+            }
         }
         let owner = self.type_name_for_message(method)?;
         let wanted: Vec<String> = parameters(method.node, &Bindings::new())
@@ -415,6 +425,27 @@ fn written_supertypes(declaration: &Syn) -> usize {
             )
         })
         .count()
+}
+
+/// How many parameters of a Kotlin function have no default value: the
+/// lowered tree keeps a default as `=` and its value after the parameter.
+fn parameters_without_default(function: &Syn) -> usize {
+    let Some(list) = function.child("parameters") else {
+        return 0;
+    };
+    let mut required = 0;
+    let mut pending = false;
+    for child in &list.children {
+        let is_parameter = matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter");
+        if is_parameter {
+            required += 1;
+            pending = true;
+        } else if pending && child.text == "=" {
+            required -= 1;
+            pending = false;
+        }
+    }
+    required
 }
 
 #[cfg(test)]

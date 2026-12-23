@@ -20,6 +20,19 @@ pub(super) enum View {
 }
 
 impl View {
+    /// The same member, static.
+    pub(super) fn made_static(self) -> Self {
+        match self {
+            Self::Hidden => Self::Hidden,
+            Self::Plain { .. } => Self::Plain { is_static: true },
+            Self::Field { .. } => Self::Field { is_static: true },
+            Self::Accessors { mutable, .. } => Self::Accessors {
+                is_static: true,
+                mutable,
+            },
+        }
+    }
+
     pub(super) fn is_static(self) -> bool {
         matches!(
             self,
@@ -111,4 +124,25 @@ pub(super) fn data_component(declaration: &Syn, member: &Syn) -> Option<usize> {
         })
         .position(|child| std::ptr::eq(child, member))
         .map(|at| at + 1)
+}
+
+/// The functions and properties a Kotlin file declares at its top level, with
+/// their names.
+pub(super) fn top_level_members(tree: &Syn) -> Vec<(&Syn, &Syn)> {
+    let mut members = Vec::new();
+    for child in &tree.children {
+        match child.kind.as_str() {
+            "method_declaration" => members.extend(child.child("name").map(|name| (child, name))),
+            "field_declaration" if child.child("receiver").is_none() => {
+                members.extend(
+                    child
+                        .all("variable_declarator")
+                        .filter_map(|declarator| declarator.child("name"))
+                        .map(|name| (child, name)),
+                );
+            }
+            _ => {}
+        }
+    }
+    members
 }

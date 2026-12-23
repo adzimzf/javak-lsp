@@ -20,7 +20,5 @@ class Main {
         return ShapesKt.unitCir$0cle();
     }
 }
-//= expected (pending)
-/com/demo/Main.java:5:25-35  return ShapesKt.unitCircle();
-/com/demo/Shapes.kt:3:5-15  fun unitCircle(): Circle {
-/com/demo/Shapes.kt:11:16-26  return unitCircle()
+//= expected
+[{"range":{"end":{"character":14,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Shapes.kt"},{"range":{"end":{"character":34,"line":4},"start":{"character":24,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":25,"line":10},"start":{"character":15,"line":10}},"uri":"file:///com/demo/Shapes.kt"}]

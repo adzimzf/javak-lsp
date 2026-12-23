@@ -266,6 +266,31 @@ pub(super) fn members(
                 request: None,
             },
         );
+        // `Registry.INSTANCE`: the static field a Kotlin `object` is
+        // compiled to, which Java reads it through.
+        if crate::interop::is_singleton_field_owner(file.language, declaration.file.language)
+            && declaration.node.first("object").is_some()
+            && !calling
+        {
+            let simple = declaration.name.text.clone();
+            offers.push(Offer {
+                name: "INSTANCE".to_owned(),
+                rank: "2INSTANCE".to_owned(),
+                kind: OfferKind::Field,
+                member: true,
+                declarations: vec![Proposed {
+                    relevance: relevance::NON_INHERITED,
+                    ..Proposed::default()
+                }],
+                shown: Shown {
+                    kind: Some(ItemKind::Field),
+                    detail: Some(format!("{simple}.INSTANCE : {simple}")),
+                    description: Some(simple),
+                    ..Shown::default()
+                },
+                ..Offer::default()
+            });
+        }
         // Its member types (`Order.OrderBuilder`), after its members.
         if features(file.language).offers_jdt_completion_extras() && !calling {
             let body = declaration.node.children.iter().find(|child| {
@@ -323,6 +348,47 @@ pub(super) fn members(
             });
         }
         return offers;
+    }
+    // `UtilKt.`: Java reaches the top-level declarations of a Kotlin file
+    // through the class the file is compiled to.
+    if !is_value
+        && let Some(facade) = snapshot.facade_file(receiver, file)
+        && crate::interop::calls_property_accessors(file.language, facade.language)
+    {
+        let name = Syn {
+            kind: "identifier".to_owned(),
+            field: None,
+            text: receiver
+                .text
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            start: receiver.start,
+            end: receiver.end,
+            children: Vec::new(),
+        };
+        let owner = Found {
+            file: facade,
+            node: &facade.tree,
+            name: &name,
+            bindings: Bindings::new(),
+        };
+        return visible(
+            snapshot,
+            file,
+            &owner,
+            Wanted::Static,
+            None,
+            false,
+            Ask {
+                calling,
+                expected,
+                cast,
+                request: None,
+            },
+        );
     }
     // `Registry.INSTANCE.` and `Circle.Companion.`: Java reaches a Kotlin
     // object, or the companion of a class, through the static field it is

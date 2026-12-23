@@ -2,7 +2,9 @@
 //! The Kotlin side reads its own tree into a [`JvmMember`]; the shared rules
 //! of the JVM shape are in `interop`.
 
-use crate::feature::semantic::{Found, Snapshot, facade_class_name, is_type_declaration};
+use crate::feature::semantic::{
+    Found, Snapshot, facade_class_name, is_type_declaration, path_to,
+};
 use crate::interop::{
     self, AccessorUse, JvmKind, JvmMember, accessor_method_names, java_hover_signature,
 };
@@ -11,17 +13,75 @@ use crate::parser::Syn;
 /// The hover signature of `found`, a Kotlin declaration, where a Java file
 /// writes it as `written`. `None` for a declaration the class file has no
 /// member for.
-pub(super) fn signature(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<String> {
+pub(super) fn signature(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    written: &str,
+    constructs: bool,
+) -> Option<String> {
+    // jdtls shows an enum constant by its name alone.
+    if found.node.kind == "enum_constant" {
+        return Some(found.name.text.clone());
+    }
+    if constructs && is_type_declaration(found.node) {
+        return constructor(snapshot, found).map(|member| java_hover_signature(&member));
+    }
     member(snapshot, found, written).map(|member| java_hover_signature(&member))
+}
+
+/// The constructor a `new` expression calls on a class: the primary one
+/// (a Kotlin class with none has the no-argument one).
+fn constructor(snapshot: &Snapshot, found: &Found<'_>) -> Option<JvmMember> {
+    let node = found.node;
+    if node.kind != "class_declaration" {
+        return None;
+    }
+    let parameters = node
+        .first("formal_parameters")
+        .map(|parameters| {
+            parameters
+                .all("formal_parameter")
+                .filter_map(|parameter| {
+                    Some((
+                        java_type(&parameter.child("type")?.text),
+                        parameter.child("name")?.text.clone(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(JvmMember {
+        kind: JvmKind::Constructor,
+        owner: snapshot.qualified_type_name(found.file, node),
+        name: found.name.text.clone(),
+        returns: String::new(),
+        parameters,
+        modifiers: Vec::new(),
+        constant: None,
+    })
 }
 
 fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMember> {
     let node = found.node;
     let name = found.name.text.clone();
     if is_type_declaration(node) {
+        let qualified = snapshot.qualified_type_name(found.file, node);
+        // `Registry.INSTANCE` of Java is the static field a Kotlin
+        // `object` compiles to: the field, not the type, is what hover shows.
+        if written == "INSTANCE" && name != written && node.first("object").is_some() {
+            return Some(JvmMember {
+                kind: JvmKind::Field,
+                returns: qualified.clone(),
+                owner: qualified,
+                name: written.to_owned(),
+                parameters: Vec::new(),
+                modifiers: Vec::new(),
+                constant: None,
+            });
+        }
         return Some(JvmMember {
             kind: JvmKind::Class,
-            owner: snapshot.qualified_type_name(found.file, node),
+            owner: qualified,
             name,
             returns: String::new(),
             parameters: Vec::new(),
@@ -29,11 +89,23 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
             constant: None,
         });
     }
+    let modifiers = modifier_text(node);
     let owner = match snapshot.owner_of(found) {
-        Some(owner) => snapshot.qualified_type_name(owner.file, owner.node),
+        Some(owner) => {
+            let outer = snapshot.qualified_type_name(owner.file, owner.node);
+            match companion_of(found, &owner) {
+                // A companion function is a member of the nested `Companion`
+                // class, unless `@JvmStatic` makes it static on the outer class.
+                Some(companion)
+                    if node.kind == "method_declaration" && !modifiers.contains("JvmStatic") =>
+                {
+                    format!("{outer}.{companion}")
+                }
+                _ => outer,
+            }
+        }
         None => qualified_facade(snapshot, found)?,
     };
-    let modifiers = modifier_text(node);
     match node.kind.as_str() {
         "method_declaration" => Some(JvmMember {
             kind: JvmKind::Method,
@@ -68,6 +140,9 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
                 shown.extend(["static", "final"]);
             }
             let is_val = node.first("val").is_some() || node.text.trim_start().starts_with("val ");
+            if interop::component_number(written).is_some() {
+                return Some(method(owner, written.to_owned(), returns, Vec::new()));
+            }
             match interop::accessor_use(&name, written) {
                 AccessorUse::Field if !constant && is_val => shown.push("final"),
                 AccessorUse::Field => {}
@@ -96,6 +171,23 @@ fn member(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<JvmMe
         }
         _ => None,
     }
+}
+
+/// The name of the companion object `found` is declared directly in, when
+/// that companion sits inside `owner`.
+fn companion_of(found: &Found<'_>, owner: &Found<'_>) -> Option<String> {
+    let path = path_to(&found.file.tree, found.name.start);
+    let companion = path
+        .iter()
+        .rev()
+        .find(|node| node.kind == "companion_object" || is_type_declaration(node))
+        .filter(|node| node.kind == "companion_object" && node.start > owner.node.start)?;
+    Some(
+        companion
+            .child("name")
+            .map_or("Companion", |name| name.text.as_str())
+            .to_owned(),
+    )
 }
 
 fn method(

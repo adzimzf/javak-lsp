@@ -14,5 +14,5 @@ class Main {
         return Factory.Companion.ma$0ke();
     }
 }
-//= expected (pending)
+//= expected
 {"contents":[{"language":"java","value":"String com.demo.Factory.Companion.make()"},"Source: *[compat](file:///com/demo/Factory.kt#5)*"]}
