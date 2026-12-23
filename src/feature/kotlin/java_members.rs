@@ -233,8 +233,13 @@ pub(super) fn java_class_members(
         }
         let arity = java_arity(member);
         // `Any` lists what it declares of these once.
-        let any_member = matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
-            || (name.text == "equals" && arity == 1 && !class_file);
+        // Of a class file read for a type parameter's bound, the Kotlin LSP
+        // lists the `toString()` the class declares; `hashCode()` and what
+        // the class does not declare are `Any`'s.
+        let declared_any_member = class_file && (listed.by_name && name.text == "toString" && arity == 0);
+        let any_member = !declared_any_member
+            && (matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
+                || (name.text == "equals" && arity == 1 && !class_file));
         if any_member
             || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
         {
@@ -248,9 +253,33 @@ pub(super) fn java_class_members(
         if arity == 1 && paired.contains(&name.text) {
             continue;
         }
+        // Of a class file, the Kotlin LSP writes a Java collection it maps
+        // as either of its two Kotlin types, `!` and all.
+        let mixed = (class_file && !(name.text == "iterator" && arity == 0))
+            .then(|| mixed_mutability_signature(member))
+            .flatten();
+        let detail = match &mixed {
+            Some((parameters, _)) => parameters.iter().fold(detail, |detail, (from, to)| detail.replacen(from, to, 1)),
+            None => detail,
+        };
+        let mixed_return = mixed.and_then(|(_, returned)| returned);
         let raw = substitute(&description, &written);
         let substituted = raw.replace(">!", ">");
-        let description = platform_or_known(substituted.clone(), class.file.library && !class_file);
+        let description = match &mixed_return {
+            Some(returned) => substitute(returned, &written),
+            None => platform_or_known(substituted.clone(), class.file.library && !class_file),
+        };
+        // What overrides `Any` is written as `Any` writes it.
+        let detail = if class_file && name.text == "equals" && arity == 1 {
+            detail.replacen(": Any!", ": Any?", 1)
+        } else {
+            detail
+        };
+        let description = if class_file && name.text == "toString" && arity == 0 {
+            "String".to_owned()
+        } else {
+            description
+        };
         let property = (arity == 0)
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
             .flatten();
@@ -355,6 +384,43 @@ pub(super) fn platform_or_known(written: String, library: bool) -> String {
     } else {
         written
     }
+}
+
+/// A Java collection type the Kotlin LSP writes as either of its two Kotlin
+/// types: `(Mutable)List<JsonNode!>!` for `List<JsonNode>`.
+fn mixed_mutability(java: &str) -> Option<String> {
+    let (name, rest) = java.trim().split_once('<')?;
+    let name = name.trim();
+    if !matches!(name, "List" | "Set" | "Collection" | "Iterable" | "Iterator" | "ListIterator") {
+        return None;
+    }
+    let inner = rest.strip_suffix('>')?;
+    let element = java_hover::kotlin_type(&format!("Iterator<{inner}>"));
+    let element = element
+        .strip_prefix("(Mutable)Iterator<")
+        .or_else(|| element.strip_prefix("MutableIterator<"))?
+        .strip_suffix(">!")?;
+    Some(format!("(Mutable){name}<{element}>!"))
+}
+
+/// What [`mixed_mutability`] changes in a Java method's Kotlin signature:
+/// the parameters (text javak writes, text to write) and the return type.
+/// `None` when it changes nothing.
+type Rewrites = Vec<(String, String)>;
+
+fn mixed_mutability_signature(method: &Syn) -> Option<(Rewrites, Option<String>)> {
+    let mut parameters = Vec::new();
+    for parameter in &method.child("parameters")?.children {
+        if parameter.kind != "formal_parameter" {
+            continue;
+        }
+        let written = parameter.child("type")?.text.clone();
+        if let Some(mixed) = mixed_mutability(&written) {
+            parameters.push((format!(": {}", java_hover::kotlin_type(&written)), format!(": {mixed}")));
+        }
+    }
+    let returned = method.child("type").and_then(|returned| mixed_mutability(&returned.text));
+    (!parameters.is_empty() || returned.is_some()).then_some((parameters, returned))
 }
 
 /// A Java type as the Java source writes it (`Iterator<Map.Entry<String, Holder>>`).

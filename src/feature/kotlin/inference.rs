@@ -279,20 +279,28 @@ pub(super) fn definitely_non_null(
         let Some(name) = without_variance(argument).strip_suffix('?') else {
             continue;
         };
-        if let Some(text) = known.get_mut(name)
-            && in_scope.contains(text)
-        {
+        let Some(text) = known.get_mut(name) else {
+            continue;
+        };
+        // A platform type (`JsonNode!`) of a Java signature is the plain one
+        // once `null` is taken away.
+        let platform = text.strip_suffix('!').filter(|bare| !bare.contains(['<', ' ', '(']));
+        if let Some(bare) = platform.map(str::to_owned) {
+            *text = bare;
+        } else if in_scope.contains(text) {
             *text = format!("{text} & Any");
-            // What a bound fixed from it says it too
-            // (`C : MutableCollection<in T>`).
-            for (other, bounds) in declared {
-                if let [bound] = bounds.as_slice()
-                    && words(bound).any(|word| word == name)
-                    && known.contains_key(other)
-                {
-                    let text = substitute(bound, known);
-                    known.insert(other.clone(), text);
-                }
+        } else {
+            continue;
+        }
+        // What a bound fixed from it says it too
+        // (`C : MutableCollection<in T>`).
+        for (other, bounds) in declared {
+            if let [bound] = bounds.as_slice()
+                && words(bound).any(|word| word == name)
+                && known.contains_key(other)
+            {
+                let text = substitute(bound, known);
+                known.insert(other.clone(), text);
             }
         }
     }
