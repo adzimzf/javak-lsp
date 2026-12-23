@@ -1,0 +1,49 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+sealed class Either<out A, out B> {
+    class Left<out A>(val value: A) : Either<A, Nothing>()
+    class Right<out B>(val value: B) : Either<Nothing, B>()
+
+    @OptIn(ExperimentalContracts::class)
+    fun isLeft(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Left<A>)
+            returns(false) implies (this@Either is Right<B>)
+        }
+        return this is Left<A>
+    }
+
+    @OptIn(ExperimentalContracts::class)
+    fun isRight(): Boolean {
+        contract {
+            returns(true) implies (this@Either is Right<B>)
+            returns(false) implies (this@Either is Left<A>)
+        }
+        return this is Right<B>
+    }
+
+    fun isLeft(predicate: (A) -> Boolean): Boolean = this is Left<A> && predicate(value)
+
+    fun isRight(predicate: (B) -> Boolean): Boolean = this is Right<B> && predicate(value)
+}
+
+class Builder<T> {
+    fun assert(description: String, block: (T) -> Unit): Builder<T> = this
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <L, R> Builder<Either<L, R>>.isLeft() =
+    assert("should be Left"$0 { subject ->
+        when {
+            subject.isRight() -> {}
+            subject.isLeft() -> {}
+        }
+    } as Builder<Either.Left<L>>
+//= expected (pending)
+[{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":32,"line":43},"start":{"character":32,"line":43}},"severity":1},{"code":"CANNOT_INFER_VALUE_PARAMETER_TYPE","message":"Cannot infer type for value parameter 'subject'. Specify it explicitly.","range":{"end":{"character":37,"line":38},"start":{"character":30,"line":38}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isRight'.","range":{"end":{"character":27,"line":40},"start":{"character":20,"line":40}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM","message":"Type checking has run into a recursive problem. Easiest workaround: specify the types of your declarations explicitly.","range":{"end":{"character":28,"line":41},"start":{"character":12,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'L'. Specify it explicitly.","range":{"end":{"character":26,"line":41},"start":{"character":20,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R'. Specify it explicitly.","range":{"end":{"character":26,"line":41},"start":{"character":20,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"FUNCTION_EXPECTED","message":"Expression 'should be Left' of type 'String' cannot be invoked as a function. Function 'invoke()' is not found.","range":{"end":{"character":27,"line":38},"start":{"character":11,"line":38}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"ARGUMENT_TYPE_MISMATCH","message":"Argument type mismatch: actual type is 'Builder<Either.Left<L (of fun <L, R> Builder<Either<L, R>>.isLeft)>>', but 'Boolean' was expected.","range":{"end":{"character":32,"line":43},"start":{"character":11,"line":38}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UnusedReceiverParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"Receiver parameter is never used","range":{"end":{"character":32,"line":37},"start":{"character":11,"line":37}},"severity":2,"tags":[1]}]
+//= kotlinlsp
+[{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":32,"line":43},"start":{"character":32,"line":43}},"severity":1},{"code":"CANNOT_INFER_VALUE_PARAMETER_TYPE","message":"Cannot infer type for value parameter 'subject'. Specify it explicitly.","range":{"end":{"character":37,"line":38},"start":{"character":30,"line":38}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isRight'.","range":{"end":{"character":27,"line":40},"start":{"character":20,"line":40}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM","message":"Type checking has run into a recursive problem. Easiest workaround: specify the types of your declarations explicitly.","range":{"end":{"character":28,"line":41},"start":{"character":12,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'L'. Specify it explicitly.","range":{"end":{"character":26,"line":41},"start":{"character":20,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R'. Specify it explicitly.","range":{"end":{"character":26,"line":41},"start":{"character":20,"line":41}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"FUNCTION_EXPECTED","message":"Expression 'should be Left' of type 'String' cannot be invoked as a function. Function 'invoke()' is not found.","range":{"end":{"character":27,"line":38},"start":{"character":11,"line":38}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"ARGUMENT_TYPE_MISMATCH","message":"Argument type mismatch: actual type is 'Builder<Either.Left<L (of fun <L, R> Builder<Either<L, R>>.isLeft)>>', but 'Boolean' was expected.","range":{"end":{"character":32,"line":43},"start":{"character":11,"line":38}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UnusedReceiverParameter","data":{"diagnosticSource":{"name":"inspection"},"fixes":[]},"message":"Receiver parameter is never used","range":{"end":{"character":32,"line":37},"start":{"character":11,"line":37}},"severity":2,"tags":[1]}]
