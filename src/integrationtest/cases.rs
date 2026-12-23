@@ -160,6 +160,7 @@ suites! {
         type_hierarchy => TypeHierarchy,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
+        call_hierarchy => CallHierarchy,
     }
 }
 

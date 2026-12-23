@@ -1,0 +1,23 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+class Greeter {
+    fun greet(name: String): String {
+        return "Hello " + name
+    }
+
+    fun shout(name: String): String {
+        return name.uppercase()
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String wel$0come(Greeter greeter) {
+        greeter.greet("a");
+        return greeter.shout("b");
+    }
+}
+//= expected (pending)
+{"incomingCalls":[],"items":[{"detail":"com.demo.Main","kind":6,"name":"welcome(Greeter) : String","range":{"end":{"character":5,"line":6},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":18,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Main.java"}],"outgoingCalls":[{"fromRanges":[{"end":{"character":26,"line":4},"start":{"character":8,"line":4}}],"to":{"detail":"com.demo.Greeter","kind":6,"name":"greet(String) : String","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Greeter.kt"}},{"fromRanges":[{"end":{"character":33,"line":5},"start":{"character":15,"line":5}}],"to":{"detail":"com.demo.Greeter","kind":6,"name":"shout(String) : String","range":{"end":{"character":5,"line":9},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":13,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Greeter.kt"}}]}
