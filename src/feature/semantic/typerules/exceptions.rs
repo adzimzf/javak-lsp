@@ -1,6 +1,7 @@
 //! Exceptions nothing handles or no code throws.
 
 use super::*;
+use crate::feature::semantic::{last_segment, qualifier_of};
 
 impl Snapshot {
     /// The checked exceptions a node throws: a `throw`'s, a call's or a
@@ -29,6 +30,9 @@ impl Snapshot {
                 }
                 if self.overloads_throw_differently(&method, node) {
                     return None;
+                }
+                if crate::interop::sees_kotlin_throws(file.language, method.file.language) {
+                    return Some(self.kotlin_throws(&method));
                 }
                 Some(
                     method
@@ -59,6 +63,31 @@ impl Snapshot {
             }
             _ => Some(Vec::new()),
         }
+    }
+
+    /// The exceptions a Kotlin function's `@Throws` adds to the method it
+    /// compiles to. A name written without a package is read in the Kotlin
+    /// file that declares the function.
+    fn kotlin_throws(&self, method: &Found<'_>) -> Vec<Type> {
+        let Some(modifiers) = method.node.first("modifiers") else {
+            return Vec::new();
+        };
+        let mut thrown = Vec::new();
+        for annotation in modifiers.all("annotation") {
+            for written in crate::interop::throws_class_names(&annotation.text) {
+                let mut class = Type::named(last_segment(&written));
+                class.qualifier = qualifier_of(&written);
+                if class.qualifier.is_none()
+                    && let Some(found) = self.type_named(&written, method.file)
+                    && is_type_declaration(found.node)
+                {
+                    let full = self.qualified_type_name(found.file, found.node);
+                    class.qualifier = qualifier_of(&full);
+                }
+                thrown.push(class);
+            }
+        }
+        thrown
     }
 
     /// Whether another declaration of the same name and parameter count in
