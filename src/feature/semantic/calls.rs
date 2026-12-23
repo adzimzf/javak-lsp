@@ -516,17 +516,29 @@ impl Snapshot {
         arguments: Option<&Syn>,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
+        let candidates = self.facade_candidates(object, name, from);
+        self.chosen(candidates, arguments, from)
+    }
+
+    /// Every Kotlin top-level function `name` (an extension too: it takes
+    /// its receiver as the first argument), or else the getter of a
+    /// top-level `val`, that a Java call through a file's class can mean.
+    pub(crate) fn facade_candidates<'a>(
+        &'a self,
+        object: &Syn,
+        name: &str,
+        from: &'a FileView,
+    ) -> Vec<Found<'a>> {
         if !matches!(
             object.kind.as_str(),
             "identifier" | "field_access" | "scoped_identifier"
         ) {
-            return None;
+            return Vec::new();
         }
         let written: String = object.text.split_whitespace().collect();
         let (package, class) = self.facade_target(&written, from);
         let mut candidates = Vec::new();
         for file in self.facade_files(&package, &class) {
-            // An extension is called with its receiver as the first argument.
             for function in top_level_functions(file) {
                 if let Some(named) = function.child("name").filter(|named| named.text == name) {
                     candidates.push(Found {
@@ -554,7 +566,7 @@ impl Snapshot {
                 }
             }
         }
-        self.chosen(candidates, arguments, from)
+        candidates
     }
 
     /// The Kotlin top-level property `name` a Java field access through a

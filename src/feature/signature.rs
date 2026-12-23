@@ -519,10 +519,18 @@ fn candidates_of<'a>(
                     let named = snapshot.type_named(&object.text, file)?;
                     snapshot.supertype_of(&named)?
                 }
-                Some(object) => {
-                    let receiver = snapshot.type_of_expression(object, file)?;
-                    snapshot.of_type(&receiver, file)?
-                }
+                Some(object) => match snapshot.type_of_expression(object, file) {
+                    Some(receiver) => snapshot.of_type(&receiver, file)?,
+                    // `ShapesKt.unitCircle()`: a Kotlin top-level function,
+                    // through the class its file is compiled to.
+                    None => {
+                        if !crate::interop::calls_through_facade_classes(file.language) {
+                            return None;
+                        }
+                        let called = snapshot.facade_candidates(object, &name.text, file);
+                        return Some(called);
+                    }
+                },
                 None => snapshot.enclosing(file, at)?,
             };
             let mut called = snapshot.members_called(&owner, &name.text);
@@ -665,7 +673,7 @@ fn chosen<'a>(
         .iter()
         .copied()
         .filter(|candidate| {
-            let arity = parameters_of(candidate.node).len();
+            let arity = taken(file, candidate);
             arity == wanted || (is_varargs(candidate.node) && wanted >= arity)
         })
         .collect();
@@ -673,9 +681,9 @@ fn chosen<'a>(
     let mut longer: Vec<&Found<'a>> = listed
         .iter()
         .copied()
-        .filter(|candidate| parameters_of(candidate.node).len() > wanted)
+        .filter(|candidate| taken(file, candidate) > wanted)
         .collect();
-    longer.sort_by_key(|candidate| parameters_of(candidate.node).len());
+    longer.sort_by_key(|candidate| taken(file, candidate));
     let considered = if !with_room.is_empty() {
         with_room
     } else if !longer.is_empty() {
@@ -721,22 +729,32 @@ fn fit_score(
         })
         .collect();
     let parameters = parameters_of(candidate.node);
+    // A Kotlin extension is called from Java with its receiver first.
+    let receiver = gets_receiver(file, candidate)
+        .then(|| candidate.node.child("receiver"))
+        .flatten();
+    let count = parameters.len() + usize::from(receiver.is_some());
     let mut score = 0;
     for (at, argument) in passed.iter().enumerate() {
-        let spread = is_varargs(candidate.node) && at + 1 >= parameters.len();
-        let parameter = parameters.get(at.min(parameters.len().saturating_sub(1)))?;
-        if at >= parameters.len() && !spread {
+        let spread = is_varargs(candidate.node) && at + 1 >= count;
+        if at >= count && !spread {
             return None;
         }
-        let written = parameter
-            .child("type")
-            .or_else(|| {
+        let written = match (receiver, at) {
+            (Some(receiver), 0) => Some(crate::feature::semantic::type_of_node(receiver)),
+            _ => {
+                let shifted = at - usize::from(receiver.is_some());
+                let parameter = parameters.get(shifted.min(parameters.len().saturating_sub(1)))?;
                 parameter
-                    .children
-                    .iter()
-                    .find(|child| child.kind.ends_with("_type") || child.kind == "type_identifier")
-            })
-            .map(crate::feature::semantic::type_of_node);
+                    .child("type")
+                    .or_else(|| {
+                        parameter.children.iter().find(|child| {
+                            child.kind.ends_with("_type") || child.kind == "type_identifier"
+                        })
+                    })
+                    .map(crate::feature::semantic::type_of_node)
+            }
+        };
         let given = snapshot.type_of_expression(argument, file);
         match (written, given) {
             (Some(mut wanted), Some(given)) => {
@@ -759,6 +777,17 @@ fn fit_score(
         }
     }
     Some(score)
+}
+
+/// Whether a Java call passes the receiver of `candidate`, a Kotlin
+/// extension, as its first argument.
+fn gets_receiver(file: &FileView, candidate: &Found<'_>) -> bool {
+    reads_java(file) && candidate.node.child("receiver").is_some()
+}
+
+/// How many arguments a call of `candidate` from `file` passes.
+fn taken(file: &FileView, candidate: &Found<'_>) -> usize {
+    parameters_of(candidate.node).len() + usize::from(gets_receiver(file, candidate))
 }
 
 /// Which parameter the argument at `index` is: the last one swallows the
