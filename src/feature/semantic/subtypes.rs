@@ -524,17 +524,22 @@ impl Snapshot {
     /// the Kotlin compiler names it.
     pub fn parameters_seen_from_java(&self, found: &Found<'_>) -> Vec<String> {
         let language = features(found.file.language);
-        let receiver = found.node.child("receiver").map(|receiver| Parameter {
-            written: substituted(type_of_node(receiver), &found.bindings).written(),
-            name: format!("$this${}", found.name.text),
-            spread: false,
-            annotations: String::new(),
-        });
-        receiver
+        self.receiver_parameter(found)
             .into_iter()
             .chain(parameters(found.node, &found.bindings))
             .map(|parameter| language.parameter_seen_from_java(&parameter))
             .collect()
+    }
+
+    /// The receiver of a Kotlin extension as the parameter a Java file
+    /// passes first, named `$this$` and the function's name.
+    pub fn receiver_parameter(&self, found: &Found<'_>) -> Option<Parameter> {
+        found.node.child("receiver").map(|receiver| Parameter {
+            written: substituted(type_of_node(receiver), &found.bindings).written(),
+            name: format!("$this${}", found.name.text),
+            spread: false,
+            annotations: String::new(),
+        })
     }
 
     pub fn parameters_written(&self, found: &Found<'_>) -> Vec<String> {
