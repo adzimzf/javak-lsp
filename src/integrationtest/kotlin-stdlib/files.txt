@@ -77,3 +77,4 @@ jvmMain/kotlin/collections/CollectionsJVM.kt
 jvmMain/kotlin/io/Closeable.kt
 jvmMain/kotlin/AutoCloseableJVM.kt
 commonMain/kotlin/collections/Arrays.kt
+commonMain/kotlin/collections/Iterators.kt
