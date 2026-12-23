@@ -277,6 +277,7 @@ impl Snapshot {
             }
             if self.method_names_of(receiver)?.contains(&name.text)
                 || self.is_kotlin_accessor(receiver, name, call, file)
+                || self.is_jvmstatic_companion_function(receiver, name, file)
             {
                 defined = true;
             }
@@ -367,6 +368,41 @@ impl Snapshot {
                                 .iter()
                                 .any(|child| child.text == "var")
                     })
+            })
+    }
+
+    /// Whether `name` is a `@JvmStatic` function of a companion object of
+    /// the receiver's Kotlin class: the compiler makes it static on the
+    /// class, so Java calls it as `Circle.unit()`.
+    fn is_jvmstatic_companion_function(
+        &self,
+        receiver: &Found<'_>,
+        name: &Syn,
+        file: &FileView,
+    ) -> bool {
+        if !crate::interop::calls_property_accessors(file.language, receiver.file.language) {
+            return false;
+        }
+        receiver
+            .node
+            .child("body")
+            .into_iter()
+            .flat_map(|body| &body.children)
+            .filter(|companion| companion.kind == "companion_object")
+            .any(|companion| {
+                let holder = Found {
+                    node: companion,
+                    ..receiver.clone()
+                };
+                let mut found = Vec::new();
+                self.members_named(&holder, &name.text, &mut found, &mut 0);
+                found.iter().any(|member| {
+                    member.node.kind == "method_declaration"
+                        && member
+                            .node
+                            .first("modifiers")
+                            .is_some_and(|modifiers| modifiers.text.contains("JvmStatic"))
+                })
             })
     }
 
