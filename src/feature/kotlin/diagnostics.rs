@@ -11,6 +11,7 @@ use super::if_then_elvis::{UPDATE_FILE_TEXT, offset, stamp};
 use super::inference::kotlin_written;
 use super::java_calls;
 use super::redeclared;
+use super::unused_receiver;
 use super::when_exhaustive;
 use crate::feature::Problem;
 use crate::feature::semantic::{
@@ -21,7 +22,7 @@ use crate::parser::Position;
 use serde_json::{Value, json};
 
 pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
-    snapshot
+    let mut found: Vec<Problem> = snapshot
         .call_problems(file)
         .into_iter()
         .chain(snapshot.unresolved_annotations(file))
@@ -86,6 +87,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                 code,
                 message,
                 warning: false,
+                unnecessary: false,
                 data: None,
             }
         })
@@ -115,6 +117,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                         without_packages(&found.expected)
                     ),
                     warning: false,
+                    unnecessary: false,
                     data: None,
                 }),
         )
@@ -134,6 +137,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     code: "NestedLambdaShadowedImplicitParameter",
                     message: "Implicit parameter 'it' of enclosing lambda is shadowed".to_owned(),
                     warning: true,
+                    unnecessary: false,
                     data: Some(explicit_parameter_fixes(file, &shadowed)),
                 }),
         )
@@ -144,7 +148,12 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .chain(if_empty::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .chain(if_then_elvis::problems(file))
-        .collect()
+        .collect();
+    // The Kotlin LSP runs this inspection only on a file with an error.
+    if found.iter().any(|problem| !problem.warning) || abstract_members::has_error(&file.tree) {
+        found.extend(unused_receiver::problems(file));
+    }
+    found
 }
 
 /// The two fixes the Kotlin LSP offers for a hidden `it`: name the `it` of
@@ -206,6 +215,7 @@ fn none_applicable(found: NoApplicable) -> Problem {
             candidates.join("\n\n")
         ),
         warning: false,
+        unnecessary: false,
         data: None,
     }
 }
@@ -222,6 +232,7 @@ fn mismatch(code: &'static str, what: &str, found: ValueMismatch) -> Problem {
             kotlin_written(&found.actual)
         ),
         warning: false,
+        unnecessary: false,
         data: None,
     }
 }
@@ -320,6 +331,19 @@ mod tests {
     }
 
     #[test]
+    fn an_extension_that_never_reads_its_receiver_is_unused_only_in_a_file_with_an_error() {
+        let text = "package demo\n\nclass Builder<T>\n\nfun <T> Builder<T>.pass() {}\n\nval <T> Builder<T>.size: Int\n    get() = TODO()\n\nfun <T> Builder<T>.read() = this\n";
+        assert!(problems_of(text).is_empty());
+        let found = problems_of(&format!("{text}\nfun run(box: Builder<Int>) = box.missing()\n"));
+        let unused: Vec<_> = found
+            .iter()
+            .filter(|(code, ..)| code == "UnusedReceiverParameter")
+            .map(|(_, _, line, column)| (*line, *column))
+            .collect();
+        assert_eq!(unused, vec![(4, 8), (6, 8)], "{found:?}");
+    }
+
+    #[test]
     fn a_name_nothing_declares_is_unresolved_on_the_receivers_type() {
         let found = problems_of(
             "package demo\n\nclass Node\n\nclass Group(val children: Pile<Node>)
@@ -410,7 +434,7 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
     #[test]
     fn a_lambda_parameter_of_a_generic_function_names_its_type_parameters() {
         let found = problems_of(
-            "package demo\n\nsealed class Either<out A, out B>\n\nclass Builder<T>\n\nfun <T> Builder<T>.check(block: (T) -> Unit) {}\n\nfun <L, R> Builder<Either<L, R>>.isLeft() =\n    check { subject ->\n        subject.isRightMissing()\n    }\n",
+            "package demo\n\nsealed class Either<out A, out B>\n\nclass Builder<T>\n\nfun <T> Builder<T>.check(block: (T) -> Unit) { this }\n\nfun <L, R> Builder<Either<L, R>>.isLeft() =\n    check { subject ->\n        subject.isRightMissing()\n    }\n",
         );
         assert_eq!(
             found,

@@ -108,6 +108,7 @@ fn problem(file: &FileView, node: &Syn, above: &[&Syn]) -> Option<Problem> {
         code: "IfThenToElvis",
         message: "If-Then foldable to '?:'".to_owned(),
         warning: true,
+        unnecessary: false,
         data: Some(data),
     })
 }

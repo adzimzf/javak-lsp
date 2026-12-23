@@ -44,6 +44,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
             code: "DEPRECATION",
             message,
             warning: true,
+            unnecessary: false,
             data: None,
         });
     }
@@ -81,6 +82,7 @@ fn properties(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
             code: "DEPRECATION",
             message,
             warning: true,
+            unnecessary: false,
             data: None,
         });
     }
