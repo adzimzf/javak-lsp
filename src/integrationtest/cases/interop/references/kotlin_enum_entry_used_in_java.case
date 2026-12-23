@@ -1,0 +1,26 @@
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color {
+    RED,
+    GRE$0EN
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Color pick(boolean warm) {
+        if (warm) {
+            return Color.RED;
+        }
+        return Color.GREEN;
+    }
+}
+//- /com/demo/Other.kt
+package com.demo
+
+class Other {
+    val fallback = Color.GREEN
+}
+//= expected
+[{"range":{"end":{"character":9,"line":4},"start":{"character":4,"line":4}},"uri":"file:///com/demo/Color.kt"},{"range":{"end":{"character":26,"line":7},"start":{"character":21,"line":7}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":30,"line":3},"start":{"character":25,"line":3}},"uri":"file:///com/demo/Other.kt"}]

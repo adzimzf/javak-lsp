@@ -1,0 +1,15 @@
+//- /com/demo/Point.kt
+package com.demo
+
+data class Po$0int(val x: Int, val y: Int)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Point move(Point start) {
+        Point next = start.copy(1, 2);
+        return new Point(next.getX(), next.getY());
+    }
+}
+//= expected
+[{"range":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Point.kt"},{"range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":20,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":24,"line":5},"start":{"character":19,"line":5}},"uri":"file:///com/demo/Main.java"}]

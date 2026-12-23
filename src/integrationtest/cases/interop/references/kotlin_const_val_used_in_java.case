@@ -1,0 +1,19 @@
+//- /com/demo/Limits.kt
+package com.demo
+
+const val MA$0X = 10
+const val MIN = 1
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int span() {
+        return LimitsKt.MAX - LimitsKt.MIN;
+    }
+}
+//- /com/demo/Other.kt
+package com.demo
+
+fun twice(): Int = MAX * 2
+//= expected (pending)
+[{"range":{"end":{"character":13,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Limits.kt"},{"range":{"end":{"character":27,"line":4},"start":{"character":24,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":22,"line":2},"start":{"character":19,"line":2}},"uri":"file:///com/demo/Other.kt"}]
