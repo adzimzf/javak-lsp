@@ -64,7 +64,14 @@ pub(super) fn mapped_java_members(
             let item = Item {
                 label: name.text.clone(),
                 detail: annotated_detail(world, &java_class, member, &name.text, prefix, &detail, &standing),
-                description: substitute(&description, &standing).replace(">!", ">"),
+                // The external annotations of the JDK class decide the `!`.
+                description: java_method::jdk_return_type(
+                    world,
+                    &java_class,
+                    member,
+                    &substitute(&description, &standing),
+                )
+                .replace(">!", ">"),
                 kind: None,
                 declaration: Some((java_class.file.uri.clone(), name.start)),
                 documented: false,
