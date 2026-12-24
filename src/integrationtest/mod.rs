@@ -46,10 +46,12 @@
 
 mod benchmark;
 mod cases;
+mod clock;
 mod compat;
 mod completion;
 mod fixture;
 mod library;
+mod perf;
 mod pins;
 mod places;
 mod request;

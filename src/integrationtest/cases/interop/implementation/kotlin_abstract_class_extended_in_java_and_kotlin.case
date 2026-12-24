@@ -1,0 +1,22 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+abstract class Sha$0pe {
+    abstract fun area(): Double
+}
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle : Shape() {
+    override fun area(): Double = 3.14
+}
+//- /com/demo/Square.java
+package com.demo;
+
+class Square extends Shape {
+    double area() {
+        return 4.0;
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"},{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Square.java"}]

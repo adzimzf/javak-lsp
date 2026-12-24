@@ -1,0 +1,18 @@
+//- /com/demo/Counter.java
+package com.demo;
+
+class Counter {
+    int inc$0rement(int value) {
+        return value + 1;
+    }
+}
+//- /com/demo/Use.kt
+package com.demo
+
+class Use {
+    fun twice(counter: Counter): Int {
+        return counter.increment(counter.increment(0))
+    }
+}
+//= expected
+{"incomingCalls":[{"from":{"detail":"com.demo.Use","kind":6,"name":"twice(Counter) : Int","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":54,"line":4},"start":{"character":23,"line":4}},"uri":"file:///com/demo/Use.kt"},"fromRanges":[{"end":{"character":54,"line":4},"start":{"character":23,"line":4}},{"end":{"character":53,"line":4},"start":{"character":41,"line":4}}]}],"items":[{"detail":"com.demo.Counter","kind":6,"name":"increment(int) : int","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":17,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Counter.java"}],"outgoingCalls":[]}

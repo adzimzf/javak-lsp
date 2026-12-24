@@ -1,0 +1,14 @@
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color { R$0ED, GREEN }
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Color pick() {
+        return Color.RED;
+    }
+}
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"enamed","range":{"end":{"character":24,"line":4},"start":{"character":22,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.java","version":1}},{"edits":[{"newText":"enamed","range":{"end":{"character":22,"line":2},"start":{"character":20,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Color.kt","version":1}}]}

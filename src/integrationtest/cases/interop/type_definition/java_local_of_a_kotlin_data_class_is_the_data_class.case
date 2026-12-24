@@ -1,0 +1,14 @@
+//- /com/demo/Point.kt
+package com.demo
+
+data class Point(val x: Double, val y: Double)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Object run(Point point) {
+        return poi$0nt;
+    }
+}
+//= expected
+[{"range":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Point.kt"}]

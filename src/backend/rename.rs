@@ -35,20 +35,23 @@ impl Backend {
         let moved = tied
             .iter()
             .find(|tied| {
-                protocol(tied.file.language).follows_jdtls()
-                    && crate::feature::semantic::is_type_declaration(tied.node)
+                let top_level_declarations = tied
+                    .file
+                    .tree
+                    .children
+                    .iter()
+                    .filter(|top| !is_header_or_comment(top))
+                    .count();
+                crate::feature::semantic::is_type_declaration(tied.node)
                     && tied
                         .file
                         .tree
                         .children
                         .iter()
                         .any(|top| std::ptr::eq(top, tied.node))
-                    && tied
-                        .file
-                        .uri
-                        .path_segments()
-                        .and_then(|mut segments| segments.next_back())
-                        .is_some_and(|file_name| file_name == format!("{}.java", tied.name.text))
+                    && protocol(tied.file.language)
+                        .moves_file_with_type(top_level_declarations == 1)
+                    && file_stem(&tied.file.uri).is_some_and(|stem| stem == tied.name.text)
             })
             .map(|tied| tied.file.uri.clone());
         let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
@@ -57,6 +60,9 @@ impl Backend {
         let mut places: std::collections::BTreeMap<(&str, Position), (&Url, usize, &str)> =
             std::collections::BTreeMap::new();
         let accessor_name;
+        // Where Java calls a renamed Kotlin property's getter or setter:
+        // each is written with its own prefix.
+        let accessor_edits = snapshot.accessor_renames_of(&found, &params.new_name);
         let component = if follows_jdtls {
             match snapshot.component_rename(&found, &at.text_document.uri, cursor(at.position)) {
                 Some(crate::feature::semantic::ComponentRename::Refused) => return Ok(None),
@@ -98,6 +104,9 @@ impl Backend {
                     places.insert((uri.as_str(), at), (uri, length, new_name));
                 }
             }
+            for (uri, at, length, written) in &accessor_edits {
+                places.insert((uri.as_str(), *at), (*uri, *length, written.as_str()));
+            }
             for (uri, at) in snapshot.javadoc_tags_of(&found) {
                 places.insert(
                     (uri.as_str(), at),
@@ -138,7 +147,11 @@ impl Backend {
         let moved = moved
             .filter(|_| self.renames_files.load(Ordering::Relaxed))
             .and_then(|old_uri| {
-                let new_uri = old_uri.join(&format!("{}.java", params.new_name)).ok()?;
+                let name = file_name(&old_uri)?;
+                let (_, extension) = name.rsplit_once('.')?;
+                let new_uri = old_uri
+                    .join(&format!("{}.{extension}", params.new_name))
+                    .ok()?;
                 Some((old_uri, new_uri))
             });
         if moved.is_some() || (follows_jdtls && self.edits_by_document.load(Ordering::Relaxed)) {
@@ -194,7 +207,16 @@ impl Backend {
         let Some(name) = self.indexer.syntax(language).name_at(&text, at) else {
             return Ok(None);
         };
-        let is_the_workspaces = !name.in_package_or_import && self.indexer.is_declared(&name.text);
+        // A name the workspace never declares can still be the other
+        // language's name for a declaration: `getRadius()` of a Kotlin
+        // property `radius`.
+        let is_the_workspaces = !name.in_package_or_import
+            && (self.indexer.is_declared(&name.text)
+                || self
+                    .indexer
+                    .snapshot()
+                    .declaration_at(&uri, at)
+                    .is_some_and(|found| !found.file.library));
         if !is_the_workspaces {
             return Ok(None);
         }
@@ -217,11 +239,41 @@ impl Backend {
                 return Ok(None);
             }
         }
-        Ok(Some(PrepareRenameResponse::Range(Range {
+        let range = Range {
             start: lsp_position(name.start),
             end: lsp_position(name.end),
-        })))
+        };
+        // The Kotlin LSP answers the name with the range; jdtls answers the
+        // bare range.
+        if protocol(language).follows_jdtls() {
+            return Ok(Some(PrepareRenameResponse::Range(range)));
+        }
+        Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
+            range,
+            placeholder: name.text,
+        }))
     }
+}
+
+/// The last segment of a file's URI.
+fn file_name(uri: &Url) -> Option<String> {
+    uri.path_segments()?.next_back().map(str::to_owned)
+}
+
+/// The file's name without its extension.
+fn file_stem(uri: &Url) -> Option<String> {
+    file_name(uri)?
+        .rsplit_once('.')
+        .map(|(stem, _)| stem.to_owned())
+}
+
+/// A package line, an import or a comment: written at the top of a file
+/// without declaring anything.
+fn is_header_or_comment(node: &crate::parser::Syn) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "package_declaration" | "import_declaration" | "line_comment" | "block_comment"
+    )
 }
 
 /// The edits of one file as the single edit jdtls answers: the new name

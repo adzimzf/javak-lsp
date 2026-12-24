@@ -104,12 +104,17 @@ pub fn owner<'a>(member: &Found<'a>) -> Option<Found<'a>> {
 pub fn supertypes<'a>(snapshot: &'a Snapshot, item: &Item<'a>) -> Vec<Item<'a>> {
     let mut above = snapshot.supertypes(&item.of);
     let kind = item.of.node.kind.as_str();
+    // Java names the superclass in a `superclass` node; Kotlin lists it
+    // among the supertypes, so the supertypes found say it too.
     let names_a_superclass = item
         .of
         .node
         .children
         .iter()
-        .any(|child| child.kind == "superclass");
+        .any(|child| child.kind == "superclass")
+        || above
+            .iter()
+            .any(|found| found.node.kind == "class_declaration");
     // What a class extends without saying so.
     let implied = match kind {
         "enum_declaration" => Some("Enum"),

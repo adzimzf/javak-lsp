@@ -1,0 +1,15 @@
+//- /com/demo/Square.java
+package com.demo;
+
+class Square {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(square: Square): Any {
+        return squ$0are
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Square.java"}]

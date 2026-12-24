@@ -1,0 +1,16 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public interface Shape {
+    double ar$0ea();
+}
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color : Shape {
+    RED, GREEN;
+
+    override fun area(): Double = 1.0
+}
+//= expected
+[{"range":{"end":{"character":21,"line":5},"start":{"character":17,"line":5}},"uri":"file:///com/demo/Color.kt"}]

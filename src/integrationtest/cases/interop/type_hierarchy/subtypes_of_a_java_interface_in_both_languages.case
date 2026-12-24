@@ -1,0 +1,24 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public interface Sha$0pe {
+    double area();
+}
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle : Shape {
+    override fun area(): Double {
+        return 3.14
+    }
+}
+//- /com/demo/Square.java
+package com.demo;
+
+class Square implements Shape {
+    public double area() {
+        return 4.0;
+    }
+}
+//= expected
+{"items":[{"detail":"com.demo","kind":11,"name":"Shape","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":22,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Shape.java"}],"subtypes":[{"detail":"com.demo","kind":5,"name":"Circle","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Circle.kt"},{"detail":"com.demo","kind":5,"name":"Square","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Square.java"}],"supertypes":[]}

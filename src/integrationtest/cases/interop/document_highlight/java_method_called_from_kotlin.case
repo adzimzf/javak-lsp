@@ -1,0 +1,24 @@
+//- /com/demo/Counter.java
+package com.demo;
+
+public class Counter {
+    public int next() {
+        return 1;
+    }
+
+    public int peek() {
+        return next();
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(counter: Counter): Int {
+        val a = counter.ne$0xt()
+        val b = counter.peek()
+        return a + counter.next() + b
+    }
+}
+//= expected
+[{"kind":2,"range":{"end":{"character":28,"line":4},"start":{"character":24,"line":4}}},{"kind":2,"range":{"end":{"character":31,"line":6},"start":{"character":27,"line":6}}}]

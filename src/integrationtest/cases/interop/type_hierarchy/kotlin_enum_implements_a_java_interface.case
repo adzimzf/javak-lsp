@@ -1,0 +1,14 @@
+//- /com/demo/Marker.java
+package com.demo;
+
+public interface Mar$0ker {
+}
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color : Marker {
+    RED,
+    GREEN
+}
+//= expected
+{"items":[{"detail":"com.demo","kind":11,"name":"Marker","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":23,"line":2},"start":{"character":17,"line":2}},"uri":"file:///com/demo/Marker.java"}],"subtypes":[{"detail":"com.demo","kind":10,"name":"Color","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Color.kt"}],"supertypes":[]}

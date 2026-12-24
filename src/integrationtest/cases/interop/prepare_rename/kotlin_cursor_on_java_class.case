@@ -1,0 +1,13 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun make(): Cir$0cle = Circle()
+}
+//= expected
+{"placeholder":"Circle","range":{"end":{"character":22,"line":3},"start":{"character":16,"line":3}}}

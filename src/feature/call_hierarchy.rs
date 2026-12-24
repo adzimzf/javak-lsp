@@ -12,9 +12,10 @@
 use tower_lsp::lsp_types::Url;
 
 use super::semantic::{
-    Bindings, FileView, Found, Snapshot, is_type_declaration, parameters, path_to, type_of_node,
+    Bindings, is_kotlin_property, FileView, Found, Snapshot, is_type_declaration, parameters, path_to, type_of_node,
     type_parameters_of,
 };
+use crate::interop;
 use crate::parser::{Kind, Position, Syn};
 
 /// One entry of either direction: the member at the other end, and where
@@ -144,6 +145,15 @@ fn is_initializer(block: &Syn, path: &[&Syn]) -> bool {
         .is_some_and(|parent| parent.kind.ends_with("_body") && parent.kind != "constructor_body")
 }
 
+/// The name Java calls a Kotlin property's getter by: `getRadius` of
+/// `radius`.
+fn getter_name(property: &Found<'_>) -> Option<String> {
+    interop::accessor_names(property.file.language, &property.name.text, true, false)?
+        .1
+        .into_iter()
+        .next()
+}
+
 /// What a member is, for the client; `None` for a name that is not one.
 pub fn kind_of(found: &Found<'_>) -> Option<Kind> {
     let node = found.node;
@@ -154,6 +164,8 @@ pub fn kind_of(found: &Found<'_>) -> Option<Kind> {
         // method it implements.
         "static_initializer" | "block" => Kind::Constructor,
         "lambda_expression" => Kind::Method,
+        // A Kotlin `val` of a primary constructor is its getter to Java.
+        "formal_parameter" if is_kotlin_property(node) => Kind::Method,
         "field_declaration" | "constant_declaration" => Kind::Field,
         "variable_declarator" if is_field(found) => Kind::Field,
         "enum_constant" => Kind::EnumMember,
@@ -213,6 +225,14 @@ pub fn label(snapshot: &Snapshot, found: &Found<'_>) -> String {
             format!("{name}({})", parameter_types())
         }
         "static_initializer" | "block" => "{...}".to_owned(),
+        "formal_parameter" => {
+            let getter = getter_name(found).unwrap_or_else(|| name.clone());
+            let returns = node
+                .child("type")
+                .map(|written| type_of_node(written).written())
+                .unwrap_or_default();
+            format!("{getter}() : {returns}")
+        }
         // Named after the method it implements, its type variables as the
         // lambda's target type gives them (`accept(Node)` for a
         // `Consumer<? super Node>`).
@@ -420,6 +440,8 @@ pub fn call_sites_of_any<'a>(
                 "constructor_declaration" | "compact_constructor_declaration" => {
                     enclosing_type_name(of).unwrap_or_else(|| of.name.text.clone())
                 }
+                // Java calls a Kotlin property by its getter.
+                "formal_parameter" => getter_name(of).unwrap_or_else(|| of.name.text.clone()),
                 _ => of.name.text.clone(),
             };
             // The workspace's calls only: jdtls's call hierarchy does not

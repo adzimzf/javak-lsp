@@ -1,0 +1,15 @@
+//- jdk: 21
+//- /com/demo/Point.kt
+package com.demo
+
+class Point(val x: Int, val y: Int)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run() {
+        Point p = new Point(1, 2$0);
+    }
+}
+//= expected
+{"activeParameter":1,"activeSignature":0,"signatures":[{"label":"Point(int x, int y)","parameters":[{"label":"int x"},{"label":"int y"}]}]}

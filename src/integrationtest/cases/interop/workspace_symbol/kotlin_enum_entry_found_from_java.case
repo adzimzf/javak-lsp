@@ -1,0 +1,14 @@
+//- /com/demo/Palette.kt
+package com.demo
+
+enum class Palette { CRIMSONTONE, AZURETONE }
+//- /com/demo/Painter.java
+package com.demo;
+
+class Painter {
+    Palette pick() {
+        return Palette.CRIMSON$0TONE;
+    }
+}
+//= expected
+[{"containerName":"com.demo.Palette","kind":22,"location":{"range":{"end":{"character":32,"line":2},"start":{"character":21,"line":2}},"uri":"file:///com/demo/Palette.kt"},"name":"CRIMSONTONE"}]

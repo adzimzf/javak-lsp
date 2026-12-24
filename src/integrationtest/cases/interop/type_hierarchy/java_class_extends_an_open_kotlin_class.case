@@ -1,0 +1,11 @@
+//- /com/demo/Base.kt
+package com.demo
+
+open class Base
+//- /com/demo/Child.java
+package com.demo;
+
+class Ch$0ild extends Base {
+}
+//= expected
+{"items":[{"detail":"com.demo","kind":5,"name":"Child","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Child.java"}],"subtypes":[],"supertypes":[{"detail":"com.demo","kind":5,"name":"Base","range":{"end":{"character":15,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Base.kt"}]}

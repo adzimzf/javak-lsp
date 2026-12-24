@@ -1,0 +1,19 @@
+//- /com/demo/OrderRepository.kt
+package com.demo
+
+class OrderRepository
+//- /com/demo/OrderReporter.java
+package com.demo;
+
+public class OrderReporter {
+}
+//- /com/demo/Other.java
+package com.demo;
+
+class Other {
+    void run() {
+        Object OrdRep$0 = null;
+    }
+}
+//= expected
+[{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":26,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/OrderReporter.java"},"name":"OrderReporter"},{"containerName":"com.demo","kind":5,"location":{"range":{"end":{"character":21,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/OrderRepository.kt"},"name":"OrderRepository"}]

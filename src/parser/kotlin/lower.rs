@@ -261,6 +261,42 @@ fn class(node: &Syn) -> Syn {
             _ => lowered.children.push(lower_node(child, Context::File)),
         }
     }
+    // A secondary constructor is named as Java's is, after its class.
+    if let Some(name) = node.child("name").or_else(|| node.first("identifier")) {
+        for constructor in lowered
+            .children
+            .iter_mut()
+            .filter(|child| child.kind.ends_with("_body"))
+            .flat_map(|body| body.children.iter_mut())
+            .filter(|member| member.kind == "constructor_declaration")
+        {
+            if let Some(written) = constructor
+                .children
+                .iter_mut()
+                .find(|part| part.field.as_deref() == Some("name"))
+            {
+                written.text.clone_from(&name.text);
+            }
+        }
+    }
+    lowered
+}
+
+/// `constructor(parameters) : this(…) { … }` as a `constructor_declaration`:
+/// its name is where the `constructor` keyword is, and holds the class's
+/// name once the class is lowered ([`class`]).
+fn secondary_constructor(node: &Syn) -> Syn {
+    let mut lowered = leaf(node, "constructor_declaration");
+    for child in &node.children {
+        match child.kind.as_str() {
+            "constructor" => lowered
+                .children
+                .push(with_field(leaf(child, "identifier"), "name")),
+            "function_value_parameters" => lowered.children.push(function_parameters(child)),
+            "block" => lowered.children.push(with_field(block(child), "body")),
+            _ => lowered.children.push(lower_node(child, Context::Body)),
+        }
+    }
     lowered
 }
 
@@ -465,6 +501,7 @@ fn body(node: &Syn, kind: &str) -> Syn {
         .children
         .iter()
         .map(|child| match child.kind.as_str() {
+            "secondary_constructor" => secondary_constructor(child),
             "enum_entry" => {
                 let mut constant = renamed(child, "enum_constant", Context::Body);
                 if let Some(name) = constant

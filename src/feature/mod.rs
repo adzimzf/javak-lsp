@@ -50,12 +50,40 @@ pub struct MethodShape {
     pub thrown: Option<String>,
 }
 
+/// A declaration of another language as the file asking writes it in
+/// signature help.
+pub struct ForeignSignature {
+    /// Each parameter as written (`text: String!`).
+    pub parameters: Vec<String>,
+    /// The return type; `None` for a constructor.
+    pub returns: Option<String>,
+    /// The markdown shown under the signature.
+    pub documentation: Option<String>,
+}
+
 /// What a language does its own way.
 pub trait LanguageFeatures: Send + Sync {
     /// A method as hover shows it.
     fn method_signature(&self, method: &MethodShape) -> String;
     /// A parameter as hover and signature help show it.
     fn parameter(&self, parameter: &Parameter) -> String;
+    /// A parameter of a declaration of this language, as a Java file
+    /// writes it: the class file's types, `Type name`.
+    fn parameter_seen_from_java(&self, parameter: &Parameter) -> String {
+        self.parameter(parameter)
+    }
+    /// The signatures a Java file sees for one declaration of this language
+    /// where the language makes several of it (`@JvmOverloads`): each is
+    /// the indexes of the parameters it keeps, the longest first. Empty
+    /// where the declaration is one signature.
+    fn java_overloads(&self, _declaration: &Syn) -> Vec<Vec<usize>> {
+        Vec::new()
+    }
+    /// The return type of a method of this language, as a Java file
+    /// writes it; `written` is `None` where the method writes none.
+    fn return_seen_from_java(&self, written: Option<String>) -> String {
+        written.unwrap_or_else(|| "void".to_owned())
+    }
     /// How completion sorts a member of a type `depth` supertypes up, the
     /// `index`th its type declares; `kind` is its declaration's node kind.
     fn member_rank(&self, depth: usize, index: usize, name: &str, kind: &str) -> String;
@@ -284,6 +312,19 @@ pub trait LanguageFeatures: Send + Sync {
             dimensions: element.dimensions + 1,
             ..element
         }
+    }
+
+    /// A Java declaration as signature help in a file of this language
+    /// writes it, where the server this language matches words it otherwise
+    /// than jdtls does. `None` where the declaration is written as its own
+    /// language writes it.
+    fn java_signature(&self, _snapshot: &Snapshot, _found: &Found) -> Option<ForeignSignature> {
+        None
+    }
+
+    /// Whether a call can name a class and mean its constructor (`Box(1)`).
+    fn constructs_without_new(&self) -> bool {
+        false
     }
 
     /// What hover shows of a Java library declaration a file of this

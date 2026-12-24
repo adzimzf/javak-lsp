@@ -640,12 +640,23 @@ impl Indexer {
         let mut found = Vec::new();
         for (uri, language, text) in self.workspace_documents() {
             let outline = syntax(language).outline(&text);
+            let members = syntax(language).lists_members_in_workspace_symbols();
             let is_type = |entry: &crate::parser::Outline| {
-                matches!(entry.kind, Kind::Class | Kind::Interface | Kind::Enum)
+                matches!(
+                    entry.kind,
+                    Kind::Class | Kind::Interface | Kind::Enum | Kind::Object
+                )
             };
             let package = syntax(language).package(&text);
             for entry in &outline {
-                if !is_type(entry) || !query::matches(query, &entry.name) {
+                // A Kotlin property is also found by the accessor a Java file
+                // calls it by (`getMailboxName`).
+                let named = query::matches(query, &entry.name)
+                    || (matches!(entry.kind, Kind::Property | Kind::Variable) && {
+                        let (getter, setter) = crate::interop::accessor_method_names(&entry.name);
+                        query::matches(query, &getter) || query::matches(query, &setter)
+                    });
+                if !(is_type(entry) || members) || !named {
                     continue;
                 }
                 let mut symbol = located(uri.clone(), entry);
@@ -697,7 +708,16 @@ fn located(uri: Url, entry: &crate::parser::Outline) -> SymbolInformation {
         kind: match entry.kind {
             Kind::Interface => SymbolKind::INTERFACE,
             Kind::Enum => SymbolKind::ENUM,
-            _ => SymbolKind::CLASS,
+            Kind::EnumMember => SymbolKind::ENUM_MEMBER,
+            Kind::Field => SymbolKind::FIELD,
+            Kind::Constant => SymbolKind::CONSTANT,
+            Kind::Method => SymbolKind::METHOD,
+            Kind::Constructor => SymbolKind::CONSTRUCTOR,
+            Kind::Property => SymbolKind::PROPERTY,
+            Kind::Variable => SymbolKind::VARIABLE,
+            Kind::Function => SymbolKind::FUNCTION,
+            Kind::Object => SymbolKind::OBJECT,
+            Kind::Class => SymbolKind::CLASS,
         },
         tags: None,
         deprecated: None,

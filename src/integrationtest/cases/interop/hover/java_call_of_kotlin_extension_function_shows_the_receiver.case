@@ -1,0 +1,14 @@
+//- /com/demo/Ext.kt
+package com.demo
+
+fun String.repeatTimes(count: Int): String = this.repeat(count)
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return ExtKt.repeat$0Times("a", 3);
+    }
+}
+//= expected
+{"contents":[{"language":"java","value":"String com.demo.ExtKt.repeatTimes(String $this$repeatTimes, int count)"},"Source: *[compat](file:///com/demo/Ext.kt#3)*"]}

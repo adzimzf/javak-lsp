@@ -474,16 +474,44 @@ impl Backend {
                 .collect()
         };
         if !protocol(file.language).follows_jdtls() {
-            let label = format!("{}({})", help.name, help.parameters.join(", "));
+            // The Kotlin LSP marks each parameter by its offsets in the
+            // label, and says the parameter once, on the signature.
+            let mut label = format!("{}(", help.name);
+            let mut offsets = Vec::new();
+            for (index, parameter) in help.parameters.iter().enumerate() {
+                if index > 0 {
+                    label.push_str(", ");
+                }
+                let start = label.encode_utf16().count() as u32;
+                label.push_str(parameter);
+                offsets.push([start, label.encode_utf16().count() as u32]);
+            }
+            label.push(')');
+            if let Some(returns) = &help.returns {
+                label.push_str(&format!(": {returns}"));
+            }
             return Ok(Some(SignatureHelp {
                 signatures: vec![SignatureInformation {
                     label,
-                    documentation: None,
-                    parameters: Some(information(&help.parameters)),
+                    documentation: help.documentation.map(|value| {
+                        Documentation::MarkupContent(MarkupContent {
+                            kind: MarkupKind::Markdown,
+                            value,
+                        })
+                    }),
+                    parameters: Some(
+                        offsets
+                            .into_iter()
+                            .map(|label| ParameterInformation {
+                                label: ParameterLabel::LabelOffsets(label),
+                                documentation: None,
+                            })
+                            .collect(),
+                    ),
                     active_parameter: help.active.map(|at| at as u32),
                 }],
                 active_signature: Some(0),
-                active_parameter: help.active.map(|at| at as u32),
+                active_parameter: None,
             }));
         }
         // jdtls offers every overload, `name(String text) : void`.

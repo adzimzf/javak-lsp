@@ -54,6 +54,9 @@ pub enum Kind {
     Constructor,
     /// A Kotlin property.
     Property,
+    /// A Kotlin property a primary constructor declares (`val x: Int`);
+    /// the Kotlin LSP outlines it as a variable.
+    Variable,
     /// A function outside a class, or one Kotlin gives a type.
     Function,
     /// A Kotlin `object`, a companion one included.
@@ -138,10 +141,16 @@ impl Syn {
     /// Every node of the tree written in the source, parents before
     /// children.
     pub fn walk(&self) -> Vec<&Syn> {
-        let mut nodes = vec![self];
-        for child in self.children.iter().filter(|child| !child.is_generated()) {
-            nodes.extend(child.walk());
+        // One list for the whole tree: a list per node, each copied into
+        // its parent's, copies every node once per level above it.
+        fn add<'a>(node: &'a Syn, nodes: &mut Vec<&'a Syn>) {
+            nodes.push(node);
+            for child in node.children.iter().filter(|child| !child.is_generated()) {
+                add(child, nodes);
+            }
         }
+        let mut nodes = Vec::new();
+        add(self, &mut nodes);
         nodes
     }
 }
@@ -157,6 +166,12 @@ pub trait Syntax: Send + Sync {
     /// The package the file declares, if it declares one.
     fn package(&self, text: &str) -> Option<String>;
     fn outline(&self, text: &str) -> Vec<Outline>;
+    /// Whether `workspace/symbol` lists the members of a file (functions,
+    /// properties, enum entries), not only its types: the Kotlin LSP does,
+    /// jdtls answers with the types the query matches.
+    fn lists_members_in_workspace_symbols(&self) -> bool {
+        false
+    }
     /// The identifier at `at`, or the one ending there.
     fn name_at(&self, text: &str, at: Position) -> Option<Name>;
     /// Every name the file declares: types, members, type parameters,

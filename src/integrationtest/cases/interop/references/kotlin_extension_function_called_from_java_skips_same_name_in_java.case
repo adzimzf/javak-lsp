@@ -1,0 +1,27 @@
+//- /com/demo/Text.kt
+package com.demo
+
+fun String.shou$0t(): String = this.uppercase()
+//- /com/demo/Loud.java
+package com.demo;
+
+class Loud {
+    String shout(String text) {
+        return text;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run(Loud loud) {
+        loud.shout("a");
+        return TextKt.shout("b");
+    }
+}
+//- /com/demo/Other.kt
+package com.demo
+
+fun call(): String = "c".shout()
+//= expected
+[{"range":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}},"uri":"file:///com/demo/Text.kt"},{"range":{"end":{"character":27,"line":5},"start":{"character":22,"line":5}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":30,"line":2},"start":{"character":25,"line":2}},"uri":"file:///com/demo/Other.kt"}]

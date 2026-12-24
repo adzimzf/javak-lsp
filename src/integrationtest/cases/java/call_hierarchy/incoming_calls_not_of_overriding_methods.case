@@ -17,5 +17,5 @@ public class Decl extends LeafNode {
         node.hasAttr("b");
     }
 }
-//= expected (pending)
+//= expected
 {"incomingCalls":[{"from":{"detail":"p.Decl","kind":6,"name":"use(Decl, Node) : void","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":2}},"selectionRange":{"end":{"character":25,"line":4},"start":{"character":13,"line":4}},"uri":"file:///p/Decl.java"},"fromRanges":[{"end":{"character":25,"line":4},"start":{"character":13,"line":4}}]}],"items":[{"detail":"p.Node","kind":6,"name":"hasAttr(String) : boolean","range":{"end":{"character":56,"line":2},"start":{"character":4,"line":2}},"selectionRange":{"end":{"character":26,"line":2},"start":{"character":19,"line":2}},"uri":"file:///p/Node.java"}],"outgoingCalls":[]}

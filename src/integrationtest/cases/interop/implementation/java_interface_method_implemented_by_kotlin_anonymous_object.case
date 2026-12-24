@@ -1,0 +1,16 @@
+//- /com/demo/Shape.java
+package com.demo;
+
+public interface Shape {
+    double ar$0ea();
+}
+//- /com/demo/Maker.kt
+package com.demo
+
+class Maker {
+    val unit = object : Shape {
+        override fun area(): Double = 1.0
+    }
+}
+//= expected
+[{"range":{"end":{"character":25,"line":4},"start":{"character":21,"line":4}},"uri":"file:///com/demo/Maker.kt"}]

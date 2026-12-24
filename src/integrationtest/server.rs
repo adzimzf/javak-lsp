@@ -19,6 +19,7 @@ use tokio::time::{Instant, timeout_at};
 use tower_lsp::Server;
 use tower_lsp::lsp_types::Url;
 
+use super::clock::{Arrived, Clock, Exchange};
 use super::fixture::{Fixture, FixtureFile};
 use super::places::{libraries_named, percent_decoded, percent_encoded};
 use crate::indexer::Indexer;
@@ -90,16 +91,28 @@ pub(super) fn failure(answer: &Value) -> Option<&str> {
     answer.get(FAILED).and_then(Value::as_str)
 }
 
+/// What a `$/progress` that has begun and not ended says about a server
+/// that said it is ready ([`Session::wait_until_ready`]).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum OpenProgress {
+    /// The server is still at work, however long it says nothing.
+    HoldsReady,
+    /// Nothing: only the quiet counts.
+    Ignored,
+}
+
 /// An initialized server with every file of a fixture open.
 pub(super) struct Session {
     writer: Writer,
-    incoming: mpsc::UnboundedReceiver<Value>,
+    incoming: mpsc::UnboundedReceiver<Arrived>,
     next_id: u64,
     /// The URIs the server has published diagnostics for.
     diagnosed: HashSet<String>,
     /// The latest diagnostics each URI was published with, for a server
     /// that pushes them rather than answering `textDocument/diagnostic`.
     published: HashMap<String, Value>,
+    /// When what was sent and what arrived, for the benchmark's times.
+    pub(super) clock: Clock,
     /// Where the fixture's files live, as the server sees them.
     root: Url,
     /// What `initialize` is told the workspace is: the same as [`Self::root`]
@@ -170,24 +183,41 @@ impl Session {
             &fixture.libraries,
         );
         let mut session = Self {
+            _host: Some(host),
+            _scratch: scratch,
+            ..Self::over(reader, writer, root, PATIENCE, Clock::start())
+        };
+        session.initialize().await;
+        session.load(fixture).await;
+        session
+    }
+
+    /// The conversation over a pair of pipes, before `initialize`: the
+    /// workspace is `root`, nothing is written to a disk.
+    pub(super) fn over(
+        reader: Reader,
+        writer: Writer,
+        root: Url,
+        patience: Duration,
+        clock: Clock,
+    ) -> Self {
+        Self {
             writer,
             incoming: frames(reader),
             next_id: 0,
             diagnosed: HashSet::new(),
             published: HashMap::new(),
+            clock,
             project: root.clone(),
             root,
             disk: None,
-            patience: PATIENCE,
+            patience,
             capabilities: Value::Null,
             java_home: None,
-            _host: Some(host),
+            _host: None,
             _child: None,
-            _scratch: scratch,
-        };
-        session.initialize().await;
-        session.load(fixture).await;
-        session
+            _scratch: None,
+        }
     }
 
     /// Another server, run as `program args…`, reading the fixture from
@@ -202,6 +232,7 @@ impl Session {
         project_root: &Path,
         source_root: &Path,
     ) -> Self {
+        let clock = Clock::start();
         let mut child = tokio::process::Command::new(program)
             .args(arguments)
             .stdin(std::process::Stdio::piped())
@@ -213,20 +244,16 @@ impl Session {
         let reader = child.stdout.take().expect("a piped stdout");
         let writer = child.stdin.take().expect("a piped stdin");
         let mut session = Self {
-            writer: Box::new(writer),
-            incoming: frames(Box::new(reader)),
-            next_id: 0,
-            diagnosed: HashSet::new(),
-            published: HashMap::new(),
             root: directory_url(source_root),
-            project: directory_url(project_root),
             disk: Some(source_root.to_owned()),
-            patience: CHILD_PATIENCE,
-            capabilities: Value::Null,
-            java_home: None,
-            _host: None,
             _child: Some(child),
-            _scratch: None,
+            ..Self::over(
+                Box::new(reader),
+                Box::new(writer),
+                directory_url(project_root),
+                CHILD_PATIENCE,
+                clock,
+            )
         };
         session.initialize().await;
         session
@@ -244,6 +271,7 @@ impl Session {
         patience: Duration,
         environment: &[(String, String)],
     ) -> Self {
+        let clock = Clock::start();
         let mut child = tokio::process::Command::new(program)
             .args(arguments)
             .envs(environment.iter().map(|(name, value)| (name, value)))
@@ -256,25 +284,19 @@ impl Session {
             .unwrap_or_else(|error| panic!("{program} starts: {error}"));
         let reader = child.stdout.take().expect("a piped stdout");
         let writer = child.stdin.take().expect("a piped stdin");
-        let root = directory_url(project_root);
         let mut session = Self {
-            writer: Box::new(writer),
-            incoming: frames(Box::new(reader)),
-            next_id: 0,
-            diagnosed: HashSet::new(),
-            published: HashMap::new(),
-            project: root.clone(),
-            root,
-            disk: None,
-            patience,
-            capabilities: Value::Null,
             java_home: environment
                 .iter()
                 .find(|(name, _)| name == "JAVA_HOME")
                 .map(|(_, home)| PathBuf::from(home)),
-            _host: None,
             _child: Some(child),
-            _scratch: None,
+            ..Self::over(
+                Box::new(reader),
+                Box::new(writer),
+                directory_url(project_root),
+                patience,
+                clock,
+            )
         };
         session.initialize().await;
         session
@@ -286,6 +308,16 @@ impl Session {
     /// marker names how long the quiet after it must last. `false` when
     /// `deadline` passes first, or the server goes away.
     ///
+    /// With [`OpenProgress::HoldsReady`] a quiet confirms nothing while a
+    /// progress is open. The end of the progress is a message like any
+    /// other, so the quiet then starts again.
+    ///
+    /// The arrival of the last marker is kept as [`Clock::ready`], when the
+    /// server said it was ready, and that of the last message of any kind
+    /// before the quiet as [`Clock::settled`], when it was done. The quiet
+    /// is in neither. One that `deadline` cut short confirmed nothing, so
+    /// both are then `None`.
+    ///
     /// What the server says meanwhile is printed as `[label] …`, and a line
     /// every [`HEARTBEAT`] says how long it has been, so a long import is
     /// seen to be moving.
@@ -293,9 +325,12 @@ impl Session {
         &mut self,
         label: &str,
         markers: &[(&str, Duration)],
+        open_progress: OpenProgress,
         deadline: Instant,
     ) -> bool {
         let started = Instant::now();
+        // The tokens of the progress that holds the server back.
+        let mut open: HashSet<String> = HashSet::new();
         let mut heartbeat = started + HEARTBEAT;
         let mut quiet: Option<(Duration, Instant)> = None;
         let mut last_said = String::new();
@@ -303,6 +338,7 @@ impl Session {
             let now = Instant::now();
             if let Some((_, until)) = quiet
                 && now >= until
+                && open.is_empty()
             {
                 return true;
             }
@@ -311,7 +347,8 @@ impl Session {
                     "    [{label}] not ready after {}s",
                     started.elapsed().as_secs()
                 );
-                return quiet.is_some();
+                (self.clock.ready, self.clock.settled) = (None, None);
+                return quiet.is_some() && open.is_empty();
             }
             if now >= heartbeat {
                 eprintln!(
@@ -321,20 +358,34 @@ impl Session {
                 heartbeat = now + HEARTBEAT;
             }
             let wait = quiet
+                .filter(|_| open.is_empty())
                 .map_or(deadline, |(_, until)| until.min(deadline))
                 .min(heartbeat);
-            let message = match timeout_at(wait, self.incoming.recv()).await {
+            let Arrived { message, at } = match timeout_at(wait, self.incoming.recv()).await {
                 Err(_) => continue,
                 Ok(None) => {
                     eprintln!("    [{label}] the server went away");
+                    (self.clock.ready, self.clock.settled) = (None, None);
                     return false;
                 }
-                Ok(Some(message)) => message,
+                Ok(Some(arrived)) => arrived,
             };
             let said = what_it_says(&message);
             if !said.is_empty() && said != last_said {
                 eprintln!("    [{label}] {said}");
                 last_said = said.clone();
+            }
+            if open_progress == OpenProgress::HoldsReady && message["method"] == "$/progress" {
+                let token = message["params"]["token"].to_string();
+                match message["params"]["value"]["kind"].as_str() {
+                    Some("begin") => {
+                        open.insert(token);
+                    }
+                    Some("end") => {
+                        open.remove(&token);
+                    }
+                    _ => {}
+                }
             }
             // Servers announce readiness in their own words: a status type
             // or a message (jdtls, javak-lsp), or a notification of their
@@ -355,25 +406,43 @@ impl Session {
                 // The latest marker says how long to wait: a server that
                 // says it has more to do ("decompiling…") is waited for.
                 quiet = Some((*after, Instant::now() + *after));
+                self.clock.ready = Some(at);
+                self.clock.settled = Some(at);
             } else if let Some((after, _)) = quiet {
                 // Still talking: the quiet starts again.
                 quiet = Some((after, Instant::now() + after));
+                self.clock.settled = Some(at);
             }
             self.answer_server(&message).await;
+        }
+    }
+
+    /// Whether the server says nothing for `quiet` before `deadline`.
+    pub(super) async fn is_quiet(&mut self, quiet: Duration, deadline: Instant) -> bool {
+        loop {
+            let until = Instant::now() + quiet;
+            if until > deadline {
+                return false;
+            }
+            match self.receive(until).await {
+                Some(Arrived { message, .. }) => self.answer_server(&message).await,
+                // Nothing came before `until`, or the server is gone.
+                None => return Instant::now() >= until,
+            }
         }
     }
 
     /// Opens the file at `path` (below the root) with `text`. Diagnostics
     /// published for it before are forgotten, so the next ones are fresh.
     pub(super) async fn open_document(&mut self, path: &str, text: &str) {
-        self.published.remove(&self.key(path));
+        self.forget_published(path);
         self.did_open(path, text).await;
     }
 
     /// Replaces the open file's text, as an editor with full sync does.
     pub(super) async fn change_document(&mut self, path: &str, version: i32, text: &str) {
         let uri = self.uri(path);
-        self.published.remove(&self.key(path));
+        self.forget_published(path);
         let params = json!({
             "textDocument": {"uri": uri, "version": version},
             "contentChanges": [{"text": text}],
@@ -385,7 +454,61 @@ impl Session {
         let document = json!({"uri": self.uri(path)});
         self.notify("textDocument/didClose", json!({"textDocument": document}))
             .await;
-        self.published.remove(&self.key(path));
+        self.forget_published(path);
+    }
+
+    fn forget_published(&mut self, path: &str) {
+        let uri = self.key(path);
+        self.published.remove(&uri);
+        self.clock.pushed.remove(&uri);
+    }
+
+    /// When the diagnostics last pushed for `path` arrived, if any were
+    /// since the file was last opened or changed.
+    pub(super) fn diagnostics_arrived(&self, path: &str) -> Option<Instant> {
+        self.clock.pushed.get(&self.key(path)).copied()
+    }
+
+    /// The server's process, for what only the system knows of it (its
+    /// memory, whether it works). `None` for a server in this process, and
+    /// once the process is gone.
+    pub(super) fn process_id(&self) -> Option<u32> {
+        self._child.as_ref()?.id()
+    }
+
+    /// Reads and answers what the server says until `until`, for a harness
+    /// that waits for something else than a message. `false` when the
+    /// server went away.
+    pub(super) async fn listen(&mut self, until: Instant) -> bool {
+        while Instant::now() < until {
+            match self.receive(until).await {
+                Some(Arrived { message, .. }) => self.answer_server(&message).await,
+                None if Instant::now() < until => return false,
+                None => {}
+            }
+        }
+        true
+    }
+
+    /// When the diagnostics of `path` that `accepted` takes arrived, or
+    /// `None` when none came before `deadline`. Only those pushed since the
+    /// file was last opened or changed count. Unlike
+    /// [`Self::pushed_diagnostics`] it does not wait for a quiet after them,
+    /// so `accepted` must know the text they are for.
+    pub(super) async fn diagnosed_with(
+        &mut self,
+        path: &str,
+        deadline: Instant,
+        accepted: impl Fn(&Value) -> bool,
+    ) -> Option<Instant> {
+        let uri = self.key(path);
+        loop {
+            if self.published.get(&uri).is_some_and(&accepted) {
+                return self.clock.pushed.get(&uri).copied();
+            }
+            let Arrived { message, .. } = self.receive(deadline).await?;
+            self.answer_server(&message).await;
+        }
     }
 
     /// Asks the server to stop, without waiting long for it.
@@ -455,6 +578,7 @@ impl Session {
         }
         self.diagnosed.clear();
         self.published.clear();
+        self.clock.pushed.clear();
     }
 
     /// Whether the server answers `textDocument/diagnostic` (pull), as it
@@ -494,7 +618,7 @@ impl Session {
                 deadline
             };
             match self.receive(wait).await {
-                Some(message) => {
+                Some(Arrived { message, .. }) => {
                     if message["method"] == "textDocument/publishDiagnostics" {
                         quiet_until = Instant::now() + QUIET;
                     }
@@ -626,7 +750,7 @@ impl Session {
                 .all(|file| session.diagnosed.contains(&session.key(&file.path)))
         };
         while !all_read(self) {
-            let Some(message) = self.receive(deadline).await else {
+            let Some(Arrived { message, .. }) = self.receive(deadline).await else {
                 return;
             };
             self.answer_server(&message).await;
@@ -654,16 +778,26 @@ impl Session {
     ) -> Value {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+        let sent = self
+            .send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
             .await;
         loop {
-            let message = self.receive(deadline).await;
-            let Some(message) = message else {
+            let Some(Arrived { message, at }) = self.receive(deadline).await else {
+                self.clock.exchanged(Exchange {
+                    sent,
+                    answered: None,
+                    refused: false,
+                });
                 return Value::Null;
             };
             if message.get("method").is_some() {
                 self.answer_server(&message).await;
             } else if message["id"] == json!(id) {
+                self.clock.exchanged(Exchange {
+                    sent,
+                    answered: Some(at),
+                    refused: message.get("error").is_some(),
+                });
                 if let Some(error) = message.get("error") {
                     match on_error {
                         OnError::Panic => panic!("{method} failed: {error}"),
@@ -694,35 +828,47 @@ impl Session {
     }
 
     async fn notify(&mut self, method: &str, params: Value) {
-        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}))
+        let sent = self
+            .send(json!({"jsonrpc": "2.0", "method": method, "params": params}))
             .await;
+        if matches!(
+            method,
+            "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose"
+        ) {
+            self.clock.document_sent = Some(sent);
+        }
     }
 
-    async fn send(&mut self, message: Value) {
+    /// Writes `message` to the server, and says when the write began.
+    async fn send(&mut self, message: Value) -> Instant {
         let body = message.to_string();
         let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        let sent = Instant::now();
         self.writer
             .write_all(frame.as_bytes())
             .await
             .expect("the server reads what it is sent");
         self.writer.flush().await.expect("the pipe flushes");
+        sent
     }
 
     /// The next message, or `None` once `deadline` passes or the server is gone.
-    async fn receive(&mut self, deadline: Instant) -> Option<Value> {
-        let message = timeout_at(deadline, self.incoming.recv())
+    async fn receive(&mut self, deadline: Instant) -> Option<Arrived> {
+        let arrived = timeout_at(deadline, self.incoming.recv())
             .await
             .ok()
             .flatten()?;
+        let message = &arrived.message;
         if message["method"] == "textDocument/publishDiagnostics"
             && let Some(uri) = message["params"]["uri"].as_str()
         {
             let uri = resolved(uri);
             self.diagnosed.insert(uri.clone());
+            self.clock.pushed.insert(uri.clone(), arrived.at);
             self.published
                 .insert(uri, message["params"]["diagnostics"].clone());
         }
-        Some(message)
+        Some(arrived)
     }
 
     /// Servers ask their client things (`workspace/configuration`,
@@ -740,7 +886,7 @@ impl Session {
             .await;
     }
 
-    async fn initialize(&mut self) {
+    pub(super) async fn initialize(&mut self) {
         let deadline = Instant::now() + self.patience.max(STARTUP_PATIENCE);
         let params = json!({
             "processId": std::process::id(),
@@ -833,6 +979,10 @@ impl Session {
         let answer = self
             .request("initialize", params, OnError::Panic, deadline)
             .await;
+        assert!(
+            !answer.is_null() || Instant::now() >= deadline,
+            "the server went away before it answered initialize"
+        );
         assert!(
             !answer.is_null(),
             "the server did not answer initialize within {}s",
@@ -1263,7 +1413,7 @@ pub(super) fn jdk_major(release: &str) -> Option<String> {
 }
 
 /// The `Content-Length` framed messages `reader` carries, one per item.
-fn frames(reader: Reader) -> mpsc::UnboundedReceiver<Value> {
+fn frames(reader: Reader) -> mpsc::UnboundedReceiver<Arrived> {
     let (sender, receiver) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut reader = BufReader::new(reader);
@@ -1276,7 +1426,7 @@ fn frames(reader: Reader) -> mpsc::UnboundedReceiver<Value> {
     receiver
 }
 
-async fn read_frame(reader: &mut BufReader<Reader>) -> Option<Value> {
+async fn read_frame(reader: &mut BufReader<Reader>) -> Option<Arrived> {
     let mut length = None;
     loop {
         let mut header = String::new();
@@ -1293,7 +1443,10 @@ async fn read_frame(reader: &mut BufReader<Reader>) -> Option<Value> {
     }
     let mut body = vec![0; length?];
     reader.read_exact(&mut body).await.ok()?;
-    serde_json::from_slice(&body).ok()
+    // Before the parse, which for a long completion list takes a while.
+    let at = Instant::now();
+    let message = serde_json::from_slice(&body).ok()?;
+    Some(Arrived { message, at })
 }
 
 /// jdtls's JDKs: only `JAVA_HOME`'s, the one javak-lsp reads too, rather

@@ -58,7 +58,6 @@ impl Snapshot {
             .collect()
     }
 
-    /// The block comment directly above a declaration.
     /// The block comment right above a declaration: the last one before
     /// it with nothing but blank space between.
     pub(super) fn comment_above<'a>(
@@ -66,17 +65,15 @@ impl Snapshot {
         file: &'a FileView,
         declaration: &Syn,
     ) -> Option<&'a Syn> {
-        let comment = file
-            .tree
-            .walk()
-            .into_iter()
-            .filter(|node| node.kind == "block_comment" && node.end <= declaration.start)
-            .max_by_key(|comment| comment.end)?;
-        let lines: Vec<&str> = file.text.lines().collect();
-        let between = (comment.end.line..=declaration.start.line).all(|line| {
-            let Some(text) = lines.get(line as usize) else {
-                return true;
-            };
+        let comment = last_comment(&file.tree, declaration.start).flatten()?;
+        let mut lines = file
+            .text
+            .lines()
+            .enumerate()
+            .skip(comment.end.line as usize)
+            .take((declaration.start.line - comment.end.line) as usize + 1);
+        let between = lines.all(|(line, text)| {
+            let line = line as u32;
             let from = if line == comment.end.line {
                 comment.end.column as usize
             } else {
@@ -99,6 +96,35 @@ impl Snapshot {
         });
         between.then_some(comment)
     }
+}
+
+/// The last block comment under `node` that ends before `before`, read
+/// backwards from there. `Some(None)` where code stands before `before`
+/// with no block comment between: none is right above it then, and the rest
+/// of the file is not worth reading.
+fn last_comment(node: &Syn, before: Position) -> Option<Option<&Syn>> {
+    for child in node.children.iter().rev() {
+        if child.is_generated() || child.start >= before {
+            continue;
+        }
+        let ended = child.end <= before;
+        match child.kind.as_str() {
+            "block_comment" if ended => return Some(Some(child)),
+            "block_comment" | "line_comment" => {}
+            _ if child.children.is_empty() => {
+                if ended && !child.text.trim().is_empty() {
+                    return Some(None);
+                }
+            }
+            _ => {
+                let found = last_comment(child, before);
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+    }
+    None
 }
 
 /// What implements what: the subtypes of a type, and the methods that
@@ -315,6 +341,9 @@ impl Snapshot {
             }
             return answer;
         }
+        if declares_kotlin_property(&found) {
+            return self.accessors_implementing(&found);
+        }
         if found.node.kind != "method_declaration" {
             return Vec::new();
         }
@@ -358,6 +387,42 @@ impl Snapshot {
         }
         if answer.is_empty() && !at_its_declaration {
             answer.push(found);
+        }
+        answer
+    }
+}
+
+impl Snapshot {
+    /// The getters and setters the other language writes in the subtypes of
+    /// the type that declares the Kotlin property `property`: a Java
+    /// `getName()` implements `val name` of a Kotlin interface.
+    fn accessors_implementing<'a>(&'a self, property: &Found<'a>) -> Vec<Found<'a>> {
+        let Some((other, names)) = interop::accessor_names(
+            property.file.language,
+            &property.name.text,
+            true,
+            false,
+        ) else {
+            return Vec::new();
+        };
+        let Some(owner) = self.owning_type(property) else {
+            return Vec::new();
+        };
+        let mut answer = Vec::new();
+        for subtype in self.subtypes_everywhere(&owner) {
+            if subtype.file.language != other {
+                continue;
+            }
+            for (member, named) in members_of(subtype.node) {
+                if member.kind == "method_declaration" && names.contains(&named.text) {
+                    answer.push(Found {
+                        file: subtype.file,
+                        node: member,
+                        name: named,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
         }
         answer
     }
@@ -466,6 +531,47 @@ impl Snapshot {
         }
         let written = found.node.child("type").map(type_of_node)?;
         Some(substituted(written, &found.bindings).written())
+    }
+
+    /// `return_written`, as a Java file writes it.
+    pub fn return_seen_from_java(&self, found: &Found<'_>) -> Option<String> {
+        if found.node.kind != "method_declaration" {
+            return None;
+        }
+        let written = found
+            .node
+            .child("type")
+            .map(|node| substituted(type_of_node(node), &found.bindings).written())
+            // A method that writes no type but has an expression body
+            // (`fun twice(x: Int) = x * 2`) returns what the body has.
+            .or_else(|| {
+                self.type_of_declaration(found)
+                    .map(|inferred| substituted(inferred, &found.bindings).written())
+            });
+        Some(features(found.file.language).return_seen_from_java(written))
+    }
+
+    /// `parameters_written`, as a Java file writes them. A Kotlin extension
+    /// takes its receiver first, named `$this$` and the function's name, as
+    /// the Kotlin compiler names it.
+    pub fn parameters_seen_from_java(&self, found: &Found<'_>) -> Vec<String> {
+        let language = features(found.file.language);
+        self.receiver_parameter(found)
+            .into_iter()
+            .chain(parameters(found.node, &found.bindings))
+            .map(|parameter| language.parameter_seen_from_java(&parameter))
+            .collect()
+    }
+
+    /// The receiver of a Kotlin extension as the parameter a Java file
+    /// passes first, named `$this$` and the function's name.
+    pub fn receiver_parameter(&self, found: &Found<'_>) -> Option<Parameter> {
+        found.node.child("receiver").map(|receiver| Parameter {
+            written: substituted(type_of_node(receiver), &found.bindings).written(),
+            name: format!("$this${}", found.name.text),
+            spread: false,
+            annotations: String::new(),
+        })
     }
 
     pub fn parameters_written(&self, found: &Found<'_>) -> Vec<String> {

@@ -67,6 +67,20 @@ impl LanguageFeatures for Kotlin {
         format!("{spread}{}: {}", parameter.name, parameter.written)
     }
 
+    /// `String text`, `int... parts`.
+    fn parameter_seen_from_java(&self, parameter: &Parameter) -> String {
+        java_view::parameter(parameter)
+    }
+
+    /// `@JvmOverloads`: one signature for each count of parameters.
+    fn java_overloads(&self, declaration: &Syn) -> Vec<Vec<usize>> {
+        java_view::jvm_overloads(declaration)
+    }
+
+    fn return_seen_from_java(&self, written: Option<String>) -> String {
+        java_view::returns(written.as_deref())
+    }
+
     /// The declaration as the class file has it, as a Java file reads it.
     fn hover_seen_from_java(
         &self,
@@ -120,10 +134,9 @@ impl LanguageFeatures for Kotlin {
         ]
     }
 
-    /// The reference server the Kotlin cases were recorded from answers no
-    /// type definition.
+    /// The Kotlin LSP answers the declaration of a symbol's type.
     fn answers_type_definition(&self) -> bool {
-        false
+        true
     }
 
     /// The Kotlin LSP lists only what a name means: a local that shares
@@ -254,6 +267,18 @@ impl LanguageFeatures for Kotlin {
             }],
             ..Type::default()
         }
+    }
+
+    fn java_signature(
+        &self,
+        snapshot: &Snapshot,
+        found: &Found,
+    ) -> Option<super::ForeignSignature> {
+        java_hover::signature(snapshot, found)
+    }
+
+    fn constructs_without_new(&self) -> bool {
+        true
     }
 
     fn java_hover(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {

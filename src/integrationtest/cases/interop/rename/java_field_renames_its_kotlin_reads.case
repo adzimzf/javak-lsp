@@ -2,21 +2,15 @@
 package com.demo;
 
 public class Circle {
-    public double rad$0ius = 1.0;
-}
-//- /com/demo/Main.java
-package com.demo;
-
-class Main {
-    double run(Circle circle) {
-        return circle.radius;
-    }
+    public double ra$0dius = 1.0;
 }
 //- /com/demo/Main.kt
 package com.demo
 
-class Again {
-    fun run(circle: Circle): Double = circle.radius
+class Main {
+    fun size(circle: Circle): Double {
+        return circle.radius * 2
+    }
 }
 //= expected
-{"changes":{"file:///com/demo/Circle.java":[{"newText":"renamed","range":{"end":{"character":24,"line":3},"start":{"character":18,"line":3}}}],"file:///com/demo/Main.java":[{"newText":"renamed","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}}}],"file:///com/demo/Main.kt":[{"newText":"renamed","range":{"end":{"character":51,"line":3},"start":{"character":45,"line":3}}}]}}
+{"changes":{},"documentChanges":[{"edits":[{"newText":"renamed","range":{"end":{"character":24,"line":3},"start":{"character":18,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Circle.java","version":null}},{"edits":[{"newText":"renamed","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":null}}]}

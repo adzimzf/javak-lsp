@@ -1,0 +1,17 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+interface Shape {
+    fun ar$0ea(): Double
+}
+//- /com/demo/Square.java
+package com.demo;
+
+class Square implements Shape {
+    @Override
+    public double area() {
+        return 4.0;
+    }
+}
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"","range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}},{"newText":"n","range":{"end":{"character":11,"line":3},"start":{"character":11,"line":3}}},{"newText":"med","range":{"end":{"character":12,"line":3},"start":{"character":12,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Shape.kt","version":1}},{"edits":[{"newText":"","range":{"end":{"character":19,"line":4},"start":{"character":18,"line":4}}},{"newText":"n","range":{"end":{"character":21,"line":4},"start":{"character":21,"line":4}}},{"newText":"med","range":{"end":{"character":22,"line":4},"start":{"character":22,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Square.java","version":1}}]}

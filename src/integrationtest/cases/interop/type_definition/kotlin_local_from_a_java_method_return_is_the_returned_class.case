@@ -1,0 +1,24 @@
+//- /com/demo/Square.java
+package com.demo;
+
+class Square {
+}
+//- /com/demo/Factory.java
+package com.demo;
+
+class Factory {
+    static Square make() {
+        return new Square();
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(): Any {
+        val made = Factory.make()
+        return ma$0de
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Square.java"}]

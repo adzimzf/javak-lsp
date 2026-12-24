@@ -1,0 +1,17 @@
+//- /com/kt/Widgetry.kt
+package com.kt
+
+class Widgetry
+//- /com/jv/Widgetry.java
+package com.jv;
+
+public class Widgetry {
+}
+//- /com/jv/Use.java
+package com.jv;
+
+class Use {
+    Widget$0ry widgetry;
+}
+//= expected
+[{"containerName":"com.jv","kind":5,"location":{"range":{"end":{"character":21,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/jv/Widgetry.java"},"name":"Widgetry"},{"containerName":"com.kt","kind":5,"location":{"range":{"end":{"character":14,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/kt/Widgetry.kt"},"name":"Widgetry"}]

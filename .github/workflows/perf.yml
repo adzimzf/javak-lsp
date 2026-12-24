@@ -1,0 +1,52 @@
+name: perf
+
+# `just perf`: speed, memory and CPU of a pull request against main. It fails
+# when a row is over its limit, or was not measured.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit of main that the change started from is needed.
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: extractions/setup-just@v2
+
+      - name: Install valgrind
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+
+      - name: Compare with main
+        run: just perf
+
+      - name: Show the table
+        if: always()
+        run: |
+          if [ -f target/perf/report.txt ]; then
+            { echo '```'; cat target/perf/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf
+          path: |
+            target/perf
+            !target/perf/*/javak-lsp
+          if-no-files-found: ignore
