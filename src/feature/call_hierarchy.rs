@@ -148,7 +148,7 @@ fn is_initializer(block: &Syn, path: &[&Syn]) -> bool {
 /// The name Java calls a Kotlin property's getter by: `getRadius` of
 /// `radius`.
 fn getter_name(property: &Found<'_>) -> Option<String> {
-    interop::accessor_names(property.file.language, &property.name.text, true, false)?
+    interop::accessor_names(property.file.language, &property.name.text, true, false, None)?
         .1
         .into_iter()
         .next()
