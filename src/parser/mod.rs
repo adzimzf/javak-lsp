@@ -141,10 +141,16 @@ impl Syn {
     /// Every node of the tree written in the source, parents before
     /// children.
     pub fn walk(&self) -> Vec<&Syn> {
-        let mut nodes = vec![self];
-        for child in self.children.iter().filter(|child| !child.is_generated()) {
-            nodes.extend(child.walk());
+        // One list for the whole tree: a list per node, each copied into
+        // its parent's, copies every node once per level above it.
+        fn add<'a>(node: &'a Syn, nodes: &mut Vec<&'a Syn>) {
+            nodes.push(node);
+            for child in node.children.iter().filter(|child| !child.is_generated()) {
+                add(child, nodes);
+            }
         }
+        let mut nodes = Vec::new();
+        add(self, &mut nodes);
         nodes
     }
 }

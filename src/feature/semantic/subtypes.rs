@@ -58,7 +58,6 @@ impl Snapshot {
             .collect()
     }
 
-    /// The block comment directly above a declaration.
     /// The block comment right above a declaration: the last one before
     /// it with nothing but blank space between.
     pub(super) fn comment_above<'a>(
@@ -66,17 +65,15 @@ impl Snapshot {
         file: &'a FileView,
         declaration: &Syn,
     ) -> Option<&'a Syn> {
-        let comment = file
-            .tree
-            .walk()
-            .into_iter()
-            .filter(|node| node.kind == "block_comment" && node.end <= declaration.start)
-            .max_by_key(|comment| comment.end)?;
-        let lines: Vec<&str> = file.text.lines().collect();
-        let between = (comment.end.line..=declaration.start.line).all(|line| {
-            let Some(text) = lines.get(line as usize) else {
-                return true;
-            };
+        let comment = last_comment(&file.tree, declaration.start).flatten()?;
+        let mut lines = file
+            .text
+            .lines()
+            .enumerate()
+            .skip(comment.end.line as usize)
+            .take((declaration.start.line - comment.end.line) as usize + 1);
+        let between = lines.all(|(line, text)| {
+            let line = line as u32;
             let from = if line == comment.end.line {
                 comment.end.column as usize
             } else {
@@ -99,6 +96,35 @@ impl Snapshot {
         });
         between.then_some(comment)
     }
+}
+
+/// The last block comment under `node` that ends before `before`, read
+/// backwards from there. `Some(None)` where code stands before `before`
+/// with no block comment between: none is right above it then, and the rest
+/// of the file is not worth reading.
+fn last_comment(node: &Syn, before: Position) -> Option<Option<&Syn>> {
+    for child in node.children.iter().rev() {
+        if child.is_generated() || child.start >= before {
+            continue;
+        }
+        let ended = child.end <= before;
+        match child.kind.as_str() {
+            "block_comment" if ended => return Some(Some(child)),
+            "block_comment" | "line_comment" => {}
+            _ if child.children.is_empty() => {
+                if ended && !child.text.trim().is_empty() {
+                    return Some(None);
+                }
+            }
+            _ => {
+                let found = last_comment(child, before);
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+    }
+    None
 }
 
 /// What implements what: the subtypes of a type, and the methods that

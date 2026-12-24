@@ -268,7 +268,7 @@ impl Backend {
         let language = language_of(&document.language_id, &document.uri);
         self.indexer
             .open(document.uri.clone(), document.text, language);
-        self.publish(document.uri).await;
+        self.publisher.publish(document.uri);
     }
 
     pub(super) async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -276,10 +276,11 @@ impl Backend {
         if let Some(change) = params.content_changes.into_iter().next_back() {
             self.indexer.change(&uri, change.text);
         }
-        self.publish(uri).await;
+        self.publisher.publish(uri);
     }
 
     pub(super) async fn did_close(&self, params: DidCloseTextDocumentParams) {
         self.indexer.close(&params.text_document.uri);
+        self.publisher.forget(&params.text_document.uri);
     }
 }

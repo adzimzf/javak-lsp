@@ -1,0 +1,57 @@
+
+    /** The number of amounts that section @N@ limited. */
+    private static int limited@N@ = 0;
+
+    /** The last label of section @N@. */
+    private static String label@N@ = "";
+
+    /**
+     * Limits an amount of section @N@.
+     *
+     * @param units the whole units
+     * @return the limit in euros
+     */
+    static Money limit@N@(int units) {
+        limited@N@ = limited@N@ + 1;
+        return Money.of(units);
+    }
+
+    /**
+     * Limits an amount of section @N@ in one currency.
+     *
+     * @param units the whole units
+     * @param currency the code of the currency
+     * @return the limit in that currency
+     */
+    static Money limit@N@(int units, String currency) {
+        limited@N@ = limited@N@ + 1;
+        return Money.of(units, currency);
+    }
+
+    /**
+     * Makes the label of a posting of section @N@.
+     *
+     * @param name the name of the posting
+     * @param number the number of the posting
+     * @return the label
+     */
+    static String label@N@(String name, int number) {
+        label@N@ = name + "-" + number;
+        return label@N@;
+    }
+
+    /**
+     * Makes the label of an account of section @N@.
+     *
+     * @param account the account
+     * @param number the number of the posting
+     * @return the label
+     */
+    static String label@N@(Account account, int number) {
+        return label@N@(account.name(), number);
+    }
+
+    /** How often section @N@ limited an amount. */
+    static int limited@N@() {
+        return limited@N@;
+    }
