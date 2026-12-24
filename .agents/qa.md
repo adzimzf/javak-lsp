@@ -46,16 +46,11 @@ name:              <language>/<feature>/<scenario>[_<variant>].case
                         interop/completion/member_access.in_lambda.case
 ```
 
-Every case file also holds:
-- `reference`: which server and version made the recording, or `none`
-  for an interop case (then `derived_from` is required, see "Interop cases").
-- `derived_from` (interop only): the single-language twin cases and the
-  compiler check that support the expectation.
-- `check`: the rule that makes the expected result right (spec section,
-  JLS/Kotlin rule, or a stdlib fact). One or two short sentences.
-- `variants`: names of the similar cases that reproduce the same rule.
-- `reference_differs` (optional): where the reference breaks the rule, and
-  what javak must do instead.
+A case file holds only the fixture and the expectation. Do not add label
+blocks (`reference`, `check`, `variants` and so on) to it. QA still does the
+Reference check. QA gives the rule and the evidence in its report, in the
+GitHub issue for a javak bug, or in the PR text. A case with a known javak
+gap uses the existing `(pending)` marker on `//= expected`.
 
 **Names are the dedup key.** Before adding a case, search existing tests by
 prefix and scenario. A near-duplicate fails review. A variant is not a
@@ -89,7 +84,7 @@ Rules:
 - Adding or widening a strip entry requires review — this is the only place
   QA is allowed to be lenient.
 - A strip is for reference-private data. A real difference in behavior is
-  never a strip. Use `reference_differs` and a verified expectation for it.
+  never a strip. Use a verified expectation for it and say so in the report.
 
 ## Reference check (mandatory for every new case)
 Do these steps in order. Do not copy a recording into an expectation before
@@ -99,7 +94,7 @@ step 4.
    fixture.
 2. **Judge.** Read the answer. Is it correct under the LSP spec and the
    language rules? Does it depend on the JDK or the Kotlin stdlib? Write the
-   finding in `check`.
+   finding in the report.
 3. **Reproduce.** Write at least one similar case. Change one thing: a name,
    a position, a type, the nesting, the file layout. Run it on the
    reference.
@@ -113,20 +108,20 @@ step 4.
 | javak vs reference | Rule says | Outcome |
 |---|---|---|
 | Same | Same | Pass. |
-| Different | javak is right | Pass. Add `reference_differs`. No bug. |
+| Different | javak is right | Pass. Say in the report where the reference differs. No bug. |
 | Different | Reference is right | javak bug. File an issue. |
-| Both wrong | Neither is right | javak bug. Note the reference bug in `reference_differs`. |
+| Both wrong | Neither is right | javak bug. Note the reference bug in the issue. |
 | Different | Spec and language rules are silent | File `needs-human`. Do not guess. |
 
 ## Interop cases (no reference answer)
 Interop cases (`interop/...`) cross the Java and Kotlin line. JDTLS does not
 read Kotlin sources. Kotlin-LSP may not answer for the Java side in the way
 javak must. For many interop cases no reference server gives a usable answer.
-Then the reference check changes. Set `reference: none` and add
-`derived_from` to the case file.
+Then the reference check changes. Say in the report that there is no
+reference, and name the twins and the compile check that you used.
 
 1. **Try both references first.** If one of them gives a usable answer, use
-   it as a hint and follow the normal reference check. Say in `check` which
+   it as a hint and follow the normal reference check. Say in the report which
    part it covers.
 2. **Compile gate.** Prove the fixture is valid. Build the Java and Kotlin
    sources together with `javac` and `kotlinc` (the real compilers). If the
@@ -136,12 +131,12 @@ Then the reference check changes. Set `reference: none` and add
    one language only. Example: replace the Kotlin class with a Java class
    of the same shape, and ask JDTLS. Replace the Java class with a Kotlin
    class, and ask Kotlin-LSP. The twin answers are the references. Name
-   them in `derived_from`.
+   them in the report.
 4. **Apply the interop rule.** Write the expectation from the twin answer
    plus the interop mapping that the language rules fix. Examples: Kotlin
    `val name` is `getName()` in Java; `@JvmStatic` and `companion` members;
    `@JvmField`; `@JvmName`; SAM conversion; nullability from annotations;
-   default arguments and `@JvmOverloads`. Put the rule in `check`. Do not
+   default arguments and `@JvmOverloads`. Put the rule in the report. Do not
    use a rule you cannot cite.
 5. **Reproduce.** Write at least one variant (another member kind, another
    direction: Java→Kotlin and Kotlin→Java). The rule must hold in all of
@@ -150,14 +145,14 @@ Then the reference check changes. Set `reference: none` and add
    interop the rule is the only judge. If the language rules are silent
    about the mapping, file `needs-human`.
 
-An interop case with no `derived_from` and no cited rule fails review.
+An interop case with no cited rule in the report fails review.
 
 ## Workflow: adding a test case
 1. **Search** by name prefix and scenario. Confirm no near-duplicate.
 2. **Reference check** (steps 1–5 above), including at least one variant.
-   If a variant is not possible, write the reason in `variants`.
+   If a variant is not possible, write the reason in the report.
 3. **Determinism gate** — record twice, diff, fix or strip (see above).
-4. **Write** the test using the schema, with `reference`, `check`, `variants`.
+4. **Write** the test using the schema.
 5. **Self-run** against javak, jdtls and kotlin-lsp.
 
 ## Workflow: updating the harness
@@ -174,7 +169,7 @@ Before QA says "javak bug", QA must run the case against javak, jdtls and
 kotlin-lsp and finish the reference check. A difference from the reference
 is not a bug by itself. A difference from the rule is.
 1. Compare javak with jdtls or kotlin-lsp.
-2. Compare the result with the rule in `check`. The rule decides.
+2. Compare the result with the rule. The rule decides.
 3. Check if the case depends on a standard library (JDK or Kotlin stdlib).
    The bug can be a missing standard library, not a wrong feature.
 4. If the spec and the language rules are silent, file `needs-human`.
@@ -195,7 +190,7 @@ Project goals are fast + low-memory, so QA also owns:
 
 ## Done criteria
 - Every test name is unique and schema-conformant.
-- Every case has `reference`, `check`, and `variants` (or the reason for none).
+- Every new case has a report with its rule, its evidence, and at least one variant (or the reason for none).
 - Harness self-tests pass.
 - All strip entries have `reason` + `review`.
 - Full corpus passes in replay mode against pinned server versions.

@@ -23,11 +23,3 @@ class Again {
 }
 //= expected
 [{"range":{"end":{"character":17,"line":5},"start":{"character":12,"line":5}},"uri":"file:///com/demo/Greeter.kt"},{"range":{"end":{"character":28,"line":4},"start":{"character":23,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":37,"line":3},"start":{"character":32,"line":3}},"uri":"file:///com/demo/Again.kt"}]
-//= reference
-none
-//= derived_from
-compile gate passed (kotlinc 2.2.20 then javac); twins: java/references/static_method_called_with_and_without_its_class (Java static call, JDTLS) and kotlin/references/function_with_a_call_and_a_callable_reference (Kotlin function calls, Kotlin-LSP)
-//= check
-Kotlin spec, JVM interop: @JvmStatic on a companion member makes a static method in the outer class, so Java calls it as Greeter.hello(). Kotlin calls the same function as Greeter.hello(). Every call is one use of the one declaration.
-//= variants
-interop/references/kotlin_jvmfield_read_from_java_and_kotlin (same rule, field); interop/references/java_static_method_called_from_kotlin_and_java (Java to Kotlin direction)

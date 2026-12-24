@@ -21,13 +21,3 @@ class Again {
 }
 //= expected (pending)
 [{"range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Parser.kt"},{"range":{"end":{"character":32,"line":4},"start":{"character":23,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":47,"line":3},"start":{"character":42,"line":3}},"uri":"file:///com/demo/Again.kt"}]
-//= reference
-none
-//= derived_from
-compile gate passed (kotlinc 2.2.20 then javac); twins: java/references/method_across_files_skips_the_same_name_in_another_class (Java method calls in two files, JDTLS) and kotlin/references/function_with_a_call_and_a_callable_reference (Kotlin function calls, Kotlin-LSP)
-//= check
-Kotlin spec, JVM interop: @JvmName("parseText") renames the JVM method. Java calls parseText. Kotlin keeps the name parse. A call of either name is a use of the one function.
-//= variants
-interop/references/kotlin_jvmstatic_function_called_from_java_and_kotlin (same shape, other annotation); interop/definition/kotlin_jvmname_function_called_by_its_jvm_name (definition direction)
-//= javak_result
-FAIL: javak omits the Java call parser.parseText("a"). The rule says it is a use of the Kotlin function.

@@ -22,11 +22,3 @@ class Again {
 }
 //= expected
 [{"range":{"end":{"character":27,"line":3},"start":{"character":22,"line":3}},"uri":"file:///com/demo/Util.java"},{"range":{"end":{"character":28,"line":4},"start":{"character":20,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":31,"line":3},"start":{"character":26,"line":3}},"uri":"file:///com/demo/Again.kt"}]
-//= reference
-none
-//= derived_from
-compile gate passed (kotlinc 2.2.20 then javac); twins: java/references/static_method_called_with_and_without_its_class (Java static call, JDTLS) and kotlin/references/function_with_a_call_and_a_callable_reference (Kotlin function calls, Kotlin-LSP)
-//= check
-Kotlin spec, Java interop: a Java static method is called in Kotlin as Class.method(args), with no instance. JLS 15.12 fixes the Java call. Both calls resolve to the one declaration. The LSP gives no rule for the range of a Java call: the Java twin (JDTLS) marks name and arguments (twice(2)), and this case uses the same range. needs-human: the Maintainer decides if the range must be the name only.
-//= variants
-interop/references/kotlin_jvmstatic_function_called_from_java_and_kotlin (Kotlin to Java direction of the same rule)

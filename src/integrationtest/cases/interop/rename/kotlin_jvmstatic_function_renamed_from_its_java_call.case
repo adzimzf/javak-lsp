@@ -23,11 +23,3 @@ class Again {
 }
 //= expected
 {"changes":{"file:///com/demo/Again.kt":[{"newText":"renamed","range":{"end":{"character":37,"line":3},"start":{"character":32,"line":3}}}],"file:///com/demo/Greeter.kt":[{"newText":"renamed","range":{"end":{"character":17,"line":5},"start":{"character":12,"line":5}}}],"file:///com/demo/Main.java":[{"newText":"renamed","range":{"end":{"character":28,"line":4},"start":{"character":23,"line":4}}}]}}
-//= reference
-none
-//= derived_from
-compile gate passed (kotlinc 2.2.20 then javac); twin: java/rename/method_from_a_call_in_another_file (Java method rename from a call, JDTLS). No Kotlin rename case exists, so the Kotlin call is covered by the rule only
-//= check
-LSP 3.17 textDocument/rename: a rename changes the declaration and every use. Kotlin spec: @JvmStatic makes the Java call Greeter.hello() a use of the Kotlin function, so Java and Kotlin calls take the new name.
-//= variants
-interop/rename/java_field_renames_its_kotlin_reads (Java to Kotlin direction)

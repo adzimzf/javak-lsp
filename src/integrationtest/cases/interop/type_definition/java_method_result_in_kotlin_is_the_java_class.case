@@ -22,13 +22,3 @@ class Main {
 }
 //= expected (pending)
 [{"range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/Circle.java"}]
-//= reference
-none
-//= derived_from
-compile gate passed (kotlinc 2.2.20 then javac); twins: java/type_definition/local_is_the_class_it_is_declared_with (JDTLS) and kotlin/type_definition/local_assigned_from_a_parameter (Kotlin-LSP). The method-result inference is covered by the rule only
-//= check
-LSP 3.17 textDocument/typeDefinition: the result is the declaration of the type of the symbol. Kotlin infers the local type from the Java return type Circle, so the answer is the Java class Circle.
-//= variants
-interop/type_definition/local_of_a_kotlin_type_is_the_kotlin_class (Kotlin to Java direction)
-//= javak_result
-FAIL: javak answers null. The rule says the type of the local is the Java class Circle.
