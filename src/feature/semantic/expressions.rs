@@ -490,6 +490,21 @@ impl Snapshot {
     /// written type, a method's return type, a record component's type,
     /// with the type parameters of its class filled in.
     pub fn type_of_declaration(&self, declaration: &Found<'_>) -> Option<Type> {
+        // The name in `val circle = make()` is found as its declarator, which
+        // writes no type: the declaration around it does, as at a use.
+        if declaration.node.kind == "variable_declarator" {
+            let path = path_to(&declaration.file.tree, declaration.node.start);
+            let owner = path.iter().rev().find(|node| {
+                matches!(
+                    node.kind.as_str(),
+                    "local_variable_declaration" | "field_declaration"
+                )
+            })?;
+            return self.type_of_declaration(&Found {
+                node: owner,
+                ..declaration.clone()
+            });
+        }
         let node = declaration.node;
         let written = match node.kind.as_str() {
             "method_declaration" => match node.child("type") {
