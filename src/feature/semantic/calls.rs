@@ -442,6 +442,28 @@ impl Snapshot {
             })
     }
 
+    /// The setter a Kotlin assignment to a Java property means:
+    /// `circle.radius = 2.0` calls `setRadius(double)`. It exists only where
+    /// the class has the getter too, as Kotlin builds the property from both.
+    pub(super) fn java_setter<'a>(
+        &'a self,
+        owner: &Found<'a>,
+        property: &str,
+        from: &FileView,
+    ) -> Option<Found<'a>> {
+        self.java_getter(owner, property, from)?;
+        let mut characters = property.chars();
+        let first = characters.next()?;
+        let setter = format!("set{}{}", first.to_uppercase(), characters.as_str());
+        let mut found = Vec::new();
+        self.members_named(owner, &setter, &mut found, &mut 0);
+        found.into_iter().find(|candidate| {
+            interop::reads_getter_as_property(from.language, candidate.file.language)
+                && candidate.node.kind == "method_declaration"
+                && parameters_of(candidate.node).len() == 1
+        })
+    }
+
     /// The getter a Kotlin property read of a Java class means: `radius`
     /// of `getRadius()`. (`isEmpty` reads `isEmpty()` by its own name.)
     pub(super) fn java_getter<'a>(

@@ -488,6 +488,7 @@ impl Snapshot {
             declares_kotlin_property(declaration),
             declaration.node.kind == "method_declaration"
                 && parameters_of(declaration.node).is_empty(),
+            jvm_name_of(declaration.node),
         ) else {
             return Vec::new();
         };

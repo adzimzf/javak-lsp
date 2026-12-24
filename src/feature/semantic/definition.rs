@@ -346,7 +346,12 @@ impl Snapshot {
                     .and_then(|owner| {
                         self.member(&owner, &name.text, None)
                             .filter(|member| !is_private_java_field(member, file))
-                            .or_else(|| self.java_getter(&owner, &name.text, file))
+                            .or_else(|| {
+                                assigns_plainly(file, parent)
+                                    .then(|| self.java_setter(&owner, &name.text, file))
+                                    .flatten()
+                                    .or_else(|| self.java_getter(&owner, &name.text, file))
+                            })
                     })
                     .or_else(|| {
                         let receiver =
@@ -759,4 +764,25 @@ pub(super) fn parent_of<'a>(path: &[&'a Syn], name: &Syn) -> Option<&'a Syn> {
         .iter()
         .rposition(|node| node.start == name.start && node.kind == name.kind)?;
     path.get(at.checked_sub(1)?).copied()
+}
+
+/// Whether the field access `access` is the left side of a plain `=`: a
+/// Kotlin property written that way calls the setter.
+fn assigns_plainly(file: &FileView, access: &Syn) -> bool {
+    let path = path_to(&file.tree, access.start);
+    let Some(position) = path.iter().position(|node| std::ptr::eq(*node, access)) else {
+        return false;
+    };
+    let Some(assignment) = path[..position]
+        .last()
+        .filter(|node| node.kind == "assignment_expression")
+    else {
+        return false;
+    };
+    assignment
+        .child("left")
+        .is_some_and(|left| std::ptr::eq(left, access))
+        && assignment
+            .child("operator")
+            .is_none_or(|operator| operator.text == "=")
 }

@@ -402,6 +402,7 @@ impl Snapshot {
             &property.name.text,
             true,
             false,
+            None,
         ) else {
             return Vec::new();
         };
