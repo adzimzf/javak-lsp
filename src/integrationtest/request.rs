@@ -334,11 +334,19 @@ impl Kind {
             {
                 None
             }
-            // jdtls gives the implementations in no fixed order: a set of
-            // locations (duplicates still count).
-            Self::Implementation
+            // The LSP gives the implementations and the references in no
+            // fixed order: a set of locations (duplicates still count).
+            Self::Implementation | Self::References
                 if location_multiset(expected)
                     .is_some_and(|expected| location_multiset(actual) == Some(expected)) =>
+            {
+                None
+            }
+            // A workspace edit has two shapes in the LSP, `changes` and
+            // `documentChanges`: the same edits in either shape agree.
+            Self::Rename
+                if workspace_edits(expected)
+                    .is_some_and(|expected| workspace_edits(actual) == Some(expected)) =>
             {
                 None
             }
@@ -518,6 +526,44 @@ fn diagnostic_set(answer: &str) -> Option<Vec<String>> {
     };
     items.sort();
     Some(items)
+}
+
+/// The edits of a workspace edit per file, whichever of the two LSP shapes
+/// (`changes` or `documentChanges`) holds them, each file's edits in a fixed
+/// order. `None` when the text is not a workspace edit with edits.
+fn workspace_edits(answer: &str) -> Option<std::collections::BTreeMap<String, Vec<String>>> {
+    let edit: Value = serde_json::from_str(answer).ok()?;
+    let mut files: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let mut add = |uri: &str, edits: &Value| {
+        for edit in edits.as_array().into_iter().flatten() {
+            files
+                .entry(uri.to_owned())
+                .or_default()
+                .push(edit.to_string());
+        }
+    };
+    for (uri, edits) in edit
+        .get("changes")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        add(uri, edits);
+    }
+    for change in edit
+        .get("documentChanges")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let uri = change
+            .pointer("/textDocument/uri")
+            .and_then(Value::as_str)?;
+        add(uri, change.get("edits").unwrap_or(&Value::Null));
+    }
+    files.values_mut().for_each(|edits| edits.sort());
+    (!files.is_empty()).then_some(files)
 }
 
 /// The elements of an answer's list in a fixed order, duplicates kept.
@@ -703,6 +749,28 @@ mod tests {
     }
 
     #[test]
+    fn a_workspace_edit_is_the_same_in_either_shape() {
+        let edit = r#"{"newText":"b","range":{"end":{"character":2,"line":1},"start":{"character":1,"line":1}}}"#;
+        let changes = format!(r#"{{"changes":{{"file:///A.java":[{edit}]}}}}"#);
+        let versioned = format!(
+            r#"{{"changes":{{}},"documentChanges":[{{"edits":[{edit}],"textDocument":{{"uri":"file:///A.java","version":null}}}}]}}"#
+        );
+        assert_eq!(workspace_edits(&changes), workspace_edits(&versioned));
+        assert!(workspace_edits(&changes).is_some());
+        let moved = changes.replace("\"line\":1", "\"line\":2");
+        assert_ne!(workspace_edits(&changes), workspace_edits(&moved));
+        assert!(workspace_edits("null").is_none());
+    }
+
+    #[test]
+    fn references_are_a_set_of_locations() {
+        let k = Kind::References;
+        assert!(same_locations(k, &[1, 2, 3], &[3, 1, 2]));
+        assert!(!same_locations(k, &[1, 2, 3], &[1, 2]));
+        assert!(!same_locations(k, &[1, 2, 3], &[1, 2, 4]));
+    }
+
+    #[test]
     fn implementations_are_a_set_of_locations() {
         let k = Kind::Implementation;
         assert!(same_locations(k, &[1, 2, 3], &[3, 1, 2]));
@@ -752,7 +820,10 @@ mod tests {
         assert!(!builtins_answered_by_their_source(builtins, elsewhere));
         assert!(!builtins_answered_by_their_source(builtins, "[]"));
         // Two stdlib sources are not a builtins place: their ranges count.
-        assert!(!builtins_answered_by_their_source(source, source.replace("18", "19").as_str()));
+        assert!(!builtins_answered_by_their_source(
+            source,
+            source.replace("18", "19").as_str()
+        ));
         assert!(!builtins_answered_by_their_source(source, source));
     }
 
@@ -760,7 +831,6 @@ mod tests {
     fn other_locations_keep_their_order() {
         assert!(same_locations(Kind::Definition, &[1, 2, 3], &[1, 2, 3]));
         assert!(!same_locations(Kind::Definition, &[1, 2, 3], &[3, 1, 2]));
-        assert!(!same_locations(Kind::References, &[1, 2], &[2, 1]));
     }
 
     #[test]
@@ -772,8 +842,22 @@ mod tests {
         assert!(diff(Kind::TypeHierarchy, jdtls, javak).is_none());
         assert!(diff(Kind::TypeHierarchy, javak, jdtls).is_none());
         assert!(diff(Kind::TypeHierarchy, jdtls, &javak.replace("\"A\"", "\"C\"")).is_some());
-        assert!(diff(Kind::TypeHierarchy, jdtls, &javak.replace("B.java", "D.java")).is_some());
-        assert!(diff(Kind::TypeHierarchy, jdtls, &javak.replace("\"name\":\"A\"", "\"name\":\"A\",\"tags\":[1]")).is_some());
+        assert!(
+            diff(
+                Kind::TypeHierarchy,
+                jdtls,
+                &javak.replace("B.java", "D.java")
+            )
+            .is_some()
+        );
+        assert!(
+            diff(
+                Kind::TypeHierarchy,
+                jdtls,
+                &javak.replace("\"name\":\"A\"", "\"name\":\"A\",\"tags\":[1]")
+            )
+            .is_some()
+        );
         // The call hierarchy still compares `data`.
         assert!(diff(Kind::CallHierarchy, jdtls, javak).is_some());
         let mut answer: Value = serde_json::from_str(jdtls).unwrap();

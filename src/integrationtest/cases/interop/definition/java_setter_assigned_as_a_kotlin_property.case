@@ -1,0 +1,32 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+    private double radius;
+    public double getRadius() {
+        return radius;
+    }
+    public void setRadius(double radius) {
+        this.radius = radius;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun grow(circle: Circle) {
+        circle.rad$0ius = 2.0
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":25,"line":7},"start":{"character":16,"line":7}},"uri":"file:///com/demo/Circle.java"}]
+//= reference
+none
+//= derived_from
+compile gate passed (kotlinc 2.2.20 then javac); twins: java/definition/method_called_on_a_parameter (Java call of setRadius, JDTLS) and kotlin/definition/java_getter_read_as_a_property_of_a_jdk_class (Kotlin read of a Java getter as a property, Kotlin-LSP). Assignment to the setter is covered by the rule only
+//= check
+Kotlin spec, Java interop: a Java getX()/setX(v) pair is a Kotlin synthetic property x. Assigning circle.radius = v calls setRadius, so the definition is the setter. Rule: https://kotlinlang.org/docs/java-interop.html#getters-and-setters
+//= variants
+interop/definition/java_getter_read_as_a_property (read gives the getter); interop/definition/kotlin_enum_property_getter_called_in_java (Kotlin to Java direction)
+//= javak_result
+FAIL: javak answers getRadius (Circle.java line 5). The rule says an assignment calls setRadius (line 8).

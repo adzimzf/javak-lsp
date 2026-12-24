@@ -1,0 +1,30 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+    public double rad$0ius = 1.0;
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    double run(Circle circle) {
+        return circle.radius;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Again {
+    fun run(circle: Circle): Double = circle.radius
+}
+//= expected
+{"changes":{"file:///com/demo/Circle.java":[{"newText":"renamed","range":{"end":{"character":24,"line":3},"start":{"character":18,"line":3}}}],"file:///com/demo/Main.java":[{"newText":"renamed","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}}}],"file:///com/demo/Main.kt":[{"newText":"renamed","range":{"end":{"character":51,"line":3},"start":{"character":45,"line":3}}}]}}
+//= reference
+none
+//= derived_from
+compile gate passed (kotlinc 2.2.20 then javac); twin: java/rename/field (Java field rename with Java reads, JDTLS). No Kotlin rename case exists, so the Kotlin read is covered by the rule only
+//= check
+LSP 3.17 textDocument/rename: a rename changes the declaration and every use. Kotlin reads a public Java field by its name, so the Kotlin read is a use of the field.
+//= variants
+interop/rename/kotlin_jvmstatic_function_renamed_from_its_java_call (Kotlin to Java direction); interop/rename/java_method_renames_its_kotlin_calls (method)
