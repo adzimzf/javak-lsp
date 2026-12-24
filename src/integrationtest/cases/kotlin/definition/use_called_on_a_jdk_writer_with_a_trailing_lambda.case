@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+package com.demo
+
+import java.io.StringWriter
+
+internal fun String.render() =
+    StringWriter()
+        .u$0se { writer ->
+            writer.write(this)
+            writer.toString()
+        }
+//= expected
+[{"range":{"end":{"character":43,"line":20},"start":{"character":40,"line":20}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":43,"line":20},"start":{"character":40,"line":20}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/io/Closeable.kt"}]

@@ -4,6 +4,7 @@
 //! a gap in what is read is a missing report, never a false one.
 
 use super::*;
+use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
 /// What is wrong with a call.
 pub enum CallProblem {
@@ -424,7 +425,7 @@ impl Snapshot {
         let holder = self.members_holder(&receiver, file, object.start)?;
         // A value of a type parameter has the members of its bound.
         let variable = (holder.node.kind == "type_parameter")
-            .then(|| self.bounded_variable(&holder))
+            .then(|| self.bounded_variable(&holder, false))
             .flatten();
         if holder.node.kind == "type_parameter" && variable.is_none() {
             return self.unresolved_on_lambda_parameter(call, object, file, words, &holder);
@@ -455,6 +456,22 @@ impl Snapshot {
         }
         if let Some(problem) = self.on_local_of_call_result(&declaration, &receiver, file, words) {
             return Some(problem);
+        }
+        // `value?.name` over a Java getter (`getName()` read as a property)
+        // has the getter's type made nullable by the safe call; hover shows
+        // the getter, not a written type, so the message names it here.
+        if declaration.node.kind == "method_declaration"
+            && interop::reads_getter_as_property(file.language, declaration.file.language)
+            && object
+                .children
+                .iter()
+                .any(|child| child.kind == "." && child.text == "?.")
+            && receiver.arguments.is_empty()
+            && variable.is_none()
+        {
+            return Some(CallProblem::UnresolvedOn {
+                receiver: format!("{}?", receiver.name),
+            });
         }
         let hovered = self.hover_at(&file.uri, at.start)?.signature;
         let mut header = hovered.lines().next()?.to_owned();
@@ -493,11 +510,47 @@ impl Snapshot {
         if !(plain && base == named) {
             return None;
         }
-        Some(match variable {
-            Some((_, problem)) => problem,
-            None => CallProblem::UnresolvedOn {
-                receiver: declared.to_owned(),
-            },
+        if let Some((_, problem)) = variable {
+            return Some(problem);
+        }
+        // The compiler names each type parameter of a function in a
+        // declared type with the function it is of (`List<E (of fun …)>`).
+        if let Some(problem) = self.of_function_type_parameters(&declaration, declared, file) {
+            return Some(problem);
+        }
+        Some(CallProblem::UnresolvedOn {
+            receiver: declared.to_owned(),
+        })
+    }
+
+    /// The declared type `declared` of a parameter or local of a Kotlin
+    /// function when it names a type parameter of that function. Not where
+    /// the function has a `where` clause or a type parameter that is not a
+    /// plain name.
+    fn of_function_type_parameters(
+        &self,
+        declaration: &Found<'_>,
+        declared: &str,
+        file: &FileView,
+    ) -> Option<CallProblem> {
+        if file.language != crate::language::Language::Kotlin || declaration.file.uri != file.uri {
+            return None;
+        }
+        let function = *path_to(&file.tree, declaration.node.start)
+            .iter()
+            .rev()
+            .find(|node| node.kind == "method_declaration")?;
+        if function.first("type_constraints").is_some() {
+            return None;
+        }
+        let parameters = type_parameters_of(function)?;
+        let names_one = declared
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| parameters.iter().any(|(name, _)| name == word));
+        names_one.then_some(CallProblem::UnresolvedOnBound {
+            bound: declared.to_owned(),
+            function: function_with_receiver(function)?,
+            parameters,
         })
     }
 
@@ -553,11 +606,7 @@ impl Snapshot {
         if !self.judges_members_of(&array, call, file, words)? {
             return None;
         }
-        let name = function.child("name")?.text.clone();
-        let function = match function.child("receiver") {
-            Some(on) => format!("{}.{name}", squeezed_type(on)?),
-            None => name,
-        };
+        let function = function_with_receiver(function)?;
         Some(CallProblem::UnresolvedOnBound {
             bound: format!("Array<out {}>", element.name),
             function,
@@ -627,12 +676,17 @@ impl Snapshot {
             return None;
         }
         let found = self.type_named(&object.text, file)?;
+        // A class of the other language (`Collections` of the JDK) has only
+        // its static members: no companion, no extension of one.
         let is_object = |found: &Found<'_>| {
-            found.node.kind == "class_declaration"
-                && !found.file.library
-                && found.file.language == file.language
-                && found.name.text == object.text
-                && found.node.children.iter().any(|child| child.kind == "object")
+            found.name.text == object.text
+                && if found.file.language == file.language {
+                    found.node.kind == "class_declaration"
+                        && !found.file.library
+                        && found.node.children.iter().any(|child| child.kind == "object")
+                } else {
+                    found.node.kind == "class_declaration"
+                }
         };
         if !is_object(&found) || !self.family_is_known(&found) {
             return None;
@@ -707,6 +761,13 @@ impl Snapshot {
             }
         };
         let bound = parameter.node.first("type_bound")?;
+        // A bound with type arguments (`Iterable<E>`) is named whole, with
+        // the function it is of, as for a parameter of that type; the
+        // function may be an extension.
+        if untyped && bound.children.iter().any(|child| child.kind == "generic_type") {
+            let (owner, problem) = self.bounded_variable(parameter, true)?;
+            return self.judges_members_of(&owner, call, file, words)?.then_some(problem);
+        }
         let mut written = bound
             .children
             .iter()
@@ -829,11 +890,7 @@ impl Snapshot {
         {
             return None;
         }
-        let name = function.child("name")?.text.clone();
-        let function = match function.child("receiver") {
-            Some(on) => format!("{}.{name}", squeezed_type(on)?),
-            None => name,
-        };
+        let function = function_with_receiver(function)?;
         Some(CallProblem::UnresolvedOnBound {
             bound,
             function,
@@ -865,7 +922,9 @@ impl Snapshot {
             "MutableCollection",
             "MutableIterable",
         ];
-        let inner = object.child("object")?;
+        let Some(inner) = object.child("object") else {
+            return self.unresolved_on_call_result(call, object, file, words);
+        };
         if !matches!(
             object.child("name")?.text.as_str(),
             "iterator" | "listIterator"
@@ -1008,10 +1067,14 @@ impl Snapshot {
     /// (`Comparable` of `<T : Comparable<T>>`), and how the call on a value
     /// of it is reported. Only where every type parameter of the function
     /// is a plain name with at most one bound written in `<…>`, the
-    /// function has no receiver, and the bound is a plain type: a nullable,
+    /// function has no receiver (unless `extension`), and the bound is a plain type: a nullable,
     /// qualified or function type, a `where` clause, `reified` or a
     /// variance is not judged.
-    fn bounded_variable<'a>(&'a self, variable: &Found<'a>) -> Option<(Found<'a>, CallProblem)> {
+    fn bounded_variable<'a>(
+        &'a self,
+        variable: &Found<'a>,
+        extension: bool,
+    ) -> Option<(Found<'a>, CallProblem)> {
         let path = path_to(&variable.file.tree, variable.node.start);
         let function = path.iter().rev().find(|node| {
             node.child("type_parameters").is_some_and(|parameters| {
@@ -1022,7 +1085,7 @@ impl Snapshot {
             })
         })?;
         if function.kind != "method_declaration"
-            || function.child("receiver").is_some()
+            || (function.child("receiver").is_some() && !extension)
             || function.first("type_constraints").is_some()
         {
             return None;
@@ -1033,7 +1096,10 @@ impl Snapshot {
         let declaration = self.of_type(&type_of_node(written), variable.file)?;
         let problem = CallProblem::UnresolvedOnBound {
             bound: squeezed(bound)?,
-            function: function.child("name")?.text.clone(),
+            function: match function.child("receiver") {
+                Some(on) => format!("{}.{}", squeezed_type(on)?, function.child("name")?.text),
+                None => function.child("name")?.text.clone(),
+            },
             parameters,
         };
         Some((declaration, problem))
@@ -1087,43 +1153,6 @@ impl Snapshot {
             .map(|(name, _)| name)
             .collect()
     }
-}
-
-/// A node's text without its whitespace, the way the compiler words a type
-/// in a message (`Builder<Either<L,R>>` is `Builder<Either<L, R>>`); `None`
-/// for a nullable, function or annotated type, or a projection, which are
-/// not judged.
-fn squeezed_type(node: &Syn) -> Option<String> {
-    let text: String = node.text.split_whitespace().collect::<Vec<_>>().join("");
-    (!text.contains(['?', '(', '@', '*'])).then(|| text.replace(',', ", "))
-}
-
-/// `squeezed_type` of a type that is not qualified.
-fn squeezed(node: &Syn) -> Option<String> {
-    squeezed_type(node).filter(|text| !text.contains('.'))
-}
-
-/// Each type parameter of `function` with its bound, as written. Only where
-/// every one is a plain name with at most one bound written in `<…>`.
-pub(super) fn type_parameters_of(function: &Syn) -> Option<Vec<(String, Option<String>)>> {
-    let mut parameters = Vec::new();
-    for parameter in function.child("type_parameters")?.all("type_parameter") {
-        if parameter
-            .children
-            .iter()
-            .any(|child| !matches!(child.kind.as_str(), "type_identifier" | ":" | "type_bound"))
-            || parameter.all("type_bound").count() > 1
-        {
-            return None;
-        }
-        let name = parameter.first("type_identifier")?.text.clone();
-        let bound = match parameter.first("type_bound") {
-            Some(bound) => Some(squeezed(bound)?),
-            None => None,
-        };
-        parameters.push((name, bound));
-    }
-    Some(parameters)
 }
 
 /// Whether `name` is a member every Java object has, which Kotlin's

@@ -7,7 +7,7 @@
 use super::hover::{is_type_node, type_text};
 use super::inference::{Written, split_type, substitute, without_variance};
 use super::java_hover;
-use crate::feature::semantic::{FileView, Snapshot, TypeAlias, members_of, type_parameter_names};
+use crate::feature::semantic::{FileView, Found, Snapshot, TypeAlias, members_of, type_parameter_names};
 use crate::parser::Syn;
 
 /// What `written` (`Comparator<in R>`) stands for where it names a type
@@ -150,6 +150,27 @@ pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &
     function_type_of(snapshot, from, &expanded)
 }
 
+/// The abstract methods of a Java interface and of the interfaces above it.
+fn abstract_methods_of<'a>(snapshot: &'a Snapshot, interface: &Found<'a>) -> Vec<&'a Syn> {
+    let mut found: Vec<&Syn> = members_of(interface.node)
+        .into_iter()
+        .filter(|(member, name)| {
+            member.kind == "method_declaration"
+                && member.child("body").is_none()
+                && !matches!(name.text.as_str(), "equals" | "hashCode" | "toString")
+                && !member.children.iter().any(|child| {
+                    child.kind == "modifiers"
+                        && child.text.split_whitespace().any(|word| word == "default" || word == "static")
+                })
+        })
+        .map(|(member, _)| member)
+        .collect();
+    for above in snapshot.supertypes(interface) {
+        found.extend(abstract_methods_of(snapshot, &above));
+    }
+    found
+}
+
 /// The function type a lambda passed for `written`, a Java interface with
 /// one abstract method (`Consumer<in String>`), has.
 pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
@@ -158,19 +179,8 @@ pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &s
     if interface.file.language == from.language {
         return None;
     }
-    let mut abstract_methods = members_of(interface.node).into_iter().filter(|(member, name)| {
-        member.kind == "method_declaration"
-            && member.child("body").is_none()
-            && !matches!(name.text.as_str(), "equals" | "hashCode" | "toString")
-            && !member.children.iter().any(|child| {
-                child.kind == "modifiers"
-                    && child
-                        .text
-                        .split_whitespace()
-                        .any(|word| word == "default" || word == "static")
-            })
-    });
-    let (method, _) = abstract_methods.next()?;
+    let mut abstract_methods = abstract_methods_of(snapshot, &interface).into_iter();
+    let method = abstract_methods.next()?;
     if abstract_methods.next().is_some() {
         return None;
     }

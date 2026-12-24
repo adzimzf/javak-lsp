@@ -1,0 +1,12 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.psi.KtAnnotationEntry
+import org.jetbrains.kotlin.psi.KtClass
+
+internal class Main(val ktClass: KtClass) {
+    val entries: List<KtAnnotationEntry>? by lazy { ktClass.annotationEn$0tries }
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From class: [`org.jetbrains.kotlin.psi.KtModifierListOwnerStub<T extends org.jetbrains.kotlin.com.intellij.psi.stubs.StubElement<?>>`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fpsi%2FKtModifierListOwnerStub.java%22%2C29%2C13%5D)\n```java\n@NotNull \npublic List<KtAnnotationEntry> getAnnotationEntries()\n```\n\n**From interface:**\n[`KtAnnotated`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fpsi%2FKtAnnotated.java%22%2C16%2C17%5D)  \n\n Retrieves the list of [`KtAnnotationEntry`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fpsi%2FKtAnnotationEntry.java%22%2C31%2C13%5D) associated with this element.\n <p/>\n The list may contain directly declared [`KtAnnotationEntry`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fpsi%2FKtAnnotationEntry.java%22%2C31%2C13%5D) or unwrapped entries from [`KtAnnotation`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fpsi%2FKtAnnotation.java%22%2C37%2C13%5D).\n\n <h3>\n     Example:\n </h3>\n \n```java\n     @[Anno1, Anno2] @Anno3\n     fun foo() {\n\n     }  \n```\n\n\n The list will contain `Anno1`, `Anno2`, and `Anno3`.\n     \n\n**Specified by:**\n[`getAnnotationEntries`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fpsi%2FKtAnnotated.java%22%2C45%2C28%5D) in interface [`KtAnnotated`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fkotlin-compiler-embeddable-2.4.21.jar%2Forg%2Fjetbrains%2Fkotlin%2Fpsi%2FKtAnnotated.java%22%2C16%2C17%5D)\n````kotlin\nopen fun getAnnotationEntries(): (Mutable)List<KtAnnotationEntry!>\n````\n"},"range":{"end":{"character":77,"line":6},"start":{"character":60,"line":6}}}

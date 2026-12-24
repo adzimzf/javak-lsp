@@ -27,6 +27,7 @@ mod redeclared;
 pub mod scope;
 mod text;
 mod twin;
+mod unused_receiver;
 mod when_exhaustive;
 
 use super::semantic::{FileView, Found, Snapshot};
@@ -194,6 +195,10 @@ impl LanguageFeatures for Kotlin {
 
     /// Whether a parameter can have a default value, so an overload takes a call that passes fewer arguments.
     fn wants_whole_chain_type(&self) -> bool {
+        true
+    }
+
+    fn wants_type_of_other_operand(&self) -> bool {
         true
     }
 

@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+inline fun <reified R> pick(items: List<*>): List<R> = items.filterIsInstance(R::class.ja$0va)
+//= expected
+{"contents":{"kind":"markdown","value":"Returns a Java Class instance corresponding to the given [KClass](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/reflect/KClass.kt#18,25) instance.\n````kotlin\nval <T> KClass<T>.java: Class<T>\n    @JvmName\n    get()\n````\n"},"range":{"end":{"character":91,"line":2},"start":{"character":87,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Returns a Java Class instance corresponding to the given [KClass](<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/reflect/KClass.kt#18,25) instance.\n````kotlin\nval <T> KClass<T>.java: Class<T>\n    @JvmName\n    get()\n````\n"},"range":{"end":{"character":91,"line":2},"start":{"character":87,"line":2}}}

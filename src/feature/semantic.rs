@@ -28,6 +28,7 @@ mod signature;
 mod subtypes;
 mod tokens;
 mod typecheck;
+mod type_parameters;
 mod typerules;
 mod uninferred;
 mod uses;

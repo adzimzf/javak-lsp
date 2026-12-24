@@ -1,0 +1,27 @@
+//- /com/demo/api/Assertion.kt
+package com.demo.api
+
+interface Assertion {
+    interface Builder<T>
+}
+//- /com/demo/Ext.kt
+package com.demo
+
+import com.demo.api.Assertion.Builder
+
+fun <T> Builder<T>.assertThat(message: String, check: (T) -> Boolean): Builder<T> = this
+
+/**
+ * Asserts the order.
+ */
+fun <T : List<E>, E> Builder<T>.contains$0Sequence(vararg elements: E) = containsSequence(elements.toList())
+
+/**
+ * Asserts the order.
+ */
+fun <T : List<E>, E> Builder<T>.containsSequence(elements: List<E>) =
+    assertThat("order") { true }
+//= expected
+{"contents":{"kind":"markdown","value":"Asserts the order.\n````kotlin\nfun <T : List<E>, E> Assertion.Builder<T>.containsSequence(vararg elements: E): Assertion.Builder<T>\n````\n"},"range":{"end":{"character":48,"line":9},"start":{"character":32,"line":9}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Asserts the order.\n````kotlin\nfun <T : List<E>, E> Assertion.Builder<T>.containsSequence(vararg elements: E): Assertion.Builder<T>\n````\n"},"range":{"end":{"character":48,"line":9},"start":{"character":32,"line":9}}}

@@ -134,6 +134,8 @@ pub(super) fn diagnostics(indexer: &Indexer, tags: bool, uri: &Url) -> Vec<Diagn
         // and has no source, related places or tags.
         if problem.data.is_some() {
             diagnostic.data = problem.data;
+            // The Kotlin LSP tags unused code whatever the client declares.
+            diagnostic.tags = problem.unnecessary.then(|| vec![DiagnosticTag::UNNECESSARY]);
             return diagnostic;
         }
         diagnostic.source = Some("Kotlin".to_owned());

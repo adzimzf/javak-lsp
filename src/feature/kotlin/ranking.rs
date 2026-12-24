@@ -29,6 +29,83 @@ pub(super) fn match_tier(label: &str, prefix: &str) -> Option<u8> {
     humps_skipped(&letters, 0, &pattern).map(|_| 1)
 }
 
+/// [`match_tier`] for a static member of a Java class: the Kotlin LSP
+/// takes the case of the first typed letter as it is. `E` finds `EMPTY_LIST`
+/// but not `emptyEnumeration`, and `e` finds `emptyList` but not `EMPTY_LIST`.
+pub(super) fn static_match_tier(label: &str, prefix: &str) -> Option<u8> {
+    if let Some(first) = prefix.chars().next() {
+        let named = label.chars().next();
+        let same_letter = named.is_some_and(|letter| letter.to_lowercase().eq(first.to_lowercase()));
+        let same_case = named == Some(first);
+        if first.is_uppercase() && !same_case || same_letter && !same_case {
+            return None;
+        }
+    }
+    // Typed in lower case, a letter matches a capital only where a word
+    // begins: not the `I` of `LIST` in `EMPTY_LIST`.
+    if prefix.chars().all(|letter| !letter.is_uppercase()) {
+        let mut before = ' ';
+        let masked: String = label
+            .chars()
+            .map(|letter| {
+                let inside = letter.is_uppercase() && before.is_uppercase();
+                before = letter;
+                if inside { '\u{0}' } else { letter }
+            })
+            .collect();
+        return match_tier(&masked, prefix);
+    }
+    match_tier(label, prefix)
+}
+
+/// How what a static Java method returns (`description`, written as Kotlin
+/// shows it: `(Mutable)Iterator<T!>`) fits the type the place wants: `0` it is
+/// that type or a subtype of it, `1` it is a type parameter of the method
+/// (`min` may give an `Int`), `2` neither.
+pub(super) fn static_fit(
+    world: &Snapshot,
+    from: &FileView,
+    at: Position,
+    method: &Syn,
+    description: &str,
+    wanted: &Type,
+) -> u8 {
+    let named = description
+        .rsplit(' ')
+        .next()
+        .unwrap_or(description)
+        .trim_start_matches("(Mutable)")
+        .trim_end_matches(['!', '?']);
+    let base = named.split('<').next().unwrap_or(named).trim_end_matches(['!', '?']);
+    if base == wanted.name {
+        return 0;
+    }
+    let is_parameter = method.first("type_parameters").is_some_and(|parameters| {
+        parameters
+            .text
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|word| word == base)
+    });
+    if is_parameter {
+        return 1;
+    }
+    let value = Type {
+        name: base.to_owned(),
+        arguments: Vec::new(),
+        dimensions: 0,
+        wildcard: None,
+        qualifier: None,
+        nullable: false,
+        platform: false,
+        also: None,
+    };
+    let subtype = world
+        .family_at(&value, from, at)
+        .iter()
+        .any(|class| class.name.text == wanted.name);
+    if subtype { 0 } else { 2 }
+}
+
 /// The fewest humps passed over where `pattern` is the start of a hump of
 /// `label` (a capital) followed by letters that go on in it or begin a later
 /// hump; `None` where it is not.

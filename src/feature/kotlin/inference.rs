@@ -110,7 +110,8 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
         result = result.replace(&format!("{bound}?"), &format!("{}?", bound.replace(" & ", "? & ")));
     }
     // `T?` of a platform `T` is `JsonNode?`, not `JsonNode!?`.
-    result.replace('\u{1}', "Captured").replace("!?", "?")
+    // A nullable type put in for a `T?` is written once nullable.
+    result.replace('\u{1}', "Captured").replace("!?", "?").replace("??", "?")
 }
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
@@ -256,6 +257,16 @@ pub(super) fn call_site(
         }
         if !changed {
             break;
+        }
+    }
+    // A parameter bound by `Any` (`<T : Any>`) is never nullable, whatever
+    // the receiver is: `Class<FqName>` for the `javaClass` of a `FqName?`.
+    for (name, bounds) in &declared {
+        if bounds.iter().any(|bound| bound == "Any")
+            && let Some(text) = known.get_mut(name)
+            && let Some(bare) = text.strip_suffix('?')
+        {
+            *text = bare.to_owned();
         }
     }
     // Only a parameter that stands for something is written.

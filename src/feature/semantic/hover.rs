@@ -579,7 +579,7 @@ impl Snapshot {
     /// it has none of its own, or `{@inheritDoc}`: the nearest one up its
     /// supertypes that says something, what it specifies (an interface's)
     /// before what it overrides, as jdtls reads it.
-    pub(super) fn documented_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
+    pub(crate) fn documented_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
         let mut level = self.overridden_nearest(method);
         for _ in 0..8 {
             if let Some(found) = level.iter().find(|candidate| {

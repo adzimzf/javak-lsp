@@ -1,0 +1,41 @@
+//- /com/demo/api/Provider.kt
+package com.demo.api
+
+interface Provider {
+    /**
+     * The declarations present in the declaration.
+     *
+     * @param includeNested specifies whether to include nested declarations.
+     * @param includeLocal specifies whether to include local declarations.
+     * @return a list of [String] representing the declarations in the declaration.
+     */
+    fun declarations(
+        includeNested: Boolean = true,
+        includeLocal: Boolean = true,
+    ): List<String>
+}
+//- /com/demo/core/Mid.kt
+package com.demo.core
+
+import com.demo.api.Provider
+
+internal interface Mid : Provider {
+    override fun declarations(
+        includeNested: Boolean,
+        includeLocal: Boolean,
+    ): List<String> = emptyList()
+}
+//- /com/demo/core/Core.kt
+package com.demo.core
+
+internal class Core : Mid {
+    override fun dec$0larations(
+        includeNested: Boolean,
+        includeLocal: Boolean,
+    ): List<String> =
+        emptyList()
+}
+//= expected
+{"contents":{"kind":"markdown","value":"The declarations present in the declaration.\n\n**Params:**\n\n[`includeNested`](file:///com/demo/api/Provider.kt#12,9) – specifies whether to include nested declarations.\n\n[`includeLocal`](file:///com/demo/api/Provider.kt#13,9) – specifies whether to include local declarations.\n\n**Returns:**\n\na list of String representing the declarations in the declaration.\n````kotlin\noverride fun declarations(includeNested: Boolean = ..., includeLocal: Boolean = ...): List<String>\n````\n"},"range":{"end":{"character":29,"line":3},"start":{"character":17,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"The declarations present in the declaration.\n\n**Params:**\n\n[`includeNested`](file:///com/demo/api/Provider.kt#12,9) – specifies whether to include nested declarations.\n\n[`includeLocal`](file:///com/demo/api/Provider.kt#13,9) – specifies whether to include local declarations.\n\n**Returns:**\n\na list of String representing the declarations in the declaration.\n````kotlin\noverride fun declarations(includeNested: Boolean = ..., includeLocal: Boolean = ...): List<String>\n````\n"},"range":{"end":{"character":29,"line":3},"start":{"character":17,"line":3}}}

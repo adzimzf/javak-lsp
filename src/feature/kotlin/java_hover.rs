@@ -61,7 +61,7 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
                         true,
                         true,
                     )?,
-                    method_kotlin(found.node, &owner)?,
+                    method_kotlin(found.node, &owner, false)?,
                 )
             } else {
                 super::java_method::annotated(snapshot, found, &owner)?
@@ -101,50 +101,46 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
     let mut text = format!("{origin}\n```java\n{java}\n```\n");
     if jar && found.node.kind == "method_declaration" {
         text.push_str(&super::java_method::specified_section(snapshot, &home, found));
-        text.push_str(&thrown_section(snapshot, &home, found));
+        text.push_str(&super::java_method::thrown_section(snapshot, &home, found));
     }
     // A library without its sources attached has no Javadoc for the Kotlin LSP
     // to show.
     let documented = !jar || is_type_declaration(&found.node.kind);
-    if documented && let Some(comment) = snapshot.javadoc_comment(found) {
-        let scope = if found.node.kind.ends_with("_declaration")
+    // A method with no Javadoc of its own shows the one it inherits.
+    let inherits = documented && found.node.kind == "method_declaration" && snapshot.javadoc_comment(found).is_none();
+    let (at, lead) = match inherits.then(|| super::java_method::inherited_documentation(snapshot, &home, found)).flatten() {
+        Some((up, lead)) => (up, lead),
+        None => (found.clone(), "---".to_owned()),
+    };
+    if documented && let Some(comment) = snapshot.javadoc_comment(&at) {
+        let scope = if at.node.kind.ends_with("_declaration")
             && !matches!(
-                found.node.kind.as_str(),
+                at.node.kind.as_str(),
                 "method_declaration" | "field_declaration" | "constructor_declaration"
             )
         {
-            Some(found.clone())
+            Some(at.clone())
         } else {
-            snapshot.owner_of(found)
+            snapshot.owner_of(&at)
         };
-        let inherited: Vec<String> = if found.node.kind == "method_declaration" {
-            [
-                super::java_method::inherited_block(snapshot, &home, "Specified by", snapshot.specified_by(found)),
-                super::java_method::inherited_block(snapshot, &home, "Overrides", snapshot.overridden_in_class(found)),
-            ]
-            .into_iter()
-                .flatten()
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let inherited = super::java_method::inherited_blocks(snapshot, &home, found);
         let doc = javadoc(
             comment,
             &Links {
-                target: &|reference| link_of(snapshot, &home, found, scope.as_ref(), reference),
+                target: &|reference| link_of(snapshot, &home, &at, scope.as_ref(), reference),
                 imported: &|name| {
                     let import = format!("import {name};");
-                    found.file.text.lines().any(|line| line.trim() == import)
+                    at.file.text.lines().any(|line| line.trim() == import)
                 },
                 relative: &|page| {
-                    let class = page_type(snapshot, found, page)?;
-                    link_of(snapshot, &home, found, scope.as_ref(), &class)
+                    let class = page_type(snapshot, &at, page)?;
+                    link_of(snapshot, &home, &at, scope.as_ref(), &class)
                 },
                 owner: scope.as_ref().map(|owner| owner.name.text.as_str()),
                 inherited: &inherited,
             },
         );
-        text.push_str(&format!("\n---\n\n{doc}\n"));
+        text.push_str(&format!("\n{lead}\n\n{doc}\n"));
     }
     if with_kotlin {
         text.push_str(&format!("````kotlin\n{kotlin}\n````\n"));
@@ -156,40 +152,20 @@ fn package_origin(snapshot: &Snapshot, class: &Found) -> Option<String> {
     Some(format!("From package: `{}`", snapshot.package(class.file)?))
 }
 
-/// `**Throws:**` and a link to each exception a method of a library
-/// declares, as the Kotlin LSP writes them under the Java header.
-fn thrown_section(snapshot: &Snapshot, home: &str, method: &Found) -> String {
-    let Some(throws) = method.node.first("throws") else {
-        return String::new();
-    };
-    let links: Vec<String> = throws
-        .text
-        .trim_start_matches("throws")
-        .split(',')
-        .filter_map(|thrown| {
-            let name = thrown.trim();
-            let class = snapshot.type_named(name.rsplit('.').next()?, method.file)?;
-            let link = place(
-                snapshot,
-                home,
-                class.file,
-                class.name.start.line,
-                class.name.start.column,
-            )?;
-            Some(format!("[`{}`]({link})", class.name.text))
-        })
-        .collect();
-    if links.is_empty() {
-        return String::new();
-    }
-    format!("\n**Throws:**\n{}\n", links.join("\n\n"))
-}
-
-/// A class's qualified name with its type parameters, as the Kotlin LSP
-/// writes where a member is from: `java.util.Collection<E>`.
+/// A class's qualified name with its type parameters and their bounds, as
+/// the Kotlin LSP writes where a member is from:
+/// `java.util.Collection<E>`, `Stub<T extends pkg.StubElement<?>>`.
 fn name_with_parameters(snapshot: &Snapshot, owner: &Found) -> Option<String> {
     let mut name = qualified_name(snapshot, owner)?;
-    let parameters = crate::feature::semantic::type_parameter_names(owner.node);
+    let parameters: Vec<String> = owner
+        .node
+        .child("type_parameters")
+        .map(|list| {
+            list.all("type_parameter")
+                .map(|parameter| qualified_types(snapshot, owner, owner, &parameter.text))
+                .collect()
+        })
+        .unwrap_or_default();
     if !parameters.is_empty() {
         name.push_str(&format!("<{}>", parameters.join(", ")));
     }
@@ -803,12 +779,15 @@ pub(super) fn kotlin_type(text: &str) -> String {
         return kotlin_primitive(text).to_owned();
     }
     let text = if text == "Object" { "Any" } else { text };
-    // `? super T` is `in T`, `? extends T` is `out T`.
-    if let Some(bound) = text.strip_prefix("? super ") {
-        return format!("in {}", kotlin_type(bound).trim_end_matches('!'));
-    }
-    if let Some(bound) = text.strip_prefix("? extends ") {
-        return format!("out {}", kotlin_type(bound).trim_end_matches('!'));
+    // `? super T` is `in T`, `? extends T` is `out T`; a class bound has no
+    // `!` unless it has type arguments (`out Comparable<in T!>!`). A type
+    // variable's is added by `completion::platform_variances`.
+    for (wildcard, variance) in [("? super ", "in"), ("? extends ", "out")] {
+        if let Some(bound) = text.strip_prefix(wildcard) {
+            let bound = kotlin_type(bound);
+            let bound = if bound.contains('<') { bound.as_str() } else { bound.trim_end_matches('!') };
+            return format!("{variance} {bound}");
+        }
     }
     match text.split_once('<') {
         Some((name, rest)) => {
@@ -878,7 +857,9 @@ fn kotlin_primitive(name: &str) -> &'static str {
     }
 }
 
-pub(super) fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
+/// `class_file`: the method is read from a compiled class, so an abstract one
+/// has `p0`, `p1`, … for names (see [`kotlin_view`]). The JDK is read that way.
+pub(super) fn method_kotlin(node: &Syn, owner: &Found, class_file: bool) -> Option<String> {
     let modifiers = modifier_words(node);
     let has = |word: &str| modifiers.iter().any(|modifier| modifier == word);
     let owner_final = modifier_words(owner.node)
@@ -902,7 +883,7 @@ pub(super) fn method_kotlin(node: &Syn, owner: &Found) -> Option<String> {
     } else {
         "open "
     };
-    let (_, parameters, _, _) = kotlin_view(node, false)?;
+    let (_, parameters, _, _) = kotlin_view(node, class_file)?;
     let returns = kotlin_type(&node.child("type")?.text);
     let returns = if returns == "Unit" {
         String::new()
@@ -1058,7 +1039,9 @@ fn javadoc(comment: &str, link: &Links) -> String {
     if lines.first().is_some_and(|line| line.trim().is_empty()) {
         lines.remove(0);
     }
-    if lines.last().is_some_and(|line| line.trim().is_empty()) {
+    // The blank line before `*/` stays under a description that no tag follows.
+    let closing = lines.last().filter(|line| line.trim().is_empty()).map(|line| line.to_string());
+    if closing.is_some() {
         lines.pop();
     }
     let lines: Vec<String> = lines
@@ -1075,9 +1058,15 @@ fn javadoc(comment: &str, link: &Links) -> String {
             }
         })
         .collect();
-    let first_tag = lines
-        .iter()
-        .position(|line| line.trim_start().starts_with('@'));
+    // A line inside `<pre>` that starts with `@` is code, not a block tag.
+    let mut in_pre = false;
+    let first_tag = lines.iter().position(|line| {
+        let tag = !in_pre && line.trim_start().starts_with('@');
+        in_pre = line.rfind("<pre>").map_or(in_pre, |open| line.rfind("</pre>").is_none_or(|close| close < open))
+            && !line.contains("</pre>")
+            || (in_pre && !line.contains("</pre>"));
+        tag
+    });
     let (description, tags) = lines.split_at(first_tag.unwrap_or(lines.len()));
     // A run of blank lines is one blank line.
     let mut spaced: Vec<&str> = Vec::new();
@@ -1121,7 +1110,10 @@ fn javadoc(comment: &str, link: &Links) -> String {
     if tags.is_empty() && returned.is_none() && link.inherited.is_empty() {
         return text;
     }
-    text.push_str(if ends_blank { "\n \n\n" } else { "\n\n" });
+    match closing.filter(|_| tags.is_empty() && returned.is_none() && !link.inherited.is_empty() && !ends_blank) {
+        Some(blank) => text.push_str(&format!("\n{blank}\n\n")),
+        None => text.push_str(if ends_blank { "\n \n\n" } else { "\n\n" }),
+    }
     let mut entries: Vec<(String, String)> = Vec::new();
     entries.extend(returned.map(|inner| ("return".to_owned(), inner)));
     for line in tags {

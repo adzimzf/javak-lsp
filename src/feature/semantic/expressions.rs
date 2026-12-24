@@ -179,6 +179,12 @@ impl Snapshot {
                 })
             }
             "cast_expression" => expression.child("type").map(type_of_node),
+            // `value as Type` is a `Type`, `value as? Type` a `Type?`.
+            "as_expression" => {
+                let safe = expression.children.iter().any(|child| child.text == "as?");
+                let written = type_of_node(expression.children.last()?);
+                Some(Type { nullable: written.nullable || safe, ..written })
+            }
             "parenthesized_expression" => {
                 let inner = first_expression(expression)?;
                 self.type_of_expression(inner, from)
@@ -228,6 +234,14 @@ impl Snapshot {
             | "false" => Some(Type::named(
                 features(from.language).literal_type(&expression.kind, &expression.text),
             )),
+            // A sign keeps the type of its number (`-1` is an `int`).
+            "unary_expression"
+                if expression
+                    .child("operator")
+                    .is_some_and(|operator| matches!(operator.text.as_str(), "-" | "+")) =>
+            {
+                self.type_of_expression(expression.child("argument")?, from)
+            }
             "binary_expression" => {
                 // A comparison or a logical operator yields a boolean,
                 // whatever its operands are (JLS 15.20, 15.21, 15.23, 15.24).
@@ -1146,6 +1160,18 @@ impl Snapshot {
                 {
                     return Some(Type::named("Boolean"));
                 }
+                // A condition the parser could not close (`if (value.na|`)
+                // is wanted as a `Boolean` all the same.
+                "ERROR"
+                    if ancestor.children.windows(3).any(|part| {
+                        matches!(part[0].kind.as_str(), "if" | "while")
+                            && part[1].kind == "("
+                            && part[2].start == expression.start
+                            && part[2].end == expression.end
+                    }) =>
+                {
+                    return Some(Type::named("Boolean"));
+                }
                 // A condition of a `when` without a subject is wanted as a
                 // `Boolean`, unless it is an argument of a call inside it.
                 "when_entry"
@@ -1165,6 +1191,22 @@ impl Snapshot {
                         }) =>
                 {
                     return Some(Type::named("Boolean"));
+                }
+                // A Kotlin operand of a comparison is wanted as the type of
+                // the other operand (`Collections.i| != -1` wants an `Int`).
+                "binary_expression"
+                    if features(file.language).wants_type_of_other_operand()
+                        && ancestor.child("operator").is_some_and(|operator| {
+                            matches!(operator.text.as_str(), "==" | "!=" | "<" | "<=" | ">" | ">=")
+                        }) =>
+                {
+                    let other = [ancestor.child("left"), ancestor.child("right")]
+                        .into_iter()
+                        .flatten()
+                        .find(|side| side.start != expression.start || side.end != expression.end);
+                    if let Some(found) = other.and_then(|side| self.type_of_expression(side, file)) {
+                        return Some(found);
+                    }
                 }
                 // The right side of `node = node.|` is wanted as what the
                 // left side is.
@@ -1206,7 +1248,11 @@ impl Snapshot {
                             "local_variable_declaration" | "field_declaration"
                         )
                     })?;
-                    return declaration.child("type").map(type_of_node);
+                    // `var` says no type: nothing is wanted.
+                    return declaration
+                        .child("type")
+                        .map(type_of_node)
+                        .filter(|written| written.name != "var");
                 }
                 _ => {}
             }

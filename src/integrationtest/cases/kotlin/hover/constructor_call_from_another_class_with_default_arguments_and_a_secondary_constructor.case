@@ -1,0 +1,29 @@
+//- /com/demo/Exceptions.kt
+package com.demo
+
+class Provider
+class FileInfo
+
+open class BaseException(message: String, cause: Throwable?) : RuntimeException(message, cause)
+
+class InternalException(
+    message: String,
+    cause: Throwable? = null,
+    provider: Provider? = null,
+) : BaseException(message, cause) {
+    constructor(
+        message: String,
+        cause: Throwable? = null,
+        fileInfo: FileInfo?,
+    ) : this(message, cause)
+}
+//- /com/demo/TypeAlias.kt
+package com.demo
+
+class TypeAliasCore(private val name: String?) {
+    val type: String by lazy {
+        name ?: throw Inter$0nalException("Type alias has no specified type.")
+    }
+}
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nclass InternalException(message: String, cause: Throwable? = ..., provider: Provider? = ...) : BaseException()\n````\n"},"range":{"end":{"character":39,"line":4},"start":{"character":22,"line":4}}}

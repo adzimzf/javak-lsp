@@ -21,6 +21,10 @@ pub(super) struct Annotations {
     pub nullness: Option<&'static str>,
     /// The nullness of each parameter, in order, where the file lists it.
     pub parameters: Vec<Option<&'static str>>,
+    /// The type arguments of the return type (counted from 1) the file
+    /// marks `@NotNull`: `Comparator<T>` with `typePath="/1"` is
+    /// `Comparator<T & Any>`.
+    pub not_null_arguments: Vec<usize>,
 }
 
 /// The annotations of method `name` of class `class` (qualified, nested
@@ -34,7 +38,7 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
     // type and `@Contract`) and by one item per annotated parameter
     // (`<header> <index>`); a method may have only the latter.
     let mut matched: Option<(String, Annotations)> = None;
-    for item in text.split("<item name=").skip(1) {
+    for item in items(text) {
         // The file quotes a name with `'` or, where it holds one, `"`.
         let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
         let (header, body) = item[1..].split_once(&format!("{quote}>"))?;
@@ -79,10 +83,24 @@ pub(super) fn of_method(class: &str, name: &str, parameters: &[String]) -> Optio
     Some(found)
 }
 
+/// The annotations of field `name` of class `class`; `None` where the file
+/// has no entry for it.
+pub(super) fn of_field(class: &str, name: &str) -> Option<Annotations> {
+    let package = package_of(class)?;
+    let (_, text) = table::PACKAGES.iter().find(|(known, _)| *known == package)?;
+    let wanted = format!("{class} {name}");
+    items(text).find_map(|item| {
+        let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+        let (header, body) = item[1..].split_once(&format!("{quote}>"))?;
+        (unescape(header) == wanted)
+            .then(|| read_item(body.split("</item>").next().unwrap_or("")))
+    })
+}
+
 /// The nullness the file gives parameter `index` of the method whose item
 /// is named `header`: its own item, named `<header> <index>`.
 fn parameter_nullness(text: &str, header: &str, index: usize) -> Option<&'static str> {
-    for item in text.split("<item name=").skip(1) {
+    for item in items(text) {
         let quote = item.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
         let (name, body) = item[1..].split_once(&format!("{quote}>"))?;
         if unescape(name) == format!("{header} {index}") {
@@ -90,6 +108,12 @@ fn parameter_nullness(text: &str, header: &str, index: usize) -> Option<&'static
         }
     }
     None
+}
+
+/// The text after `name=` of each `<item`: IntelliJ's files sometimes put
+/// the name on a line of its own.
+fn items(text: &str) -> impl Iterator<Item = &str> {
+    text.split("<item").skip(1).filter_map(|chunk| chunk.trim_start().strip_prefix("name="))
 }
 
 fn package_of(class: &str) -> Option<&str> {
@@ -126,7 +150,13 @@ fn read_item(body: &str) -> Annotations {
         rest = &rest[if self_closed { tag_end } else { inner_end }..];
         // An annotation on a type argument or an array element is not the
         // method's own.
-        if tag.contains("typePath") {
+        if let Some(path) = attribute(tag, "typePath") {
+            let on_argument = path.strip_prefix('/').and_then(|number| number.parse().ok());
+            if let Some(number) = on_argument
+                && attribute(tag, "name").is_some_and(|full| full.ends_with(".NotNull"))
+            {
+                found.not_null_arguments.push(number);
+            }
             continue;
         }
         let Some(full) = attribute(tag, "name") else {

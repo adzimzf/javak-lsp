@@ -87,15 +87,29 @@ impl<'a> Sources<'a> {
     }
 }
 
+/// Whether `name` is a Kotlin `object`.
+fn names_an_object(world: &Snapshot, file: &FileView, name: &str) -> bool {
+    world
+        .file(&file.uri)
+        .and_then(|probe_file| world.type_named(name, probe_file))
+        .is_some_and(|owner| {
+            owner.file.language == Language::Kotlin
+                && owner.node.children.iter().any(|child| child.kind == "object")
+        })
+}
+
 /// The items after the `.` at `at` of a value, in the order to list them;
 /// none when the cursor is not after one.
 pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Vec<Item>> {
-    let site = member_site(snapshot, file, at);
-    let site = site?;
-    if site.names_type {
-        return static_items(&site, file);
-    }
+    let mut site = member_site(snapshot, file, at)?;
     let world = &site.world;
+    // The name of a Kotlin `object` is a value too: its members are listed
+    // as those of an instance, not as static ones.
+    if site.names_type && !names_an_object(world, file, &site.receiver.name) {
+        return static_items(&site, file, at);
+    }
+    // What the place wants is ranked by the type of a value, not of a name.
+    site.expected = site.expected.take().filter(|_| !site.names_type);
     let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
     let mut platform: Vec<(String, String)> = Vec::new();
@@ -133,6 +147,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // by how their names match.
     let java_twin = family.first().is_some_and(|head| {
         type_parameters_at(probe_file, at).contains(&receiver.name)
+            && crate::feature::semantic::package_of(world, head.file).as_deref() != Some("kotlin.collections")
             && interop::mapped_java_collection(
                 &crate::feature::semantic::package_of(world, head.file).unwrap_or_default(),
                 &head.name.text,
@@ -165,12 +180,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // Java members that take a functional interface: an extension of the
     // same name that takes a Kotlin function stays listed beside them.
     let mut sam_names: Vec<(String, usize)> = Vec::new();
+    let mut java_parameters = Vec::new();
+    let mut properties: Vec<(String, usize)> = Vec::new();
     for (class_index, class) in family.iter().enumerate() {
         if class.file.language == Language::Java {
             let mut listed = JavaMembers {
                 entries: &mut entries,
                 member_names: &mut member_names,
                 sam_names: &mut sam_names,
+                java_parameters: &mut java_parameters,
                 by_name: type_parameters_at(probe_file, at).contains(&receiver.name),
             };
             // What a Java class that Kotlin maps adds to a Java class
@@ -235,6 +253,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 if member.kind == "formal_parameter" {
                     item.kind = Some(Kind::Variable);
                 }
+                // A property a class overrides is listed once, with the
+                // KDoc of the class that overrides it: the one of a
+                // supertype (`Collection.size`) is not its own.
+                if properties.iter().any(|(label, owner)| *label == item.label && *owner < class_index) {
+                    continue;
+                }
+                properties.push((item.label.clone(), class_index));
                 push(&mut entries, 0, class_index * 2, &site.prefix, item, (0, 0), 0);
                 continue;
             }
@@ -251,15 +276,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             signatures.push((item.label.clone(), item.detail.clone()));
             member_names.push((item.label.clone(), arity));
+            let overrides = modifiers_with(declaration.node, &[], class.file.library)
+                .words
+                .iter()
+                .any(|word| word == "override");
             // An override of an operator is one, written so or not
             // (`override fun iterator()` of `Collection`).
-            if item.kind == Some(Kind::Method)
-                && operators.contains(&(item.label.clone(), arity))
-                && modifiers_with(declaration.node, &[], class.file.library)
-                    .words
-                    .iter()
-                    .any(|word| word == "override")
-            {
+            if item.kind == Some(Kind::Method) && overrides && operators.contains(&(item.label.clone(), arity)) {
                 item.kind = Some(Kind::Operator);
             }
             let (group, rank) = if platform_class {
@@ -273,10 +296,16 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 (1, (any_index * 2).saturating_sub(1))
             } else if class.name.text == "Any" || !class.file.library {
                 (1, class_index * 2)
+            } else if overrides {
+                // The Kotlin LSP lists a library member that only overrides
+                // one (`List.contains`) with `Any`'s, in one run by name.
+                (1, any_index * 2)
             } else if java_twin {
                 (bound_group, (any_index * 2).saturating_sub(1))
             } else {
-                (bound_group, class_index * 2)
+                // Of a type parameter's bound, the Java members of the class
+                // Kotlin maps come before what the bound declares.
+                (bound_group, class_index * 2 + usize::from(by_bound_name && bound_group == 3))
             };
             let operator = item.kind == Some(Kind::Operator);
             let label = item.label.clone();
@@ -313,7 +342,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     }
     // What the Java classes the Kotlin collections stand for add, after
     // the Kotlin members and before those of `Any`.
-    for item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
+    for mut item in mapped_java_members(world, probe_file, &family, &mut member_names, &mut sam_names, &site.prefix) {
         // On a `Collection` itself the Kotlin LSP lists `stream()` and
         // `parallelStream()` right after the extension properties
         // (`javaClass`), before the members Kotlin declares.
@@ -326,8 +355,18 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         // What the Java class of a mapped Kotlin bound adds is listed with the
         // members, ranked by how its name matches, as the Kotlin LSP does.
-        let group = if platform.is_empty() { 1 } else { 3 };
-        push(&mut entries, group, (any_index * 2).saturating_sub(1), &site.prefix, item, (0, 0), 1);
+        let after_extensions = by_bound_name && bound_group == 3;
+        let group = if platform.is_empty() && !after_extensions { 1 } else { 3 };
+        let rank = if after_extensions { 0 } else { (any_index * 2).saturating_sub(1) };
+        // Of a type parameter's bound, a type argument that is a type
+        // parameter in scope is written without `!` in what the member gives
+        // back (`Spliterator<E>`).
+        if after_extensions {
+            for parameter in type_parameters_at(probe_file, at) {
+                item.description = item.description.replace(&format!("<{parameter}!>"), &format!("<{parameter}>"));
+            }
+        }
+        push(&mut entries, group, rank, &site.prefix, item, (0, 0), 1);
     }
     // An array's `clone()`, which the sources do not write.
     if let Some(head) = family.first()
@@ -359,7 +398,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let candidates = world.extension_candidates(&receiver, probe_file, at);
     // The place of a type parameter or `Any` receiver in a candidate's rank.
     let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
-    let wanted = site.expected.as_ref().map(kotlin_written);
+    // An untyped `val x = …` (`var` in the tree) wants no type.
+    let wanted = site.expected.as_ref().map(kotlin_written).filter(|wanted| wanted != "var");
     let path = crate::feature::semantic::path_to(&probe_file.tree, at);
     let lambda_at = path
         .iter()
@@ -375,6 +415,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         })
     });
     let in_lambda = lambda_at.is_some();
+    // A `val x = …` inside the lambda is not its result: nothing wants the
+    // lambda's type there.
+    let in_initializer = lambda_at.is_some_and(|lambda| {
+        path[lambda..].iter().any(|node| node.kind == "local_variable_declaration")
+    });
     // A member in the middle of a chain (`items.m { … }.all { … }`) is
     // ranked by the type of the whole chain only where that is `Boolean`.
     let in_chain = |kind: &str| matches!(kind, "field_access" | "method_invocation");
@@ -436,28 +481,44 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let distance = rank;
         // Only the value's own class is ranked by how its receiver fits:
         // `filterIsInstance` of a `List` stays among the `filter*` names.
-        let looseness = receiver_text(&declaration)
-            .filter(|_| distance == 0)
+        let mut looseness = receiver_text(&declaration)
+            .filter(|_| distance == 0 && !by_bound_name)
             .map_or(0, |written| ranking::looseness(&written, &receiver));
+        // In a lambda an extension of a loose receiver (`List<T?>`) is ranked
+        // with those of the supertypes, by name, not after the exact ones.
+        let loose_in_lambda = in_lambda && looseness > 0;
+        if loose_in_lambda {
+            looseness = 0;
+        }
         // An extension of the nullable own class (`List<T>?`) is ranked with
         // those of the supertypes.
         let base = ranking::receiver_rank(rank, family_size);
         let rank = base * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
-        let weighed = wanted.as_deref().filter(|wanted| !in_condition && *wanted != "Unit" && rank < 4 && (!mid_chain || *wanted == "Boolean"));
+        // A type parameter of the place (`E`) is no type to weigh by: the
+        // Kotlin LSP lists the extensions by name then.
+        let weighed = wanted.as_deref().filter(|wanted| {
+            !in_condition
+                && *wanted != "Unit"
+                && rank < 4
+                && (!mid_chain || *wanted == "Boolean")
+                && !scope_parameters.iter().any(|parameter| parameter == wanted)
+        });
         // In a lambda whose result type weighs them, the extensions of the
         // nullable own class are ranked with the others of it by name.
         // A lambda whose result nothing wants (`let { it.m }`, `R` unbound)
         // does not rank a nullable receiver apart: the names stay in order.
-        let open_lambda = in_lambda && wanted.is_none();
-        let rank = if (weighed.is_some() && in_lambda) || open_lambda { rank } else { base.max(usize::from(nullable && distance == 0)) * 2 };
+        let open_lambda = in_lambda && !in_initializer && wanted.is_none();
+        let rank = if (weighed.is_some() && in_lambda) || open_lambda { rank } else { base.max(usize::from((nullable || loose_in_lambda) && distance == 0)) * 2 };
         let fit = match weighed {
             Some(wanted) => ranking::fit(world, probe_file, at, &declaration, &found.bindings, &item.description, wanted),
             None => 0,
         };
         let package = crate::feature::semantic::package_of(world, found.file).unwrap_or_default();
-        let receiver = receiver_text(&declaration).unwrap_or_default();
+        // A receiver that is a type alias is followed by what it stands for
+        // (`for Appendable /* = Appendable */`), as a parameter is.
+        let receiver = aliases::with_expansion(world, found.file, &receiver_text(&declaration).unwrap_or_default());
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
@@ -471,7 +532,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         // A member of the same name and arity hides the extension.
         let count = parameter_count(&declaration);
         let key = (item.label.clone(), count);
-        if member_names.contains(&key) && !sam_names.contains(&key) {
+        // A `vararg` extension is another call than the member of its arity.
+        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") {
             continue;
         }
         let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
@@ -495,7 +557,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         for entry in &mut entries[first..] {
             entry.key.fit = fit;
             entry.key.unfitted = weighed.is_some() && fit != 0;
-            entry.key.nullable = nullable && weighed.is_none() && !in_condition && !open_lambda;
+            entry.key.nullable = nullable && weighed.is_none() && !in_condition && !in_lambda;
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
@@ -533,14 +595,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
         }
     }
-    // Where the place wants no type, an operator of the receiver's own class
-    // matched inside its name is listed before the members of `Any` matched
-    // from their start (`iterator()` before `toString()` for `t`).
+    // Where the place wants no type, a Kotlin member of the receiver's own
+    // class matched inside its name is listed before the members of `Any`
+    // matched from their start (`iterator()` and `subList()` before
+    // `toString()` for `t`).
     for entry in &mut entries {
         if wanted.is_none()
             && entry.key.group == 1
             && entry.key.rank == 2
-            && entry.item.kind == Some(Kind::Operator)
+            && entry.item.kind.is_some()
             && entry.key.tier < any_index as u8 * 2
         {
             entry.key.rank = 0;
@@ -684,7 +747,7 @@ pub(super) fn annotated_detail(
 ) -> String {
     let show = |text: &str| substitute(&platform_variances(text, standing), standing);
     if match_tier(name, prefix).is_some() {
-        java_method::jdk_parameters(world, class, member, detail, &show)
+        java_method::jdk_parameters(world, class, member, detail, &show, false)
     } else {
         show(detail)
     }
@@ -716,7 +779,7 @@ pub(super) fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity:
     }
     let parameter = item.detail.strip_prefix('(')?.strip_suffix(')')?;
     let (name, written) = parameter.split_once(": ")?;
-    let function = aliases::function_type_of(world, from, written.trim_end_matches('!'))?;
+    let function = aliases::function_type_of(world, from, written.trim_end_matches('?').trim_end_matches('!'))?;
     // A parameter written without a platform `!` (`@NotNull`) has none in
     // the function type either.
     let function = if written.contains('!') {
@@ -1058,6 +1121,15 @@ fn lambda_variant(
     })
 }
 
+/// Whether the value of an expression body is a chain with a `?.` in it.
+fn ends_in_safe_call(node: &Syn) -> bool {
+    node.children.iter().any(|child| {
+        child.text == "?."
+            || (matches!(child.kind.as_str(), "navigation_expression" | "call_expression")
+                && ends_in_safe_call(child))
+    })
+}
+
 /// The item of a function or property declaration, `None` where it is
 /// neither.
 pub(super) fn render(
@@ -1094,9 +1166,11 @@ pub(super) fn render(
                         .first("function_body")
                         .is_some_and(|body| body.first("=").is_some());
                     if expression {
-                        snapshot
-                            .type_of_declaration(found)
-                            .map(|inferred| kotlin_written(&inferred))
+                        snapshot.type_of_declaration(found).map(|inferred| {
+                            // The value of `a?.b` is null when `a` is.
+                            let safe = node.first("function_body").is_some_and(ends_in_safe_call);
+                            kotlin_written(&Type { nullable: inferred.nullable || safe, ..inferred })
+                        })
                     } else {
                         None
                     }
@@ -1178,6 +1252,7 @@ pub(super) fn render(
 fn static_items(
     site: &crate::feature::completion::MemberSite,
     file: &FileView,
+    at: Position,
 ) -> Option<Vec<Item>> {
     let world = &site.world;
     let probe_file = world.file(&file.uri)?;
@@ -1190,7 +1265,7 @@ fn static_items(
     // Members of an interface are public and static without saying so.
     let in_interface = owner.node.kind == "interface_declaration";
     let owner_name = owner.name.text.clone();
-    let mut listed: Vec<(u8, Item)> = Vec::new();
+    let mut listed: Vec<((u8, u8, bool), Item)> = Vec::new();
     for member in &body.children {
         if kotlin_owner && !java_hover::is_type_declaration(member.kind.as_str()) {
             continue;
@@ -1256,35 +1331,65 @@ fn static_items(
             if !is_static || has("private") || has("protected") || !public && !same_package {
                 continue;
             }
-            let Some(tier) = match_tier(&name.text, &site.prefix) else {
+            let Some(tier) = super::ranking::static_match_tier(&name.text, &site.prefix) else {
                 continue;
             };
-            listed.push((
-                tier,
-                Item {
-                    label: name.text.clone(),
-                    detail,
-                    description,
-                    kind: kotlin_owner.then_some(Kind::Struct),
-                    declaration: Some((owner.file.uri.clone(), name.start)),
-                    documented: false,
-                },
-            ));
+            let (detail, description) = if is_method && !kotlin_owner {
+                java_method::jdk_static_signature(world, &owner, member, &detail, &description)
+            } else if !is_method && !kotlin_owner {
+                let described = java_method::jdk_static_field_type(world, &owner, &name.text, &description);
+                (detail, described)
+            } else {
+                (detail, description)
+            };
+            // A place that wants a type lists first what returns it.
+            let fit = match (&site.expected, is_method && !kotlin_owner) {
+                (Some(wanted), true) => {
+                    ranking::static_fit(world, probe_file, at, member, &description, wanted)
+                }
+                (Some(_), false) => 2,
+                _ => 0,
+            };
+            let goes_on = site.prefix.chars().next().is_some_and(|_| {
+                name.text.to_lowercase().find(&site.prefix.to_lowercase()).is_some_and(|place| {
+                    place > 0 && place + site.prefix.len() < name.text.len()
+                })
+            });
+            let item = Item {
+                label: name.text.clone(),
+                detail,
+                description,
+                kind: kotlin_owner.then_some(Kind::Struct),
+                declaration: Some((owner.file.uri.clone(), name.start)),
+                documented: false,
+            };
+            // The `{ … }` call of a one functional-interface parameter comes first.
+            if is_method && !kotlin_owner && let Some(variant) = sam_variant(world, probe_file, &item, java_arity(member)) {
+                listed.push(((fit, tier, goes_on), variant));
+            }
+            listed.push(((fit, tier, goes_on), item));
         }
     }
     // Stable: the class's own order within a tier.
     // The Kotlin LSP lists nested Kotlin types by name within a tier.
     if kotlin_owner {
-        listed.sort_by(|(left_tier, left), (right_tier, right)| {
+        listed.sort_by(|((_, left_tier, _), left), ((_, right_tier, _), right)| {
             (left_tier, &left.label).cmp(&(right_tier, &right.label))
         });
     } else if site.prefix.is_empty() {
-        listed.sort_by_key(|(tier, _)| *tier);
+        listed.sort_by_key(|((_, tier, _), _)| *tier);
+    } else if site.expected.is_some() {
+        // A place that wants a type: what returns it, then by how the name
+        // matches (one that ends with what is typed before one that goes
+        // on), then by name.
+        listed.sort_by(|(left_key, left), (right_key, right)| {
+            (left_key, &left.label).cmp(&(right_key, &right.label))
+        });
     } else {
         // Of what is typed, the names that start with it come by name
         // (`MAX_DEPTH` before `MAX_SIZE`, the Kotlin LSP answers); the other
         // matches stay as the class declares them.
-        listed.sort_by(|(left_tier, left), (right_tier, right)| {
+        listed.sort_by(|((_, left_tier, _), left), ((_, right_tier, _), right)| {
             let by_name = |tier: &u8, item: &Item| (*tier, (*tier == 0).then(|| item.label.clone()));
             by_name(left_tier, left).cmp(&by_name(right_tier, right))
         });

@@ -95,6 +95,29 @@ pub(super) fn mapped_java_members(
     items
 }
 
+/// The types a Java method takes, without type arguments; `None` for a
+/// type variable of the method or its class.
+fn parameter_types(method: &Syn, class: &Syn) -> Vec<Option<String>> {
+    let mut variables = type_parameter_names(class);
+    variables.extend(type_parameter_names(method));
+    method
+        .child("parameters")
+        .map(|parameters| {
+            parameters
+                .children
+                .iter()
+                .filter(|parameter| matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter"))
+                .map(|parameter| {
+                    let written = parameter.child("type")?.text.replace("...", "[]");
+                    let bare = written.split('<').next().unwrap_or(&written).trim().to_owned();
+                    let element = bare.trim_end_matches("[]");
+                    (!variables.iter().any(|variable| variable == element)).then_some(bare)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// How many parameters a Java method declares.
 pub(super) fn java_arity(method: &Syn) -> usize {
     method.child("parameters").map_or(0, |parameters| {
@@ -115,6 +138,9 @@ pub(super) struct JavaMembers<'l> {
     pub(super) member_names: &'l mut Vec<(String, usize)>,
     /// Those of them that take a functional interface.
     pub(super) sam_names: &'l mut Vec<(String, usize)>,
+    /// The name and parameter types of the Java methods listed so far
+    /// (`None` for a type that is a type variable).
+    pub(super) java_parameters: &'l mut Vec<(String, Vec<Option<String>>)>,
     /// The receiver is a type parameter: the Kotlin LSP lists the members
     /// of its bound by name, whichever class of the bound declares them and
     /// wherever the class writes them.
@@ -161,6 +187,7 @@ pub(super) fn java_class_members(
     let in_interface = class.node.kind == "interface_declaration";
     let same_package = world.package(class.file) == world.package(from);
     let hiding = listed.member_names.len();
+    let hiding_overloads = listed.java_parameters.len();
     // A class file has no parameter names (`p0`), and what it declares of
     // `equals` is listed, not what `Any` declares.
     let class_file = java_hover::is_jar_source(class.file);
@@ -171,7 +198,9 @@ pub(super) fn java_class_members(
     };
     let paired = paired_setters(class, class_file, &written, &shown);
     let class_rank = if listed.by_name { 0 } else { class_index * 2 };
-    let tier_rank = if group == 1 { class_rank } else { class_index * 2 };
+    // The Kotlin LSP sorts the Java members of every class of the family
+    // together (`write(char[])` of `Writer` among those of `StringWriter`).
+    let tier_rank = 0;
     for (order, (member, named)) in members_of(class.node).into_iter().enumerate() {
         // A public field is a property of its name and type (`x: Int`).
         if member.kind == "field_declaration" {
@@ -236,7 +265,7 @@ pub(super) fn java_class_members(
         // Of a class file read for a type parameter's bound, the Kotlin LSP
         // lists the `toString()` the class declares; `hashCode()` and what
         // the class does not declare are `Any`'s.
-        let declared_any_member = class_file && (listed.by_name && name.text == "toString" && arity == 0);
+        let declared_any_member = name.text == "toString" && arity == 0 && (listed.by_name || !class_file);
         let any_member = !declared_any_member
             && (matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
                 || (name.text == "equals" && arity == 1 && !class_file));
@@ -245,9 +274,21 @@ pub(super) fn java_class_members(
         {
             continue;
         }
-        if listed.member_names[..hiding].contains(&(name.text.clone(), arity)) {
+        // A nearer method of the same name and parameter types overrides
+        // it; one that takes other types is an overload the Kotlin LSP
+        // lists too (`Writer.write(char[])` beside `StringWriter.write(int)`).
+        let types = parameter_types(member, class.node);
+        if listed.member_names[..hiding].contains(&(name.text.clone(), arity))
+            && (arity == 0
+                || listed.java_parameters[..hiding_overloads].iter().any(|(nearer, known)| {
+                    *nearer == name.text
+                        && known.len() == types.len()
+                        && known.iter().zip(&types).all(|(a, b)| a.is_none() || b.is_none() || a == b)
+                }))
+        {
             continue;
         }
+        listed.java_parameters.push((name.text.clone(), types));
         listed.member_names.push((name.text.clone(), arity));
         // A setter is part of the property of its getter, not listed alone.
         if arity == 1 && paired.contains(&name.text) {
@@ -275,8 +316,10 @@ pub(super) fn java_class_members(
         } else {
             detail
         };
-        let description = if class_file && name.text == "toString" && arity == 0 {
+        let description = if name.text == "toString" && arity == 0 {
             "String".to_owned()
+        } else if class_file {
+            java_method::source_return_type(member, &description)
         } else {
             description
         };
@@ -325,7 +368,7 @@ pub(super) fn java_class_members(
         // A JDK method the external annotations do not list keeps its `!`.
         // Of a class Kotlin maps (`spliterator()` of `Iterable`), the Kotlin
         // compiler lists the member from its own type, with no `!`.
-        let description = if class.file.library && !class_file && !mapped && match_tier(&name.text, prefix).is_some() {
+        let description = if class.file.library && !class_file && !mapped && !(name.text == "toString" && arity == 0) && match_tier(&name.text, prefix).is_some() {
             java_method::jdk_return_type(world, class, member, &raw)
         } else {
             description

@@ -42,6 +42,7 @@ fn problem(at: &Syn, end: &Syn, code: &'static str, message: String) -> Problem 
         code,
         message,
         warning: false,
+        unnecessary: false,
         data: None,
     }
 }

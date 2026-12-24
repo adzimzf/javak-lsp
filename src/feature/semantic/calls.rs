@@ -298,7 +298,10 @@ impl Snapshot {
                     None if is_type_declaration(ancestor) || is_anonymous_class(ancestor) => self
                         .enclosing(file, ancestor.start)
                         .filter(|owner| std::ptr::eq(owner.node, *ancestor))
-                        .and_then(|owner| self.member(&owner, &name.text, passed)),
+                        .and_then(|owner| self.member(&owner, &name.text, passed))
+                        // The class's own secondary constructor is answered
+                        // with the class, below, as the Kotlin LSP does.
+                        .filter(|found| !is_constructor(found.node)),
                     None => None,
                 };
                 if found.is_some() {
@@ -332,7 +335,40 @@ impl Snapshot {
         }
         let class = self.type_named(&name.text, file)?;
         let constructor = self.member(&class, &class.name.text, passed);
-        constructor.or(Some(class))
+        // A class that calls its own secondary constructor is answered with
+        // the class, as the Kotlin LSP does.
+        let inside_class = std::ptr::eq(class.file, file)
+            && class.node.start <= name.start
+            && name.end <= class.node.end;
+        // A Kotlin call whose arguments fit the primary constructor, with its
+        // default values, is answered with the class too.
+        let primary = features(class.file.language).has_default_arguments()
+            && passed.is_some_and(|(arguments, _)| self.fits_primary(&class, arguments));
+        constructor
+            .filter(|found| !((inside_class || primary) && is_constructor(found.node)))
+            .or(Some(class))
+    }
+
+    /// Whether a call with `arguments` fits the primary constructor of
+    /// `class`: as many arguments as it has parameters, or fewer where the
+    /// rest have a default value.
+    fn fits_primary(&self, class: &Found<'_>, arguments: &Syn) -> bool {
+        let Some(list) = class.node.child("parameters") else {
+            return false;
+        };
+        // A class parameter keeps its default as `=` inside the parameter.
+        let parameters: Vec<&Syn> = list
+            .children
+            .iter()
+            .filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter"))
+            .collect();
+        let declared = parameters.len();
+        let required = parameters
+            .iter()
+            .filter(|parameter| parameter.children.iter().all(|part| part.text != "="))
+            .count();
+        let passed = super::checks::arguments_of(arguments).len();
+        (required..=declared).contains(&passed)
     }
 
     /// `Shape.Edge(3)` or `outer.Inner()`, where the language calls a class to
@@ -813,7 +849,9 @@ impl Snapshot {
             let mut bindings = Bindings::new();
             let distance = if introduced.contains(&written.name) {
                 bindings.insert(written.name.clone(), receiver.clone());
-                anywhere
+                // `T : Closeable?` is as near as `Closeable` is: the more
+                // specific bound wins over `T : AutoCloseable?`.
+                bound_distance(candidate.node, &written.name, &family).unwrap_or(anywhere)
             } else if written.name == "Any" {
                 anywhere
             } else if let Some(at) = family
@@ -1195,4 +1233,21 @@ impl Snapshot {
         }
         names
     }
+}
+
+/// Where in `family` the bound of the type parameter `variable` of
+/// `declaration` is, when the receiver's type has it.
+fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Option<usize> {
+    let parameter = declaration
+        .child("type_parameters")?
+        .all("type_parameter")
+        .find(|parameter| {
+            parameter
+                .first("type_identifier")
+                .is_some_and(|name| name.text == variable)
+        })?;
+    let bound = erased_bound_of(parameter)?;
+    family
+        .iter()
+        .position(|member| member.name.text == bound.name)
 }

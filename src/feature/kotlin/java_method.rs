@@ -20,7 +20,7 @@ pub(super) fn annotated(
     owner: &Found,
 ) -> Option<(String, String)> {
     let mut header = method_header_in(found.node, &|text| collapsed(text), true, true)?;
-    let mut kotlin = method_kotlin(found.node, owner)?;
+    let mut kotlin = method_kotlin(found.node, owner, true)?;
     let parameters: Vec<(String, String)> = found
         .node
         .child("parameters")?
@@ -43,16 +43,29 @@ pub(super) fn annotated(
     {
         annotations.declaration.push("@Contract(pure = true)".into());
     }
-    if let Some(nullness) = annotations.nullness {
-        let returned = collapsed(&found.node.child("type")?.text);
-        let at = header.find(&format!("{returned} {}(", found.name.text))?;
-        header.insert_str(at, &format!("{nullness} "));
+    // A library's own sources write `@NotNull` on the method: the Kotlin LSP
+    // puts it on a line above, where the external ones go before the type.
+    let own = annotations.nullness.is_none().then(|| source_nullness(found.node)).flatten();
+    if let Some(nullness) = own {
+        annotations.declaration.push(nullness.into());
+    }
+    if let Some(nullness) = annotations.nullness.or(own) {
+        if own.is_none() {
+            let returned = collapsed(&found.node.child("type")?.text);
+            let at = header.find(&format!("{returned} {}(", found.name.text))?;
+            header.insert_str(at, &format!("{nullness} "));
+        }
         if kotlin.contains("): ") && kotlin.ends_with('!') {
             kotlin.pop();
             if nullness == "@Nullable" {
                 kotlin.push('?');
             }
         }
+    }
+    if let Some(at) = kotlin.rfind("): ") {
+        let returned = mutable_collection(&kotlin[at + 3..]);
+        kotlin.truncate(at + 3);
+        kotlin.push_str(&returned);
     }
     let removes_element = removes_element(snapshot, found, parameters.len());
     for (index, (name, declared)) in parameters.iter().enumerate() {
@@ -77,11 +90,42 @@ pub(super) fn annotated(
     Some((header, kotlin))
 }
 
+/// The return type `written` of a method of a library's own source as the
+/// Kotlin LSP writes it where the method itself carries `@NotNull` (`String`)
+/// or `@Nullable` (`String?`) in place of the platform type (`String!`).
+pub(super) fn source_return_type(method: &crate::parser::Syn, written: &str) -> String {
+    let Some(bare) = written.strip_suffix('!') else {
+        return written.to_owned();
+    };
+    match source_nullness(method) {
+        Some("@Nullable") => format!("{bare}?"),
+        Some(_) => bare.to_owned(),
+        None => written.to_owned(),
+    }
+}
+
+/// The `@NotNull` or `@Nullable` a method's own modifiers write.
+fn source_nullness(method: &crate::parser::Syn) -> Option<&'static str> {
+    let written = method.first("modifiers")?;
+    written.children.iter().find_map(|modifier| match modifier.text.as_str() {
+        "@NotNull" => Some("@NotNull"),
+        "@Nullable" => Some("@Nullable"),
+        _ => None,
+    })
+}
+
 /// A Java collection type as Kotlin writes it where it can be either the
 /// read-only or the mutable one: `List<*>!` is `(Mutable)List<*>!`.
-fn mutable_collection(platform: &str) -> String {
+pub(super) fn mutable_collection(platform: &str) -> String {
     let name = platform.split('<').next().unwrap_or(platform).trim_end_matches('!');
+    if name == "MutableIterator" {
+        return format!("(Mutable)Iterator{}", &platform["MutableIterator".len()..]);
+    }
     if matches!(name, "List" | "Set" | "Collection" | "Map" | "Iterable" | "ListIterator") {
+        // A `? super T` argument only takes a mutable collection.
+        if platform[name.len()..].starts_with("<in ") {
+            return format!("Mutable{platform}");
+        }
         format!("(Mutable){platform}")
     } else {
         platform.to_owned()
@@ -145,6 +189,35 @@ pub(super) fn inherited_block(snapshot: &crate::feature::semantic::Snapshot, hom
     ))
 }
 
+/// The `**Specified by:**` and `**Overrides:**` blocks of a method.
+pub(super) fn inherited_blocks(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found<'_>) -> Vec<String> {
+    if method.node.kind != "method_declaration" {
+        return Vec::new();
+    }
+    [
+        inherited_block(snapshot, home, "Specified by", snapshot.specified_by(method)),
+        inherited_block(snapshot, home, "Overrides", snapshot.overridden_in_class(method)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The method whose Javadoc a method with none of its own shows, and the
+/// lines the Kotlin LSP writes above it: `**From interface:**` and a link to
+/// the type it is written in.
+pub(super) fn inherited_documentation<'a>(
+    snapshot: &'a crate::feature::semantic::Snapshot,
+    home: &str,
+    method: &Found<'a>,
+) -> Option<(Found<'a>, String)> {
+    let up = snapshot.documented_overridden(method)?;
+    let owner = snapshot.owner_of(&up)?;
+    let kind = if owner.node.kind == "interface_declaration" { "interface" } else { "class" };
+    let lead = format!("**From {kind}:**\n[`{}`]({})  ", owner.name.text, link_to(snapshot, home, &owner)?);
+    Some((up, lead))
+}
+
 /// `**Specified by:**` and a link to the interface method a method of a
 /// library implements, and to the interface, as the Kotlin LSP writes them
 /// under the Java header.
@@ -165,11 +238,23 @@ pub(super) fn jdk_return_type(
     method: &crate::parser::Syn,
     written: &str,
 ) -> String {
+    jdk_return_annotated(snapshot, owner, method, written).0
+}
+
+/// [`jdk_return_type`] and the type annotations the external annotations
+/// put before it (`@Unmodifiable`, `@UnmodifiableView`: `TYPE_USE`
+/// annotations, which Kotlin writes in front of the type).
+fn jdk_return_annotated(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    written: &str,
+) -> (String, Option<String>) {
     let Some(bare) = written.strip_suffix('!') else {
-        return written.to_owned();
+        return (written.to_owned(), None);
     };
     if !owner.file.library || is_jar_source(owner.file) {
-        return written.to_owned();
+        return (written.to_owned(), None);
     }
     let parameters: Vec<String> = method
         .child("parameters")
@@ -177,20 +262,149 @@ pub(super) fn jdk_return_type(
             parameters
                 .children
                 .iter()
-                .filter(|parameter| parameter.kind == "formal_parameter")
-                .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
+                .filter_map(declared_type)
                 .collect()
         })
         .unwrap_or_default();
     let Some(name) = method.child("name") else {
-        return written.to_owned();
+        return (written.to_owned(), None);
     };
-    let annotations = qualified_name(snapshot, owner)
-        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters));
-    match annotations.and_then(|found| found.nullness) {
+    let Some(found) = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &parameters))
+    else {
+        return (written.to_owned(), None);
+    };
+    let on_type = found.declaration.iter().find(|text| text.starts_with("@Unmodifiable")).cloned();
+    let returned = match found.nullness {
         Some("@Nullable") => format!("{bare}?"),
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
+    };
+    (not_null_arguments(&returned, &found.not_null_arguments), on_type)
+}
+
+/// `Comparator<T!>` as `Comparator<T & Any>` where the external annotations
+/// make type argument 1 `@NotNull` (`arguments` count from 1).
+fn not_null_arguments(returned: &str, arguments: &[usize]) -> String {
+    let (base, listed) = super::inference::split_type(returned);
+    let mut shown: Vec<String> = listed.iter().map(|argument| (*argument).to_owned()).collect();
+    for number in arguments {
+        if let Some(argument) = shown.get_mut(number.wrapping_sub(1))
+            && let Some(plain) = argument.strip_suffix('!')
+        {
+            *argument = format!("{plain} & Any");
+        }
+    }
+    if arguments.is_empty() || shown.is_empty() {
+        return returned.to_owned();
+    }
+    format!("{base}<{}>", shown.join(", "))
+}
+
+/// The type of the field `name` of a JDK class as the Kotlin LSP lists it
+/// when the external annotations make a raw generic type read-only
+/// (`@Unmodifiable List`): the range of its arguments, as
+/// `(@Unmodifiable List<Any?>..@Unmodifiable List<*>)`. `written` is the
+/// type as listed without it.
+pub(super) fn jdk_static_field_type(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    name: &str,
+    written: &str,
+) -> String {
+    let Some(base) = written.strip_suffix('!').filter(|base| !base.contains('<')) else {
+        return written.to_owned();
+    };
+    if !owner.file.library || is_jar_source(owner.file) {
+        return written.to_owned();
+    }
+    let Some(annotation) = qualified_name(snapshot, owner)
+        .and_then(|class| super::jdk_annotations::of_field(&class, name))
+        .and_then(|found| found.declaration.into_iter().find(|text| text.starts_with("@Unmodifiable")))
+    else {
+        return written.to_owned();
+    };
+    let arguments = snapshot
+        .type_named(base, owner.file)
+        .map_or(0, |class| crate::feature::semantic::type_parameter_names(class.node).len());
+    if arguments == 0 {
+        return written.to_owned();
+    }
+    let join = |each: &str| vec![each; arguments].join(", ");
+    format!("({annotation} {base}<{}>..{annotation} {base}<{}>)", join("Any?"), join("*"))
+}
+
+/// A static method of a JDK class as the Kotlin LSP lists it after the class
+/// name: its parameters and return type through the external annotations
+/// (`!` off `@NotNull`), and the collections Kotlin maps written as
+/// `(Mutable)List<*>`, as hover writes them.
+pub(super) fn jdk_static_signature(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    detail: &str,
+    description: &str,
+) -> (String, String) {
+    let detail = jdk_parameters(snapshot, owner, method, detail, &|text| text.to_owned(), true);
+    // A bound that is a type variable of the method is a platform type:
+    // `Comparable<in T!>`, `Collection<out T!>`; a class bound is not.
+    let variables: super::inference::Written = crate::feature::semantic::type_parameter_names(method)
+        .into_iter()
+        .map(|name| (name, String::new()))
+        .collect();
+    let detail = super::completion::platform_variances(&detail, &variables);
+    let (returned, on_type) = jdk_return_annotated(snapshot, owner, method, description);
+    if !owner.file.library || is_jar_source(owner.file) {
+        return (detail, returned);
+    }
+    // Kotlin reads `@Unmodifiable List` as a read-only `List`.
+    let returned = match on_type {
+        Some(annotation) => format!("{annotation} {returned}"),
+        None => mutable_collection(&returned),
+    };
+    let mut shown = String::new();
+    let mut depth = 0;
+    let mut start = 0;
+    let inner = detail.strip_prefix('(').and_then(|text| text.strip_suffix(')')).unwrap_or("");
+    let mut pieces = Vec::new();
+    for (at, character) in inner.char_indices() {
+        match character {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                pieces.push(&inner[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    pieces.push(&inner[start..]);
+    for (index, piece) in pieces.iter().enumerate() {
+        if index > 0 {
+            shown.push(',');
+        }
+        match piece.split_once(": ") {
+            Some((name, type_)) => shown.push_str(&format!("{name}: {}", mutable_collection(type_))),
+            None => shown.push_str(piece),
+        }
+    }
+    (format!("({shown})"), returned)
+}
+
+/// The type of a parameter as the external annotations name it: `T...` for
+/// a varargs parameter.
+fn declared_type(parameter: &crate::parser::Syn) -> Option<String> {
+    match parameter.kind.as_str() {
+        "formal_parameter" => Some(parameter.child("type")?.text.clone()),
+        "spread_parameter" => {
+            let (written, _) = parameter.text.rsplit_once("...")?;
+            let words: Vec<&str> = written
+                .split_whitespace()
+                .filter(|word| !word.starts_with('@') && *word != "final")
+                .collect();
+            Some(format!("{}...", words.join(" ")))
+        }
+        _ => None,
     }
 }
 
@@ -198,13 +412,15 @@ pub(super) fn jdk_return_type(
 /// (`(p0: Path!)`), run through `show` (type arguments written in, platform
 /// variances), with every `!` off each parameter the external annotations
 /// make `@NotNull` (`(p0: Path)`, `Predicate<in Layer>`) and a `?` on each
-/// `@Nullable` one.
+/// `@Nullable` one. `inner_platform`: only the `!` that ends the parameter
+/// goes, not those of its type arguments (a static method's `<in T!>`).
 pub(super) fn jdk_parameters(
     snapshot: &crate::feature::semantic::Snapshot,
     owner: &Found,
     method: &crate::parser::Syn,
     detail: &str,
     show: &dyn Fn(&str) -> String,
+    inner_platform: bool,
 ) -> String {
     let shown_detail = show(detail);
     if !owner.file.library || is_jar_source(owner.file) {
@@ -216,12 +432,9 @@ pub(super) fn jdk_parameters(
     let formal: Vec<&crate::parser::Syn> = parameters
         .children
         .iter()
-        .filter(|parameter| parameter.kind == "formal_parameter")
+        .filter(|parameter| matches!(parameter.kind.as_str(), "formal_parameter" | "spread_parameter"))
         .collect();
-    let types: Vec<String> = formal
-        .iter()
-        .filter_map(|parameter| Some(parameter.child("type")?.text.clone()))
-        .collect();
+    let types: Vec<String> = formal.iter().copied().filter_map(declared_type).collect();
     let Some(found) = qualified_name(snapshot, owner)
         .and_then(|class| super::jdk_annotations::of_method(&class, &name.text, &types))
     else {
@@ -232,6 +445,9 @@ pub(super) fn jdk_parameters(
         let Some(nullness) = found.parameters.get(index).copied().flatten() else {
             continue;
         };
+        if parameter.kind == "spread_parameter" {
+            continue;
+        }
         let (Some(written), Some(declared)) = (parameter.child("name"), parameter.child("type"))
         else {
             continue;
@@ -243,7 +459,12 @@ pub(super) fn jdk_parameters(
                 continue;
             }
             if detail.contains(&from) {
-                let bare = from.replace('!', "");
+                // A static method keeps the `!` of its type arguments.
+                let bare = if inner_platform {
+                    from.strip_suffix('!').unwrap_or(&from).to_owned()
+                } else {
+                    from.replace('!', "")
+                };
                 let shown = if nullness == "@Nullable" && from.ends_with('!') {
                     format!("{bare}?")
                 } else {
@@ -255,4 +476,44 @@ pub(super) fn jdk_parameters(
         }
     }
     detail
+}
+
+/// `**Throws:**` and a link to each exception a method of a library
+/// declares, as the Kotlin LSP writes them under the Java header.
+pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found) -> String {
+    let Some(throws) = method.node.first("throws") else {
+        return String::new();
+    };
+    let links: Vec<String> = throws
+        .text
+        .trim_start_matches("throws")
+        .split(',')
+        .filter_map(|thrown| {
+            let name = thrown.trim();
+            let class = snapshot.type_named(name.rsplit('.').next()?, method.file)?;
+            let link = super::java_hover::place(
+                snapshot,
+                home,
+                class.file,
+                class.name.start.line,
+                class.name.start.column,
+            )?;
+            Some(format!("[`{}`]({link})", class.name.text))
+        })
+        .collect();
+    if links.is_empty() {
+        return String::new();
+    }
+    format!("\n**Throws:**\n{}\n", links.join("\n\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_not_null_type_argument_is_not_nullable() {
+        assert_eq!(not_null_arguments("Comparator<T!>", &[1]), "Comparator<T & Any>");
+        assert_eq!(not_null_arguments("Comparator<T!>", &[]), "Comparator<T!>");
+    }
 }
