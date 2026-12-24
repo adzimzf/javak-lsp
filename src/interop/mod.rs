@@ -102,12 +102,14 @@ pub fn reads_getter_as_property(consumer: Language, owner: Language) -> bool {
 /// the names it writes: a Kotlin property through its Java `getRadius()`
 /// and `setRadius()`, a Java getter read from Kotlin as the property
 /// `radius`. `property` says the declaration is a Kotlin property;
-/// `getter` that it is a Java method without parameters.
+/// `getter` that it is a Java method without parameters. `jvm_name` is the
+/// `@JvmName` of a Kotlin function: Java calls it by that name.
 pub fn accessor_names(
     owner: Language,
     name: &str,
     property: bool,
     getter: bool,
+    jvm_name: Option<String>,
 ) -> Option<(Language, Vec<String>)> {
     let capitalized = |rest: &str| {
         let mut characters = rest.chars();
@@ -138,6 +140,7 @@ pub fn accessor_names(
             });
             Some((Language::Kotlin, property.into_iter().collect()))
         }
+        Language::Kotlin => jvm_name.map(|written| (Language::Java, vec![written])),
         _ => None,
     }
 }

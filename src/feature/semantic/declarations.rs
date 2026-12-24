@@ -81,6 +81,17 @@ pub fn is_kotlin_property(node: &Syn) -> bool {
 /// Whether the declaration is a Kotlin property. A declaration found at its
 /// name is the declarator (`variable_declarator`) of a class body property;
 /// one found from a use is the whole `field_declaration`.
+/// The name a Kotlin function carries in `@JvmName("name")`: the one Java
+/// calls it by.
+pub fn jvm_name_of(node: &Syn) -> Option<String> {
+    if !is_callable(node) {
+        return None;
+    }
+    let head = node.text.split("fun ").next()?;
+    let named = &head[head.find("@JvmName(\"")? + "@JvmName(\"".len()..];
+    Some(named[..named.find('"')?].to_owned())
+}
+
 pub fn declares_kotlin_property(declaration: &Found<'_>) -> bool {
     if is_kotlin_property(declaration.node) {
         return true;
