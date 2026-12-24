@@ -1,0 +1,22 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+    private double radius;
+    public double getRadius() {
+        return radius;
+    }
+    public void setRadius(double radius) {
+        this.radius = radius;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun grow(circle: Circle) {
+        circle.rad$0ius = 2.0
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":25,"line":7},"start":{"character":16,"line":7}},"uri":"file:///com/demo/Circle.java"}]

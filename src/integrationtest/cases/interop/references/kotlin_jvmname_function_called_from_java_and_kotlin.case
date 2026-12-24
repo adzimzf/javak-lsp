@@ -1,0 +1,23 @@
+//- /com/demo/Parser.kt
+package com.demo
+
+class Parser {
+    @JvmName("parseText")
+    fun pa$0rse(text: String): Int = text.length
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run(Parser parser) {
+        return parser.parseText("a");
+    }
+}
+//- /com/demo/Again.kt
+package com.demo
+
+class Again {
+    fun run(parser: Parser): Int = parser.parse("a")
+}
+//= expected (pending)
+[{"range":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}},"uri":"file:///com/demo/Parser.kt"},{"range":{"end":{"character":32,"line":4},"start":{"character":23,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":47,"line":3},"start":{"character":42,"line":3}},"uri":"file:///com/demo/Again.kt"}]

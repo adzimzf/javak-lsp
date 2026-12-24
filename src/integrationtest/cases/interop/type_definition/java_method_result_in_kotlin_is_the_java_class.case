@@ -1,0 +1,24 @@
+//- /com/demo/Circle.java
+package com.demo;
+
+public class Circle {
+}
+//- /com/demo/Factory.java
+package com.demo;
+
+public class Factory {
+    public Circle make() {
+        return new Circle();
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(factory: Factory): Any {
+        val circ$0le = factory.make()
+        return circle
+    }
+}
+//= expected (pending)
+[{"range":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}},"uri":"file:///com/demo/Circle.java"}]

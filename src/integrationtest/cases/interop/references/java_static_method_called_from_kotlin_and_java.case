@@ -1,0 +1,24 @@
+//- /com/demo/Util.java
+package com.demo;
+
+public class Util {
+    public static int tw$0ice(int n) {
+        return n * 2;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int run() {
+        return Util.twice(2);
+    }
+}
+//- /com/demo/Again.kt
+package com.demo
+
+class Again {
+    fun run(): Int = Util.twice(3)
+}
+//= expected
+[{"range":{"end":{"character":27,"line":3},"start":{"character":22,"line":3}},"uri":"file:///com/demo/Util.java"},{"range":{"end":{"character":28,"line":4},"start":{"character":20,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":31,"line":3},"start":{"character":26,"line":3}},"uri":"file:///com/demo/Again.kt"}]

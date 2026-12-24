@@ -1,0 +1,25 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+class Greeter {
+    companion object {
+        @JvmStatic
+        fun he$0llo(): String = "hi"
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return Greeter.hello();
+    }
+}
+//- /com/demo/Again.kt
+package com.demo
+
+class Again {
+    fun run(): String = Greeter.hello()
+}
+//= expected
+[{"range":{"end":{"character":17,"line":5},"start":{"character":12,"line":5}},"uri":"file:///com/demo/Greeter.kt"},{"range":{"end":{"character":28,"line":4},"start":{"character":23,"line":4}},"uri":"file:///com/demo/Main.java"},{"range":{"end":{"character":37,"line":3},"start":{"character":32,"line":3}},"uri":"file:///com/demo/Again.kt"}]
