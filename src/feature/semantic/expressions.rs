@@ -383,15 +383,7 @@ impl Snapshot {
                 continue;
             }
             let written = if spread {
-                parameter
-                    .children
-                    .iter()
-                    .find(|child| {
-                        child.field.as_deref() == Some("type")
-                            || child.kind.ends_with("_type")
-                            || child.kind == "type_identifier"
-                    })
-                    .map(type_of_node)
+                spread_element_type(parameter)
             } else {
                 parameter.child("type").map(type_of_node)
             };
@@ -541,15 +533,7 @@ impl Snapshot {
             | "resource"
             | "type_pattern" => node.child("type").map(type_of_node),
             // `String... names` is a `String[]`.
-            "spread_parameter" => node
-                .children
-                .iter()
-                .find(|child| {
-                    child.field.as_deref() == Some("type")
-                        || child.kind.ends_with("_type")
-                        || child.kind == "type_identifier"
-                })
-                .map(type_of_node)
+            "spread_parameter" => spread_element_type(node)
                 .map(|element| features(declaration.file.language).variadic_type(element)),
             "instanceof_expression" | "lambda_expression" => self.inferred(declaration),
             // A Kotlin lambda's parameter: written, or what the call gives.

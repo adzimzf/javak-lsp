@@ -303,3 +303,54 @@ mod implicit_receiver_bound {
         assert_eq!(found.node.start.line, 4);
     }
 }
+
+#[cfg(test)]
+mod vararg_overloads {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The line of the declaration hover and definition pick for the call
+    /// of `pick` on the last line of `source`.
+    fn declared_line(name: &str, declarations: &str, call: &str) -> u32 {
+        let indexer = Indexer::new();
+        let uri = Url::parse(&format!("file:///work/{name}")).unwrap();
+        let source = format!("{declarations}{call}\n");
+        indexer.open(uri.clone(), source.clone(), Language::of_path(name).unwrap());
+        let at = Position {
+            line: source.lines().count() as u32 - 1,
+            column: call.find("pick(").unwrap() as u32,
+        };
+        let snapshot = indexer.snapshot();
+        let found = snapshot.declaration_at(&uri, at).unwrap();
+        let hover = snapshot.hover_at(&uri, at).unwrap();
+        assert_eq!(hover.found.name.start, found.name.start);
+        found.name.start.line
+    }
+
+    #[test]
+    fn a_kotlin_call_picks_by_argument_count_and_applicability() {
+        let declarations = "class Layer\n\
+            fun <T : Any> pick(element: T?): List<T> = TODO()\n\
+            fun <T : Any> pick(vararg elements: T?): List<T> = TODO()\n";
+        let pick = |call: &str| declared_line("Pick.kt", declarations, call);
+        assert_eq!(pick("fun two(a: Layer, b: Layer) = pick(a, b)"), 2);
+        assert_eq!(pick("fun three(a: Layer) = pick(a, null, a)"), 2);
+        assert_eq!(pick("fun none(): List<Layer> = pick()"), 2);
+        assert_eq!(pick("fun one(a: Layer) = pick(a)"), 1);
+        assert_eq!(pick("fun spread(a: Array<Layer>) = pick(*a)"), 2);
+    }
+
+    /// JLS 15.12.2: variable arity is only the third phase.
+    #[test]
+    fn a_java_call_of_one_argument_needs_no_varargs() {
+        let declarations = "class Pick {\n\
+            static <E> void pick(E... elements) {}\n\
+            static <E> void pick(E element) {}\n";
+        let pick = |call: &str| declared_line("Pick.java", declarations, call);
+        assert_eq!(pick("  void one() { pick(\"a\"); } }"), 2);
+        assert_eq!(pick("  void two() { pick(\"a\", \"b\"); } }"), 1);
+    }
+}
