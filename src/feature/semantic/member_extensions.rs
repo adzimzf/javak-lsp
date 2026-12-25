@@ -27,10 +27,13 @@ impl Snapshot {
         if !features(from.language).has_top_level_functions() {
             return None;
         }
-        let wanted = if property { "field_declaration" } else { "method_declaration" };
-        let extends = |found: &Found<'_>| {
-            found.node.kind == wanted && found.node.child("receiver").is_some()
+        let wanted = if property {
+            "field_declaration"
+        } else {
+            "method_declaration"
         };
+        let extends =
+            |found: &Found<'_>| found.node.kind == wanted && found.node.child("receiver").is_some();
         // The receiver's supertypes are read only where a set has a candidate.
         let mut of_receiver = None;
         let mut best = |candidates: Vec<Found<'a>>, generics: &[String]| {
@@ -39,13 +42,18 @@ impl Snapshot {
             }
             let (receiver, family) =
                 of_receiver.get_or_insert_with(|| self.receiver_family(receiver, from));
-            self.nearest_extension(receiver, family, candidates, generics, arguments, given, from)
+            self.nearest_extension(
+                receiver, family, candidates, generics, arguments, given, from,
+            )
         };
         let path = path_to(&from.tree, at);
 
         // Declared in a block around the call, before it.
         for ancestor in path.iter().skip(1).rev() {
-            if matches!(ancestor.kind.as_str(), "class_body" | "interface_body" | "enum_body") {
+            if matches!(
+                ancestor.kind.as_str(),
+                "class_body" | "interface_body" | "enum_body"
+            ) {
                 continue;
             }
             let locals = ancestor
