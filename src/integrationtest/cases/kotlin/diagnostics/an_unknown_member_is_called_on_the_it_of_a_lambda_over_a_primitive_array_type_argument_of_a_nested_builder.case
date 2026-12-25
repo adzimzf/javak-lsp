@@ -10,5 +10,5 @@ interface Assertion {
 
 @JvmName("isShortArrayEmpty")
 fun Assertion.Builder<ShortArray>.isEmpty(): Assertion.Builder<ShortArray> = assertThat("array is empty") { it.$0isEmptyMissing() }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isEmptyMissing' on receiver of type 'ShortArray'.","range":{"end":{"character":125,"line":10},"start":{"character":111,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

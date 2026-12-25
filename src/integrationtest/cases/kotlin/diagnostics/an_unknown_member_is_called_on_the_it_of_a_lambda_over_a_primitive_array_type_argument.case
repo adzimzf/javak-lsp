@@ -6,5 +6,5 @@ class Builder<T> {
 }
 
 fun Builder<ByteArray>.isEmpty(): Builder<ByteArray> = assertThat("array is empty") { it.$0isEmptyMissing() }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isEmptyMissing' on receiver of type 'ByteArray'.","range":{"end":{"character":103,"line":6},"start":{"character":89,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
