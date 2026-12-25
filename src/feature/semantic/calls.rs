@@ -975,11 +975,18 @@ impl Snapshot {
             ranked.retain(|(_, found)| takes_arguments(found.node, given));
         }
         let nearest = ranked.iter().map(|(distance, _)| *distance).min()?;
-        let candidates = ranked
+        let mut candidates: Vec<Found<'a>> = ranked
             .into_iter()
             .filter(|(distance, _)| *distance == nearest)
             .map(|(_, found)| found)
             .collect();
+        // A callable reference writes no arguments: one with exactly as many
+        // parameters comes before one that needs a default or a `vararg`.
+        if let (None, Some(given)) = (arguments, given)
+            && candidates.iter().any(|found| parameters_of(found.node).len() == given)
+        {
+            candidates.retain(|found| parameters_of(found.node).len() == given);
+        }
         self.chosen(candidates, arguments, from)
     }
 
@@ -1342,7 +1349,7 @@ fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Op
 /// Whether a function takes `given` arguments given by position: as many
 /// as it has parameters, or fewer where the rest have defaults or are a
 /// `vararg`.
-fn takes_arguments(function: &Syn, given: usize) -> bool {
+pub(super) fn takes_arguments(function: &Syn, given: usize) -> bool {
     let parameters = parameters_of(function);
     let defaulted = defaulted_parameters(function);
     let variable = parameters
