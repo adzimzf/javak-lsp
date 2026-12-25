@@ -1,0 +1,18 @@
+//- /src/main/kotlin/com/demo/MainHelpers.kt
+package com.demo
+
+val <T> T.probeMain: T
+    get() = this
+//- /src/test/kotlin/com/demo/TestHelpers.kt
+package com.demo
+
+val <T> T.probeTest: T
+    get() = this
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun use(value: Int) {
+    value.probe$0
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[1],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":1,"configurationEntryId":"KotlinCompletionProvider"},"kind":10,"label":"probeMain","labelDetails":{"description":"Int","detail":" for T in com.demo"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":15,"line":3},"start":{"character":15,"line":3}},"newText":"","replace":{"end":{"character":15,"line":3},"start":{"character":15,"line":3}}}}]}
