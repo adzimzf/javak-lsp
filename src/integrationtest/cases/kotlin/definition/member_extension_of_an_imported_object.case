@@ -1,0 +1,28 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/shapes/Shapes.kt
+package com.shapes
+
+import com.demo.Circle
+
+object Shapes {
+    fun Circle.area(): Double {
+        return radius * radius
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+import com.shapes.Shapes
+
+fun measure(circle: Circle): Double {
+    return with(Shapes) {
+        circle.ar$0ea()
+    }
+}
+//= expected
+[{"range":{"end":{"character":19,"line":5},"start":{"character":15,"line":5}},"uri":"file:///com/shapes/Shapes.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":19,"line":5},"start":{"character":15,"line":5}},"uri":"file:///com/shapes/Shapes.kt"}]

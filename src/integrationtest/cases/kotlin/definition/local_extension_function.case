@@ -1,0 +1,18 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/demo/Main.kt
+package com.demo
+
+fun measure(circle: Circle): Double {
+    fun Circle.area(): Double {
+        return radius * radius
+    }
+
+    return circle.ar$0ea()
+}
+//= expected
+[{"range":{"end":{"character":19,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":19,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Main.kt"}]
