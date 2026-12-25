@@ -1,0 +1,14 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Receipt(val label: String)
+
+fun describe(count: Int): String {
+    val receipt = when (count) {
+        0 -> Receipt("none")
+        else -> Receipt("some")
+    }
+    return receipt.$0labelMissing()
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'labelMissing' on receiver of type 'Receipt'.","range":{"end":{"character":31,"line":9},"start":{"character":19,"line":9}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
