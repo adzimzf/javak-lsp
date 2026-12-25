@@ -1,0 +1,13 @@
+//- /com/demo/Total.kt
+package com.demo
+
+fun total(vararg values: Int): Int = values.sum()
+fun total(value: Int): Int = value
+//- /com/demo/Main.kt
+package com.demo
+
+val sum: (IntArray) -> Int = ::to$0tal
+//= expected
+[{"range":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Total.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Total.kt"}]
