@@ -91,3 +91,4 @@ jvmMain/kotlin/reflect/KClass.kt
 commonMain/kotlin/collections/ReversedViews.kt
 jvmMain/kotlin/io/ReadWrite.kt
 jvmMain/kotlin/text/StringBuilderJVM.kt
+jvmMain/kotlin/util/Exceptions.kt

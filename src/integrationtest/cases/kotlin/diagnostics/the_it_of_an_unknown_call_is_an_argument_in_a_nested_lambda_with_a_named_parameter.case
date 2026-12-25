@@ -1,0 +1,17 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+interface Item {
+    fun hasName(name: String, ignoreCase: Boolean): Boolean
+}
+
+interface Items {
+    fun items(includeNested: Boolean): List<Item>
+
+    fun has(names: Collection<String>, flag: Boolean, ignoreCase: Boolean): Boolean =
+        names.$0anyMissing {
+            items(flag).any { item -> item.hasName(it, ignoreCase) }
+        }
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'it'.","range":{"end":{"character":53,"line":11},"start":{"character":51,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'anyMissing' on receiver of type 'Collection<String>'.","range":{"end":{"character":24,"line":10},"start":{"character":14,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

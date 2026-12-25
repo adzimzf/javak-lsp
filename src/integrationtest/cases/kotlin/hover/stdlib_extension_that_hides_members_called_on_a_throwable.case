@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun merge(error: Throwable, other: Throwable): Throwable {
+    error.add$0Suppressed(other)
+    return error
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"When supported by the platform, adds the specified exception to the list of exceptions that were\nsuppressed in order to deliver this exception.\n````kotlin\n@SinceKotlin\n@HidesMembers\nfun Throwable.addSuppressed(exception: Throwable)\n````\n"},"range":{"end":{"character":23,"line":3},"start":{"character":10,"line":3}}}

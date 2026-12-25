@@ -1,0 +1,19 @@
+//- /com/demo/Label.java
+package com.demo;
+
+public class Label {
+    /**
+     * Prints the label.
+     */
+    public String toString() {
+        return "label";
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(label: Label): String {
+    return label.toStr$0ing()
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"From class: [`com.demo.Label`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FLabel.java%22%2C2%2C13%5D)\n```java\npublic String toString()\n```\n\n---\n\n Prints the label.\n\n**Overrides:**\n[`toString`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FObject.java%22%2C267%2C18%5D) in class [`Object`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FObject.java%22%2C37%2C13%5D)  \n\n**Returns:**\na string representation of the object\n````kotlin\nopen fun toString(): String\n````\n"},"range":{"end":{"character":25,"line":3},"start":{"character":17,"line":3}}}

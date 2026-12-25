@@ -1,0 +1,13 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Report {
+    fun addSuppressed(exception: Throwable) {
+    }
+}
+
+fun collect(report: Report, error: Throwable) {
+    report.add$0Suppressed(error)
+}
+//= expected
+[{"range":{"end":{"character":21,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Main.kt"}]

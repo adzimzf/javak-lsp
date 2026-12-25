@@ -1,0 +1,11 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+data class Rule(val pattern: Regex, val name: String)
+
+fun describe(rules: List<Rule>, text: String) =
+    rules.find { (regex, _) ->
+        regex.containsMatchInMissing$0(text)
+    }
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'containsMatchInMissing' on receiver of type 'Regex'.","range":{"end":{"character":36,"line":6},"start":{"character":14,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
