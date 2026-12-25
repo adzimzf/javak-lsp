@@ -543,6 +543,55 @@ fn an_open_progress_is_ignored_where_it_says_nothing() {
     assert!(clock.started.elapsed() < Duration::from_secs(30));
 }
 
+/// What a wait for the Kotlin LSP answers when the server says that its
+/// import is done while it still indexes, then nothing, and then, when
+/// `indexes`, that it is ready. The clock is the wait's.
+fn kotlin_lsp_waited(indexes: bool, deadline: u64) -> (bool, Clock) {
+    let project = tempfile::tempdir().expect("a temporary directory");
+    runtime().block_on(async {
+        let (ours, theirs) = duplex(1 << 16);
+        let mut session = session_over(ours, project.path());
+        let (_hears, says) = split(theirs);
+        let says = Output::new(says.into());
+        let output = says.clone();
+        tokio::spawn(async move {
+            let indexing = json!({"token": "index", "value": {"kind": "begin"}});
+            say(&output, json!({"method": "$/progress", "params": indexing})).await;
+            let imported = json!({"method": "intellij/workspaceImportState",
+                                  "params": {"phase": "FINISHED"}});
+            say(&output, imported).await;
+            if indexes {
+                sleep(Duration::from_millis(SYNCS)).await;
+                say(
+                    &output,
+                    json!({"method": "intellij/ready-for-test", "params": {}}),
+                )
+                .await;
+            }
+        });
+        let deadline = Instant::now() + Duration::from_millis(deadline);
+        let ready = session
+            .wait_until_ready("fake", KOTLIN_LSP_READY, REFERENCE_PROGRESS, deadline)
+            .await;
+        drop(says);
+        (ready, session.clock)
+    })
+}
+
+#[test]
+fn the_kotlin_lsp_is_not_ready_when_only_its_import_is_done() {
+    let (ready, clock) = kotlin_lsp_waited(false, 1000);
+    assert!(!ready);
+    assert!(clock.ready.is_none());
+}
+
+#[test]
+fn the_kotlin_lsp_is_ready_when_it_says_that_it_indexed() {
+    let (ready, clock) = kotlin_lsp_waited(true, 60_000);
+    assert!(ready);
+    assert!(since_start(&clock, clock.ready) >= SYNCS as f64);
+}
+
 /// A recording made before the times were measured this way: its `millis`
 /// held the quiet wait and the resolves.
 #[test]
