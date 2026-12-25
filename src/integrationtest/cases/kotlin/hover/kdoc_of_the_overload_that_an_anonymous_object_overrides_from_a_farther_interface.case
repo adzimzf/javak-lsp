@@ -26,5 +26,5 @@ fun check(): ValueCheck = object : ValueCheck {
     override fun pass(actual: Any?, description: String?) {
     }
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Passes without a value.\n````kotlin\noverride fun pass(description: String? = ...)\n````\n"},"range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}
