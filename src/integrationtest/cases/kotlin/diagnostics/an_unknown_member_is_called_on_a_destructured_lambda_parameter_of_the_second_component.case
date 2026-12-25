@@ -5,5 +5,5 @@ fun describe(rules: List<Pair<Int, Regex>>, text: String) =
     rules.filter { (_, pattern) ->
         pattern.containsMatchInMissing$0(text)
     }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'containsMatchInMissing' on receiver of type 'Regex'.","range":{"end":{"character":38,"line":4},"start":{"character":16,"line":4}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

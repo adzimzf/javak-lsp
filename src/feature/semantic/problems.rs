@@ -6,6 +6,12 @@
 use super::*;
 use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
+mod implicit_it;
+mod local_array;
+mod lambdas;
+mod open_when;
+use lambdas::{implicit_uses_in_lambdas, on_unresolved_result, untyped_lambda_parameters};
+
 /// What is wrong with a call.
 pub enum CallProblem {
     /// `receiver.name(…)` where `name` is declared nowhere. `receiver` is
@@ -36,6 +42,8 @@ pub enum CallProblem {
     CannotInferType { parameter: String },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
+    /// A call left open before a `->` passes one argument too many.
+    TooManyArguments { signature: String },
 }
 
 pub struct ReportedCall {
@@ -179,6 +187,13 @@ pub(super) fn reads_kotlin_stdlib(libraries: Option<&Libraries>) -> bool {
 /// The functions and types called `name` below `node`, those inside bodies
 /// only where `bodies`.
 fn declared_named(node: &Syn, name: &str, bodies: bool, found: &mut Vec<Takes>) {
+    let mut nodes = Vec::new();
+    declared_nodes(node, name, bodies, &mut nodes);
+    found.extend(nodes.iter().map(|declared| wanted_parameters(declared).unwrap_or_default()));
+}
+
+/// The declarations of a function or a type called `name` under `node`.
+fn declared_nodes<'a>(node: &'a Syn, name: &str, bodies: bool, found: &mut Vec<&'a Syn>) {
     for child in &node.children {
         if !bodies && matches!(child.kind.as_str(), "block" | "lambda_literal") {
             continue;
@@ -186,9 +201,9 @@ fn declared_named(node: &Syn, name: &str, bodies: bool, found: &mut Vec<Takes>) 
         if (child.kind == "method_declaration" || is_type_declaration(child))
             && child.child("name").is_some_and(|named| named.text == name)
         {
-            found.push(wanted_parameters(child).unwrap_or_default());
+            found.push(child);
         }
-        declared_named(child, name, bodies, found);
+        declared_nodes(child, name, bodies, found);
     }
 }
 
@@ -217,7 +232,7 @@ fn wanted_parameters(declaration: &Syn) -> Option<Takes> {
 
 /// How many arguments `call` passes by position, or `None` where one is
 /// named or spread.
-fn passed_by_position(call: &Syn) -> Option<usize> {
+pub(super) fn passed_by_position(call: &Syn) -> Option<usize> {
     let mut passed = call.all("annotated_lambda").count();
     if let Some(arguments) = call.child("arguments") {
         for argument in arguments
@@ -244,10 +259,11 @@ impl Snapshot {
             .into_iter()
             .filter(|node| node.kind == "method_invocation")
             .collect();
+        let words = Words::of(self, file.language);
+        reported.extend(self.open_calls_in_when(file, &words));
         if calls.is_empty() {
             return reported;
         }
-        let words = Words::of(self, file.language);
         for call in calls.iter().copied() {
             let Some(name) = call.child("name") else {
                 continue;
@@ -411,6 +427,9 @@ impl Snapshot {
             _ => return None,
         };
         let receiver = self.type_of_expression(object, file)?;
+        if let Some(problem) = self.on_local_java_array(call, object, file, words, &receiver) {
+            return Some(problem);
+        }
         if receiver.dimensions == 1
             || (receiver.name == "Array"
                 && receiver.dimensions == 0
@@ -444,7 +463,9 @@ impl Snapshot {
                 return None;
             }
         }
-        let declaration = self.declaration_at(&file.uri, at.start)?;
+        let Some(declaration) = self.declaration_at(&file.uri, at.start) else {
+            return self.on_implicit_it(at, &receiver, file);
+        };
         if let Some(problem) =
             self.on_generic_lambda_parameter(&declaration, call, at, &receiver, file)
         {
@@ -641,7 +662,10 @@ impl Snapshot {
                 "local_variable_declaration" | "field_declaration"
             )
             || node.child("type")?.kind != "inferred_type"
-            || initializer.kind != "method_invocation"
+            || !(initializer.kind == "method_invocation"
+                || self
+                    .type_of_agreeing_branches(initializer, file)
+                    .is_some_and(|branches| branches.written() == receiver.written()))
             || !words.reads_kotlin_stdlib()
             || receiver.dimensions > 0
             || receiver.wildcard.is_some()
@@ -1239,137 +1263,6 @@ fn has_context_parameters(text: &str) -> bool {
             && after.is_some_and(|after| after.is_whitespace() || after == '<')
     });
     keyword.is_none_or(|at| text[..at].contains("context"))
-}
-
-/// Every `it` the lambda reads, outside the lambdas inside it.
-/// The parameters written without a type in the lambdas passed straight to
-/// `call` (its trailing lambda or a lambda among its arguments). A lambda
-/// nested deeper belongs to a call of its own, and a destructured parameter
-/// `(a, b)` is not judged.
-fn untyped_lambda_parameters(call: &Syn) -> Vec<ReportedCall> {
-    let passed = call.all("annotated_lambda").chain(call.child("arguments"));
-    let mut found = Vec::new();
-    for holder in passed {
-        for lambda in holder
-            .children
-            .iter()
-            .filter(|child| child.kind == "lambda_literal")
-        {
-            let Some(parameters) = lambda.first("lambda_parameters") else {
-                continue;
-            };
-            for parameter in parameters.all("variable_declaration") {
-                let [name] = parameter.children.as_slice() else {
-                    continue;
-                };
-                if name.kind == "identifier" {
-                    found.push(ReportedCall {
-                        at: name.start,
-                        end: name.end,
-                        name: name.text.clone(),
-                        problem: CallProblem::CannotInferParameter,
-                    });
-                    found.extend(members_read_on(lambda, &name.text));
-                }
-            }
-        }
-    }
-    found
-}
-
-/// The property reads `name.member` in `lambda` of the parameter `name`,
-/// which has no type: the compiler cannot find `member`. A lambda inside
-/// that names `name` again hides it and is skipped.
-fn members_read_on(lambda: &Syn, name: &str) -> Vec<ReportedCall> {
-    let mut found = Vec::new();
-    let mut pending: Vec<&Syn> = lambda.children.iter().collect();
-    while let Some(node) = pending.pop() {
-        if node.kind == "lambda_literal"
-            && node.first("lambda_parameters").is_some_and(|parameters| {
-                parameters
-                    .walk()
-                    .iter()
-                    .any(|n| n.kind == "identifier" && n.text == name)
-            })
-        {
-            continue;
-        }
-        if node.kind == "field_access"
-            && node
-                .child("object")
-                .is_some_and(|object| object.kind == "identifier" && object.text == name)
-            && let Some(field) = node.child("field")
-        {
-            found.push(ReportedCall {
-                at: field.start,
-                end: field.end,
-                name: field.text.clone(),
-                problem: CallProblem::Unresolved,
-            });
-        }
-        pending.extend(node.children.iter());
-    }
-    found.sort_by_key(|reported| reported.at);
-    found
-}
-
-/// Whether `object` is a call, or a property read, on the result of a call
-/// whose name is at one of `unresolved`: a chain `a.missing { … }.all { … }`.
-fn on_unresolved_result(object: &Syn, unresolved: &[Position]) -> bool {
-    let mut current = object;
-    loop {
-        match current.kind.as_str() {
-            "method_invocation" => {
-                if current
-                    .child("name")
-                    .is_some_and(|name| unresolved.contains(&name.start))
-                {
-                    return true;
-                }
-            }
-            "field_access" => {}
-            _ => return false,
-        }
-        match current.child("object") {
-            Some(inner) => current = inner,
-            None => return false,
-        }
-    }
-}
-
-/// The implicit `it` of the lambdas written after `call`, in a lambda that
-/// names no parameter.
-fn implicit_uses_in_lambdas(call: &Syn) -> Vec<ReportedCall> {
-    let mut found = Vec::new();
-    for lambda in call.all("annotated_lambda") {
-        for node in lambda.walk() {
-            if node.kind == "lambda_literal" && node.first("lambda_parameters").is_none() {
-                found.extend(implicit_parameter_uses(node));
-            }
-        }
-    }
-    found
-}
-
-fn implicit_parameter_uses(lambda: &Syn) -> Vec<ReportedCall> {
-    let mut found = Vec::new();
-    let mut pending: Vec<&Syn> = lambda.children.iter().collect();
-    while let Some(node) = pending.pop() {
-        if node.kind == "lambda_literal" {
-            continue;
-        }
-        if node.kind == "identifier" && node.text == "it" {
-            found.push(ReportedCall {
-                at: node.start,
-                end: node.end,
-                name: "it".to_owned(),
-                problem: CallProblem::UnresolvedIt,
-            });
-        }
-        pending.extend(node.children.iter());
-    }
-    found.sort_by_key(|reported| reported.at);
-    found
 }
 
 #[cfg(test)]

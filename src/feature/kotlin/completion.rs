@@ -18,16 +18,15 @@ use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
 use super::java_hover;
-use super::java_members::{JavaMembers, java_arity, java_class_members, mapped_java_members, platform_argument_rewrites, platform_rewrites};
+use super::java_members::{JavaMembers, java_arity, java_class_members, add_kotlin_throwable, member_rank, shadowed_by_a_member_property, mapped_java_members, platform_argument_rewrites, platform_rewrites};
 use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
 pub(super) use super::ranking::match_tier;
-use super::kdoc;
-use crate::feature::features;
+pub use super::completion_docs::documentation;
 use crate::feature::completion::member_site;
 use crate::feature::semantic::{
-    Bindings, ExtensionCandidate, FileView, Found, Snapshot, Type, members_of,
+    ExtensionCandidate, FileView, Found, Snapshot, Type, members_of,
 };
 use crate::language::Language;
 use crate::parser::{Position, Syn};
@@ -167,6 +166,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     {
         family.push(any);
     }
+    add_kotlin_throwable(world, probe_file, &mut family);
     let by_bound_name = type_parameters_at(probe_file, at).contains(&receiver.name);
     let mut sources = Sources::default();
     let operators = operators_of(&family, &mut sources);
@@ -195,7 +195,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // above the receiver (`forEach` of the `Iterable` of
             // `JsonNode`) is listed after the extensions.
             let group = if class_index > 0
-                && interop::is_mapped_java_class(
+                && interop::adds_after_extensions(
                     &crate::feature::semantic::package_of(world, class.file).unwrap_or_default(),
                     &class.name.text,
                 ) {
@@ -250,7 +250,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 continue;
             };
             if property {
-                if member.kind == "formal_parameter" {
+                if member.kind == "formal_parameter" && !class.file.library {
                     item.kind = Some(Kind::Variable);
                 }
                 // A property a class overrides is listed once, with the
@@ -260,7 +260,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                     continue;
                 }
                 properties.push((item.label.clone(), class_index));
-                push(&mut entries, 0, class_index * 2, &site.prefix, item, (0, 0), 0);
+                push(&mut entries, 0, member_rank(world, class, class_index), &site.prefix, item, (0, 0), 0);
                 continue;
             }
             let arity = parameter_count(&declaration);
@@ -522,6 +522,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
+            if shadowed_by_a_member_property(&entries, &item.label) { continue; }
             let first = entries.len();
             push(&mut entries, 0, rank * 2 + 1, &site.prefix, item, (0, 0), 0);
             for entry in &mut entries[first..] {
@@ -561,6 +562,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
+            entry.key.written = entry.item.detail.clone();
         }
         if is_deprecated(&declaration) {
             for entry in &mut entries[first..] {
@@ -585,11 +587,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // In a `when` condition the Kotlin LSP files the members of `Any`
             // (`equals`) and the operators the class only inherits
             // (`iterator`) as unwanted, in one alphabetical group.
-            if in_condition && entry.key.group == 1 {
+            if (in_condition || in_lambda) && entry.key.group == 1 {
                 let any_tier = any_index as u8 * 2;
                 if entry.key.tier == any_tier {
                     entry.key.unwanted = true;
-                } else if entry.key.unwanted && entry.item.kind == Some(Kind::Operator) && entry.key.tier < any_tier {
+                } else if in_condition && entry.key.unwanted && entry.item.kind == Some(Kind::Operator) && entry.key.tier < any_tier {
                     entry.key.tier = any_tier;
                 }
             }
@@ -600,7 +602,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // matched from their start (`iterator()` and `subList()` before
     // `toString()` for `t`).
     for entry in &mut entries {
-        if wanted.is_none()
+        if (wanted.is_none() || (in_lambda && !by_bound_name))
             && entry.key.group == 1
             && entry.key.rank == 2
             && entry.item.kind.is_some()
@@ -1235,7 +1237,8 @@ pub(super) fn render(
                 label,
                 detail: String::new(),
                 description: aliases::with_expansion(snapshot, found.file, &substitute(&returns, written)),
-                kind: Some(Kind::Variable),
+                // A constructor property of a library is a property.
+                kind: Some(if library { Kind::Property } else { Kind::Variable }),
                 declaration: origin.clone(),
                 documented,
             })
@@ -1410,69 +1413,6 @@ pub fn insert_text(item: &Item) -> String {
         }
         Some(Kind::Method | Kind::Function) => format!("{}()", item.label),
     }
-}
-
-/// The KDoc of the declaration whose name is at `at` of the file at `uri`,
-/// as Markdown.
-pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<String> {
-    let file = snapshot
-        .file(uri)
-        .or_else(|| snapshot.read_library_at(uri))?;
-    let found = declaration_named_at(snapshot, file, at)?;
-    // A Java method listed for a Kotlin file: where it is from, its header.
-    if !features(file.language).has_top_level_functions() {
-        return java_hover::completion_markup(snapshot, &found);
-    }
-    let found = super::twin::documented(snapshot, &found).unwrap_or(found);
-    let lines: Vec<&str> = found.file.text.lines().collect();
-    let snippet = Snippet::of(&lines, found.node)?;
-    let declaration = snippet.declaration(found.name.start)?;
-    let comment = declaration.comment()?;
-    Some(kdoc::markdown(
-        snapshot,
-        &found,
-        &declaration,
-        &comment.text,
-    ))
-    .filter(|text| !text.is_empty())
-}
-
-/// The declaration of the lowered tree whose name starts at `at`.
-fn declaration_named_at<'a>(
-    snapshot: &Snapshot,
-    file: &'a FileView,
-    at: Position,
-) -> Option<Found<'a>> {
-    let _ = snapshot;
-    fn descend<'a>(file: &'a FileView, node: &'a Syn, at: Position) -> Option<Found<'a>> {
-        for child in &node.children {
-            if child.start > at || child.end < at {
-                continue;
-            }
-            let name = match child.kind.as_str() {
-                "method_declaration" => child.child("name"),
-                "field_declaration" => child
-                    .all("variable_declarator")
-                    .find_map(|declarator| declarator.child("name")),
-                "enum_constant" => child.child("name"),
-                kind if java_hover::is_type_declaration(kind) => child.child("name"),
-                _ => None,
-            };
-            if let Some(name) = name.filter(|name| name.start == at) {
-                return Some(Found {
-                    file,
-                    node: child,
-                    name,
-                    bindings: Bindings::new(),
-                });
-            }
-            if let Some(found) = descend(file, child, at) {
-                return Some(found);
-            }
-        }
-        None
-    }
-    descend(file, &file.tree, at)
 }
 
 #[cfg(test)]

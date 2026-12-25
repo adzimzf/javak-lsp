@@ -10,7 +10,7 @@ use super::kdoc;
 use crate::feature::semantic::{Bindings, Found, Snapshot, imports, path_to};
 use crate::language::Language;
 use crate::parser::Syn;
-use crate::parser::kotlin::{bodiless_annotations, raw_tree};
+use crate::parser::kotlin::{SOURCE_RETENTION, bodiless_annotations, raw_tree};
 
 /// A declaration of the raw tree, with what is above and around it.
 pub(super) struct Declaration<'t> {
@@ -210,7 +210,9 @@ fn property_tag_documentation(
     };
     let comment = owner.comment()?;
     let name = name_of(node)?;
-    kdoc::tag_text(snapshot, found, &owner, &comment.text, "property", &name.text)
+    // A `val` of the constructor is also told of by the class's `@param`.
+    let tagged = |tag| kdoc::tag_text(snapshot, found, &owner, &comment.text, tag, &name.text);
+    tagged("property").or_else(|| (node.kind == "class_parameter").then(|| tagged("param")).flatten())
 }
 
 /// The KDoc of what an `override` without one of its own overrides: the
@@ -235,6 +237,7 @@ fn inherited_documentation(
     for above in family.iter().skip(1) {
         let mut same = Vec::new();
         snapshot.members_of_named(above, &found.name.text, &mut same);
+        super::overloads::keep_overloads_of_signature(&mut same, declaration.node);
         for member in same {
             if let Some((_, Some(documentation))) = hover_parts(snapshot, &member) {
                 return Some(documentation);
@@ -264,7 +267,7 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
         "variable_declaration" => loop_variable(snapshot, found, node),
         "type_parameter" => Some(type_parameter(node)),
         "enum_entry" => Some(name_of(node)?.text.clone()),
-        "type_alias" => Some(type_alias(node)),
+        "type_alias" => Some(type_alias(declaration, library)),
         _ => None,
     }
 }
@@ -358,11 +361,7 @@ fn library_annotation(written: &str, library: bool) -> String {
     format!("@{written}")
 }
 
-/// Annotations a library keeps in its sources only: they are not in the
-/// class files the Kotlin LSP reads a library through.
-const SOURCE_RETENTION: &[&str] = &["Suppress", "OptIn", "ExperimentalStdlibApi"];
-
-fn leaf_words(node: &Syn, words: &mut Vec<String>) {
+pub(super) fn leaf_words(node: &Syn, words: &mut Vec<String>) {
     if node.children.is_empty() {
         words.push(node.text.clone());
         return;
@@ -1009,7 +1008,10 @@ fn class_parameter(node: &Syn, bare: bool) -> String {
     text
 }
 
-fn type_alias(node: &Syn) -> String {
+/// The annotations are written above it; modifiers are left out.
+fn type_alias(declaration: &Declaration<'_>, library: bool) -> String {
+    let node = declaration.node;
+    let modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
     let name = name_of(node)
         .map(|name| name.text.clone())
         .unwrap_or_default();
@@ -1020,7 +1022,7 @@ fn type_alias(node: &Syn) -> String {
         .find(|child| is_type_node(child))
         .map(type_text)
         .unwrap_or_default();
-    format!("typealias {name} = {target}")
+    with_lines(&modifiers.annotations, format!("typealias {name} = {target}"))
 }
 
 fn property(

@@ -2,6 +2,7 @@
 //! answer of the reference server they were taken from, this follows it.
 
 pub mod completion;
+mod completion_docs;
 mod abstract_members;
 mod aliases;
 mod deprecated;
@@ -22,6 +23,7 @@ mod java_view;
 mod jdk_annotations;
 mod kdoc;
 mod nested_names;
+mod overloads;
 mod ranking;
 mod redeclared;
 pub mod scope;

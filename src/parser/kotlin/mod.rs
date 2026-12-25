@@ -210,6 +210,10 @@ fn bodiless_class_lines(text: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(lines.join("\n"))
 }
 
+/// Annotations a library keeps in its sources only: they are not in the
+/// class files the Kotlin LSP reads a library through.
+pub const SOURCE_RETENTION: &[&str] = &["Suppress", "OptIn", "ExperimentalStdlibApi"];
+
 /// The annotations (`@Name`, no arguments) above the `actual annotation
 /// class` header on `line`, when [`bodiless_class_lines`] blanked them out of
 /// the tree. Annotations of source retention are left out.
@@ -230,7 +234,7 @@ pub fn bodiless_annotations(text: &str, line: u32) -> Option<Vec<String>> {
                 .take_while(|c| c.is_alphanumeric() || matches!(*c, '_' | '.'))
                 .collect();
             let name = name.rsplit('.').next()?.to_owned();
-            (!name.is_empty() && !["Suppress", "OptIn", "ExperimentalStdlibApi"].contains(&name.as_str()))
+            (!name.is_empty() && !SOURCE_RETENTION.contains(&name.as_str()))
                 .then(|| format!("@{name}"))
         })
         .collect();

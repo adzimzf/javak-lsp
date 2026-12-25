@@ -713,6 +713,15 @@ impl Snapshot {
                 }
             }
         }
+        // Kotlin's `Throwable` is the JDK's: what the JDK class has beyond
+        // what Kotlin declares (`stackTrace`, `initCause`) is a member too.
+        if found.is_empty()
+            && of.file.library
+            && of.name.text == "Throwable"
+            && self.package(of.file).as_deref() == Some("kotlin")
+        {
+            found.extend(self.type_named("java.lang.Throwable", of.file));
+        }
         found
     }
 
@@ -1107,7 +1116,7 @@ pub(super) fn passed_arguments<'a>(arguments: &'a Syn, tree: &'a Syn) -> Vec<&'a
 
 /// The `place`-th (from 1) primary constructor property of a Kotlin
 /// `data class`, which `component<place>()` returns.
-fn data_class_property<'a>(of: &Found<'a>, place: usize) -> Option<Found<'a>> {
+pub(super) fn data_class_property<'a>(of: &Found<'a>, place: usize) -> Option<Found<'a>> {
     let data = of
         .node
         .first("modifiers")

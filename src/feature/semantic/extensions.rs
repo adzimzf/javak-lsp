@@ -2,6 +2,7 @@
 //! dot, found where `extension` and `extension_property` look one name up.
 
 use super::*;
+use crate::parser::kotlin::SOURCE_RETENTION;
 
 /// An extension function or property a receiver has.
 pub struct ExtensionCandidate<'a> {
@@ -42,6 +43,44 @@ impl Snapshot {
                 file.text.lines().find_map(|line| alias_on(line, name))
             })
     }
+    /// The `typealias` of a workspace Kotlin file that the identifier at `at`
+    /// names: one the file declares, or one of its package or its imports.
+    pub fn project_alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
+        let from = self.file(uri)?;
+        if from.language != Language::Kotlin {
+            return None;
+        }
+        let written = identifier_at(&from.tree, at)?;
+        let name = written.text.as_str();
+        let own = self.package(from).unwrap_or_default();
+        let imported: Vec<Import> = imports(from)
+            .into_iter()
+            .filter(|import| !import.wildcard && import.visible_name() == name)
+            .collect();
+        self.every_file()
+            .filter(|file| {
+                !file.library && file.language == Language::Kotlin && file.text.contains("typealias")
+            })
+            .find_map(|file| {
+                let package = self.package(file).unwrap_or_default();
+                let seen = std::ptr::eq(file, from)
+                    || (package == own && imported.is_empty())
+                    || imported.iter().any(|import| import.qualifier() == package);
+                if !seen {
+                    return None;
+                }
+                file.tree.children.iter().find_map(|node| {
+                    let identifier = node.first("identifier").filter(|_| node.kind == "type_alias")?;
+                    (identifier.text == name).then(|| Found {
+                        file,
+                        node,
+                        name: identifier,
+                        bindings: Bindings::new(),
+                    })
+                })
+            })
+    }
+
     /// The `actual typealias` of a library `expect` type (`Appendable` of
     /// the Kotlin stdlib's common source set): the alias declaration, what
     /// it stands for as written, and its parameters. `None` for anything
@@ -101,7 +140,10 @@ impl Snapshot {
         for written in lines.get(before..=line).unwrap_or_default() {
             for word in written.split_whitespace() {
                 if let Some(name) = word.strip_prefix('@') {
-                    annotations.push(format!("@{}", name.split('(').next().unwrap_or(name)));
+                    let name = name.split('(').next().unwrap_or(name);
+                    if !SOURCE_RETENTION.contains(&name) {
+                        annotations.push(format!("@{name}"));
+                    }
                 }
                 if word == "typealias" {
                     break;

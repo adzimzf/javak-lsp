@@ -10,5 +10,5 @@ fun ch$0eck(value: Int) {
         else -> fail()
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"SYNTAX","message":"Expecting an argument","range":{"end":{"character":8,"line":8},"start":{"character":8,"line":8}},"severity":1},{"code":"SYNTAX","message":"Expecting ')'","range":{"end":{"character":12,"line":8},"start":{"character":8,"line":8}},"severity":1},{"code":"SYNTAX","message":"Expecting an expression, is-condition or in-condition","range":{"end":{"character":14,"line":8},"start":{"character":13,"line":8}},"severity":1}]

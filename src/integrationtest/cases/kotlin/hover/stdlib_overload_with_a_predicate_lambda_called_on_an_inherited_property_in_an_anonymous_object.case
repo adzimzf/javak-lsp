@@ -17,5 +17,5 @@ fun group(): Group =
         override val failedCount: Int
             get() = children.co$0unt { it.failed }
     }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Returns the number of elements matching the given [predicate](<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt#1787,41).\n````kotlin\ninline fun <T> Iterable<T>.count(predicate: (T) -> Boolean): Int\n````\n"},"range":{"end":{"character":34,"line":5},"start":{"character":29,"line":5}}}

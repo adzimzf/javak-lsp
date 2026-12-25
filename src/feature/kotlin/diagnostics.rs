@@ -80,6 +80,10 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
                 ),
+                CallProblem::TooManyArguments { signature } => (
+                    "TOO_MANY_ARGUMENTS",
+                    format!("Too many arguments for '{signature}'."),
+                ),
             };
             Problem {
                 at: reported.at,
@@ -328,6 +332,22 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_the_implicit_it_of_a_concrete_type() {
+        let found = problems_of(
+            "package com.demo\n\nclass Pile\n\nclass Builder<T> {\n    fun assertThat(description: String, assertion: (T) -> Boolean): Builder<T> = this\n}\n\nfun Builder<Pile>.isEmpty(): Builder<Pile> = assertThat(\"empty\") { it.isEmptyMissing() }\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'isEmptyMissing' on receiver of type 'Pile'.".to_owned(),
+                8,
+                70
+            )]
+        );
     }
 
     #[test]

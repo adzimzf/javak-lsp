@@ -207,6 +207,9 @@ impl Snapshot {
                 })
                 .filter_map(branch_value)
                 .find_map(|value| self.type_of_expression(value, from)),
+            "when_expression" if features(from.language).has_smart_casts() => {
+                self.type_of_agreeing_branches(expression, from)
+            }
             "array_access" => {
                 let array = expression.child("array")?;
                 let mut element = self.type_of_expression(array, from)?;
@@ -707,6 +710,9 @@ impl Snapshot {
             .rev()
             .find(|node| node.kind == "lambda_literal")?;
         let parameters = lambda.first("lambda_parameters")?;
+        if let Some(component) = self.destructured_component_type(lambda, declaration) {
+            return component;
+        }
         let at = parameters
             .children
             .iter()
@@ -995,7 +1001,7 @@ impl Snapshot {
 
     /// The parameter types of the interface a Kotlin lambda is the body of
     /// as a SAM constructor: `Visitor { circle -> … }` gives `visit`'s.
-    fn sam_constructor_parameters(&self, lambda: &Syn, from: &FileView) -> Option<Vec<Type>> {
+    pub(super) fn sam_constructor_parameters(&self, lambda: &Syn, from: &FileView) -> Option<Vec<Type>> {
         let path = path_to(&from.tree, lambda.start);
         let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
         let call = *path.get(index.checked_sub(2)?)?;

@@ -3,12 +3,14 @@
 //! names its nodes the way the Java grammar does.
 
 mod annotations;
+mod branches;
 mod calls;
 mod checks;
 mod compound_assign;
 mod contracts;
 mod declarations;
 mod definition;
+mod destructuring;
 mod enclosing;
 mod enum_entries;
 mod expressions;

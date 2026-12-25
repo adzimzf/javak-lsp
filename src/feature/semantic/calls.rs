@@ -166,6 +166,9 @@ impl Snapshot {
         let name = call.child("name")?;
         let arguments = call.child("arguments");
         let passed = arguments.map(|at| (at, file));
+        // Arguments in the parentheses and trailing lambdas: `count { }`
+        // passes one though it has no parentheses.
+        let given = super::problems::passed_by_position(call);
         if let Some(object) = call.child("object") {
             let Some(receiver) = self.type_of_expression(object, file) else {
                 // `Circle.Companion.unit()`, `Registry.INSTANCE.register()`:
@@ -238,11 +241,22 @@ impl Snapshot {
                     self.member(&object, &name.text, passed)
                 })
             };
+            // A library member (`Throwable.addSuppressed`) is hidden by an
+            // extension of the same name the library marks `@HidesMembers`.
+            let member = match member {
+                Some(found) if found.file.library && features(file.language).has_top_level_functions() => {
+                    let receiver = self.extension_receiver(&receiver, file, object.start);
+                    self.extension(&receiver, &name.text, arguments, given, file)
+                        .filter(|extension| hides_members(extension.node))
+                        .or(Some(found))
+                }
+                other => other,
+            };
             return member
                 .or_else(inherited)
                 .or_else(|| {
                     let receiver = self.extension_receiver(&receiver, file, object.start);
-                    self.extension(&receiver, &name.text, arguments, file)
+                    self.extension(&receiver, &name.text, arguments, given, file)
                 })
                 .or_else(|| self.nested_constructor(owner.as_ref()?, name, passed, file));
         }
@@ -319,7 +333,7 @@ impl Snapshot {
             for receiver in &implicit {
                 // `T` of `<T : File>` is searched through its bound.
                 let receiver = self.extension_receiver(receiver, file, name.start);
-                if let Some(extension) = self.extension(&receiver, &name.text, arguments, file) {
+                if let Some(extension) = self.extension(&receiver, &name.text, arguments, given, file) {
                     return Some(extension);
                 }
             }
@@ -470,7 +484,7 @@ impl Snapshot {
         &'a self,
         owner: &Found<'a>,
         property: &str,
-        from: &FileView,
+        from: &'a FileView,
     ) -> Option<Found<'a>> {
         // The getter is a Java method: of the owner, or of a supertype of a
         // Kotlin class or of a type variable's bound.
@@ -482,6 +496,19 @@ impl Snapshot {
         let getter = format!("get{}{}", first.to_uppercase(), characters.as_str());
         let mut found = Vec::new();
         self.members_named(owner, &getter, &mut found, &mut 0);
+        // A Kotlin type that stands for a Java class (`kotlin.Throwable`)
+        // has that class's getters too.
+        if found.is_empty()
+            && owner.file.library
+            && owner.file.language == from.language
+            && let Some(java) = interop::java_class_of_kotlin_type(
+                &package_of(self, owner.file).unwrap_or_default(),
+                &owner.name.text,
+            )
+            && let Some(twin) = self.type_named(java, from)
+        {
+            self.members_named(&twin, &getter, &mut found, &mut 0);
+        }
         found.into_iter().find(|candidate| {
             interop::reads_getter_as_property(from.language, candidate.file.language)
                 && candidate.node.kind == "method_declaration"
@@ -840,6 +867,7 @@ impl Snapshot {
         receiver: &Type,
         name: &str,
         arguments: Option<&Syn>,
+        given: Option<usize>,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
         if !features(from.language).has_top_level_functions() {
@@ -908,6 +936,14 @@ impl Snapshot {
                     ..candidate
                 },
             ));
+        }
+        // An extension on a nearer receiver that takes other arguments is
+        // no candidate: `xs.count { }` is `Iterable.count(predicate)`, not
+        // `Collection.count()`.
+        if let Some(given) = given
+            && ranked.iter().any(|(_, found)| takes_arguments(found.node, given))
+        {
+            ranked.retain(|(_, found)| takes_arguments(found.node, given));
         }
         let nearest = ranked.iter().map(|(distance, _)| *distance).min()?;
         let candidates = ranked
@@ -1272,4 +1308,30 @@ fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Op
     family
         .iter()
         .position(|member| member.name.text == bound.name)
+}
+
+/// Whether a function takes `given` arguments given by position: as many
+/// as it has parameters, or fewer where the rest have defaults or are a
+/// `vararg`.
+fn takes_arguments(function: &Syn, given: usize) -> bool {
+    let parameters = parameters_of(function);
+    let defaulted = defaulted_parameters(function);
+    let variable = parameters
+        .last()
+        .is_some_and(|last| last.kind == "spread_parameter");
+    if variable {
+        return given + 1 >= parameters.len();
+    }
+    given <= parameters.len()
+        && defaulted
+            .get(given..)
+            .is_some_and(|rest| rest.iter().all(|defaulted| *defaulted))
+}
+
+/// Whether a library marks the extension `@HidesMembers`: a call it fits
+/// goes to it, not to the member of the same name.
+fn hides_members(declaration: &Syn) -> bool {
+    declaration
+        .first("modifiers")
+        .is_some_and(|modifiers| modifiers.text.contains("HidesMembers"))
 }

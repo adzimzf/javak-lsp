@@ -4,5 +4,5 @@ package com.demo
 fun run(writer: java.io.StringWriter): String {
     return writer.toStr$0ing()
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From class: [`java.io.StringWriter`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Fio%2FStringWriter.java%22%2C42%2C13%5D)\n```java\n@Contract(pure = true) \npublic String toString()\n```\n\n---\n\n Return the buffer's current value as a string.\n\n**Overrides:**\n[`toString`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FObject.java%22%2C267%2C18%5D) in class [`Object`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FObject.java%22%2C37%2C13%5D)  \n\n**Returns:**\na string representation of the object\n````kotlin\nopen fun toString(): String\n````\n"},"range":{"end":{"character":26,"line":3},"start":{"character":18,"line":3}}}

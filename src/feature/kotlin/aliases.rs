@@ -176,7 +176,9 @@ fn abstract_methods_of<'a>(snapshot: &'a Snapshot, interface: &Found<'a>) -> Vec
 pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
     let (base, arguments) = split_type(written);
     let interface = snapshot.type_named(base, from)?;
-    if interface.file.language == from.language {
+    // Only an interface is converted from a lambda: a class that implements
+    // one (`File` is a `Comparable`) is not.
+    if interface.file.language == from.language || interface.node.kind != "interface_declaration" {
         return None;
     }
     let mut abstract_methods = abstract_methods_of(snapshot, &interface).into_iter();

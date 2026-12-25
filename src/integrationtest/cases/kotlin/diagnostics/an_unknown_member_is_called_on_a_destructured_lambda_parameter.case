@@ -8,5 +8,5 @@ fun describe(text: String) =
     ).find { (regex, _) ->
         regex.containsMatchInMissing$0(text)
     }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'containsMatchInMissing' on receiver of type 'Regex'.","range":{"end":{"character":36,"line":7},"start":{"character":14,"line":7}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
