@@ -210,7 +210,9 @@ fn property_tag_documentation(
     };
     let comment = owner.comment()?;
     let name = name_of(node)?;
-    kdoc::tag_text(snapshot, found, &owner, &comment.text, "property", &name.text)
+    // A `val` of the constructor is also told of by the class's `@param`.
+    let tagged = |tag| kdoc::tag_text(snapshot, found, &owner, &comment.text, tag, &name.text);
+    tagged("property").or_else(|| (node.kind == "class_parameter").then(|| tagged("param")).flatten())
 }
 
 /// The KDoc of what an `override` without one of its own overrides: the

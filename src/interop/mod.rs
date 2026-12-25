@@ -408,7 +408,14 @@ pub fn lists_mapped_java_member(package: &str, class: &str, name: &str) -> bool 
         ("java.lang", "CharSequence", "chars" | "codePoints")
             | ("java.lang", "Iterable", "forEach" | "spliterator")
             | ("java.util", "Iterator", "forEachRemaining")
-    )
+    ) || is_listed_throwable_member(package, class, name)
+}
+
+/// Kotlin's `Throwable` declares `message` and `cause` itself, so the Java
+/// getters of them are not listed; every other public member of the JDK
+/// class is (`localizedMessage`, `initCause`, `printStackTrace`).
+fn is_listed_throwable_member(package: &str, class: &str, name: &str) -> bool {
+    (package, class) == ("java.lang", "Throwable") && !matches!(name, "getMessage" | "getCause")
 }
 
 /// The property a Java getter reads as in Kotlin (`getAbsolutePath()` is
@@ -505,6 +512,13 @@ pub fn is_mapped_java_class(package: &str, name: &str) -> bool {
         ),
         _ => false,
     }
+}
+
+/// Whether the Java members of the mapped class are listed after the
+/// extensions: all but those of `Throwable`, which Kotlin lists with the
+/// members of the class.
+pub fn adds_after_extensions(package: &str, name: &str) -> bool {
+    is_mapped_java_class(package, name) && name != "Throwable"
 }
 
 /// Whether Kotlin's own type for the mapped Java class `package.name`, or the

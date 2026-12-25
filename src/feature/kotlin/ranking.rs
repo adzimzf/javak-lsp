@@ -201,6 +201,8 @@ pub(super) struct Key {
     pub(super) arity: usize,
     pub(super) lambda: u8,
     pub(super) width: usize,
+    /// Of overloads of the same width, as they are written.
+    pub(super) written: String,
 }
 
 impl Key {

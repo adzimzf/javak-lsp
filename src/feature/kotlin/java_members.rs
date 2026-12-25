@@ -168,6 +168,8 @@ pub(super) fn java_class_members(
     // Of a class Kotlin has a type of its own for (`CharSequence`), whose
     // source is not read, only the JDK members Kotlin lists.
     let mapped = interop::is_mapped_java_class(&package, &class.name.text);
+    // What Kotlin shows of such a class is its own type, with no `!`.
+    let kotlin_typed = interop::adds_after_extensions(&package, &class.name.text);
     let mut written = inference::written(&class.bindings);
     // A type nested in the class is written with the class's name
     // (`JsonNode.OverwriteMode!`).
@@ -197,7 +199,7 @@ pub(super) fn java_class_members(
         !(has("static") || has("private") || has("protected") || !public && !same_package)
     };
     let paired = paired_setters(class, class_file, &written, &shown);
-    let class_rank = if listed.by_name { 0 } else { class_index * 2 };
+    let class_rank = if listed.by_name { 0 } else { member_rank(world, class, class_index) };
     // The Kotlin LSP sorts the Java members of every class of the family
     // together (`write(char[])` of `Writer` among those of `StringWriter`).
     let tier_rank = 0;
@@ -332,6 +334,13 @@ pub(super) fn java_class_members(
             .then(|| interop::synthetic_property(&name.text, description == "Boolean"))
             .flatten();
         if let Some(property) = property {
+            // The JDK getter a property is made of keeps its `!` where the
+            // external annotations do not say more (`localizedMessage`).
+            let description = if class.file.library && !class_file && !kotlin_typed && raw.ends_with('!') {
+                java_method::jdk_return_type(world, class, member, &raw)
+            } else {
+                description
+            };
             let matched = vec![property.clone(), name.text.clone()];
             // `size (from getSize()/setSize())` where a setter pairs with it.
             let mut detail = format!(" (from {}()", name.text);
@@ -379,7 +388,7 @@ pub(super) fn java_class_members(
         // A JDK method the external annotations do not list keeps its `!`.
         // Of a class Kotlin maps (`spliterator()` of `Iterable`), the Kotlin
         // compiler lists the member from its own type, with no `!`.
-        let description = if class.file.library && !class_file && !mapped && !(name.text == "toString" && arity == 0) && match_tier(&name.text, prefix).is_some() {
+        let description = if class.file.library && !class_file && !kotlin_typed && !(name.text == "toString" && arity == 0) && match_tier(&name.text, prefix).is_some() {
             java_method::jdk_return_type(world, class, member, &raw)
         } else {
             description
@@ -395,6 +404,12 @@ pub(super) fn java_class_members(
         };
         let width = item.detail.len();
         let first = listed.entries.len();
+        // A parameter of a platform type (`PrintStream!`) is no type an
+        // extension writes (`PrintStream`), so the extension is no copy of
+        // the member and stays listed beside it.
+        if item.detail.contains('!') {
+            listed.sam_names.push((name.text.clone(), arity));
+        }
         // A method whose one parameter is a Java functional interface is
         // listed as the `{ … }` call too, before the one with parentheses.
         // A Java `get` is an operator in Kotlin: it is listed as `[]` too.
@@ -548,4 +563,47 @@ pub(super) fn platform_rewrites(java: &Type, mapped: &Type) -> Vec<(String, Stri
         rewrites.push((element, platform));
     }
     rewrites
+}
+
+/// Adds Kotlin's own `Throwable` to the family of a value that has the JDK
+/// `Throwable` above it and not Kotlin's: Kotlin maps the JDK class to its
+/// own, which declares `message` and `cause`. It comes before the JDK class.
+pub(super) fn add_kotlin_throwable<'a>(world: &'a Snapshot, from: &'a FileView, family: &mut Vec<Found<'a>>) {
+    let package = |class: &Found<'_>| crate::feature::semantic::package_of(world, class.file);
+    let named = |class: &Found<'_>, package_name: &str| {
+        class.name.text == "Throwable" && package(class).as_deref() == Some(package_name)
+    };
+    if family.iter().any(|class| named(class, "kotlin")) {
+        return;
+    }
+    if let Some(at) = family.iter().position(|class| named(class, "java.lang"))
+        && let Some(kotlin) = world.type_named("kotlin.Throwable", from)
+        && named(&kotlin, "kotlin")
+    {
+        family.insert(at, kotlin);
+    }
+}
+
+/// Whether a property of the receiver's class, Kotlin's or a Java getter's
+/// (`stackTrace` of `getStackTrace()`), is listed as `label` already: it
+/// hides an extension property of that name.
+pub(super) fn shadowed_by_a_member_property(entries: &[Entry], label: &str) -> bool {
+    entries
+        .iter()
+        .any(|entry| entry.key.group != 2 && entry.item.label == label && !entry.item.detail.starts_with('('))
+}
+
+/// Where the members of a class of the receiver's family rank: by the
+/// class's place. Kotlin's `Throwable` and the JDK's are one class to the
+/// Kotlin LSP, whose members come right before the extensions of the
+/// receiver's supertypes.
+pub(super) fn member_rank(world: &Snapshot, class: &Found<'_>, class_index: usize) -> usize {
+    const BEFORE_SUPERTYPE_EXTENSIONS: usize = 4;
+    let throwable = class.file.library
+        && class.name.text == "Throwable"
+        && matches!(
+            crate::feature::semantic::package_of(world, class.file).as_deref(),
+            Some("java.lang" | "kotlin")
+        );
+    if throwable { BEFORE_SUPERTYPE_EXTENSIONS } else { class_index * 2 }
 }
