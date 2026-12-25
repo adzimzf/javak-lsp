@@ -10,5 +10,5 @@ fun describe(count: Int): String {
     }
     return receipt.$0labelMissing()
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'labelMissing' on receiver of type 'Receipt'.","range":{"end":{"character":31,"line":9},"start":{"character":19,"line":9}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
