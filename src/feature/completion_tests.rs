@@ -538,8 +538,8 @@ fn a_whole_condition_offers_static_fields() {
 }
 
 /// `statement` with `|` where the cursor stands, in a method of a class
-/// `Holder`: the keyword item `new`, as (insert text, relevance).
-fn new_keyword_after_dot(body: &str) -> Option<(Option<String>, Option<i32>)> {
+/// `Holder`: the keyword item `new`, as (insert text, sort text).
+fn new_keyword_after_dot(body: &str) -> Option<(Option<String>, Option<String>)> {
     use crate::indexer::Indexer;
     use tower_lsp::lsp_types::Url;
     let (before, after) = body.split_once('|').expect("the cursor is marked");
@@ -555,10 +555,11 @@ fn new_keyword_after_dot(body: &str) -> Option<(Option<String>, Option<i32>)> {
         line: 5,
         column: 4 + before.encode_utf16().count() as u32,
     };
-    offers(&snapshot, file, at, None)
+    let (proposals, _) = items(&snapshot, file, at, None);
+    proposals
         .into_iter()
-        .find(|offer| offer.name == "new" && offer.kind == OfferKind::Keyword)
-        .map(|offer| (offer.shown.insert, offer.relevance))
+        .find(|proposal| proposal.name == "new" && proposal.kind == OfferKind::Keyword)
+        .map(|proposal| (proposal.shown.insert, Some(proposal.sort)))
 }
 
 /// JLS 15.9.1: `Primary.new Inner()` is a qualified instance creation. jdtls
@@ -582,7 +583,7 @@ fn new_is_offered_after_a_value_receiver_that_reads_members() {
     ] {
         assert_eq!(
             new_keyword_after_dot(body),
-            Some((Some("new ".to_owned()), Some(49))),
+            Some((Some("new ".to_owned()), Some("999999213".to_owned()))),
             "new is offered in {body}"
         );
     }

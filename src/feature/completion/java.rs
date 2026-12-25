@@ -714,8 +714,8 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     return None;
                 }
                 offer.shown.insert = Some(format!("{} ", offer.name));
-                offer.relevance =
-                    Some(super::relevance::BASE + super::relevance::case(&offer.name, prefix));
+                // A member of the list: it is ranked and cut with them.
+                offer.member = true;
                 Some(offer)
             }));
         }
