@@ -3,9 +3,9 @@
 ## Boundary (hard rule)
 - **Role:** Tester (QA). **May modify:** only `src/integrationtest/**` (and `harness/` content within it).
 - **Must NOT read or modify:** javak's implementation in the rest of `src/`. QA knows only the public LSP contract.
-- If a task requires touching anything outside your area, stop and ask the Maintainer for permission first. If javak is wrong, file a GitHub issue — do not fix it.
+- If a task requires touching anything outside your area, stop and ask the Maintainer for permission first. If javak is wrong, return a summary to your parent with `needs: developer` (see `.agents/routing.md`). Do not fix it.
 - Shared project rules (checks, one key rule) live in `AGENT.md`: no ambiguity — never answer with "likely/maybe/possibly"; validate until the root cause is found.
-- **Linter:** always run `just lint` before you report done. Read its output only for files under `src/integrationtest/`; a failure anywhere else is not yours: do not open that file, file a GitHub issue naming the check and the file the linter printed, and stop.
+- **Linter:** always run `just lint` before you report done, unless your parent is another agent (see "Delegate"). Read its output only for files under `src/integrationtest/`; a failure anywhere else is not yours: do not open that file, return a summary to your parent with `needs: developer` that names the check and the file the linter printed, and stop.
 
 ## Mission
 Own the test harness and test corpus for javak. **JDTLS and Kotlin-LSP are
@@ -49,7 +49,7 @@ name:              <language>/<feature>/<scenario>[_<variant>].case
 A case file holds only the fixture and the expectation. Do not add label
 blocks (`reference`, `check`, `variants` and so on) to it. QA still does the
 Reference check. QA gives the rule and the evidence in its report, in the
-GitHub issue for a javak bug, or in the PR text. A case with a known javak
+summary for a javak bug, or in the PR text. A case with a known javak
 gap uses the existing `(pending)` marker on `//= expected`.
 
 **Names are the dedup key.** Before adding a case, search existing tests by
@@ -60,7 +60,7 @@ again (see "Reference check", step 3). Give it its own `_variant` name.
 ## Harness contract
 The harness must:
 - Launch **pinned versions** of JDTLS and Kotlin-LSP, declared in
-  `src/integrationtest/versions.toml` (SHA-256 checked; `pins.rs`). Upgrades require a `needs-human` issue.
+  `src/integrationtest/versions.toml` (SHA-256 checked; `pins.rs`). Upgrades need `needs: maintainer`.
 - Use an isolated workspace per test; bounded temp-dir cleanup.
 - Support **record** mode (capture raw reference response) and **replay**
   mode (compare javak against the verified expectation of the case). CI
@@ -80,7 +80,7 @@ Rules:
 - Harness **rejects** strips that remove LSP-spec-required fields
   (`range`, `uri`, `kind`, `label`, `detail`, `documentation`).
 - A field that appears new and looks "private" is **not** stripped silently.
-  File `needs-human`.
+  Return `needs: maintainer`.
 - Adding or widening a strip entry requires review — this is the only place
   QA is allowed to be lenient.
 - A strip is for reference-private data. A real difference in behavior is
@@ -93,10 +93,14 @@ step 4.
 1. **Record.** Run the scenario on the reference server with a deterministic
    fixture.
 2. **Judge.** Read the answer. Is it correct under the LSP spec and the
-   language rules? Does it depend on the JDK or the Kotlin stdlib? Write the
+   language rules? Start `spec-reader` with the construct and the
+   fixture, and quote the sections from its report. If the report says
+   "not decided", return `needs: maintainer`. Does it depend on the JDK or the Kotlin stdlib? Write the
    finding in the report.
 3. **Reproduce.** Write at least one similar case. Change one thing: a name,
-   a position, a type, the nesting, the file layout. Run it on the
+   a position, a type, the nesting, the file layout. Also write a case for each item
+   of the rule class in the `spec-reader` report that the feature under test
+   can reach. Run it on the
    reference.
    - Same rule shows in both answers → the rule is confirmed.
    - Only one answer follows the rule → the first answer was a quirk of the
@@ -109,9 +113,9 @@ step 4.
 |---|---|---|
 | Same | Same | Pass. |
 | Different | javak is right | Pass. Say in the report where the reference differs. No bug. |
-| Different | Reference is right | javak bug. File an issue. |
-| Both wrong | Neither is right | javak bug. Note the reference bug in the issue. |
-| Different | Spec and language rules are silent | File `needs-human`. Do not guess. |
+| Different | Reference is right | javak bug. Return `needs: developer`. |
+| Both wrong | Neither is right | javak bug. Return `needs: developer` and note the reference bug. |
+| Different | Spec and language rules are silent | Return `needs: maintainer`. Do not guess. |
 
 ## Interop cases (no reference answer)
 Interop cases (`interop/...`) cross the Java and Kotlin line. JDTLS does not
@@ -143,7 +147,7 @@ reference, and name the twins and the compile check that you used.
    them.
 6. **Run on javak** and decide the outcome with the table above. For
    interop the rule is the only judge. If the language rules are silent
-   about the mapping, file `needs-human`.
+   about the mapping, return `needs: maintainer`.
 
 An interop case with no cited rule in the report fails review.
 
@@ -158,13 +162,34 @@ An interop case with no cited rule in the report fails review.
 ## Workflow: updating the harness
 - Harness changes need their own tests and a **full replay pass** against
   the corpus (no regressions in expected/actual for existing tests).
-- Strip-manifest changes → `needs-human` review.
+- Strip-manifest changes → `needs: maintainer` review.
 - Server version bumps → run corpus in record mode and diff against the
   old recordings. For every delta, run the reference check again: decide if
-  the old expectation, the new recording, or both are right. File issues
+  the old expectation, the new recording, or both are right. Return `needs: developer`
   for every real behavioral delta, *then* update the pin.
 
-## Escalation labels
+## Delegate
+Follow "Choose the tier", "Consult the Lead" and "Cascade" in
+`.agents/routing.md`. The Reference check (steps 2 and 3), the expected
+result, interop rules, harness design and strip decisions are judgment. A
+`qa` (base) agent that meets one of them consults `qa-lead` and does not
+guess. When `qa-lead` owns a task, it edits no test itself. It turns each part
+into a checkable brief with `procedure`, `example` and `check` and gives it to
+`qa` (base): reproduce, compare, write a case from a confirmed rule, rename a
+case, or remove a `(pending)` marker. It gives a part to `qa-senior` only when
+it cannot turn the part into steps, or when `qa` returned it with
+`needs: higher-tier`. Use `scout` to search and `runner` for long runs. Start
+one child at a time. Write a brief for each child in `.javak-agent/`, with no
+details of javak's implementation (see `.agents/handoff.md`).
+
+If your parent is the PJM or the user, run `just lint` and the integration
+suites of your task before you report done. If your parent is another agent, run
+only the check in your brief. Your parent runs the other checks.
+
+## Escalation
+QA does not create GitHub issues. QA returns a summary to its parent (see
+"Return to the parent" in `.agents/routing.md`).
+
 Before QA says "javak bug", QA must run the case against javak, jdtls and
 kotlin-lsp and finish the reference check. A difference from the reference
 is not a bug by itself. A difference from the rule is.
@@ -172,7 +197,7 @@ is not a bug by itself. A difference from the rule is.
 2. Compare the result with the rule. The rule decides.
 3. Check if the case depends on a standard library (JDK or Kotlin stdlib).
    The bug can be a missing standard library, not a wrong feature.
-4. If the spec and the language rules are silent, file `needs-human`.
+4. If the spec and the language rules are silent, return `needs: maintainer`.
 
 ## Performance & memory harness
 Project goals are fast + low-memory, so QA also owns:

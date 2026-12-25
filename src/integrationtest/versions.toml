@@ -1,6 +1,7 @@
 # The servers and libraries the recordings, the cases and the benchmark are
-# made against. Read by `pins.rs`. A change needs a `needs-human` review:
-# record the whole corpus again, read the diff, then change the pin.
+# made against. Read by `pins.rs`. A change needs a review by the
+# Maintainer (`needs: maintainer`): record the whole corpus again, read the
+# diff, then change the pin.
 #
 # jdtls and the Kotlin LSP are always the download named here. The check
 # is the SHA-256 of the archive. To use another build, set ALLOW_UNPINNED=1
