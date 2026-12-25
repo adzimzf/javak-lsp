@@ -7,6 +7,7 @@ use super::*;
 use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
 mod implicit_it;
+mod local_array;
 mod lambdas;
 mod open_when;
 use lambdas::{implicit_uses_in_lambdas, on_unresolved_result, untyped_lambda_parameters};
@@ -426,6 +427,9 @@ impl Snapshot {
             _ => return None,
         };
         let receiver = self.type_of_expression(object, file)?;
+        if let Some(problem) = self.on_local_java_array(call, object, file, words, &receiver) {
+            return Some(problem);
+        }
         if receiver.dimensions == 1
             || (receiver.name == "Array"
                 && receiver.dimensions == 0
