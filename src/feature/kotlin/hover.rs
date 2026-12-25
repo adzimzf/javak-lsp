@@ -235,6 +235,7 @@ fn inherited_documentation(
     for above in family.iter().skip(1) {
         let mut same = Vec::new();
         snapshot.members_of_named(above, &found.name.text, &mut same);
+        super::overloads::keep_overloads_of_signature(&mut same, declaration.node);
         for member in same {
             if let Some((_, Some(documentation))) = hover_parts(snapshot, &member) {
                 return Some(documentation);
@@ -362,7 +363,7 @@ fn library_annotation(written: &str, library: bool) -> String {
 /// class files the Kotlin LSP reads a library through.
 const SOURCE_RETENTION: &[&str] = &["Suppress", "OptIn", "ExperimentalStdlibApi"];
 
-fn leaf_words(node: &Syn, words: &mut Vec<String>) {
+pub(super) fn leaf_words(node: &Syn, words: &mut Vec<String>) {
     if node.children.is_empty() {
         words.push(node.text.clone());
         return;

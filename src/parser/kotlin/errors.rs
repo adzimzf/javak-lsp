@@ -12,6 +12,8 @@ enum Kind {
     Comma,
     Arrow,
     Fun,
+    /// `else`.
+    Else,
     /// `val` or `var`.
     Property,
     Other,
@@ -89,6 +91,27 @@ pub(super) fn open_calls(text: &str) -> Vec<Finding> {
                 {
                     report("Expecting an argument", token.start, &mut findings);
                     open.pop();
+                }
+            }
+            // `else` of a `when` where an argument is wanted: it cannot be
+            // one, so the parser names the argument that is missing, takes
+            // the `else` for what should have closed the call, and then
+            // finds no condition before the branch's `->`.
+            Kind::Else => {
+                if open.last() == Some(&'(')
+                    && matches!(before, Some(Kind::Open('(')) | Some(Kind::Comma))
+                    && let Some(arrow) = tokens
+                        .get(index + 1)
+                        .filter(|next| next.kind == Kind::Arrow)
+                {
+                    report("Expecting an argument", token.start, &mut findings);
+                    report_range(text, token.start, token.end, "Expecting ')'", &mut findings);
+                    let message = "Expecting an expression, is-condition or in-condition";
+                    report_range(text, arrow.start, arrow.start + 1, message, &mut findings);
+                    open.pop();
+                    previous_end = arrow.end;
+                    index += 2;
+                    continue;
                 }
             }
             Kind::Fun => {
@@ -469,6 +492,8 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
                 }
                 if &text[start..index] == "fun" {
                     Kind::Fun
+                } else if &text[start..index] == "else" {
+                    Kind::Else
                 } else if matches!(&text[start..index], "val" | "var") {
                     Kind::Property
                 } else {
@@ -615,6 +640,22 @@ mod tests {
         assert_eq!(
             messages(text),
             vec![(3, 4, "Expecting an argument".to_owned())]
+        );
+    }
+
+    #[test]
+    fn an_else_where_an_argument_is_wanted() {
+        let found = messages(
+            "fun f(v: Int) {\n    when {\n        v > 0 -> pass(\n        else -> fail()\n    }\n}\n",
+        );
+        let branch = "Expecting an expression, is-condition or in-condition".to_owned();
+        assert_eq!(
+            found,
+            vec![
+                (3, 8, "Expecting an argument".to_owned()),
+                (3, 8, "Expecting ')'".to_owned()),
+                (3, 13, branch),
+            ]
         );
     }
 

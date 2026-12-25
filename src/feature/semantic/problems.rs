@@ -6,6 +6,8 @@
 use super::*;
 use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
+mod open_when;
+
 /// What is wrong with a call.
 pub enum CallProblem {
     /// `receiver.name(…)` where `name` is declared nowhere. `receiver` is
@@ -36,6 +38,8 @@ pub enum CallProblem {
     CannotInferType { parameter: String },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
+    /// A call left open before a `->` passes one argument too many.
+    TooManyArguments { signature: String },
 }
 
 pub struct ReportedCall {
@@ -179,6 +183,13 @@ pub(super) fn reads_kotlin_stdlib(libraries: Option<&Libraries>) -> bool {
 /// The functions and types called `name` below `node`, those inside bodies
 /// only where `bodies`.
 fn declared_named(node: &Syn, name: &str, bodies: bool, found: &mut Vec<Takes>) {
+    let mut nodes = Vec::new();
+    declared_nodes(node, name, bodies, &mut nodes);
+    found.extend(nodes.iter().map(|declared| wanted_parameters(declared).unwrap_or_default()));
+}
+
+/// The declarations of a function or a type called `name` under `node`.
+fn declared_nodes<'a>(node: &'a Syn, name: &str, bodies: bool, found: &mut Vec<&'a Syn>) {
     for child in &node.children {
         if !bodies && matches!(child.kind.as_str(), "block" | "lambda_literal") {
             continue;
@@ -186,9 +197,9 @@ fn declared_named(node: &Syn, name: &str, bodies: bool, found: &mut Vec<Takes>) 
         if (child.kind == "method_declaration" || is_type_declaration(child))
             && child.child("name").is_some_and(|named| named.text == name)
         {
-            found.push(wanted_parameters(child).unwrap_or_default());
+            found.push(child);
         }
-        declared_named(child, name, bodies, found);
+        declared_nodes(child, name, bodies, found);
     }
 }
 
@@ -244,10 +255,11 @@ impl Snapshot {
             .into_iter()
             .filter(|node| node.kind == "method_invocation")
             .collect();
+        let words = Words::of(self, file.language);
+        reported.extend(self.open_calls_in_when(file, &words));
         if calls.is_empty() {
             return reported;
         }
-        let words = Words::of(self, file.language);
         for call in calls.iter().copied() {
             let Some(name) = call.child("name") else {
                 continue;
