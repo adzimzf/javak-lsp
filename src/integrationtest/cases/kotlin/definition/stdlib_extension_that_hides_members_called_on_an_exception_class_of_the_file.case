@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class LoanFailed(message: String) : RuntimeException(message)
+
+fun fail(cause: Throwable): LoanFailed {
+    val failure = LoanFailed("no copy left")
+    failure.add$0Suppressed(cause)
+    return failure
+}
+//= expected (pending)
+[{"range":{"end":{"character":41,"line":67},"start":{"character":28,"line":67}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/util/Exceptions.kt"}]
