@@ -8,5 +8,5 @@ fun fail(cause: Throwable): LoanFailed {
     failure.add$0Suppressed(cause)
     return failure
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":41,"line":67},"start":{"character":28,"line":67}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/util/Exceptions.kt"}]
