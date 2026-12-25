@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+import java.io.File
+
+class Builder<T> {
+    fun assert(description: String, assertion: (T) -> Unit): Builder<T> = this
+}
+
+fun <T : File> Builder<T>.notExists(): Builder<T> = assert("not exists") { it.renameT$0 }
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[224],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":224,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"From class: [`java.io.File`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Fio%2FFile.java%22%2C152%2C13%5D)\n```java\n@Contract(mutates = \"io\") \npublic boolean renameTo(\n    File dest\n)\n```\n\n---\n\n Renames the file denoted by this abstract pathname.  If this pathname\n denotes a symbolic link, then the link itself, not its target, will be\n renamed.\n\n Many aspects of the behavior of this method are inherently\n platform-dependent: The rename operation might not be able to move a\n file from one filesystem to another, it might not be atomic, and it\n might not succeed if a file with the destination abstract pathname\n already exists.  The return value should always be checked to make sure\n that the rename operation was successful.  As instances of `File`\n are immutable, this File object is not changed to name the destination\n file or directory.\n\n Note that the [`java.nio.file.Files`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Fnio%2Ffile%2FFiles.java%22%2C92%2C19%5D) class defines the \n [`move`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Fnio%2Ffile%2FFiles.java%22%2C1312%2C23%5D) method to move or rename a file in a\n platform independent manner.\n\n \n\n**Params:**\n`dest` &ndash; The new abstract pathname for the named file  \n\n**Returns:**\n`true` if and only if the renaming succeeded;           `false` otherwise  \n\n**Throws:**\n[`NullPointerException`](command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Flang%2FNullPointerException.java%22%2C50%2C13%5D) &ndash;           If parameter `dest` is `null`"},"label":"renameTo","labelDetails":{"description":"Boolean","detail":"(dest: File!)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":85,"line":8},"start":{"character":85,"line":8}},"newText":"","replace":{"end":{"character":85,"line":8},"start":{"character":85,"line":8}}}}]}

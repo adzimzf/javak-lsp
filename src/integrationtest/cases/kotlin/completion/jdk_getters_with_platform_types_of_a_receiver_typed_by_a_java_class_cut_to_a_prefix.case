@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+import java.io.File
+
+fun run(file: File) = file.paren$0
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[270],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":270,"configurationEntryId":"KotlinCompletionProvider"},"label":"parent","labelDetails":{"description":"String!","detail":" (from getParent())"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}},"newText":"","replace":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}}}},{"command":{"arguments":[271],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":271,"configurationEntryId":"KotlinCompletionProvider"},"label":"parentFile","labelDetails":{"description":"File!","detail":" (from getParentFile())"},"sortText":"0000000001","textEdit":{"insert":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}},"newText":"","replace":{"end":{"character":32,"line":4},"start":{"character":32,"line":4}}}}]}
