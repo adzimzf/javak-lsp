@@ -1093,9 +1093,10 @@ fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) ->
     match expression.kind.as_str() {
         // A keyword is no name: JDT adds a number.
         "super" => "super1".to_owned(),
-        "method_invocation" => expression
-            .child("name")
-            .map_or_else(|| "value".to_owned(), |name| name.text.clone()),
+        "method_invocation" => expression.child("name").map_or_else(
+            || "value".to_owned(),
+            |name| name_from_method(&name.text),
+        ),
         // A local's name is taken, a field's is not: JDT writes `dog2`
         // for a parameter `dog`, `pet` for a field `pet`.
         _ if expression
@@ -1120,6 +1121,29 @@ fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) ->
             .map_or_else(|| "value".to_owned(), |field| format!("{}2", field.text)),
         _ => "value".to_owned(),
     }
+}
+
+/// The verbs JDT drops from a method's name to name a variable
+/// (`StubUtility.KNOWN_METHOD_NAME_PREFIXES` in jdt.core.manipulation).
+const KNOWN_METHOD_NAME_PREFIXES: [&str; 17] = [
+    "get", "is", "to", "create", "load", "find", "build", "generate", "prepare", "parse",
+    "current", "read", "resolve", "retrieve", "make", "add", "extract",
+];
+
+/// The name JDT takes from a method's name: `getName` is `name`,
+/// `currentThread` is `thread`. A prefix must end at an upper-case
+/// letter, so `trim` and `emptyList` keep their names; a name that is
+/// only the prefix (`make`) is kept too.
+fn name_from_method(method: &str) -> String {
+    for prefix in KNOWN_METHOD_NAME_PREFIXES {
+        if let Some(rest) = method
+            .strip_prefix(prefix)
+            .filter(|rest| rest.starts_with(char::is_uppercase))
+        {
+            return decapitalized(rest);
+        }
+    }
+    method.to_owned()
 }
 
 /// `List<T>` with its unbound type variable as `Object`, as JDT infers
