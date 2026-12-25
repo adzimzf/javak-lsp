@@ -356,7 +356,8 @@ impl Snapshot {
                     .or_else(|| {
                         let receiver =
                             self.extension_receiver(receiver.as_ref()?, file, object.start);
-                        self.extension_property(&receiver, &name.text, file)
+                        self.scoped_extension(&receiver, &name.text, true, None, None, file, object.start)
+                            .or_else(|| self.extension_property(&receiver, &name.text, file))
                     });
                 // `Char::isLowerCase`: a member or an extension of the type
                 // the reference names.
