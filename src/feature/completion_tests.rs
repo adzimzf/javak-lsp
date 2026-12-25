@@ -418,3 +418,71 @@ fn a_kotlin_function_seen_from_java_has_jvm_types() {
         Some("Shape.scale(double by, Integer times) : Shape")
     );
 }
+
+/// `statement` with `|` where the cursor stands, in a method of a class
+/// with the static field `MAX`: whether `MAX` is offered after the dot.
+fn offers_static_field(body: &str) -> bool {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  static final int MAX = 1;\n  Holder f;\n  Holder make() {{ return this; }}\n  void m(Holder t, boolean x, Holder[] ts, Object o) {{\n    {before}{after}\n  }}\n  boolean take(Object o) {{ return true; }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 6,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    assert!(
+        proposals.iter().any(|proposal| proposal.name == "make"),
+        "members are offered in {body}"
+    );
+    proposals.iter().any(|proposal| proposal.name == "MAX")
+}
+
+/// JLS 14.9, 14.11, 14.12, 14.13, 14.14.1 and 15.11.1: `R.|()` that is the
+/// whole condition of an `if`, `while`, `do` or `for`, or the selector of
+/// a `switch`, offers the static fields, as jdtls does. In a body jdtls
+/// recovers its parse of, and as one part of a condition, it is a call.
+#[test]
+fn a_whole_condition_offers_static_fields() {
+    for body in [
+        "if (t.|()) {}",
+        "if (make().|()) {}",
+        "while (t.|()) {}",
+        "for (; t.|(); ) {}",
+        "switch (t.|()) {}",
+        "do {} while (t.|());",
+        "if (!t.|()) {}",
+        "if (t.f.|()) {}",
+        "if ((t).|()) {}",
+        "if (((Holder) o).|()) {}",
+        "if (new Holder().|()) {}",
+        "if (t.|) {}",
+        "t.|();",
+        "for (;;) { make().|(); }",
+    ] {
+        assert!(offers_static_field(body), "fields are offered in {body}");
+    }
+    for body in [
+        "if (x) { make().|(); }",
+        "if (x) { t.|(); }",
+        "while (x) { t.|(); }",
+        "switch (1) { default: t.|(); }",
+        "Runnable r = () -> { t.|(); };",
+        "synchronized (t) { make().|(); }",
+        "if (ts[0].|()) {}",
+        "while (ts[0].|()) {}",
+        "if (this.f.|()) {}",
+        "if (x && t.|()) {}",
+        "if (x && ts[0].|()) {}",
+        "if (x == take(t.|())) {}",
+    ] {
+        assert!(!offers_static_field(body), "methods only in {body}");
+    }
+}

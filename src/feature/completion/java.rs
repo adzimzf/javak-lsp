@@ -657,6 +657,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             },
             // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
             (super::in_recovered_body(path)
+                && !access.is_some_and(|access| whole_condition(path, access, receiver))
                 && text_after(context)
                     .trim_start_matches(|character: char| {
                         character.is_alphanumeric() || character == '_'
@@ -1172,6 +1173,52 @@ pub(super) fn is_internal_package(package: &str) -> bool {
         .iter()
         .any(|prefix| package.starts_with(prefix))
         || package.contains(".internal")
+}
+
+/// JLS 14.9, 14.12, 14.13, 14.14.1, 14.11: `if (t.|())`, a member access
+/// that is the whole condition of an `if`, `while`, `do` or `for`, or the
+/// selector of a `switch`, also under `!` or parentheses. jdtls offers the
+/// fields there too (JLS 15.11.1: a static field through a value). It
+/// reads a call where the receiver is an array element (`ts[0].|()`) or
+/// `this.f`, and where the access is one operand or argument of the
+/// condition (`x && t.|()`).
+fn whole_condition(path: &[&Syn], access: &Syn, receiver: &Syn) -> bool {
+    if receiver.kind == "array_access"
+        || (receiver.kind == "field_access"
+            && receiver.child("object").is_some_and(|object| object.kind == "this"))
+    {
+        return false;
+    }
+    let Some(mut at) = path
+        .iter()
+        .rposition(|node| node.start == access.start && node.end == access.end && node.kind == access.kind)
+    else {
+        return false;
+    };
+    while at > 0 {
+        let node = path[at];
+        let parent = path[at - 1];
+        if node.field.as_deref() == Some("condition")
+            && matches!(
+                parent.kind.as_str(),
+                "if_statement"
+                    | "while_statement"
+                    | "do_statement"
+                    | "for_statement"
+                    | "switch_expression"
+                    | "switch_statement"
+            )
+        {
+            return true;
+        }
+        let negated = parent.kind == "unary_expression"
+            && parent.child("operator").is_some_and(|operator| operator.kind == "!");
+        if parent.kind != "parenthesized_expression" && !negated {
+            return false;
+        }
+        at -= 1;
+    }
+    false
 }
 
 #[cfg(test)]
