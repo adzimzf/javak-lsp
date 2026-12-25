@@ -1,0 +1,28 @@
+//- /example/controller/validation/InputChecker.kt
+package example.controller.validation
+
+class InputChecker {
+    fun checkInput(item: String, client: String) {}
+
+    fun anotherMethod() {
+        try {
+        } catch (ex: IllegalArgumentException) {
+        }
+        catch (ex: Exception) {
+        }
+    }
+}
+//- /example/controller/ExampleController.kt
+package example.controller
+
+import example.controller.validation.InputChecker
+
+class ExampleController(private val inputChecker: InputChecker) {
+    fun handleRequest(item: String, client: String) {
+        inputChecker.check$0Input(item, client)
+    }
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"````kotlin\nfun checkInput(item: String, client: String)\n````\n"},"range":{"end":{"character":31,"line":6},"start":{"character":21,"line":6}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nfun checkInput(item: String, client: String)\n````\n"},"range":{"end":{"character":31,"line":6},"start":{"character":21,"line":6}}}
