@@ -28,5 +28,5 @@ package com.demo
 fun run(console: Console) {
     console.pr$0int("page")
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Prints a text.\n````kotlin\noverride fun print(text: String)\n````\n"},"range":{"end":{"character":17,"line":3},"start":{"character":12,"line":3}}}
