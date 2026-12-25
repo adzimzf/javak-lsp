@@ -266,7 +266,11 @@ pub(super) fn java_class_members(
         // lists the `toString()` the class declares; `hashCode()` and what
         // the class does not declare are `Any`'s.
         let declared_any_member = name.text == "toString" && arity == 0 && (listed.by_name || !class_file);
+        // Likewise the `equals` a class declares, for the bound of a type
+        // parameter: it keeps the parameter name its class gives it.
+        let declared_equals = name.text == "equals" && arity == 1 && listed.by_name;
         let any_member = !declared_any_member
+            && !declared_equals
             && (matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
                 || (name.text == "equals" && arity == 1 && !class_file));
         if any_member
@@ -305,13 +309,14 @@ pub(super) fn java_class_members(
         };
         let mixed_return = mixed.and_then(|(_, returned)| returned);
         let raw = substitute(&description, &written);
-        let substituted = raw.replace(">!", ">");
+        // An array keeps its own `!` (`Array<Folder!>!`).
+        let substituted = if raw.starts_with("Array<") { raw.clone() } else { raw.replace(">!", ">") };
         let description = match &mixed_return {
             Some(returned) => substitute(returned, &written),
             None => platform_or_known(substituted.clone(), class.file.library && !class_file),
         };
         // What overrides `Any` is written as `Any` writes it.
-        let detail = if class_file && name.text == "equals" && arity == 1 {
+        let detail = if (class_file || declared_equals) && name.text == "equals" && arity == 1 {
             detail.replacen(": Any!", ": Any?", 1)
         } else {
             detail
@@ -344,6 +349,12 @@ pub(super) fn java_class_members(
                 .filter_map(|name| match_tier(name, prefix))
                 .min()
                 .unwrap_or(0);
+            // A JDK getter the external annotations do not list keeps its `!`.
+            let description = if class.file.library && !class_file && !mapped {
+                java_method::jdk_return_type(world, class, member, &raw)
+            } else {
+                description
+            };
             listed.entries.push(Entry {
                 key: Key {
                     group: 0,
