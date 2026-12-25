@@ -1,0 +1,29 @@
+//- /com/demo/Folder.java
+package com.demo;
+
+public class Folder implements Comparable<Folder> {
+    public Folder(String pathname) {}
+    public String getParent() { return null; }
+    public Folder getParentFolder() { return null; }
+    public Folder[] listFolders() { return null; }
+    public Folder[] listFolders(FolderFilter filter) { return null; }
+    public boolean renameTo(Folder dest) { return false; }
+    public int compareTo(Folder pathname) { return 0; }
+    public boolean equals(Object obj) { return false; }
+}
+//- /com/demo/FolderFilter.java
+package com.demo;
+
+public interface FolderFilter {
+    boolean accept(Folder folder);
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Builder<T> {
+    fun assert(description: String, assertion: (T) -> Unit): Builder<T> = this
+}
+
+fun <T : Folder> Builder<T>.notExists(): Builder<T> = assert("not exists") { it.renameT$0 }
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[267],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":267,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"From class: [`com.demo.Folder`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FFolder.java%22%2C2%2C13%5D)\n```java\npublic boolean renameTo(\n    Folder dest\n)\n```"},"label":"renameTo","labelDetails":{"description":"Boolean","detail":"(dest: Folder!)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":87,"line":6},"start":{"character":87,"line":6}},"newText":"","replace":{"end":{"character":87,"line":6},"start":{"character":87,"line":6}}}}]}
