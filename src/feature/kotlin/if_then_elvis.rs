@@ -125,7 +125,7 @@ fn single_expression(branch: &Syn) -> Option<&Syn> {
     if open.kind != "{" || close.kind != "}" || statement.kind != "expression_statement" {
         return None;
     }
-    statement.children.as_slice().first()
+    statement.children.first()
 }
 
 /// Whether `name` is a parameter of the function around, declared once.
