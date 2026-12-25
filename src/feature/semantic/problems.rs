@@ -6,6 +6,7 @@
 use super::*;
 use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
+mod implicit_it;
 mod open_when;
 
 /// What is wrong with a call.
@@ -456,7 +457,9 @@ impl Snapshot {
                 return None;
             }
         }
-        let declaration = self.declaration_at(&file.uri, at.start)?;
+        let Some(declaration) = self.declaration_at(&file.uri, at.start) else {
+            return self.on_implicit_it(at, &receiver, file);
+        };
         if let Some(problem) =
             self.on_generic_lambda_parameter(&declaration, call, at, &receiver, file)
         {

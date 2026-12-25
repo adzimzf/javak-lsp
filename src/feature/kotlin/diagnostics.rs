@@ -335,6 +335,22 @@ mod tests {
     }
 
     #[test]
+    fn a_name_nothing_declares_is_unresolved_on_the_implicit_it_of_a_concrete_type() {
+        let found = problems_of(
+            "package com.demo\n\nclass Pile\n\nclass Builder<T> {\n    fun assertThat(description: String, assertion: (T) -> Boolean): Builder<T> = this\n}\n\nfun Builder<Pile>.isEmpty(): Builder<Pile> = assertThat(\"empty\") { it.isEmptyMissing() }\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'isEmptyMissing' on receiver of type 'Pile'.".to_owned(),
+                8,
+                70
+            )]
+        );
+    }
+
+    #[test]
     fn an_extension_that_never_reads_its_receiver_is_unused_only_in_a_file_with_an_error() {
         let text = "package demo\n\nclass Builder<T>\n\nfun <T> Builder<T>.pass() {}\n\nval <T> Builder<T>.size: Int\n    get() = TODO()\n\nfun <T> Builder<T>.read() = this\n";
         assert!(problems_of(text).is_empty());
