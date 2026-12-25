@@ -1,0 +1,13 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Builder<T>(val subject: T) {
+    fun <R> get(function: T.() -> R): Builder<R> = Builder(subject.function())
+}
+
+fun <T : CharSequence> Builder<T>.trim(): Builder<CharSequence> =
+    get(CharSequence::tr$0im)
+//= expected (pending)
+[{"range":{"end":{"character":28,"line":174},"start":{"character":24,"line":174}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":28,"line":174},"start":{"character":24,"line":174}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
