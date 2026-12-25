@@ -1,0 +1,6 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun size(names: List<String>): Int = names.co$0unt()
+//= expected
+[{"range":{"end":{"character":41,"line":1779},"start":{"character":36,"line":1779}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt"}]

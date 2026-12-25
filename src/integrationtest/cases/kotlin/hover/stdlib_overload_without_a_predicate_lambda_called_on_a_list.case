@@ -1,0 +1,6 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun size(names: List<String>): Int = names.co$0unt()
+//= expected
+{"contents":{"kind":"markdown","value":"Returns the number of elements in this collection.\n````kotlin\n@InlineOnly\ninline fun <T> Collection<T>.count(): Int\n````\n"},"range":{"end":{"character":48,"line":2},"start":{"character":43,"line":2}}}

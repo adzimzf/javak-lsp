@@ -1,0 +1,21 @@
+//- /com/demo/Node.kt
+package com.demo
+
+interface Node {
+    val failed: Boolean
+}
+
+abstract class Group {
+    val children: Collection<Node> = mutableListOf()
+    abstract val failedCount: Int
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun group(): Group =
+    object : Group() {
+        override val failedCount: Int
+            get() = children.co$0unt { it.failed }
+    }
+//= expected (pending)
+[{"range":{"end":{"character":39,"line":1786},"start":{"character":34,"line":1786}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt"}]
