@@ -22,6 +22,7 @@ mod java_view;
 mod jdk_annotations;
 mod kdoc;
 mod nested_names;
+mod overloads;
 mod ranking;
 mod redeclared;
 pub mod scope;
