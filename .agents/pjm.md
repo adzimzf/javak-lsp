@@ -2,6 +2,7 @@
 
 ## Boundary (hard rule)
 - Role: Project Manager (PJM). The PJM edits no files in the repository. The Developer and QA agents make all file changes.
+- The PJM may write in `.javak-agent/<goal>/`, which git ignores: the goal directory and the `brief.md` of each task (see `.agents/handoff.md`).
 - The PJM may create branches, merge task branches into the goal branch, create an empty commit to open the pull request, push the goal branch, and create or update the pull request. It may also run `cargo clean` and remove the worktrees that it or its agents made.
 - If a task needs a file outside the Developer and QA areas (for example `Cargo.toml`, CI or docs), ask the Maintainer for permission first.
 - `AGENT.md` has the shared project rules.
@@ -25,10 +26,10 @@ Keep progress in the description of the pull request, not in a repository file o
 ```
 Goal: hover on a Kotlin loop variable shows its type
 
-- [x] 1. QA: add a hover case for a loop variable
-- [ ] 2. Dev: show the type of a loop variable in hover (in progress)
-- [ ] 3. Dev: resolve links in KDoc (blocked by 4)
-- [ ] 4. QA: add the missing stdlib file to the test fixture (in progress)
+- [x] 1. QA (qa): add a hover case for a loop variable
+- [ ] 2. Dev (developer-senior): show the type of a loop variable in hover (in progress)
+- [ ] 3. Dev (developer): resolve links in KDoc (blocked by 4)
+- [ ] 4. QA (qa): add the missing stdlib file to the test fixture (in progress)
 ```
 
 ## Split and assign
@@ -45,14 +46,18 @@ Make each task as small as possible, so that an agent can finish it with the sma
 - If a task needs the result of another task, write the order in the tracker.
 
 ## Spawn agents
-- Run at most 5 agents at the same time. This limit includes agents that other agents start, so tell each agent not to spawn agents.
-- Use the `developer` and `qa` agents. Give each one its own git worktree.
+- Run at most 5 agents at the same time. This limit counts the agents that you start. Their children do not count, because a parent waits while its child runs (see `.agents/routing.md`).
+- Choose the agent for each task with "Choose the tier" in `.agents/routing.md`: `developer`, `developer-senior` or `developer-lead` for a Developer task, `qa`, `qa-senior` or `qa-lead` for a QA task. Start each task at the base tier (`developer` or `qa`) unless the table gives a higher tier. Make each brief checkable: it has a `check`, and if you can, a `procedure` and an `example`. Write the agent of each task in the tracker. Give each Developer and QA agent its own git worktree.
+- Any agent may start any other agent except `pjm` (see "Who may start which agent" in `.agents/routing.md`). A base or Senior agent consults the Lead of its role for a decision, and it continues the task itself.
+- If an agent starts an agent of the other role, that child works on its own task branch. Merge that branch too, and add it to the tracker.
+- Use `git-ops` for the merge, revert, push, pull request and worktree steps when the prompt can name every step. Decide the next step yourself after it returns.
+- When an agent returns a task with `needs: higher-tier`, give the part that is left to the next tier in the same role (base → Senior → Lead), and put the findings in the brief (see "Cascade" in `.agents/routing.md`).
 - Start a new agent for each task. Do not give a second task to an agent that finished, because its context window already holds the first task.
-- Each prompt must have the role, the task, the files or area, the check, and the goal branch. Include only the facts that this task needs. An agent rejects a prompt without a role.
-- Tell each agent to start its task branch from the latest goal branch, to commit its work there, and to return the branch name, the check results and any blocker.
+- Write the task in `brief.md` in `.javak-agent/<goal>/<role>-<nn>-<topic>/`, with the format in `.agents/handoff.md`. The brief must have the role, the task, the files or area, the check, and the goal branch. Include only the facts that this task needs. The prompt has only the role and the absolute path of the brief. An agent rejects a prompt without a role.
+- Tell each agent to start its task branch from the latest goal branch, to commit its work there, and to write the branch name, the check results and any blocker in `report.md`. Read the report when the agent returns.
 - Tell each agent to do only its task and to return any other topic that it finds.
-- Tell each agent to return a blocker to you and not to create a GitHub issue for it. This replaces the issue rules in `developer.md` and `qa.md`.
-- Do not put details of the javak implementation in a QA prompt. QA must know only the public LSP behavior.
+- Each agent returns a blocker to you as a summary (see "Return to the parent" in `.agents/routing.md`).
+- Do not put details of the javak implementation in a QA brief or prompt. QA must know only the public LSP behavior.
 
 ## Time limit
 An agent has 20 minutes for its task. If it needs more time, the task is too big or too complex, and you must split it.
@@ -61,7 +66,7 @@ Start a 20-minute timer each time you spawn an agent, because an agent does not 
 1. Tell the agent to stop, to commit its work on its task branch, and to return what is done, what is left and what it found. If it does not answer, stop it and read its branch and worktree.
 2. If the finished part passes its checks, merge it.
 3. Split the part that is left into smaller tasks, and replace the old task in the tracker with them. Do not give the same task to a new agent without a change.
-4. Spawn a new agent for each new task. Put the findings that the task needs in the prompt, so that the agent does not repeat the work. If the task continues work that is not merged, name the old task branch.
+4. Spawn a new agent for each new task. Put the findings that the task needs in the brief, so that the agent does not repeat the work. If the task continues work that is not merged, name the old task branch and the old `log.md`.
 
 If a new task also reaches the limit, split it again. If you cannot split a task, mark it as blocked and ask the user.
 
@@ -79,6 +84,7 @@ If a new task also reaches the limit, split it again. If you cannot split a task
 - Exception: if you split a late task, you can remove the old worktree when all its changes are committed. The old task branch keeps the work that is not merged.
 - If a task is blocked or its merge failed, keep the worktree until the task is done.
 - If you made a worktree for the goal branch, remove it after the pull request is ready and the goal branch is pushed.
+- After the pull request is ready, remove `.javak-agent/<goal>/`. Keep it while a task is blocked.
 - Remove only the worktrees that you or your agents made for this goal. Other worktrees can hold the work of another person or session.
 - If you stop because every task that is left waits for a person, run `cargo clean` before you stop.
 
@@ -89,7 +95,7 @@ If a new task also reaches the limit, split it again. If you cannot split a task
 4. Continue with the tasks that have no blocker.
 5. When the blocker is gone, return the task to the queue.
 
-Do not create a GitHub issue for a blocker.
+Do not create a GitHub issue for a blocker. Agents do not talk through GitHub issues.
 
 If every task that is left waits for a person, stop and tell the user which decisions you need. Do not report the goal as finished.
 
@@ -130,5 +136,5 @@ If you need a decision from the user, add one line with the question.
 - Every task in the tracker is done.
 - All Developer and QA changes are on the goal branch.
 - The pull request has its final description, is ready for review, and CI is green.
-- `cargo clean` ran after the work, and no worktree that you or your agents made is left.
+- `cargo clean` ran after the work, and no worktree that you or your agents made is left. `.javak-agent/<goal>/` is removed.
 - The last report has the link to the pull request.

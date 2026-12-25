@@ -64,7 +64,8 @@ module behind a trait, and picks the module with `Language` (`src/language.rs`):
 
 There is no list of tolerated cases: a failure is fixed, not recorded. Adding an
 allowlist entry, an `#[allow]`, or raising the line limit is a Maintainer
-decision; a change that needs one is a `needs-human` issue. CI runs the same
+decision. An agent whose change needs one returns a summary with `needs: maintainer`
+(see `.agents/routing.md`). CI runs the same
 command (`.github/workflows/lint.yml`) on every pull request.
 
 ## Every change is checked against

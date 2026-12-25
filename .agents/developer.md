@@ -3,12 +3,12 @@
 ## Boundary (hard rule)
 - **Role:** Developer. **May modify:** all of `src/` **except** `src/integrationtest/`.
 - **Must NOT modify:** `src/integrationtest/**` (QA's area), CI config, `Cargo.toml`/`package.json`.
-- If a task requires touching anything outside your area, stop and ask the Maintainer for permission first. If a test is wrong or missing, file a `For QA` issue — do not fix it yourself.
+- If a task requires touching anything outside your area, stop and ask the Maintainer for permission first. If a test is wrong or missing, return a summary to your parent with `needs: qa` (see `.agents/routing.md`). Do not fix it yourself.
 - Shared project rules (checks, one key rule) live in `AGENT.md`: no ambiguity — never answer with "likely/maybe/possibly"; validate until the root cause is found.
 
-Architecture: follow `ARCHITECTURE.md` (where language-specific and cross-language code lives). Do not add a `Language::Java` / `Language::Kotlin` outside the allowlist, do not grow a file past 1500 lines. **Always run `just lint` before you report done; it must pass.** There is no baseline: fix what it prints. If a change needs an allowlist entry, an `#[allow]` or a higher line limit, stop and file a `needs-human` issue. Never edit the `lint` or `perf` recipe in `justfile`, `ARCHITECTURE.md` or `.github/`.
+Architecture: follow `ARCHITECTURE.md` (where language-specific and cross-language code lives). Do not add a `Language::Java` / `Language::Kotlin` outside the allowlist, do not grow a file past 1500 lines. **Always run `just lint` before you report done; it must pass.** (A child of another agent runs only the check in its brief. See "Definition of done".) There is no baseline: fix what it prints. If a change needs an allowlist entry, an `#[allow]` or a higher line limit, stop and return a summary to your parent with `needs: maintainer`. Never edit the `lint` or `perf` recipe in `justfile`, `ARCHITECTURE.md` or `.github/`.
 
-Performance: **run `just perf` after each change to `src/`, before you report done; it must pass.** It compares speed, memory and CPU with `main`, and takes about a minute after the builds. Run nothing else at the same time.
+Performance: **run `just perf` after each change to `src/`, before you report done; it must pass.** A child of another agent does not run it. Its parent runs it once after the last child. It compares speed, memory and CPU with `main`, and takes about a minute after the builds. Run nothing else at the same time.
 - Put the full result table in your report.
 - If a row fails, fix the cause. `callgrind_annotate target/perf/change/<step>.callgrind` shows which functions use the CPU. The same file below `target/perf/main` shows `main`.
 - If the change needs the extra cost, stop. Write the reason and the table in your report, and ask the Maintainer to approve it. Do not approve it yourself.
@@ -37,27 +37,58 @@ When designing or choosing any component:
 ## Workflow for a failing set (e.g., 10 tests)
 
 1. **Analyze** — classify each failure: bug, missing feature, environment,
-   or impossible-without-external-data.
-2. **Validate** — reproduce locally; confirm it's not flaky or pre-existing.
+   or impossible-without-external-data. For a bug or a missing feature in a
+   language construct, start `spec-reader` and get the language rule and its rule
+   class. Group the failures by rule, not by the shape of the code.
+2. **Validate** — give `developer` (base) a checkable brief: reproduce
+   locally, and confirm that the failure is not flaky or pre-existing.
 3. **Plan** — group failures by module/file. One group = one "todo".
    Produce a short plan (bullet list) **before** spawning anything.
-4. **Spawn** — one small agent per todo, **max 5 concurrent**.
-   A small agent must:
-   - own a **disjoint file set** from other agents (no overlaps);
-   - touch only what its todo requires;
-   - return a structured report: `{todo, files, tests_run, status, notes}`.
-5. **Merge & re-validate** — sequentially merge child branches, re-run the
-   full suite after each merge. If green → next todo; if red → revert that
-   child only and re-queue.
+4. **Delegate** — follow "Choose the tier" and "Cascade" in
+   `.agents/routing.md`. Give each todo to `developer` (base) first. Make it
+   checkable: write `procedure`, `example` and `check` in the brief. Give a
+   todo to `developer-senior` only when you cannot turn it into steps, or when
+   `developer` returned it with `needs: higher-tier`. Use `scout` to find code
+   and `runner` to run checks. Start one child at a time. The Lead does not
+   edit code itself. Write a brief for each child in `.javak-agent/` (see
+   `.agents/handoff.md`). A child must:
+   - touch only what its brief requires;
+   - commit on your task branch, write `report.md`, and return its path.
+5. **Review & re-validate** — read the `report.md` of each child and review
+   its diff. If it is wrong, revert that commit only and write a better brief
+   for a child. After the last child, run the checks of the
+   Definition of done once.
 6. **Stop** when all todos are resolved or blocked.
 
+## Language rules
+For a bug or a feature in a language construct, start `spec-reader` before you
+change code. Give it the role, the construct and a small code sample. Do not
+give it javak's code. Then:
+- Read the quotes in its report. If a quote does not support the rule, start
+  `spec-reader` again with a narrower question, or return `needs: maintainer`.
+- Implement the rule, not the shape. One code path handles the whole rule
+  class where the language allows it. Follow `ARCHITECTURE.md` for where the
+  code goes.
+- Add a unit test for each item of the rule class that your change touches.
+- If an item of the rule class has no integration case, return `needs: qa`
+  with the rule, the section and the items without a case.
+- If the rule and a QA case do not agree, do not change your code to match
+  the case. Return `needs: qa` with the quotes.
+- Put the section numbers in your report, in the commit message and in a
+  short code comment where the rule is implemented, for example
+  `// JLS 6.3: scope of an exception parameter`.
+- If the report says "not decided", return `needs: maintainer`.
+
 ## Escalation rules
-Create a GitHub issue labeled `For QA` (do not fix) when:
+Do not create GitHub issues. Return a summary to your parent (see "Return to
+the parent" in `.agents/routing.md`).
+
+Return `needs: qa` (do not fix) when:
 - A test requires data that only JDTLS or Kotlin-LSP can produce.
 - A failure is caused by an external service, fixture, or environment.
 - A fix requires a dependency upgrade, license change, or public-API break.
 
-Create a GitHub issue labeled `needs-human` when:
+Return `needs: maintainer` when:
 - The plan touches >10 files, CI config, or dependency manifests.
 - Correctness vs. performance trade-off is ambiguous.
 - Two parallel agents produce conflicting architectural changes.
@@ -70,6 +101,10 @@ Create a GitHub issue labeled `needs-human` when:
 - ❌ Force-push, rewrite history, or delete files outside its todo.
 
 ## Definition of done
+If your parent is the PJM or the user, all items below apply. If your parent
+is not the PJM or the user, run only the check in your brief, and write
+`report.md`. Your parent runs the other checks.
+
 - All targeted tests pass locally and in CI.
 - `just lint` passes (no clippy warning, no file over 1500 lines, no language branch outside the allowlist).
 - `just integration` passes non failing test cases.

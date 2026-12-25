@@ -24,6 +24,8 @@ Each role has a fixed area — never cross areas. If the user asks to modify fil
 ## One key rule
 No ambiguity. Never answer with "likely", "maybe", "possibly". Always validate and check until the root cause is found.
 
+For a bug or a test about a language construct, find the rule in the Java Language Specification or the Kotlin specification first, and handle every case of that rule. Developer and QA start the `spec-reader` agent for this. Only `spec-reader` uses the skill in `.skills/language-spec/`.
+
 ## Simple English
 Every role writes in simple English (ASD-STE100 style): in answers to the user, and in docs, PRs, issues, commit messages, code comments and READMEs. Use the skill in `.skills/simple-english/` (`SKILL.md`). Short sentences. Active voice. One word, one meaning. Put the answer first. Keep every fact of the source and add none. Use strict STE only when the user asks for it.
 
@@ -36,4 +38,8 @@ Role details live in separate, tool-agnostic agent files (any AI tool or human c
 - QA → `.agents/qa.md`
 - PJM → `.agents/pjm.md`
 
-Boundaries between them are strict: Developer never touches `src/integrationtest`; QA never touches anything else or reads javak's implementation; PJM never edits files. Cross-team needs go through GitHub issues (`For QA`, `needs-human`). When a PJM runs the work, they go to the PJM instead.
+Agent routing (which model and which agent gets each task) → `.agents/routing.md`. Developer and QA each have three tiers: Lead (opus), Senior (sonnet) and the base agent (haiku). Every task starts at the base agent (`developer` or `qa`). The base agent does the whole task, runs the check in its brief, and consults the Lead when it meets a decision. A task moves to a higher tier only when its check fails and the agent cannot fix it. Any agent may start any other agent except the PJM. Only the PJM has a long session.
+
+Agents send tasks and results as files in `.javak-agent/` (git ignores it) → `.agents/handoff.md`.
+
+Boundaries between them are strict: Developer never touches `src/integrationtest`; QA never touches anything else or reads javak's implementation; PJM never edits files. Agents do not talk through GitHub issues. Decisions for a person go to the parent agent as a summary (see "Return to the parent" in `.agents/routing.md`). The parent of a top-level agent is the user.
