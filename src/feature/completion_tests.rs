@@ -536,3 +536,66 @@ fn a_whole_condition_offers_static_fields() {
         assert!(!offers_static_field(body), "methods only in {body}");
     }
 }
+
+/// `statement` with `|` where the cursor stands, in a method of a class
+/// `Holder`: the keyword item `new`, as (insert text, relevance).
+fn new_keyword_after_dot(body: &str) -> Option<(Option<String>, Option<i32>)> {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  Holder f;\n  Holder make() {{ return this; }}\n  void m(Holder t, boolean x, Holder[] ts, Object o) {{\n    {before}{after}\n  }}\n  boolean take(Object o) {{ return true; }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 5,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    offers(&snapshot, file, at, None)
+        .into_iter()
+        .find(|offer| offer.name == "new" && offer.kind == OfferKind::Keyword)
+        .map(|offer| (offer.shown.insert, offer.relevance))
+}
+
+/// JLS 15.9.1: `Primary.new Inner()` is a qualified instance creation. jdtls
+/// offers the keyword `new` after a dot where the receiver is a value that
+/// is no name and the list reads a member access. Not for a name, a type, an
+/// array, or a call that reads methods only.
+#[test]
+fn new_is_offered_after_a_value_receiver_that_reads_members() {
+    for body in [
+        "make().|;",
+        "make().|",
+        "if (make().|()) {}",
+        "if (new Holder().|()) {}",
+        "if (make().n|;",
+        "take(make().|);",
+        "this.|;",
+        "(t).|;",
+        "new Holder().|;",
+        "Holder.this.|;",
+        "while (make().|()) {}",
+    ] {
+        assert_eq!(
+            new_keyword_after_dot(body),
+            Some((Some("new ".to_owned()), Some(49))),
+            "new is offered in {body}"
+        );
+    }
+    for body in [
+        "t.|;",
+        "t.f.|;",
+        "ts.|;",
+        "Holder.|;",
+        "if (t.|()) {}",
+        "make().n|();",
+        "if (x) { make().|(); }",
+        "make().x|;",
+    ] {
+        assert_eq!(new_keyword_after_dot(body), None, "no new in {body}");
+    }
+}
