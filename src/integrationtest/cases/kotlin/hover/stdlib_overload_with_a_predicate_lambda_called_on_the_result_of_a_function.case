@@ -20,5 +20,5 @@ interface ProviderCore : Provider {
         predicate: (Declaration) -> Boolean,
     ): Int = declarations(nested).co$0unt { predicate(it) }
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"Returns the number of elements matching the given [predicate](<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt#1787,41).\n````kotlin\ninline fun <T> Iterable<T>.count(predicate: (T) -> Boolean): Int\n````\n"},"range":{"end":{"character":39,"line":6},"start":{"character":34,"line":6}}}

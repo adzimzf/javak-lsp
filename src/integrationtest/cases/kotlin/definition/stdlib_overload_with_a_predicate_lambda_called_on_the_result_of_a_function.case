@@ -20,5 +20,5 @@ interface ProviderCore : Provider {
         predicate: (Declaration) -> Boolean,
     ): Int = declarations(nested).co$0unt { predicate(it) }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":39,"line":1786},"start":{"character":34,"line":1786}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_Collections.kt"}]
