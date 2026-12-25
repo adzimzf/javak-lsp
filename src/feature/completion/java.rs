@@ -665,6 +665,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 super::templates::enclosing_call(context, start, super::in_recovered_body(path))
             })
             .flatten();
+        // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
+        let methods_only = (super::in_recovered_body(path)
+            && !access.is_some_and(|access| whole_condition(path, access, receiver))
+            && text_after(context)
+                .trim_start_matches(|character: char| {
+                    character.is_alphanumeric() || character == '_'
+                })
+                .starts_with('('))
+            || call.as_ref().is_some_and(|call| call.methods_only);
         let mut offers = members(
             snapshot,
             file,
@@ -684,16 +693,32 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     overriding: overriding.copied(),
                 }),
             },
-            // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
-            (super::in_recovered_body(path)
-                && !access.is_some_and(|access| whole_condition(path, access, receiver))
-                && text_after(context)
-                    .trim_start_matches(|character: char| {
-                        character.is_alphanumeric() || character == '_'
-                    })
-                    .starts_with('('))
-                || call.as_ref().is_some_and(|call| call.methods_only),
+            methods_only,
         );
+        // A value that is no name (`make().|`, `new T().|`, `(t).|`, `this.|`)
+        // read as a member access: jdtls offers the keyword `new` (a
+        // qualified instance creation) beside the members. Not for a call
+        // (`make().n|()`), a name, a type or an array.
+        if !methods_only
+            && !calling
+            && (matches!(
+                receiver.kind.as_str(),
+                "method_invocation"
+                    | "object_creation_expression"
+                    | "parenthesized_expression"
+                    | "this"
+            ) || is_qualified_this(receiver))
+        {
+            offers.extend(keywords(&["new"]).into_iter().filter_map(|mut offer| {
+                if !offer.name.starts_with(*prefix) {
+                    return None;
+                }
+                offer.shown.insert = Some(format!("{} ", offer.name));
+                // A member of the list: it is ranked and cut with them.
+                offer.member = true;
+                Some(offer)
+            }));
+        }
         // In an annotation's value, `Name.class` only where a class is
         // wanted.
         if enclosing_kind(path, "annotation_argument_list").is_some()
@@ -1007,6 +1032,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         offers.extend(super::templates::local_class(context));
     }
     offers
+}
+
+/// `Outer.this`: a qualified `this`, which is a value, not a name.
+fn is_qualified_this(receiver: &Syn) -> bool {
+    receiver.kind == "field_access"
+        && receiver
+            .text
+            .rsplit_once('.')
+            .is_some_and(|(_, last)| last.trim() == "this")
 }
 
 /// Whether the cursor is in the body of a loop of its own method, lambda or
