@@ -26,5 +26,5 @@ package com.demo
 fun run(square: Square): Int {
     return square.sid$0es()
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From class: [`com.demo.Square`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FSquare.java%22%2C2%2C13%5D)\n```java\npublic int sides()\n```\n\n---\n\n Counts the sides of a square.\n\n**Overrides:**\n[`sides`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FShape.java%22%2C8%2C15%5D) in class [`Shape`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FShape.java%22%2C2%2C13%5D)  \n\n**Returns:**\nthe number of sides\n````kotlin\nopen fun sides(): Int\n````\n"},"range":{"end":{"character":23,"line":3},"start":{"character":18,"line":3}}}
