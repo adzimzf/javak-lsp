@@ -419,6 +419,56 @@ fn a_kotlin_function_seen_from_java_has_jvm_types() {
     );
 }
 
+/// The postfix templates jdtls offers at `body`'s `|`, by name.
+fn postfix_at(body: &str) -> Vec<(String, String)> {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  static void check(Object o) {{}}\n  Holder add(String key) {{ return this; }}\n  void clear() {{}}\n  void m(Holder node, Object key) {{\n    {before}{after}\n  }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 6,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    proposals
+        .into_iter()
+        .filter(|proposal| proposal.shown.kind == Some(ItemKind::Snippet))
+        .map(|proposal| {
+            let insert = proposal.shown.insert.clone().unwrap_or_default();
+            (proposal.name, insert)
+        })
+        .collect()
+}
+
+/// JLS 6.5.1: a type name left of `.` before `(`. jdtls recovers
+/// `Type.|(x);` as the statement `Type`, of no known type: the templates
+/// that fit any expression. Measured against jdtls 1.63.0.
+#[test]
+fn a_type_name_before_parentheses_that_end_the_statement_gets_untyped_templates() {
+    let names = |body: &str| -> Vec<String> {
+        let mut names: Vec<String> = postfix_at(body).into_iter().map(|(name, _)| name).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names("Holder.|(key);"), ["cast", "par", "var"]);
+    // What each writes, as jdtls.
+    let written = postfix_at("Holder.|(key);");
+    assert!(written.contains(&("cast".to_owned(), "((${1})Holder)${0}".to_owned())), "{written:?}");
+    assert!(written.contains(&("var".to_owned(), "Object ${1:holder} = Holder;${0}".to_owned())), "{written:?}");
+    assert!(written.contains(&("par".to_owned(), "(Holder)".to_owned())), "{written:?}");
+    assert!(names("Holder.|(key).toString();").is_empty());
+    assert!(names("Holder.|;").is_empty());
+    assert!(names("Holder.|").is_empty());
+    assert!(names("return Holder.|(key);").is_empty());
+}
+
 /// `statement` with `|` where the cursor stands, in a method of a class
 /// with the static field `MAX`: whether `MAX` is offered after the dot.
 fn offers_static_field(body: &str) -> bool {
