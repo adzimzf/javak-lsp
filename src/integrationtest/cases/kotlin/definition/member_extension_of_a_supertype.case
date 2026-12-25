@@ -1,0 +1,22 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/demo/Canvas.kt
+package com.demo
+
+open class Shape {
+    fun Circle.describe(): String {
+        return "circle"
+    }
+}
+
+class Canvas : Shape() {
+    fun draw(circle: Circle): String {
+        return circle.descr$0ibe()
+    }
+}
+//= expected
+[{"range":{"end":{"character":23,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Canvas.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":23,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Canvas.kt"}]
