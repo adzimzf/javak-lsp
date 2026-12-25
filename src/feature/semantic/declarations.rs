@@ -800,10 +800,16 @@ pub(super) fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
         }
         // `{ x, y -> … }` of Kotlin.
         "lambda_literal" => {
+            // `(a, b)` declares each of its names.
             for parameter in node
                 .first("lambda_parameters")
                 .into_iter()
-                .flat_map(|list| list.all("variable_declaration"))
+                .flat_map(|list| list.children.iter())
+                .flat_map(|parameter| match parameter.kind.as_str() {
+                    "multi_variable_declaration" => parameter.children.iter().collect(),
+                    _ => vec![parameter],
+                })
+                .filter(|parameter| parameter.kind == "variable_declaration")
             {
                 if let Some(name) = parameter.first("identifier") {
                     declarations.push((parameter, name));

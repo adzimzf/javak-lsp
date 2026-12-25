@@ -1107,7 +1107,7 @@ pub(super) fn passed_arguments<'a>(arguments: &'a Syn, tree: &'a Syn) -> Vec<&'a
 
 /// The `place`-th (from 1) primary constructor property of a Kotlin
 /// `data class`, which `component<place>()` returns.
-fn data_class_property<'a>(of: &Found<'a>, place: usize) -> Option<Found<'a>> {
+pub(super) fn data_class_property<'a>(of: &Found<'a>, place: usize) -> Option<Found<'a>> {
     let data = of
         .node
         .first("modifiers")
