@@ -99,6 +99,13 @@ pub(super) fn annotated(
         }
         kotlin = kotlin.replacen(&format!("{name}: {platform}"), &format!("{name}: {shown}"), 1);
     }
+    // The Kotlin LSP leaves `synchronized` out of a Java header: it is not
+    // part of the signature.
+    if let Some(at) = header.find("synchronized ")
+        && header.find('(').is_none_or(|open| at < open)
+    {
+        header.replace_range(at..at + "synchronized ".len(), "");
+    }
     for written in annotations.declaration.iter().rev() {
         header.insert_str(0, &format!("{written} \n"));
     }

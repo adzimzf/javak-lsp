@@ -713,6 +713,15 @@ impl Snapshot {
                 }
             }
         }
+        // Kotlin's `Throwable` is the JDK's: what the JDK class has beyond
+        // what Kotlin declares (`stackTrace`, `initCause`) is a member too.
+        if found.is_empty()
+            && of.file.library
+            && of.name.text == "Throwable"
+            && self.package(of.file).as_deref() == Some("kotlin")
+        {
+            found.extend(self.type_named("java.lang.Throwable", of.file));
+        }
         found
     }
 
