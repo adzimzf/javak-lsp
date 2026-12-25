@@ -2,5 +2,5 @@
 package com.demo
 
 fun run(error: ConcurrentModif$0icationException) {}
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\n@SinceKotlin\ntypealias ConcurrentModificationException = ConcurrentModificationException\n````\n"},"range":{"end":{"character":46,"line":2},"start":{"character":15,"line":2}}}
