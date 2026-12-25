@@ -9,6 +9,7 @@ mod compound_assign;
 mod contracts;
 mod declarations;
 mod definition;
+mod destructuring;
 mod enclosing;
 mod enum_entries;
 mod expressions;
