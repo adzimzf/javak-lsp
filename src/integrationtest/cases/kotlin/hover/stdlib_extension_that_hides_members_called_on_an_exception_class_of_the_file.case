@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class LoanFailed(message: String) : RuntimeException(message)
+
+fun fail(cause: Throwable): LoanFailed {
+    val failure = LoanFailed("no copy left")
+    failure.add$0Suppressed(cause)
+    return failure
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"When supported by the platform, adds the specified exception to the list of exceptions that were\nsuppressed in order to deliver this exception.\n````kotlin\n@SinceKotlin\n@HidesMembers\nfun Throwable.addSuppressed(exception: Throwable)\n````\n"},"range":{"end":{"character":25,"line":6},"start":{"character":12,"line":6}}}
