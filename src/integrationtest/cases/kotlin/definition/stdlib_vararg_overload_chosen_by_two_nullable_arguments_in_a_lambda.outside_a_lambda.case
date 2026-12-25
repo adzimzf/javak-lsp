@@ -5,7 +5,7 @@ fun names(first: Int?, second: Int?): List<Int> {
     val found = listOfNot$0Null(first, second)
     return found
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":34,"line":139},"start":{"character":21,"line":139}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/collections/Collections.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":34,"line":139},"start":{"character":21,"line":139}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/collections/Collections.kt"}]

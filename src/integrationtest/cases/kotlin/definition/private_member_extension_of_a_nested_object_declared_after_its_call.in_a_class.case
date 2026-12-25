@@ -10,7 +10,7 @@ class Finder {
 
     private fun Tree<*>.findLeaves(): List<String> = emptyList()
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":34,"line":9},"start":{"character":24,"line":9}},"uri":"file:///com/demo/Main.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":34,"line":9},"start":{"character":24,"line":9}},"uri":"file:///com/demo/Main.kt"}]

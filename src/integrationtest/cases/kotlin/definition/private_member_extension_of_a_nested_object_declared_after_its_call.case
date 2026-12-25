@@ -16,7 +16,7 @@ sealed class Check {
         private fun Group<*>.findNodes(): List<String> = emptyList()
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":38,"line":10},"start":{"character":29,"line":10}},"uri":"file:///com/demo/Main.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":38,"line":10},"start":{"character":29,"line":10}},"uri":"file:///com/demo/Main.kt"}]

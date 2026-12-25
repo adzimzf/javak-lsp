@@ -7,7 +7,7 @@ class Builder<T>(val subject: T) {
 
 fun <T : CharSequence> Builder<T>.trim(): Builder<CharSequence> =
     get(CharSequence::tr$0im)
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":28,"line":174},"start":{"character":24,"line":174}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":28,"line":174},"start":{"character":24,"line":174}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
