@@ -22,7 +22,7 @@ class ExampleController(private val inputChecker: InputChecker) {
         inputChecker.check$0Input(item, client)
     }
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\nfun checkInput(item: String, client: String)\n````\n"},"range":{"end":{"character":31,"line":6},"start":{"character":21,"line":6}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nfun checkInput(item: String, client: String)\n````\n"},"range":{"end":{"character":31,"line":6},"start":{"character":21,"line":6}}}
