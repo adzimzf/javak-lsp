@@ -1,0 +1,26 @@
+//- /com/demo/Stereotype.kt
+package com.demo
+
+annotation class Service
+//- /com/demo/Repository.kt
+package com.demo
+
+interface Repository<T, ID> {
+    fun Fun(id: ID): T?
+}
+//- /com/demo/User.kt
+package com.demo
+
+class User(val name: String)
+//- /com/demo/Svc.kt
+package com.demo
+
+@Service
+class Svc(private val privateField: Repository<User, Long>) {
+    fun myfit() {
+        this.privateField.F$0un(1L)
+        return
+    }
+}
+//= expected
+[{"range":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Repository.kt"}]

@@ -1,0 +1,24 @@
+//- /com/demo/Stereotype.kt
+package com.demo
+
+annotation class Service
+//- /com/demo/Repo.java
+package com.demo;
+
+public class Repo {
+    public int Fun() {
+        return 1;
+    }
+}
+//- /com/demo/Svc.kt
+package com.demo
+
+@Service
+class Svc(private val privateField: Repo) {
+    fun myfit() {
+        privateField.F$0un()
+        return
+    }
+}
+//= expected
+[{"range":{"end":{"character":18,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Repo.java"}]

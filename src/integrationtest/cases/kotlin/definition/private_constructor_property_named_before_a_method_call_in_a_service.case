@@ -1,0 +1,27 @@
+//- /com/demo/Stereotype.kt
+package com.demo
+
+annotation class Service
+//- /com/demo/Repo.kt
+package com.demo
+
+@Service
+class Repo {
+    fun Fun(): Int {
+        return 1
+    }
+}
+//- /com/demo/Svc.kt
+package com.demo
+
+@Service
+class Svc(private val privateField: Repo) {
+    fun myfit() {
+        private$0Field.Fun()
+        return
+    }
+}
+//= expected
+[{"range":{"end":{"character":34,"line":3},"start":{"character":22,"line":3}},"uri":"file:///com/demo/Svc.kt"}]
+//= javak
+[{"range":{"end":{"character":34,"line":3},"start":{"character":22,"line":3}},"uri":"file:///com/demo/Svc.kt"}]
