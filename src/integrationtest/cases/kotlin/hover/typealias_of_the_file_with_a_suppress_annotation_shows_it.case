@@ -5,5 +5,5 @@ package com.demo
 typealias Names = List<String>
 
 fun run(names: Na$0mes) {}
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\n@Suppress\ntypealias Names = List<String>\n````\n"},"range":{"end":{"character":20,"line":5},"start":{"character":15,"line":5}}}
