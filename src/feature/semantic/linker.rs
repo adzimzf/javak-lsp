@@ -36,7 +36,36 @@ impl Linker<'_, '_> {
             let found = self.snapshot.member(&owner, name, None)?;
             return Some((owner, found));
         };
-        // `padding(int, int)` is a method, the one taking these types.
+        let mut candidates = Vec::new();
+        self.snapshot
+            .members_named(&owner, name, &mut candidates, &mut 0);
+        candidates.retain(|candidate| is_callable(candidate.node));
+        let chosen = self.snapshot.overload_written(&candidates, written);
+        (!candidates.is_empty()).then(|| (owner, candidates.swap_remove(chosen)))
+    }
+
+    /// What a link to a library declaration goes to: the type named in the
+    /// link when the member is inherited (`Set#stream` is `Set`'s file, not
+    /// `Collection`'s), as jdtls does. A member written without a type
+    /// (`#getCause()`) is the declaring type's, inherited or not.
+    pub(super) fn linked(&self, target: &str) -> Option<Found<'_>> {
+        let (owner, found) = self.named_in(target)?;
+        let written = !target.split('#').next().unwrap_or_default().is_empty();
+        Some(
+            if written && found.file.library && found.file.uri != owner.file.uri {
+                owner
+            } else {
+                found
+            },
+        )
+    }
+}
+
+impl Snapshot {
+    /// The index of the overload `candidates` hold that `padding(int, int)`
+    /// names (`written` is what follows its `(`): the one taking these
+    /// types, else the first with that many parameters, else the first.
+    pub(crate) fn overload_written(&self, candidates: &[Found<'_>], written: &str) -> usize {
         let arguments: Vec<String> = written
             .trim_end_matches(')')
             .split(',')
@@ -56,36 +85,19 @@ impl Linker<'_, '_> {
             })
             .filter(|argument| !argument.is_empty())
             .collect();
-        let mut candidates = Vec::new();
-        self.snapshot
-            .members_named(&owner, name, &mut candidates, &mut 0);
-        candidates.retain(|candidate| is_callable(candidate.node));
-        let by_types = candidates
-            .iter()
-            .position(|candidate| self.snapshot.erased_parameter_types(candidate) == arguments);
-        let by_count = || {
+        // Only a method or constructor takes arguments: a field of the same
+        // name has none to compare.
+        let callable = || {
             candidates
                 .iter()
-                .position(|candidate| parameters_of(candidate.node).len() == arguments.len())
+                .enumerate()
+                .filter(|(_, candidate)| is_callable(candidate.node))
         };
-        let chosen = by_types.or_else(by_count).unwrap_or(0);
-        (!candidates.is_empty()).then(|| (owner, candidates.swap_remove(chosen)))
-    }
-
-    /// What a link to a library declaration goes to: the type named in the
-    /// link when the member is inherited (`Set#stream` is `Set`'s file, not
-    /// `Collection`'s), as jdtls does. A member written without a type
-    /// (`#getCause()`) is the declaring type's, inherited or not.
-    pub(super) fn linked(&self, target: &str) -> Option<Found<'_>> {
-        let (owner, found) = self.named_in(target)?;
-        let written = !target.split('#').next().unwrap_or_default().is_empty();
-        Some(
-            if written && found.file.library && found.file.uri != owner.file.uri {
-                owner
-            } else {
-                found
-            },
-        )
+        callable()
+            .find(|(_, candidate)| self.erased_parameter_types(candidate) == arguments)
+            .or_else(|| callable().find(|(_, candidate)| parameters_of(candidate.node).len() == arguments.len()))
+            .map(|(at, _)| at)
+            .unwrap_or(0)
     }
 }
 

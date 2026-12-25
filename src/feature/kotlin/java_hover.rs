@@ -500,11 +500,8 @@ fn link_of(
     };
     // `Type##anchor` names a place inside the type's documentation.
     let member = member.filter(|member| !member.starts_with('#'));
-    // `name(Type, Type)`: the overload with that many parameters.
-    let arity = member.and_then(|member| {
-        let list = member.split_once('(')?.1.trim_end().strip_suffix(')')?;
-        Some(if list.trim().is_empty() { 0 } else { top_level_commas(list) + 1 })
-    });
+    // `name(Type, Type)`: the overload taking those types.
+    let written = member.and_then(|member| member.split_once('(').map(|(_, written)| written.to_owned()));
     let member = member.map(|member| member.split('(').next().unwrap_or(member).trim());
     let class = class.trim();
     let class_found = if class.is_empty() {
@@ -517,19 +514,11 @@ fn link_of(
         Some(member) => {
             let mut members = Vec::new();
             snapshot.members_of_named(&class_found, member, &mut members);
-            let by_arity = members
-                .iter()
-                .position(|candidate| arity.is_none_or(|wanted| parameter_count(candidate.node) == Some(wanted)));
-            members.into_iter().nth(by_arity.unwrap_or(0))?
+            let chosen = written.map_or(0, |written| snapshot.overload_written(&members, &written));
+            members.into_iter().nth(chosen)?
         }
     };
-    place(
-        snapshot,
-        home,
-        target.file,
-        target.name.start.line,
-        target.name.start.column,
-    )
+    super::java_method::link_to(snapshot, home, &target)
 }
 
 /// `text` cut at the commas that are not inside `<>` or `()`.
@@ -550,33 +539,6 @@ fn split_top_level(text: &str) -> Vec<&str> {
     }
     parts.push(&text[start..]);
     parts
-}
-
-/// The commas of `text` that are not inside `<>` or `()`.
-fn top_level_commas(text: &str) -> usize {
-    let mut depth = 0i32;
-    let mut commas = 0;
-    for character in text.chars() {
-        match character {
-            '<' | '(' => depth += 1,
-            '>' | ')' => depth -= 1,
-            ',' if depth == 0 => commas += 1,
-            _ => {}
-        }
-    }
-    commas
-}
-
-/// How many parameters a method or constructor declares.
-fn parameter_count(node: &Syn) -> Option<usize> {
-    let parameters = node.first("formal_parameters").or_else(|| node.child("parameters"))?;
-    Some(
-        parameters
-            .children
-            .iter()
-            .filter(|child| matches!(child.kind.as_str(), "formal_parameter" | "spread_parameter"))
-            .count(),
-    )
 }
 
 pub(super) fn collapsed(text: &str) -> String {
