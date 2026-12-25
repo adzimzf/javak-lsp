@@ -113,7 +113,8 @@ impl Snapshot {
                         .or_else(|| {
                             let receiver = self.type_of_expression(object, from)?;
                             let receiver = self.extension_receiver(&receiver, from, object.start);
-                            self.extension_property(&receiver, &field.text, from)
+                            self.scoped_extension(&receiver, &field.text, true, None, None, from, object.start)
+                                .or_else(|| self.extension_property(&receiver, &field.text, from))
                         })?,
                 };
                 // `Token.TokenType`: a member type, named in full so that it

@@ -18,6 +18,7 @@ mod extensions;
 mod hover;
 mod linker;
 mod lookup;
+mod member_extensions;
 mod modern;
 mod overrides;
 mod patterns;
