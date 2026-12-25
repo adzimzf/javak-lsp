@@ -484,7 +484,7 @@ impl Snapshot {
         &'a self,
         owner: &Found<'a>,
         property: &str,
-        from: &FileView,
+        from: &'a FileView,
     ) -> Option<Found<'a>> {
         // The getter is a Java method: of the owner, or of a supertype of a
         // Kotlin class or of a type variable's bound.
@@ -496,6 +496,19 @@ impl Snapshot {
         let getter = format!("get{}{}", first.to_uppercase(), characters.as_str());
         let mut found = Vec::new();
         self.members_named(owner, &getter, &mut found, &mut 0);
+        // A Kotlin type that stands for a Java class (`kotlin.Throwable`)
+        // has that class's getters too.
+        if found.is_empty()
+            && owner.file.library
+            && owner.file.language == from.language
+            && let Some(java) = interop::java_class_of_kotlin_type(
+                &package_of(self, owner.file).unwrap_or_default(),
+                &owner.name.text,
+            )
+            && let Some(twin) = self.type_named(java, from)
+        {
+            self.members_named(&twin, &getter, &mut found, &mut 0);
+        }
         found.into_iter().find(|candidate| {
             interop::reads_getter_as_property(from.language, candidate.file.language)
                 && candidate.node.kind == "method_declaration"
