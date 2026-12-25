@@ -1,0 +1,21 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Mismatch : AssertionError {
+    constructor(message: String, cause: Throwable?) : super(message, cause)
+
+    constructor(message: String) : super(message)
+}
+
+fun report(flag: Boolean, other: Throwable): AssertionError {
+    val error =
+        if (flag) {
+            Mismatch("a", other)
+        } else {
+            Mismatch("b")
+        }
+    error.$0addSuppressedMissing(other)
+    return error
+}
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'addSuppressedMissing' on receiver of type 'Mismatch'.","range":{"end":{"character":30,"line":15},"start":{"character":10,"line":15}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
