@@ -13,5 +13,5 @@ interface Items {
             items(flag).any { item -> item.hasName(it, ignoreCase) }
         }
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'it'.","range":{"end":{"character":53,"line":11},"start":{"character":51,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'anyMissing' on receiver of type 'Collection<String>'.","range":{"end":{"character":24,"line":10},"start":{"character":14,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
