@@ -35,12 +35,12 @@ pub static GRAMMAR: Grammar = Grammar {
 /// An annotation of the primary constructor written on a line of its own is
 /// kept: it moves up onto the class's header line ([`constructor_lines`]).
 pub fn raw_tree(text: &str) -> Option<Syn> {
-    GRAMMAR.snapshot(&constructor_lines(text, true))
+    GRAMMAR.snapshot(&readable(text, true))
 }
 
 impl Syntax for Kotlin {
     fn syntax_errors(&self, text: &str) -> Vec<Finding> {
-        let findings = GRAMMAR.syntax_errors(text);
+        let findings = GRAMMAR.syntax_errors(&catch_lines(text));
         // Where the parser could place nothing, the compiler's parser still
         // says which call is left open.
         if findings
@@ -70,11 +70,11 @@ impl Syntax for Kotlin {
     }
 
     fn package(&self, text: &str) -> Option<String> {
-        outline::package(&GRAMMAR.snapshot(text)?)
+        outline::package(&GRAMMAR.snapshot(&catch_lines(text))?)
     }
 
     fn outline(&self, text: &str) -> Vec<Outline> {
-        let Some(tree) = GRAMMAR.snapshot(text) else {
+        let Some(tree) = GRAMMAR.snapshot(&catch_lines(text)) else {
             return Vec::new();
         };
         let mut entries = outline::outline(&tree);
@@ -83,7 +83,7 @@ impl Syntax for Kotlin {
     }
 
     fn tree(&self, text: &str) -> Syn {
-        let text = constructor_lines(text, false);
+        let text = readable(text, false);
         if text.len() >= LARGE_FILE
             && let Some(tree) = chunked_tree(&text)
         {
@@ -95,19 +95,85 @@ impl Syntax for Kotlin {
     }
 
     fn name_at(&self, text: &str, cursor: Position) -> Option<Name> {
-        GRAMMAR.name_at(text, cursor)
+        GRAMMAR.name_at(&catch_lines(text), cursor)
     }
 
     fn declared_names(&self, text: &str) -> Vec<String> {
         GRAMMAR
-            .snapshot(text)
+            .snapshot(&catch_lines(text))
             .map(|tree| outline::declared_names(&tree))
             .unwrap_or_default()
     }
 
     fn folds(&self, text: &str) -> Vec<Fold> {
-        GRAMMAR.folds(text)
+        GRAMMAR.folds(&catch_lines(text))
     }
+}
+
+/// The text as the grammar reads it: [`catch_lines`] and [`constructor_lines`].
+fn readable(text: &str, keep_annotation: bool) -> std::borrow::Cow<'_, str> {
+    match catch_lines(text) {
+        std::borrow::Cow::Borrowed(text) => constructor_lines(text, keep_annotation),
+        std::borrow::Cow::Owned(text) => {
+            std::borrow::Cow::Owned(constructor_lines(&text, keep_annotation).into_owned())
+        }
+    }
+}
+
+/// The text with a `catch` that starts a line, below the `}` that closes
+/// the block before it, joined to that brace by a block comment. The grammar
+/// reads `}` newline `catch` after a `catch` block as an error that takes the
+/// rest of the file with it (no class body, no members, no definition),
+/// where `} catch` on one line, and a `catch` on its own line after the `try`
+/// block, are fine. The comment runs from the end of the brace's line over
+/// the indentation of the `catch` line, so every token stays on its line and
+/// in its column.
+fn catch_lines(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("catch") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut opens: Vec<usize> = Vec::new();
+    let mut closes: Vec<usize> = Vec::new();
+    let mut previous: Option<usize> = None;
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = line.len() - trimmed.len();
+        let keyword = trimmed.strip_prefix("catch").is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_whitespace()) || rest.starts_with('(')
+        });
+        if keyword
+            && indent >= 2
+            && let Some(brace) = previous
+            && lines[brace].trim_end().ends_with('}')
+            && !lines[brace].contains("//")
+        {
+            opens.push(brace);
+            closes.push(index);
+        }
+        previous = Some(index);
+    }
+    if opens.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let hidden: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            if opens.contains(&index) {
+                let end = line.trim_end().len();
+                format!("{}/*{}", &line[..end], &line[end..])
+            } else if closes.contains(&index) {
+                format!("*/{}", &line[2..])
+            } else {
+                (*line).to_owned()
+            }
+        })
+        .collect();
+    std::borrow::Cow::Owned(hidden.join("\n"))
 }
 
 /// The text with an annotation of a primary constructor written on a line of
@@ -212,6 +278,27 @@ mod tests {
         for child in &node.children {
             kinds(child, kind, found);
         }
+    }
+
+    #[test]
+    fn a_catch_on_its_own_line_after_a_catch_block_keeps_the_members_of_the_class() {
+        let text = "class A {\n  fun f() {\n    try {\n    } catch (e: X) {\n    }\n    catch (e: Y) {\n    }\n  }\n  fun g() {}\n}\n";
+        let names: Vec<String> = Kotlin.outline(text).into_iter().map(|e| e.name).collect();
+        assert!(names.contains(&"g".to_owned()), "{names:?}");
+        assert!(Kotlin.syntax_errors(text).is_empty());
+        let tree = Kotlin.tree(text);
+        let mut methods = Vec::new();
+        kinds(&tree, "method_declaration", &mut methods);
+        assert_eq!(methods.len(), 2, "{methods:?}");
+    }
+
+    #[test]
+    fn the_text_of_a_catch_on_its_own_line_keeps_every_line_and_column() {
+        let text = "  }\n  catch (e: Y) {\n";
+        let read = catch_lines(text);
+        assert_eq!(read, "  }/*\n*/catch (e: Y) {\n");
+        assert_eq!(read.len(), text.len() + 2);
+        assert!(matches!(catch_lines("fun f() {}\n"), std::borrow::Cow::Borrowed(_)));
     }
 
     #[test]
