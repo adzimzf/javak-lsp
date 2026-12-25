@@ -383,10 +383,18 @@ fn postfix_shape(
         return PostfixShape::Typed;
     }
     let statement = before.is_empty() || before.ends_with([';', '{', '}']);
-    if names_a_type && statement {
-        return PostfixShape::None;
-    }
     let after = text_after(context).trim_start();
+    // JLS 6.5.1: a name left of `.` before `(` is a type or an ambiguous
+    // name. `Type.|(x);` is no valid call (15.12 needs a name after the
+    // `.`): jdtls recovers it as the statement `Type`, of no known type.
+    // Followed by anything else (`Type.|;`, `Type.|(x).m();`), nothing.
+    if names_a_type && statement {
+        return if parentheses_end_the_statement(after) {
+            PostfixShape::Untyped
+        } else {
+            PostfixShape::None
+        };
+    }
     let first = after.chars().next();
     if !statement {
         return if matches!(first, Some(';' | ',' | ')')) {
@@ -416,6 +424,27 @@ fn postfix_shape(
         return PostfixShape::Untyped;
     }
     PostfixShape::Typed
+}
+
+/// `(…);`: one parenthesized group, then the `;` that ends the statement.
+fn parentheses_end_the_statement(after: &str) -> bool {
+    if !after.starts_with('(') {
+        return false;
+    }
+    let mut depth = 0usize;
+    for (at, character) in after.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return after[at + 1..].trim_start().starts_with(';');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The local `String name = """…""".` is the initializer of: jdtls writes a
@@ -729,7 +758,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             || overriding_statement)
             // `Collector.|findFirst(…)`, `Collector.|(…)`: jdtls reads a call
             // of the type's, whose receiver is no value to postfix.
+            // `Type.|(x);` as a statement is the exception (see `postfix_shape`).
             && !(names_a_type
+                && shape != PostfixShape::Untyped
                 && text_after(context).starts_with(|next: char| next == '(' || next.is_alphanumeric() || next == '_' || next == '$'))
         {
             let written = if names_a_type || overriding_statement {
