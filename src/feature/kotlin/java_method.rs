@@ -46,6 +46,21 @@ pub(super) fn annotated(
     // A library's own sources write `@NotNull` on the method: the Kotlin LSP
     // puts it on a line above, where the external ones go before the type.
     let own = annotations.nullness.is_none().then(|| source_nullness(found.node)).flatten();
+    // A method that overrides one with `@NotNull` or `@Nullable` returns
+    // it in Kotlin too (`toString(): String`), though the header does not
+    // write it.
+    let inherited = (annotations.nullness.is_none() && own.is_none())
+        .then(|| inherited_nullness(snapshot, found))
+        .flatten();
+    if let Some(nullness) = inherited
+        && kotlin.contains("): ")
+        && kotlin.ends_with('!')
+    {
+        kotlin.pop();
+        if nullness == "@Nullable" {
+            kotlin.push('?');
+        }
+    }
     if let Some(nullness) = own {
         annotations.declaration.push(nullness.into());
     }
@@ -88,6 +103,121 @@ pub(super) fn annotated(
         header.insert_str(0, &format!("{written} \n"));
     }
     Some((header, kotlin))
+}
+
+/// The `@NotNull` or `@Nullable` of the nearest method `method` overrides
+/// that has one, in the external annotations of the JDK or in its source.
+fn inherited_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<&'static str> {
+    let mut level = vec![method.clone()];
+    for _ in 0..8 {
+        level = level
+            .iter()
+            .flat_map(|below| [snapshot.specified_by(below), snapshot.overridden_in_class(below)])
+            .flatten()
+            .collect();
+        if level.is_empty() {
+            return None;
+        }
+        for above in &level {
+            if let Some(nullness) = source_nullness(above.node).or_else(|| external_nullness(snapshot, above)) {
+                return Some(nullness);
+            }
+        }
+    }
+    None
+}
+
+/// `comment`, the Javadoc of `method`, with the `@return` of the nearest
+/// method it overrides added where it has none of its own: the Kotlin LSP
+/// shows a method's inherited `**Returns:**` as it does its description.
+pub(super) fn with_inherited_return(
+    snapshot: &crate::feature::semantic::Snapshot,
+    method: &Found<'_>,
+    comment: &str,
+) -> Option<String> {
+    let returns_nothing = method.node.child("type").is_none_or(|written| written.text == "void");
+    if returns_nothing
+        || comment.contains("@return")
+        || comment.contains("{@return")
+        || snapshot.javadoc_comment(method) != Some(comment)
+    {
+        return None;
+    }
+    let mut level = vec![method.clone()];
+    for _ in 0..8 {
+        level = level
+            .iter()
+            .flat_map(|below| [snapshot.specified_by(below), snapshot.overridden_in_class(below)])
+            .flatten()
+            .collect();
+        for above in &level {
+            if let Some(text) = snapshot.javadoc_comment(above).and_then(return_tag) {
+                let body = comment.trim_end().strip_suffix("*/")?.trim_end();
+                return Some(format!("{body}\n * @return {text}\n */"));
+            }
+        }
+        if level.is_empty() {
+            break;
+        }
+    }
+    None
+}
+
+/// The text of the `@return` tag of a Javadoc comment, on one line.
+fn return_tag(comment: &str) -> Option<String> {
+    // `{@return X}` says the same as a `@return X` tag.
+    if let Some(at) = comment.find("{@return ") {
+        let rest = &comment[at + "{@return ".len()..];
+        let mut depth = 1;
+        let end = rest.char_indices().find_map(|(index, character)| {
+            match character {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            (depth == 0).then_some(index)
+        })?;
+        let words: Vec<&str> = rest[..end]
+            .lines()
+            .map(|line| line.trim().trim_start_matches('*').trim())
+            .filter(|line| !line.is_empty())
+            .collect();
+        return Some(words.join(" ")).filter(|text| !text.is_empty());
+    }
+    let mut lines = comment.lines().map(|line| {
+        line.trim().trim_end_matches("*/").trim_start_matches("/**").trim_start_matches('*').trim()
+    });
+    let first = lines.by_ref().find_map(|line| line.strip_prefix("@return"))?;
+    let mut text = first.trim().to_owned();
+    for line in lines.take_while(|line| !line.starts_with('@')) {
+        if !line.is_empty() {
+            text.push(' ');
+            text.push_str(line);
+        }
+    }
+    Some(text).filter(|text| !text.is_empty())
+}
+
+/// What the external annotations say of the return type of a JDK method.
+fn external_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<&'static str> {
+    if !method.file.library || is_jar_source(method.file) {
+        return None;
+    }
+    let owner = snapshot.owner_of(method)?;
+    let parameters: Vec<String> = method
+        .node
+        .child("parameters")?
+        .children
+        .iter()
+        .filter_map(declared_type)
+        .collect();
+    let class = qualified_name(snapshot, &owner)?;
+    // IntelliJ takes `Object.toString()` as `@NotNull` though the external
+    // annotations do not list it, so every override of it returns `String`.
+    if class == "java.lang.Object" && method.name.text == "toString" && parameters.is_empty() {
+        return Some("@NotNull");
+    }
+    super::jdk_annotations::of_method(&class, &method.name.text, &parameters)?.nullness
 }
 
 /// The return type `written` of a method of a library's own source as the

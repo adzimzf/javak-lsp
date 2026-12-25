@@ -516,6 +516,7 @@ impl Snapshot {
             return None;
         }
         self.overridden_in(method, Some(false))
+            .or_else(|| self.object_method_overridden(method))
     }
 
     /// The nearest method `method` overrides, the superclass's side first.

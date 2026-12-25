@@ -124,6 +124,8 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
             snapshot.owner_of(&at)
         };
         let inherited = super::java_method::inherited_blocks(snapshot, &home, found);
+        let with_return = super::java_method::with_inherited_return(snapshot, found, comment);
+        let comment = with_return.as_deref().unwrap_or(comment);
         let doc = javadoc(
             comment,
             &Links {
