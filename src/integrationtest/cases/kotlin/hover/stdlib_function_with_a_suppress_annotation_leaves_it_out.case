@@ -1,0 +1,6 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun run(counts: UIntArray): Double = counts.sum$0Of { it.toDouble() }
+//= expected
+{"contents":{"kind":"markdown","value":"Returns the sum of all values produced by [selector](<library>/kotlin-stdlib-2.2.20.jar/commonMain/generated/_UArrays.kt#10420,35) function applied to each element in the array.\n````kotlin\n@SinceKotlin\n@OverloadResolutionByLambdaReturnType\n@JvmName\n@ExperimentalUnsignedTypes\n@InlineOnly\ninline fun UIntArray.sumOf(selector: (UInt) -> Double): Double\n````\n"},"range":{"end":{"character":49,"line":2},"start":{"character":44,"line":2}}}
