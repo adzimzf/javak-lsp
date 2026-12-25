@@ -4,6 +4,7 @@
 
 mod annotations;
 mod branches;
+mod callable_refs;
 mod calls;
 mod checks;
 mod compound_assign;

@@ -335,6 +335,9 @@ impl Snapshot {
                 self.name_in_scope(&name.text, file, name.start)
             }),
             "field_access" if names_it("field") => {
+                if let Some(found) = self.navigated_reference(parent, &name.text, file) {
+                    return Some(found);
+                }
                 let object = parent.child("object")?;
                 let receiver = self.type_of_expression(object, file);
                 // An array has no member of its element type: `names.length`
@@ -452,6 +455,9 @@ impl Snapshot {
             "switch_label" => {
                 let switch = self.switch_of(file, name.start)?;
                 self.member(&switch, &name.text, None)
+            }
+            "callable_reference" if parent.children.last().is_some_and(|last| last.start == name.start) => {
+                self.callable_reference(parent, name, file)
             }
             _ => self.name_in_scope(&name.text, file, name.start),
         }
