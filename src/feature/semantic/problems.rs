@@ -217,7 +217,7 @@ fn wanted_parameters(declaration: &Syn) -> Option<Takes> {
 
 /// How many arguments `call` passes by position, or `None` where one is
 /// named or spread.
-fn passed_by_position(call: &Syn) -> Option<usize> {
+pub(super) fn passed_by_position(call: &Syn) -> Option<usize> {
     let mut passed = call.all("annotated_lambda").count();
     if let Some(arguments) = call.child("arguments") {
         for argument in arguments
