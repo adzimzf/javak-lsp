@@ -214,18 +214,17 @@ pub(super) const REFERENCE_PROGRESS: OpenProgress = OpenProgress::Ignored;
 pub(in crate::integrationtest) const JDTLS_READY: &[(&str, Duration)] =
     &[("ServiceReady", Duration::from_secs(5))];
 
-/// The Kotlin LSP says so itself: after the Gradle or Maven import it sends
-/// `intellij/workspaceImportState` with phase `FINISHED`, and once it has
-/// indexed what it imported, `intellij/ready-for-test` (in a run, a few
-/// seconds later). Its indexing is reported as `$/progress`, which keeps
-/// the quiet from starting while there is more to do.
-pub(in crate::integrationtest) const KOTLIN_LSP_READY: &[(&str, Duration)] = &[
-    (
-        "intellij/workspaceImportState FINISHED",
-        Duration::from_secs(15),
-    ),
-    ("intellij/ready-for-test", Duration::from_secs(5)),
-];
+/// The Kotlin LSP says so itself: after it has indexed what it imported it
+/// sends `intellij/ready-for-test`. Only that means "ready". The earlier
+/// `intellij/workspaceImportState` with phase `FINISHED` says only that the
+/// Gradle or Maven import is done: the `$/progress` "Indexing" is still open
+/// then, and the server says nothing for up to half a minute (konsist). A
+/// question asked then gets an empty answer, or a definition in a decompiled
+/// class file or in `kotlin_builtins` instead of the source. The sources of
+/// the libraries and the JDK answer only after the indexing ends (minutes on
+/// a large project).
+pub(in crate::integrationtest) const KOTLIN_LSP_READY: &[(&str, Duration)] =
+    &[("intellij/ready-for-test", Duration::from_secs(5))];
 
 /// javak-lsp logs the end of its dependency sync. A project whose sync is
 /// up to date says only that its libraries are indexed; a longer quiet
