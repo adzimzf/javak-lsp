@@ -103,10 +103,11 @@ pub(super) fn on_unresolved_result(object: &Syn, unresolved: &[Position]) -> boo
 pub(super) fn implicit_uses_in_lambdas(call: &Syn) -> Vec<ReportedCall> {
     let mut found = Vec::new();
     for lambda in call.all("annotated_lambda") {
-        for node in lambda.walk() {
-            if node.kind == "lambda_literal" && node.first("lambda_parameters").is_none() {
-                found.extend(implicit_parameter_uses(node));
-            }
+        // Only the lambda written after the call: a lambda inside it has an
+        // `it` of its own.
+        let written = lambda.walk().into_iter().find(|node| node.kind == "lambda_literal");
+        if let Some(node) = written.filter(|node| node.first("lambda_parameters").is_none()) {
+            found.extend(implicit_parameter_uses(node));
         }
     }
     found
@@ -116,7 +117,9 @@ pub(super) fn implicit_parameter_uses(lambda: &Syn) -> Vec<ReportedCall> {
     let mut found = Vec::new();
     let mut pending: Vec<&Syn> = lambda.children.iter().collect();
     while let Some(node) = pending.pop() {
-        if node.kind == "lambda_literal" {
+        // A lambda that names no parameter has an `it` of its own; one that
+        // names parameters leaves `it` to the lambda around it.
+        if node.kind == "lambda_literal" && node.first("lambda_parameters").is_none() {
             continue;
         }
         if node.kind == "identifier" && node.text == "it" {
