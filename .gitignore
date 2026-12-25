@@ -30,4 +30,7 @@ rustc-ice-*.txt
 
 # Added by cargo
 
-/target
+/target]
+
+# javak-agent
+.javak-agent
