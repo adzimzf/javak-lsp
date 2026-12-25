@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+package com.demo
+
+@Suppress("UNUSED_PARAMETER")
+fun load(name: String) {}
+
+fun run() {
+    lo$0ad("a")
+}
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\n@Suppress\nfun load(name: String)\n````\n"},"range":{"end":{"character":8,"line":6},"start":{"character":4,"line":6}}}
