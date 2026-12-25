@@ -25,5 +25,5 @@ public class Printer {
 package com.demo
 
 fun run(printer: Printer): Int = printer.sh$0ow()
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"From class: [`com.demo.Printer`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FPrinter.java%22%2C2%2C13%5D)\n```java\npublic int show()\n```\n\n---\n\n Calls [`write(String)`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FPrinter.java%22%2C11%2C15%5D) with the value.\n````kotlin\nopen fun show(): Int\n````\n"},"range":{"end":{"character":45,"line":2},"start":{"character":41,"line":2}}}
