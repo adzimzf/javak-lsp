@@ -1,0 +1,15 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Door {
+    fun isOpen(): Boolean = true
+}
+
+fun de$0scribe(door: Door): String {
+    return when {
+        door.isOpen( -> "open"
+        else -> "closed"
+    }
+}
+//= expected (pending)
+[{"code":"SYNTAX","message":"Expecting an argument","range":{"end":{"character":21,"line":8},"start":{"character":21,"line":8}},"severity":1},{"code":"TOO_MANY_ARGUMENTS","message":"Too many arguments for 'fun isOpen(): Boolean'.","range":{"end":{"character":21,"line":8},"start":{"character":21,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
