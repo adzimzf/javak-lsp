@@ -871,6 +871,19 @@ impl Snapshot {
         given: Option<usize>,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
+        self.extension_where(receiver, name, arguments, given, from, &|_| true)
+    }
+
+    /// The same, of the declarations that `keep` accepts.
+    pub(super) fn extension_where<'a>(
+        &'a self,
+        receiver: &Type,
+        name: &str,
+        arguments: Option<&Syn>,
+        given: Option<usize>,
+        from: &'a FileView,
+        keep: &dyn Fn(&Found<'a>) -> bool,
+    ) -> Option<Found<'a>> {
         if !features(from.language).has_top_level_functions() {
             return None;
         }
@@ -880,7 +893,8 @@ impl Snapshot {
             .map(|member| member.name.text.clone())
             .chain([receiver.name.clone(), "Any".to_owned(), "*".to_owned()])
             .collect();
-        let candidates = self.functions_named(name, from, Some(&receivers));
+        let mut candidates = self.functions_named(name, from, Some(&receivers));
+        candidates.retain(keep);
         self.nearest_extension(&receiver, &family, candidates, &[], arguments, given, from)
     }
 
