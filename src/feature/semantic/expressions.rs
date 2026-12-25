@@ -207,6 +207,9 @@ impl Snapshot {
                 })
                 .filter_map(branch_value)
                 .find_map(|value| self.type_of_expression(value, from)),
+            "when_expression" if features(from.language).has_smart_casts() => {
+                self.type_of_agreeing_branches(expression, from)
+            }
             "array_access" => {
                 let array = expression.child("array")?;
                 let mut element = self.type_of_expression(array, from)?;

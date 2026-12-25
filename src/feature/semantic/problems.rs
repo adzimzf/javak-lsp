@@ -653,7 +653,10 @@ impl Snapshot {
                 "local_variable_declaration" | "field_declaration"
             )
             || node.child("type")?.kind != "inferred_type"
-            || initializer.kind != "method_invocation"
+            || !(initializer.kind == "method_invocation"
+                || self
+                    .type_of_agreeing_branches(initializer, file)
+                    .is_some_and(|branches| branches.written() == receiver.written()))
             || !words.reads_kotlin_stdlib()
             || receiver.dimensions > 0
             || receiver.wildcard.is_some()
