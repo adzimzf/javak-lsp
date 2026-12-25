@@ -373,7 +373,7 @@ impl Snapshot {
                         .filter(|found| is_type_declaration(found.node))?;
                     self.member(&owner, &name.text, None)
                         .or_else(|| {
-                            self.extension(&Type::named(&object.text), &name.text, None, file)
+                            self.extension(&Type::named(&object.text), &name.text, None, None, file)
                         })
                         .or_else(|| {
                             self.extension_property(&Type::named(&object.text), &name.text, file)
