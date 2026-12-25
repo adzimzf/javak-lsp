@@ -1,0 +1,14 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+interface Assertion {
+    interface Builder<T> {
+        fun assertThat(description: String, assertion: (T) -> Boolean): Builder<T>
+        fun assertThat(description: String, expected: Any?, assertion: (T) -> Boolean): Builder<T>
+    }
+}
+
+@JvmName("isShortArrayEmpty")
+fun Assertion.Builder<ShortArray>.isEmpty(): Assertion.Builder<ShortArray> = assertThat("array is empty") { it.$0isEmptyMissing() }
+//= expected (pending)
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'isEmptyMissing' on receiver of type 'ShortArray'.","range":{"end":{"character":125,"line":10},"start":{"character":111,"line":10}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
