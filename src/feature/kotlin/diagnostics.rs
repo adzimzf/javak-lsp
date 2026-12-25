@@ -80,6 +80,10 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
                 ),
+                CallProblem::TooManyArguments { signature } => (
+                    "TOO_MANY_ARGUMENTS",
+                    format!("Too many arguments for '{signature}'."),
+                ),
             };
             Problem {
                 at: reported.at,
