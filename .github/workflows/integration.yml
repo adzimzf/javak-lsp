@@ -1,12 +1,7 @@
 name: integration
 
-# Runs every integration case (src/integrationtest/cases) and reports the
-# success rate of java, kotlin and interop. A pull request fails when a
-# language scores below the baseline, and the score is commented on the pull
-# request (one comment, updated on every run). The baseline lives on the
-# `integration-baseline` branch. When a push to main beats it, the run opens a
-# pull request into that branch from `integration-baseline-update` (or updates
-# the open one), so a maintainer reviews every raise before it gates anything.
+# Runs every integration case (src/integrationtest/cases). Every case must
+# pass. A failing case fails the job.
 on:
   pull_request:
   push:
@@ -14,15 +9,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # the baseline update branch is pushed from main only
-  pull-requests: write # the score comment, and the baseline pull request
+  contents: read
 
 concurrency:
   group: integration-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  score:
+  integration:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -34,107 +28,4 @@ jobs:
 
       - name: Run the integration cases
         run: |
-          set +e
-          INTEGRATION=1 cargo test --lib integrationtest::cases:: 2>&1 | tee cargo-test.txt
-          exit 0   # failing cases are expected; the score decides below
-
-      - name: Fetch the baseline
-        run: |
-          git fetch --depth=1 origin integration-baseline 2>/dev/null \
-            && git show FETCH_HEAD:baseline.json > baseline.json \
-            || echo "no baseline yet"
-
-      - name: Score
-        id: score
-        run: |
-          python3 .github/scripts/integration_score.py \
-            --log cargo-test.txt \
-            --cases src/integrationtest/cases \
-            --baseline baseline.json \
-            --write-baseline new-baseline.json \
-            --summary report.md
-
-      - name: Publish the score
-        if: always() && hashFiles('report.md') != ''
-        run: cat report.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Comment the score on the pull request
-        # Fork pull requests get a read-only token: the comment is skipped, the
-        # job summary and the gate still work.
-        if: always() && github.event_name == 'pull_request' && hashFiles('report.md') != ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          marker='<!-- integration-score -->'
-          { echo "$marker"; cat report.md; } > comment.md
-          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-                 --jq "[.[] | select(.body | startswith(\"$marker\")) | .id] | first // empty")
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md
-          else
-            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
-          fi
-
-      - name: Open a pull request that raises the baseline
-        # Needs "Allow GitHub Actions to create and approve pull requests"
-        # (Settings > Actions > General) for the pull request itself.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: integration-baseline
-          HEAD: integration-baseline-update
-        run: |
-          if [ -f baseline.json ] && cmp -s baseline.json new-baseline.json; then
-            echo "baseline unchanged"; exit 0
-          fi
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          short=$(git rev-parse --short "$GITHUB_SHA")
-          overall=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["overall"]["percent"])' new-baseline.json)
-          # A worktree of its own: the checkout of main stays as it is.
-          work=$(mktemp -d)
-
-          if ! git ls-remote --exit-code --heads origin "$BASE" >/dev/null; then
-            # The first baseline has nothing to be reviewed against: it starts the branch.
-            git worktree add --detach "$work"
-            git -C "$work" checkout --orphan "$BASE"
-            git -C "$work" rm -rf --quiet .
-            cp new-baseline.json "$work/baseline.json"
-            git -C "$work" add baseline.json
-            git -C "$work" commit -m "integration baseline: $short"
-            git -C "$work" push origin "$BASE"
-            exit 0
-          fi
-
-          # Always one commit on top of the baseline branch: a later run that
-          # beats it again replaces the pull request's content.
-          git fetch --depth=1 origin "$BASE"
-          git worktree add -B "$HEAD" "$work" FETCH_HEAD
-          cp new-baseline.json "$work/baseline.json"
-          git -C "$work" add baseline.json
-          git -C "$work" commit -m "Raise the integration baseline to ${overall}% ($short)"
-          git -C "$work" push --force origin "$HEAD"
-
-          title="Raise the integration baseline to ${overall}%"
-          {
-            echo "Main at $GITHUB_SHA beats the integration baseline."
-            echo "Merging this pull request raises the gate every pull request into main is held to."
-            echo
-            cat report.md
-            echo
-            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          } > pr-body.md
-
-          owner=${GITHUB_REPOSITORY%%/*}
-          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=$BASE&head=$owner:$HEAD" --jq '.[0].number // empty')
-          if [ -n "$number" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="$title" -F body=@pr-body.md >/dev/null
-            echo "updated pull request #$number"
-          else
-            number=$(gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" \
-                       -f base="$BASE" -f head="$HEAD" -f title="$title" -F body=@pr-body.md --jq .number)
-            echo "opened pull request #$number"
-          fi
-          echo "Baseline pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number" >> "$GITHUB_STEP_SUMMARY"
+          INTEGRATION=1 cargo test --lib integrationtest::cases::
