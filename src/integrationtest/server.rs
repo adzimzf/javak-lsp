@@ -1295,7 +1295,7 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
                 "no harness JDK {version}: {} is missing (see `rebuild_jdk`)",
                 zip.display()
             );
-            let extracted = tempfile::tempdir().expect("a temporary directory");
+            let extracted = super::cleanup::removed_at_exit(tempfile::tempdir().unwrap());
             let libraries = Libraries::extracting_into(extracted.path().join("sources"));
             let mut zips = vec![zip];
             if kotlin {
