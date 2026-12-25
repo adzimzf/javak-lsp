@@ -215,6 +215,42 @@ fn a_receivers_members_weigh_the_case_even_where_nothing_is_typed() {
     assert_eq!(typed[0].sort, "999999211");
 }
 
+/// The name `var` gives to a call's value. jdtls 1.63.0 runs
+/// `StubUtility.getBaseNameFromExpression`: a method name loses one of
+/// the verbs `get`, `is`, `to`, `current`, ... when an upper-case letter
+/// follows (`currentThread` is `thread`); other names stay. Measured
+/// against jdtls 1.63.0 (rows R1, R4, R5, R6, R7, R12, R14, R16, R17).
+#[test]
+fn var_names_a_call_without_its_verb_prefix_as_jdtls() {
+    let var_of = |body: &str| -> String {
+        postfix_at(body)
+            .into_iter()
+            .find(|(name, _)| name == "var")
+            .map(|(_, text)| text)
+            .unwrap_or_default()
+    };
+    // R1: the jsoup case, a call in a condition.
+    assert_eq!(
+        var_of("if (Holder.currentThread().|()) {}"),
+        "Holder ${1:thread} = Holder.currentThread();${0}"
+    );
+    // R4, R5, R6: `get`, `is`, `to`.
+    assert_eq!(var_of("node.getName().|"), "String ${1:name} = node.getName();${0}");
+    assert_eq!(var_of("node.isAlive().|"), "boolean ${1:alive} = node.isAlive();${0}");
+    assert_eq!(var_of("node.toHolder().|"), "Holder ${1:holder} = node.toHolder();${0}");
+    // R17: the prefix of the last call only.
+    assert_eq!(
+        var_of("Holder.currentThread().getName().|"),
+        "String ${1:name} = Holder.currentThread().getName();${0}"
+    );
+    // Names that do not start with a prefix and an upper-case letter stay
+    // (R3, R7, R2); a name that is only a prefix stays too.
+    assert_eq!(var_of("node.trim().|"), "Holder ${1:trim} = node.trim();${0}");
+    assert_eq!(var_of("node.emptyList().|"), "Holder ${1:emptyList} = node.emptyList();${0}");
+    assert_eq!(var_of("node.cur().|"), "Holder ${1:cur} = node.cur();${0}");
+    assert_eq!(var_of("node.make().|"), "Holder ${1:make} = node.make();${0}");
+}
+
 /// `statement` with `|` where the cursor stands, in a method of a class
 /// that holds `Holder make()`: what the first method item `name` writes
 /// and where its call statement ends (past its `;`), if jdtls rewrites it.
@@ -417,4 +453,186 @@ fn a_kotlin_function_seen_from_java_has_jvm_types() {
         shown("scale").1.as_deref(),
         Some("Shape.scale(double by, Integer times) : Shape")
     );
+}
+
+/// The postfix templates jdtls offers at `body`'s `|`, by name.
+fn postfix_at(body: &str) -> Vec<(String, String)> {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  static void check(Object o) {{}}\n  Holder add(String key) {{ return this; }}\n  void clear() {{}} static Holder currentThread() {{ return null; }} String getName() {{ return \"\"; }} boolean isAlive() {{ return true; }} Holder toHolder() {{ return this; }} Holder make() {{ return this; }} Holder trim() {{ return this; }} Holder emptyList() {{ return this; }} Holder cur() {{ return this; }}\n  void m(Holder node, Object key) {{\n    {before}{after}\n  }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 6,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    proposals
+        .into_iter()
+        .filter(|proposal| proposal.shown.kind == Some(ItemKind::Snippet))
+        .map(|proposal| {
+            let insert = proposal.shown.insert.clone().unwrap_or_default();
+            (proposal.name, insert)
+        })
+        .collect()
+}
+
+/// JLS 6.5.1: a type name left of `.` before `(`. jdtls recovers
+/// `Type.|(x);` as the statement `Type`, of no known type: the templates
+/// that fit any expression. Measured against jdtls 1.63.0.
+#[test]
+fn a_type_name_before_parentheses_that_end_the_statement_gets_untyped_templates() {
+    let names = |body: &str| -> Vec<String> {
+        let mut names: Vec<String> = postfix_at(body).into_iter().map(|(name, _)| name).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names("Holder.|(key);"), ["cast", "par", "var"]);
+    // What each writes, as jdtls.
+    let written = postfix_at("Holder.|(key);");
+    assert!(written.contains(&("cast".to_owned(), "((${1})Holder)${0}".to_owned())), "{written:?}");
+    assert!(written.contains(&("var".to_owned(), "Object ${1:holder} = Holder;${0}".to_owned())), "{written:?}");
+    assert!(written.contains(&("par".to_owned(), "(Holder)".to_owned())), "{written:?}");
+    assert!(names("Holder.|(key).toString();").is_empty());
+    assert!(names("Holder.|;").is_empty());
+    assert!(names("Holder.|").is_empty());
+    assert!(names("return Holder.|(key);").is_empty());
+}
+
+/// `statement` with `|` where the cursor stands, in a method of a class
+/// with the static field `MAX`: whether `MAX` is offered after the dot.
+fn offers_static_field(body: &str) -> bool {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  static final int MAX = 1;\n  Holder f;\n  Holder make() {{ return this; }}\n  void m(Holder t, boolean x, Holder[] ts, Object o) {{\n    {before}{after}\n  }}\n  boolean take(Object o) {{ return true; }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 6,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    assert!(
+        proposals.iter().any(|proposal| proposal.name == "make"),
+        "members are offered in {body}"
+    );
+    proposals.iter().any(|proposal| proposal.name == "MAX")
+}
+
+/// JLS 14.9, 14.11, 14.12, 14.13, 14.14.1 and 15.11.1: `R.|()` that is the
+/// whole condition of an `if`, `while`, `do` or `for`, or the selector of
+/// a `switch`, offers the static fields, as jdtls does. In a body jdtls
+/// recovers its parse of, and as one part of a condition, it is a call.
+#[test]
+fn a_whole_condition_offers_static_fields() {
+    for body in [
+        "if (t.|()) {}",
+        "if (make().|()) {}",
+        "while (t.|()) {}",
+        "for (; t.|(); ) {}",
+        "switch (t.|()) {}",
+        "do {} while (t.|());",
+        "if (!t.|()) {}",
+        "if (t.f.|()) {}",
+        "if ((t).|()) {}",
+        "if (((Holder) o).|()) {}",
+        "if (new Holder().|()) {}",
+        "if (t.|) {}",
+        "t.|();",
+        "for (;;) { make().|(); }",
+    ] {
+        assert!(offers_static_field(body), "fields are offered in {body}");
+    }
+    for body in [
+        "if (x) { make().|(); }",
+        "if (x) { t.|(); }",
+        "while (x) { t.|(); }",
+        "switch (1) { default: t.|(); }",
+        "Runnable r = () -> { t.|(); };",
+        "synchronized (t) { make().|(); }",
+        "if (ts[0].|()) {}",
+        "while (ts[0].|()) {}",
+        "if (this.f.|()) {}",
+        "if (x && t.|()) {}",
+        "if (x && ts[0].|()) {}",
+        "if (x == take(t.|())) {}",
+    ] {
+        assert!(!offers_static_field(body), "methods only in {body}");
+    }
+}
+
+/// `statement` with `|` where the cursor stands, in a method of a class
+/// `Holder`: the keyword item `new`, as (insert text, sort text).
+fn new_keyword_after_dot(body: &str) -> Option<(Option<String>, Option<String>)> {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  Holder f;\n  Holder make() {{ return this; }}\n  void m(Holder t, boolean x, Holder[] ts, Object o) {{\n    {before}{after}\n  }}\n  boolean take(Object o) {{ return true; }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 5,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    proposals
+        .into_iter()
+        .find(|proposal| proposal.name == "new" && proposal.kind == OfferKind::Keyword)
+        .map(|proposal| (proposal.shown.insert, Some(proposal.sort)))
+}
+
+/// JLS 15.9.1: `Primary.new Inner()` is a qualified instance creation. jdtls
+/// offers the keyword `new` after a dot where the receiver is a value that
+/// is no name and the list reads a member access. Not for a name, a type, an
+/// array, or a call that reads methods only.
+#[test]
+fn new_is_offered_after_a_value_receiver_that_reads_members() {
+    for body in [
+        "make().|;",
+        "make().|",
+        "if (make().|()) {}",
+        "if (new Holder().|()) {}",
+        "if (make().n|;",
+        "take(make().|);",
+        "this.|;",
+        "(t).|;",
+        "new Holder().|;",
+        "Holder.this.|;",
+        "while (make().|()) {}",
+    ] {
+        assert_eq!(
+            new_keyword_after_dot(body),
+            Some((Some("new ".to_owned()), Some("999999213".to_owned()))),
+            "new is offered in {body}"
+        );
+    }
+    for body in [
+        "t.|;",
+        "t.f.|;",
+        "ts.|;",
+        "Holder.|;",
+        "if (t.|()) {}",
+        "make().n|();",
+        "if (x) { make().|(); }",
+        "make().x|;",
+    ] {
+        assert_eq!(new_keyword_after_dot(body), None, "no new in {body}");
+    }
 }

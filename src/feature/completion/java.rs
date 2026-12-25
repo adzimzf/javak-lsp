@@ -383,10 +383,18 @@ fn postfix_shape(
         return PostfixShape::Typed;
     }
     let statement = before.is_empty() || before.ends_with([';', '{', '}']);
-    if names_a_type && statement {
-        return PostfixShape::None;
-    }
     let after = text_after(context).trim_start();
+    // JLS 6.5.1: a name left of `.` before `(` is a type or an ambiguous
+    // name. `Type.|(x);` is no valid call (15.12 needs a name after the
+    // `.`): jdtls recovers it as the statement `Type`, of no known type.
+    // Followed by anything else (`Type.|;`, `Type.|(x).m();`), nothing.
+    if names_a_type && statement {
+        return if parentheses_end_the_statement(after) {
+            PostfixShape::Untyped
+        } else {
+            PostfixShape::None
+        };
+    }
     let first = after.chars().next();
     if !statement {
         return if matches!(first, Some(';' | ',' | ')')) {
@@ -416,6 +424,27 @@ fn postfix_shape(
         return PostfixShape::Untyped;
     }
     PostfixShape::Typed
+}
+
+/// `(…);`: one parenthesized group, then the `;` that ends the statement.
+fn parentheses_end_the_statement(after: &str) -> bool {
+    if !after.starts_with('(') {
+        return false;
+    }
+    let mut depth = 0usize;
+    for (at, character) in after.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return after[at + 1..].trim_start().starts_with(';');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The local `String name = """…""".` is the initializer of: jdtls writes a
@@ -636,6 +665,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 super::templates::enclosing_call(context, start, super::in_recovered_body(path))
             })
             .flatten();
+        // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
+        let methods_only = (super::in_recovered_body(path)
+            && !access.is_some_and(|access| whole_condition(path, access, receiver))
+            && text_after(context)
+                .trim_start_matches(|character: char| {
+                    character.is_alphanumeric() || character == '_'
+                })
+                .starts_with('('))
+            || call.as_ref().is_some_and(|call| call.methods_only);
         let mut offers = members(
             snapshot,
             file,
@@ -655,15 +693,32 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     overriding: overriding.copied(),
                 }),
             },
-            // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
-            (super::in_recovered_body(path)
-                && text_after(context)
-                    .trim_start_matches(|character: char| {
-                        character.is_alphanumeric() || character == '_'
-                    })
-                    .starts_with('('))
-                || call.as_ref().is_some_and(|call| call.methods_only),
+            methods_only,
         );
+        // A value that is no name (`make().|`, `new T().|`, `(t).|`, `this.|`)
+        // read as a member access: jdtls offers the keyword `new` (a
+        // qualified instance creation) beside the members. Not for a call
+        // (`make().n|()`), a name, a type or an array.
+        if !methods_only
+            && !calling
+            && (matches!(
+                receiver.kind.as_str(),
+                "method_invocation"
+                    | "object_creation_expression"
+                    | "parenthesized_expression"
+                    | "this"
+            ) || is_qualified_this(receiver))
+        {
+            offers.extend(keywords(&["new"]).into_iter().filter_map(|mut offer| {
+                if !offer.name.starts_with(*prefix) {
+                    return None;
+                }
+                offer.shown.insert = Some(format!("{} ", offer.name));
+                // A member of the list: it is ranked and cut with them.
+                offer.member = true;
+                Some(offer)
+            }));
+        }
         // In an annotation's value, `Name.class` only where a class is
         // wanted.
         if enclosing_kind(path, "annotation_argument_list").is_some()
@@ -729,7 +784,9 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             || overriding_statement)
             // `Collector.|findFirst(…)`, `Collector.|(…)`: jdtls reads a call
             // of the type's, whose receiver is no value to postfix.
+            // `Type.|(x);` as a statement is the exception (see `postfix_shape`).
             && !(names_a_type
+                && shape != PostfixShape::Untyped
                 && text_after(context).starts_with(|next: char| next == '(' || next.is_alphanumeric() || next == '_' || next == '$'))
         {
             let written = if names_a_type || overriding_statement {
@@ -977,6 +1034,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
     offers
 }
 
+/// `Outer.this`: a qualified `this`, which is a value, not a name.
+fn is_qualified_this(receiver: &Syn) -> bool {
+    receiver.kind == "field_access"
+        && receiver
+            .text
+            .rsplit_once('.')
+            .is_some_and(|(_, last)| last.trim() == "this")
+}
+
 /// Whether the cursor is in the body of a loop of its own method, lambda or
 /// class: what `continue` needs.
 fn inside_a_loop(path: &[&Syn]) -> bool {
@@ -1172,6 +1238,52 @@ pub(super) fn is_internal_package(package: &str) -> bool {
         .iter()
         .any(|prefix| package.starts_with(prefix))
         || package.contains(".internal")
+}
+
+/// JLS 14.9, 14.12, 14.13, 14.14.1, 14.11: `if (t.|())`, a member access
+/// that is the whole condition of an `if`, `while`, `do` or `for`, or the
+/// selector of a `switch`, also under `!` or parentheses. jdtls offers the
+/// fields there too (JLS 15.11.1: a static field through a value). It
+/// reads a call where the receiver is an array element (`ts[0].|()`) or
+/// `this.f`, and where the access is one operand or argument of the
+/// condition (`x && t.|()`).
+fn whole_condition(path: &[&Syn], access: &Syn, receiver: &Syn) -> bool {
+    if receiver.kind == "array_access"
+        || (receiver.kind == "field_access"
+            && receiver.child("object").is_some_and(|object| object.kind == "this"))
+    {
+        return false;
+    }
+    let Some(mut at) = path
+        .iter()
+        .rposition(|node| node.start == access.start && node.end == access.end && node.kind == access.kind)
+    else {
+        return false;
+    };
+    while at > 0 {
+        let node = path[at];
+        let parent = path[at - 1];
+        if node.field.as_deref() == Some("condition")
+            && matches!(
+                parent.kind.as_str(),
+                "if_statement"
+                    | "while_statement"
+                    | "do_statement"
+                    | "for_statement"
+                    | "switch_expression"
+                    | "switch_statement"
+            )
+        {
+            return true;
+        }
+        let negated = parent.kind == "unary_expression"
+            && parent.child("operator").is_some_and(|operator| operator.kind == "!");
+        if parent.kind != "parenthesized_expression" && !negated {
+            return false;
+        }
+        at -= 1;
+    }
+    false
 }
 
 #[cfg(test)]
