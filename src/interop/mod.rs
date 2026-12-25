@@ -381,6 +381,15 @@ pub fn mapped_java_collection(package: &str, name: &str) -> Option<(&'static str
     Some((java, mutable))
 }
 
+/// The Java class that a Kotlin type stands for and whose getters Kotlin
+/// reads as properties of it (`getStackTrace()` of `kotlin.Throwable`).
+pub fn java_class_of_kotlin_type(package: &str, name: &str) -> Option<&'static str> {
+    match (package, name) {
+        ("kotlin", "Throwable") => Some("java.lang.Throwable"),
+        _ => None,
+    }
+}
+
 /// The Kotlin collection type a Java collection class written in a Kotlin
 /// file is: the mutable one, as Kotlin reads `java.util.Iterator<String>`
 /// as `MutableIterator<String>` (the inverse of [`mapped_java_collection`]).
