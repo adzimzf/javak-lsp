@@ -8,5 +8,5 @@ fun ch$0eck(): Int =
         isReady( -> 1
         else -> 2
     }
-//= expected (pending)
+//= expected
 [{"code":"SYNTAX","message":"Expecting an argument","range":{"end":{"character":17,"line":6},"start":{"character":17,"line":6}},"severity":1},{"code":"TOO_MANY_ARGUMENTS","message":"Too many arguments for 'fun isReady(): Boolean'.","range":{"end":{"character":17,"line":6},"start":{"character":17,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
