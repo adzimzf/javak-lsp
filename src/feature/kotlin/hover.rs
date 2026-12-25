@@ -10,7 +10,7 @@ use super::kdoc;
 use crate::feature::semantic::{Bindings, Found, Snapshot, imports, path_to};
 use crate::language::Language;
 use crate::parser::Syn;
-use crate::parser::kotlin::{bodiless_annotations, raw_tree};
+use crate::parser::kotlin::{SOURCE_RETENTION, bodiless_annotations, raw_tree};
 
 /// A declaration of the raw tree, with what is above and around it.
 pub(super) struct Declaration<'t> {
@@ -265,7 +265,7 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
         "variable_declaration" => loop_variable(snapshot, found, node),
         "type_parameter" => Some(type_parameter(node)),
         "enum_entry" => Some(name_of(node)?.text.clone()),
-        "type_alias" => Some(type_alias(node)),
+        "type_alias" => Some(type_alias(declaration, library)),
         _ => None,
     }
 }
@@ -358,10 +358,6 @@ fn library_annotation(written: &str, library: bool) -> String {
     }
     format!("@{written}")
 }
-
-/// Annotations a library keeps in its sources only: they are not in the
-/// class files the Kotlin LSP reads a library through.
-const SOURCE_RETENTION: &[&str] = &["Suppress", "OptIn", "ExperimentalStdlibApi"];
 
 pub(super) fn leaf_words(node: &Syn, words: &mut Vec<String>) {
     if node.children.is_empty() {
@@ -1010,7 +1006,10 @@ fn class_parameter(node: &Syn, bare: bool) -> String {
     text
 }
 
-fn type_alias(node: &Syn) -> String {
+/// The annotations are written above it; modifiers are left out.
+fn type_alias(declaration: &Declaration<'_>, library: bool) -> String {
+    let node = declaration.node;
+    let modifiers = modifiers_with(node, &declaration.leading_annotations(), library);
     let name = name_of(node)
         .map(|name| name.text.clone())
         .unwrap_or_default();
@@ -1021,7 +1020,7 @@ fn type_alias(node: &Syn) -> String {
         .find(|child| is_type_node(child))
         .map(type_text)
         .unwrap_or_default();
-    format!("typealias {name} = {target}")
+    with_lines(&modifiers.annotations, format!("typealias {name} = {target}"))
 }
 
 fn property(

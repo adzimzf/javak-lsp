@@ -31,7 +31,17 @@ impl Snapshot {
         at: Position,
         java_level: &dyn Fn(&Url) -> Option<u32>,
     ) -> Option<HoverText<'_>> {
-        let found = self.declaration_at(uri, at)?;
+        let Some(found) = self.declaration_at(uri, at) else {
+            // A `typealias` of the workspace is no type the lookup lists.
+            let found = self.project_alias_at(uri, at)?;
+            let (signature, documentation) = features(found.file.language).hover_parts(self, &found)?;
+            return Some(HoverText {
+                found,
+                signature,
+                documentation,
+                in_asking_language: false,
+            });
+        };
         if let Some((alias, declared)) = self.actual_alias_of(&found) {
             let documentation = features(found.file.language)
                 .hover_parts(self, &found)
