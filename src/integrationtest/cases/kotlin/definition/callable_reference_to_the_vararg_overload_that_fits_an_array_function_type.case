@@ -7,7 +7,7 @@ fun total(vararg values: Int): Int = values.sum()
 package com.demo
 
 val sum: (IntArray) -> Int = ::to$0tal
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Total.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":9,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Total.kt"}]
