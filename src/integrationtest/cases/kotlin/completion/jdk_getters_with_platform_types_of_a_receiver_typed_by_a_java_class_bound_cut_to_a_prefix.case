@@ -8,5 +8,5 @@ class Builder<T> {
 }
 
 fun <T : File> Builder<T>.notExists(): Builder<T> = assert("not exists") { it.paren$0 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[{"command":{"arguments":[222],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":222,"configurationEntryId":"KotlinCompletionProvider"},"label":"parent","labelDetails":{"description":"String!","detail":" (from getParent())"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":83,"line":8},"start":{"character":83,"line":8}},"newText":"","replace":{"end":{"character":83,"line":8},"start":{"character":83,"line":8}}}},{"command":{"arguments":[223],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":223,"configurationEntryId":"KotlinCompletionProvider"},"label":"parentFile","labelDetails":{"description":"File!","detail":" (from getParentFile())"},"sortText":"0000000001","textEdit":{"insert":{"end":{"character":83,"line":8},"start":{"character":83,"line":8}},"newText":"","replace":{"end":{"character":83,"line":8},"start":{"character":83,"line":8}}}}]}
