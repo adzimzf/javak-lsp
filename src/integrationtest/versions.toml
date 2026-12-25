@@ -18,9 +18,9 @@ url = "https://repo.maven.apache.org/maven2/org/projectlombok/lombok/1.18.48/lom
 sha256 = "85477a4655ebb2c074a9099cfb749be454449fee564d4282610df1b85f7c508b"
 
 [kotlin-lsp]
-version = "271.3588.0"
-url = "https://download.jetbrains.com/language-server/kotlin-server/271.3588.0/kotlin-server-271.3588.0.tar.gz"
-sha256 = "0232cf959ff59e138c7ce2e8665018ca4622cad1088d63aa727e5b4f6ce73717"
+version = "271.6135.0"
+url = "https://download.jetbrains.com/language-server/kotlin-server/271.6135.0/kotlin-server-271.6135.0.tar.gz"
+sha256 = "e0407b58bd94622dad6ceb8752cb146b970fdaa12ee6ea8d34d36a1b1f9fd08d"
 
 # The JDK sources and the Kotlin stdlib sources are committed:
 # `jdk/<major>/lib/src.zip` and `kotlin-stdlib/*-sources.jar`. A recording

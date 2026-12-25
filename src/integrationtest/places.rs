@@ -291,7 +291,7 @@ fn a_class_file_in_a_binary_jar_is_named_as_the_source_file_of_its_class() {
 #[test]
 fn the_kotlin_lsps_builtins_are_a_place_named_by_their_jar() {
     let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
-    let builtins = "jar:///root/.cache/javak-lsp/kotlin-lsp/271.3588.0/kotlin-server-271.3588.0/lib/util-8.jar!/kotlin/kotlin.kotlin_builtins";
+    let builtins = "jar:///root/.cache/javak-lsp/kotlin-lsp/271.6135.0/kotlin-server-271.6135.0/lib/util-8.jar!/kotlin/kotlin.kotlin_builtins";
     assert_eq!(
         libraries_named(builtins, &prefixes),
         "<library>/util-8.jar/kotlin/kotlin.kotlin_builtins"
