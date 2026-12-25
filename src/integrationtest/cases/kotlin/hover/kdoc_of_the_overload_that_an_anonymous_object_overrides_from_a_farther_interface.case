@@ -1,0 +1,30 @@
+//- /com/demo/Check.kt
+package com.demo
+
+interface Check {
+    /**
+     * Passes without a value.
+     */
+    fun pass(description: String? = null)
+}
+//- /com/demo/ValueCheck.kt
+package com.demo
+
+interface ValueCheck : Check {
+    /**
+     * Passes with a value.
+     */
+    fun pass(actual: Any?, description: String? = null)
+}
+//- /com/demo/Checks.kt
+package com.demo
+
+fun check(): ValueCheck = object : ValueCheck {
+    override fun pa$0ss(description: String?) {
+    }
+
+    override fun pass(actual: Any?, description: String?) {
+    }
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Passes without a value.\n````kotlin\noverride fun pass(description: String? = ...)\n````\n"},"range":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}

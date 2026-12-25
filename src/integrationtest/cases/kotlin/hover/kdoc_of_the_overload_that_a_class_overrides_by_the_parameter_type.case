@@ -1,0 +1,26 @@
+//- /com/demo/Printer.kt
+package com.demo
+
+interface Printer {
+    /**
+     * Prints a number.
+     */
+    fun print(number: Int)
+
+    /**
+     * Prints a text.
+     */
+    fun print(text: String)
+}
+//- /com/demo/Console.kt
+package com.demo
+
+class Console : Printer {
+    override fun print(number: Int) {
+    }
+
+    override fun pr$0int(text: String) {
+    }
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Prints a text.\n````kotlin\noverride fun print(text: String)\n````\n"},"range":{"end":{"character":22,"line":6},"start":{"character":17,"line":6}}}

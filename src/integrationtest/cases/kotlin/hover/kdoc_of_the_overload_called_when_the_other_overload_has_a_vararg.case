@@ -1,0 +1,25 @@
+//- /com/demo/Provider.kt
+package com.demo
+
+interface Provider {
+    /**
+     * Checks the names given one by one.
+     */
+    fun hasName(name: String, vararg names: String, nested: Boolean = true, ignoreCase: Boolean = false): Boolean
+
+    /**
+     * Checks the names of a collection.
+     */
+    fun hasName(names: Collection<String>, nested: Boolean = true, ignoreCase: Boolean = false): Boolean
+}
+//- /com/demo/ProviderCore.kt
+package com.demo
+
+interface ProviderCore : Provider {
+    override fun hasName(name: String, vararg names: String, nested: Boolean, ignoreCase: Boolean): Boolean =
+        has$0Name(listOf(name, *names), nested, ignoreCase)
+
+    override fun hasName(names: Collection<String>, nested: Boolean, ignoreCase: Boolean): Boolean = names.isEmpty()
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"Checks the names of a collection.\n````kotlin\noverride fun hasName(names: Collection<String>, nested: Boolean = ..., ignoreCase: Boolean = ...): Boolean\n````\n"},"range":{"end":{"character":15,"line":4},"start":{"character":8,"line":4}}}
