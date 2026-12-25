@@ -238,6 +238,17 @@ impl Snapshot {
                     self.member(&object, &name.text, passed)
                 })
             };
+            // A library member (`Throwable.addSuppressed`) is hidden by an
+            // extension of the same name the library marks `@HidesMembers`.
+            let member = match member {
+                Some(found) if found.file.library && features(file.language).has_top_level_functions() => {
+                    let receiver = self.extension_receiver(&receiver, file, object.start);
+                    self.extension(&receiver, &name.text, arguments, file)
+                        .filter(|extension| hides_members(extension.node))
+                        .or(Some(found))
+                }
+                other => other,
+            };
             return member
                 .or_else(inherited)
                 .or_else(|| {
@@ -1272,4 +1283,12 @@ fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Op
     family
         .iter()
         .position(|member| member.name.text == bound.name)
+}
+
+/// Whether a library marks the extension `@HidesMembers`: a call it fits
+/// goes to it, not to the member of the same name.
+fn hides_members(declaration: &Syn) -> bool {
+    declaration
+        .first("modifiers")
+        .is_some_and(|modifiers| modifiers.text.contains("HidesMembers"))
 }
