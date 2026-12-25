@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun join(first: String): String = first
+
+fun join(vararg parts: String): String = parts.joinToString()
+
+fun call(): String {
+    val words = arrayOf("a", "b")
+    return jo$0in(*words)
+}
+//= expected
+[{"range":{"end":{"character":8,"line":4},"start":{"character":4,"line":4}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":8,"line":4},"start":{"character":4,"line":4}},"uri":"file:///com/demo/Main.kt"}]
