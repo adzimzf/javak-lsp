@@ -8,5 +8,5 @@ fun run(error: Throwable): Int {
             .$0indexOfLastMissing { it.className.startsWith("strikt") }
     return lastIndex
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'it'.","range":{"end":{"character":36,"line":6},"start":{"character":34,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'indexOfLastMissing' on receiver of type 'Array<StackTraceElement!>'.","range":{"end":{"character":31,"line":6},"start":{"character":13,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
