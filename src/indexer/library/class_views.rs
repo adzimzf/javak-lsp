@@ -72,6 +72,48 @@ impl Libraries {
     }
 }
 
+#[cfg(test)]
+impl Libraries {
+    /// Index `sources` and, for each `(binary, sources)` pair, what the
+    /// binary jar has and its sources lack (all of it when there are none),
+    /// as a project import does. The missing part is written as stubs in
+    /// this process (no decompiler), mounted after the sources, and each
+    /// stubs jar gets a class view of its binary. Returns how many type
+    /// declarations were listed.
+    pub(crate) fn replace_with_binaries(
+        &self,
+        sources: &[PathBuf],
+        pairs: &[(PathBuf, Option<PathBuf>)],
+    ) -> Result<usize, String> {
+        let mut all: Vec<PathBuf> = sources.to_vec();
+        all.extend(pairs.iter().filter_map(|(_, own)| own.clone()));
+        let mut views = HashMap::new();
+        let stubs_directory = self.extracted.join("stubs");
+        for (binary, own) in pairs {
+            let dependency = crate::dependency_sync::ResolvedDependency {
+                coordinate: String::new(),
+                jar: Some(binary.clone()),
+                sources: own.clone(),
+                decompiled: None,
+            };
+            let Some(missing) = crate::dependency_sync::decompile::missing_sources(&dependency)
+            else {
+                continue;
+            };
+            let stubs = crate::dependency_sync::decompile::write_stubs_of(
+                binary,
+                &missing,
+                &stubs_directory,
+            )?
+            .ok_or_else(|| format!("{} has a Kotlin class: no stubs", binary.display()))?;
+            views.insert(stubs.clone(), binary.clone());
+            all.push(stubs);
+        }
+        self.set_class_views(views);
+        Ok(self.replace(&all))
+    }
+}
+
 /// The top-level class `top` (internal name) of `jar` and the classes whose
 /// names it starts with a `$`: no other entry is read.
 fn classes_of(jar: &Path, top: &str) -> Option<HashMap<String, ClassFile>> {
@@ -208,6 +250,105 @@ mod tests {
         let mut names: Vec<String> = classes_of(&binary, "p/Box").unwrap().into_keys().collect();
         names.sort();
         assert_eq!(names, ["p/Box", "p/Box$Lid"]);
+    }
+
+    /// A binary jar with two packages, `p` and `q`; `None` without `javac`.
+    fn binary_pair(directory: &Path) -> Option<PathBuf> {
+        compiled(
+            directory,
+            &[
+                (
+                    "p/Box.java",
+                    "package p; public class Box { public static class Lid {} }",
+                ),
+                ("q/Other.java", "package q; public class Other {}"),
+            ],
+            &["--release", "17"],
+        )
+    }
+
+    /// The stubs jar written below `directory`, if one was.
+    fn stubs_jar(directory: &Path) -> Option<PathBuf> {
+        std::fs::read_dir(directory.join("sources").join("stubs"))
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|extension| extension == "jar"))
+    }
+
+    #[test]
+    fn a_jar_without_sources_gets_a_view_of_its_stubs() {
+        let directory = tempfile::tempdir().unwrap();
+        let Some(binary) = binary_pair(directory.path()) else {
+            return;
+        };
+        let libraries = Libraries::extracting_into(directory.path().join("sources"));
+        let listed = libraries
+            .replace_with_binaries(&[], &[(binary.clone(), None)])
+            .unwrap();
+        assert!(listed > 0);
+        let stubs = stubs_jar(directory.path()).unwrap();
+        assert_eq!(libraries.class_view_jar(&stubs), Some(binary));
+        assert!(
+            libraries
+                .class_view(&file(&stubs, "p/Box.java"), 4)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_sources_jar_lacking_a_package_gets_a_view_for_that_package() {
+        let directory = tempfile::tempdir().unwrap();
+        let Some(binary) = binary_pair(directory.path()) else {
+            return;
+        };
+        let sources = jar_named(
+            directory.path(),
+            "lib-sources.jar",
+            &[("p/Box.java", "package p; public class Box {}")],
+        );
+        let libraries = Libraries::extracting_into(directory.path().join("sources"));
+        libraries
+            .replace_with_binaries(
+                std::slice::from_ref(&sources),
+                &[(binary.clone(), Some(sources.clone()))],
+            )
+            .unwrap();
+        let stubs = stubs_jar(directory.path()).unwrap();
+        assert_eq!(libraries.class_view_jar(&stubs), Some(binary));
+        // The package the sources have gets no view: a class with source is
+        // read from it.
+        assert!(libraries.class_view(&file(&sources, "p/Box.java"), 4).is_none());
+        assert!(
+            libraries
+                .class_view(&file(&stubs, "q/Other.java"), 4)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_complete_sources_jar_gets_no_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let Some(binary) = binary_pair(directory.path()) else {
+            return;
+        };
+        let sources = jar_named(
+            directory.path(),
+            "lib-sources.jar",
+            &[
+                ("p/Box.java", "package p; public class Box {}"),
+                ("q/Other.java", "package q; public class Other {}"),
+            ],
+        );
+        let libraries = Libraries::extracting_into(directory.path().join("sources"));
+        libraries
+            .replace_with_binaries(
+                std::slice::from_ref(&sources),
+                &[(binary, Some(sources.clone()))],
+            )
+            .unwrap();
+        assert!(stubs_jar(directory.path()).is_none());
+        assert_eq!(libraries.class_view_jar(&sources), None);
     }
 
     #[test]
