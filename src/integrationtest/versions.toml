@@ -56,12 +56,13 @@ sha256 = "ddb26c8a1f1a84535e8213c48b35b253370434e3287b3cf15777856fc4e58ce6"
 sources_url = "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-core/2.17.1/jackson-core-2.17.1-sources.jar"
 sources_sha256 = "c2c97a708be197aae5fee64dcc8b5e8a09c76c79a44c0e8e5b48b235084ec395"
 
-# Maven Central publishes no sources jar of this version.
 [library.jackson-annotations]
 group = "com.fasterxml.jackson.core"
 version = "2.17.1"
 url = "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.17.1/jackson-annotations-2.17.1.jar"
 sha256 = "fccad82e13172c0e4384db71577219c9b8631c0820f4b18daaa57016fb661c76"
+sources_url = "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.17.1/jackson-annotations-2.17.1-sources.jar"
+sources_sha256 = "21fac7bb75d7023f330b21df9b96c6f448740c84249e3ab3a3f1d6adac1f3d10"
 
 # The Kotlin compiler (PSI classes such as `KtUserType`). Its sources jar
 # holds the Kotlin PSI sources only: the shaded IntelliJ classes
