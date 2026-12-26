@@ -75,7 +75,7 @@ pub(crate) fn write_stubs(
 
 /// The classes of `jar` in `packages`, by internal name; `None` where one
 /// is Kotlin.
-fn read_classes(
+pub(super) fn read_classes(
     jar: &Path,
     packages: Option<&[String]>,
 ) -> Result<Option<HashMap<String, ClassFile>>, String> {
@@ -176,7 +176,7 @@ fn is_anonymous_name(name: &str) -> bool {
         .is_some_and(|(_, last)| !last.is_empty() && last.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn split_internal(name: &str) -> (&str, &str) {
+pub(super) fn split_internal(name: &str) -> (&str, &str) {
     name.rsplit_once('/').unwrap_or(("", name))
 }
 
@@ -970,7 +970,7 @@ fn simple_name_of(internal: &str) -> &str {
         .unwrap_or(simple)
 }
 
-fn primitive(byte: u8) -> Option<&'static str> {
+pub(super) fn primitive(byte: u8) -> Option<&'static str> {
     Some(match byte {
         b'B' => "byte",
         b'C' => "char",
@@ -1014,7 +1014,7 @@ fn is_identifier(name: &str) -> bool {
 }
 
 /// A constant as a Java literal of the type `descriptor`.
-fn constant_literal(constant: &Constant, descriptor: &str) -> String {
+pub(super) fn constant_literal(constant: &Constant, descriptor: &str) -> String {
     match constant {
         Constant::Int(value) => match descriptor {
             "Z" => (*value != 0).to_string(),
@@ -1112,4 +1112,4 @@ fn unescape_pairs(literal: &str) -> String {
 
 #[cfg(test)]
 #[path = "stubs_tests.rs"]
-mod tests;
+pub(crate) mod tests;

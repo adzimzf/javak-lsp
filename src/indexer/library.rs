@@ -17,6 +17,9 @@ use std::sync::{Arc, RwLock};
 use dashmap::DashMap;
 use tower_lsp::lsp_types::Url;
 
+mod class_views;
+pub use class_views::ClassViewFile;
+
 use super::layout;
 use super::words::WordIndex;
 use crate::language::Language;
@@ -118,6 +121,10 @@ pub struct Libraries {
     extracted: PathBuf,
     /// The jars indexed.
     jars: RwLock<Vec<PathBuf>>,
+    /// Each jar indexed that needs a class view → its binary jar.
+    class_views: RwLock<HashMap<PathBuf, PathBuf>>,
+    /// The class view made of each file asked for ([`Self::class_view`]).
+    class_view_files: DashMap<LibraryFile, Arc<ClassViewFile>>,
     /// Each jar's words ([`WordIndex`]), read or built when first asked.
     words: DashMap<PathBuf, Arc<WordIndex>>,
     /// Held while a word index is read or built, so that a request and the
@@ -152,6 +159,8 @@ impl Libraries {
             loaded: DashMap::new(),
             extracted: directory,
             jars: RwLock::default(),
+            class_views: RwLock::default(),
+            class_view_files: DashMap::new(),
             words: DashMap::new(),
             building_words: std::sync::Mutex::new(()),
             archives: DashMap::new(),
@@ -189,6 +198,21 @@ impl Libraries {
             .is_err()
     }
 
+    /// Says which of the jars indexed next need a class view, and each
+    /// one's binary jar
+    /// ([`crate::dependency_sync::DependencyManifest::class_view_jars`]).
+    pub fn set_class_views(&self, class_views: HashMap<PathBuf, PathBuf>) {
+        if let Ok(mut known) = self.class_views.write() {
+            *known = class_views;
+        }
+    }
+
+    /// The binary jar of the library jar `jar`, if a Kotlin request must
+    /// show its files from the class file.
+    pub fn class_view_jar(&self, jar: &Path) -> Option<PathBuf> {
+        self.class_views.read().ok()?.get(jar).cloned()
+    }
+
     /// Index these sources jars, replacing what was indexed before.
     /// Returns how many type declarations were listed.
     pub fn replace(&self, jars: &[PathBuf]) -> usize {
@@ -222,8 +246,12 @@ impl Libraries {
             *indexed = listing;
         }
         self.loaded.clear();
+        self.class_view_files.clear();
         self.words.retain(|jar, _| jars.contains(jar));
         self.archives.clear();
+        if let Ok(mut known) = self.class_views.write() {
+            known.retain(|jar, _| jars.contains(jar));
+        }
         if let Ok(mut indexed) = self.jars.write() {
             *indexed = jars.to_vec();
         }
@@ -1027,6 +1055,11 @@ impl Libraries {
     /// Where a library file is extracted, so a client can open it:
     /// `<extracted>/<jar>-<fingerprint>/<entry>`.
     fn extracted_path(&self, jar: &Path, entry: &str) -> Option<PathBuf> {
+        self.path_below(jar, "", entry)
+    }
+
+    /// `<extracted>/<jar><suffix>-<fingerprint>/<entry>`.
+    fn path_below(&self, jar: &Path, suffix: &str, entry: &str) -> Option<PathBuf> {
         let stem = jar.file_stem()?.to_string_lossy().into_owned();
         let fingerprint = jar_fingerprint(jar)?;
         let relative: PathBuf = entry
@@ -1035,7 +1068,7 @@ impl Libraries {
             .collect();
         Some(
             self.extracted
-                .join(format!("{stem}-{fingerprint:016x}"))
+                .join(format!("{stem}{suffix}-{fingerprint:016x}"))
                 .join(relative),
         )
     }
@@ -1076,6 +1109,19 @@ pub(crate) mod tests {
         }
         zip.finish().unwrap();
         path
+    }
+
+    #[test]
+    fn a_class_view_is_dropped_with_its_jar() {
+        let directory = tempfile::tempdir().unwrap();
+        let libraries = Libraries::extracting_into(directory.path().join("extracted"));
+        let (mounted, binary) = (PathBuf::from("a-sources.jar"), PathBuf::from("a.jar"));
+        libraries.set_class_views(HashMap::from([(mounted.clone(), binary.clone())]));
+        libraries.replace(std::slice::from_ref(&mounted));
+        assert_eq!(libraries.class_view_jar(&mounted), Some(binary));
+        assert_eq!(libraries.class_view_jar(Path::new("b-sources.jar")), None);
+        libraries.replace(&[]);
+        assert_eq!(libraries.class_view_jar(&mounted), None);
     }
 
     #[test]
