@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Dependency(val layer1: String?)
+
+fun layers(dependencies: List<Dependency>): List<String> =
+    dependencies.flatMap { listOfNot$0Null(it.layer1) }
+//= expected
+[{"range":{"end":{"character":34,"line":133},"start":{"character":21,"line":133}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/collections/Collections.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":34,"line":133},"start":{"character":21,"line":133}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/collections/Collections.kt"}]

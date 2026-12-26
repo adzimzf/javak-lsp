@@ -1,0 +1,22 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/demo/Canvas.kt
+package com.demo
+
+class Canvas {
+    companion object {
+        fun Circle.area(): Double {
+            return radius * radius
+        }
+    }
+
+    fun draw(circle: Circle): Double {
+        return circle.ar$0ea()
+    }
+}
+//= expected
+[{"range":{"end":{"character":23,"line":4},"start":{"character":19,"line":4}},"uri":"file:///com/demo/Canvas.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":23,"line":4},"start":{"character":19,"line":4}},"uri":"file:///com/demo/Canvas.kt"}]

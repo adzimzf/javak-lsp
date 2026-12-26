@@ -904,6 +904,21 @@ impl Snapshot {
                 .collect();
             if naming.is_empty() { candidates } else { &naming }
         };
+        // `f(*values)` is only an overload with a `vararg` parameter.
+        let spreading: Vec<Found<'a>>;
+        let candidates = if passed
+            .iter()
+            .any(|argument| argument.kind == "spread_expression")
+        {
+            spreading = candidates
+                .iter()
+                .filter(|candidate| is_variadic(candidate.node))
+                .cloned()
+                .collect();
+            if spreading.is_empty() { candidates } else { &spreading }
+        } else {
+            candidates
+        };
         let mut same_count: Vec<&Found<'a>> = candidates
             .iter()
             .filter(|candidate| parameters_of(candidate.node).len() == passed.len())
@@ -922,6 +937,9 @@ impl Snapshot {
                 .collect();
             same_count.sort_by_key(|candidate| parameters_of(candidate.node).len());
         }
+        // An overload that needs no vararg expansion goes first: phases 1
+        // and 2 of JLS 15.12.2, and Kotlin's choice of the most specific.
+        same_count.sort_by_key(|candidate| is_variadic(candidate.node));
         // Each argument is typed once, however many overloads there are.
         let given: Vec<std::cell::OnceCell<Option<Type>>> =
             passed.iter().map(|_| std::cell::OnceCell::new()).collect();
@@ -960,9 +978,16 @@ impl Snapshot {
                 }
             })
         });
+        // With `generic`, a parameter typed by a type parameter of the
+        // function takes any argument within its bound.
         let wider =
-            || {
+            |generic: bool| {
                 same_count.iter().find(|candidate| {
+                    let variables = if generic {
+                        super::typerules::type_parameter_bounds(candidate.node)
+                    } else {
+                        Vec::new()
+                    };
                     wanted(candidate).iter().enumerate().all(|(index, wanted)| {
                         let Some(wanted) = wanted else {
                             return false;
@@ -976,6 +1001,14 @@ impl Snapshot {
                             return self.of_type(wanted, candidate.file).is_some_and(
                                 |declaration| declaration.node.kind == "interface_declaration",
                             );
+                        }
+                        if wanted.dimensions == 0
+                            && let Some((_, bound)) =
+                                variables.iter().find(|(name, _)| *name == wanted.name)
+                        {
+                            return bound
+                                .as_ref()
+                                .is_none_or(|bound| accepted_at(index).contains(&bound.name));
                         }
                         let exactly = given_at(index).is_some_and(|given| {
                             given.name == wanted.name && given.dimensions == wanted.dimensions
@@ -1001,9 +1034,7 @@ impl Snapshot {
                 .iter()
                 .filter(|candidate| {
                     let parameters = parameters_of(candidate.node);
-                    let Some(last) = parameters
-                        .last()
-                        .filter(|last| last.kind == "spread_parameter")
+                    let Some(last) = parameters.last().filter(|_| is_variadic(candidate.node))
                     else {
                         return false;
                     };
@@ -1020,7 +1051,7 @@ impl Snapshot {
                         );
                     // What is passed for the varargs is of their element type,
                     // or is their array itself.
-                    let element = last.children.first().map(type_of_node);
+                    let element = spread_element_type(last);
                     let rest_fit = (fixed..passed.len()).all(|index| {
                         let (Some(element), Some(given)) = (element.as_ref(), given_at(index))
                         else {
@@ -1078,7 +1109,13 @@ impl Snapshot {
                 })
             })
         };
-        let fits = exact.or_else(wider).or_else(unrefuted).or_else(spread);
+        // A generic overload of as many parameters also goes before one that
+        // spreads: `listOfNotNull(element: T?)` for one argument.
+        let fits = exact
+            .or_else(|| wider(false))
+            .or_else(unrefuted)
+            .or_else(|| wider(true).filter(|candidate| !is_variadic(candidate.node)))
+            .or_else(spread);
         // Short of a fit, an overload taking as many arguments as are
         // passed, before one that cannot take them.
         let chosen = fits.or_else(|| same_count.first())?;
@@ -1089,6 +1126,13 @@ impl Snapshot {
             bindings: chosen.bindings.clone(),
         })
     }
+}
+
+/// Whether the last parameter takes the rest of the arguments.
+fn is_variadic(declaration: &Syn) -> bool {
+    parameters_of(declaration)
+        .last()
+        .is_some_and(|last| last.kind == "spread_parameter")
 }
 
 /// What a call passes: the arguments in its parentheses, then a lambda

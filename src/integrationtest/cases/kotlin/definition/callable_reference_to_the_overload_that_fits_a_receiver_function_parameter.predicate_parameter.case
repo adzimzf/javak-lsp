@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun apply(text: CharSequence, function: CharSequence.((Char) -> Boolean) -> CharSequence): CharSequence =
+    text.function { it == ' ' }
+
+fun clean(text: CharSequence): CharSequence = apply(text, CharSequence::tr$0im)
+//= expected
+[{"range":{"end":{"character":35,"line":76},"start":{"character":31,"line":76}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":35,"line":76},"start":{"character":31,"line":76}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]

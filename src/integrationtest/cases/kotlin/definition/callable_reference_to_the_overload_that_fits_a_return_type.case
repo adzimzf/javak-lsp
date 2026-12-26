@@ -1,0 +1,13 @@
+//- /com/demo/Score.kt
+package com.demo
+
+fun String.score(): Int = length
+fun String.score(bonus: Int): Int = length + bonus
+//- /com/demo/Main.kt
+package com.demo
+
+fun pick(): (String, Int) -> Int = String::sc$0ore
+//= expected
+[{"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Score.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}},"uri":"file:///com/demo/Score.kt"}]

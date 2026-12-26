@@ -1,0 +1,22 @@
+//- /com/demo/Group.kt
+package com.demo
+
+class Group<T>(val items: List<T>)
+//- /com/demo/Main.kt
+package com.demo
+
+sealed class Check {
+    abstract fun run(tree: Group<*>): List<String>
+
+    data object Nodes : Check() {
+        override fun run(tree: Group<*>): List<String> =
+            tree.findNo$0des()
+                .map { it }
+
+        private fun Group<*>.findNodes(): List<String> = emptyList()
+    }
+}
+//= expected
+[{"range":{"end":{"character":38,"line":10},"start":{"character":29,"line":10}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":38,"line":10},"start":{"character":29,"line":10}},"uri":"file:///com/demo/Main.kt"}]

@@ -1,0 +1,24 @@
+//- /com/demo/Bag.java
+package com.demo;
+
+class Bag {
+    static <E> String of(E... elements) {
+        return "";
+    }
+
+    static <E> String of(E element) {
+        return "";
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    String run() {
+        return Bag.o$0f("a");
+    }
+}
+//= expected
+[{"range":{"end":{"character":24,"line":7},"start":{"character":22,"line":7}},"uri":"file:///com/demo/Bag.java"}]
+//= jdtls
+[{"range":{"end":{"character":24,"line":7},"start":{"character":22,"line":7}},"uri":"file:///com/demo/Bag.java"}]

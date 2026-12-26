@@ -1,0 +1,19 @@
+//- /com/demo/Circle.kt
+package com.demo
+
+class Circle(val radius: Double)
+//- /com/demo/Canvas.kt
+package com.demo
+
+class Canvas {
+    val Circle.diameter: Double
+        get() = radius * 2.0
+
+    fun draw(circle: Circle): Double {
+        return circle.diam$0eter
+    }
+}
+//= expected
+[{"range":{"end":{"character":23,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Canvas.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":23,"line":3},"start":{"character":15,"line":3}},"uri":"file:///com/demo/Canvas.kt"}]

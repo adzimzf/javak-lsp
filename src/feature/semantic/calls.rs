@@ -256,7 +256,8 @@ impl Snapshot {
                 .or_else(inherited)
                 .or_else(|| {
                     let receiver = self.extension_receiver(&receiver, file, object.start);
-                    self.extension(&receiver, &name.text, arguments, given, file)
+                    self.scoped_extension(&receiver, &name.text, false, arguments, given, file, object.start)
+                        .or_else(|| self.extension(&receiver, &name.text, arguments, given, file))
                 })
                 .or_else(|| self.nested_constructor(owner.as_ref()?, name, passed, file));
         }
@@ -870,24 +871,62 @@ impl Snapshot {
         given: Option<usize>,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
+        self.extension_where(receiver, name, arguments, given, from, &|_| true)
+    }
+
+    /// The same, of the declarations that `keep` accepts.
+    pub(super) fn extension_where<'a>(
+        &'a self,
+        receiver: &Type,
+        name: &str,
+        arguments: Option<&Syn>,
+        given: Option<usize>,
+        from: &'a FileView,
+        keep: &dyn Fn(&Found<'a>) -> bool,
+    ) -> Option<Found<'a>> {
         if !features(from.language).has_top_level_functions() {
             return None;
         }
+        let (receiver, family) = self.receiver_family(receiver, from);
+        let receivers: Vec<String> = family
+            .iter()
+            .map(|member| member.name.text.clone())
+            .chain([receiver.name.clone(), "Any".to_owned(), "*".to_owned()])
+            .collect();
+        let mut candidates = self.functions_named(name, from, Some(&receivers));
+        candidates.retain(keep);
+        self.nearest_extension(&receiver, &family, candidates, &[], arguments, given, from)
+    }
+
+    /// `receiver` as its extensions write it (by its simple name), and it
+    /// with what it extends.
+    pub(super) fn receiver_family<'a>(&'a self, receiver: &Type, from: &'a FileView) -> (Type, Vec<Found<'a>>) {
         let receiver = &features(from.language).receiver_type(receiver);
         let family = self.builtin_family(receiver, from);
         let mut simple = receiver.clone();
         if let Some((_, last)) = receiver.name.rsplit_once('.') {
             simple.name = last.to_owned();
         }
-        let receiver = &simple;
+        (simple, family)
+    }
+
+    /// The one of `candidates`, extensions by one name, that a value of type
+    /// `receiver` has and `arguments` pick. `generics` names the type
+    /// parameters of the classes the candidates are members of.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn nearest_extension<'a>(
+        &'a self,
+        receiver: &Type,
+        family: &[Found<'a>],
+        candidates: Vec<Found<'a>>,
+        generics: &[String],
+        arguments: Option<&Syn>,
+        given: Option<usize>,
+        from: &'a FileView,
+    ) -> Option<Found<'a>> {
         let anywhere = family.len() + 1;
-        let mut receivers: Vec<String> = family
-            .iter()
-            .map(|member| member.name.text.clone())
-            .collect();
-        receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
         let mut ranked: Vec<(usize, Found<'a>)> = Vec::new();
-        for candidate in self.functions_named(name, from, Some(&receivers)) {
+        for candidate in candidates {
             let Some(mut written) = candidate.node.child("receiver").map(type_of_node) else {
                 continue;
             };
@@ -895,14 +934,18 @@ impl Snapshot {
             if let Some((_, simple)) = written.name.clone().rsplit_once('.') {
                 written.name = simple.to_owned();
             }
+            // `fun T.check()` of a `class Builder<T>`.
+            if let Some(bound) = candidate.bindings.get(&written.name) {
+                written = bound.clone();
+            }
             let introduced = type_parameter_names(candidate.node);
-            let mut bindings = Bindings::new();
+            let mut bindings = candidate.bindings.clone();
             let distance = if introduced.contains(&written.name) {
                 bindings.insert(written.name.clone(), receiver.clone());
                 // `T : Closeable?` is as near as `Closeable` is: the more
                 // specific bound wins over `T : AutoCloseable?`.
-                bound_distance(candidate.node, &written.name, &family).unwrap_or(anywhere)
-            } else if written.name == "Any" {
+                bound_distance(candidate.node, &written.name, family).unwrap_or(anywhere)
+            } else if written.name == "Any" || generics.contains(&written.name) {
                 anywhere
             } else if let Some(at) = family
                 .iter()
@@ -946,11 +989,18 @@ impl Snapshot {
             ranked.retain(|(_, found)| takes_arguments(found.node, given));
         }
         let nearest = ranked.iter().map(|(distance, _)| *distance).min()?;
-        let candidates = ranked
+        let mut candidates: Vec<Found<'a>> = ranked
             .into_iter()
             .filter(|(distance, _)| *distance == nearest)
             .map(|(_, found)| found)
             .collect();
+        // A callable reference writes no arguments: one with exactly as many
+        // parameters comes before one that needs a default or a `vararg`.
+        if let (None, Some(given)) = (arguments, given)
+            && candidates.iter().any(|found| parameters_of(found.node).len() == given)
+        {
+            candidates.retain(|found| parameters_of(found.node).len() == given);
+        }
         self.chosen(candidates, arguments, from)
     }
 
@@ -1313,7 +1363,7 @@ fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Op
 /// Whether a function takes `given` arguments given by position: as many
 /// as it has parameters, or fewer where the rest have defaults or are a
 /// `vararg`.
-fn takes_arguments(function: &Syn, given: usize) -> bool {
+pub(super) fn takes_arguments(function: &Syn, given: usize) -> bool {
     let parameters = parameters_of(function);
     let defaulted = defaulted_parameters(function);
     let variable = parameters

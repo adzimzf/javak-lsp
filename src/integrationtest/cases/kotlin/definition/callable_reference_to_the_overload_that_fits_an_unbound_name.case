@@ -1,0 +1,13 @@
+//- /com/demo/Format.kt
+package com.demo
+
+fun format(value: Int): String = value.toString()
+fun format(value: Int, width: Int): String = value.toString().padStart(width)
+//- /com/demo/Main.kt
+package com.demo
+
+fun names(values: List<Int>): List<String> = values.map(::fo$0rmat)
+//= expected
+[{"range":{"end":{"character":10,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Format.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":10,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Format.kt"}]

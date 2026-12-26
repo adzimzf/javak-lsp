@@ -1,0 +1,16 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Tree<T>(val items: List<T>)
+
+class Finder {
+    fun run(tree: Tree<String>): List<String> =
+        tree.findLea$0ves()
+            .map { it }
+
+    private fun Tree<*>.findLeaves(): List<String> = emptyList()
+}
+//= expected
+[{"range":{"end":{"character":34,"line":9},"start":{"character":24,"line":9}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":34,"line":9},"start":{"character":24,"line":9}},"uri":"file:///com/demo/Main.kt"}]

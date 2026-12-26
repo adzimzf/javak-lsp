@@ -4,6 +4,7 @@
 
 mod annotations;
 mod branches;
+mod callable_refs;
 mod calls;
 mod checks;
 mod compound_assign;
@@ -18,6 +19,7 @@ mod extensions;
 mod hover;
 mod linker;
 mod lookup;
+mod member_extensions;
 mod modern;
 mod overrides;
 mod patterns;

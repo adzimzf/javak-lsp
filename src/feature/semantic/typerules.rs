@@ -797,7 +797,7 @@ fn catch_types(clause: &Syn) -> Vec<Type> {
 }
 
 /// A declaration's type parameters with their first bound.
-fn type_parameter_bounds(declaration: &Syn) -> Vec<(String, Option<Type>)> {
+pub(super) fn type_parameter_bounds(declaration: &Syn) -> Vec<(String, Option<Type>)> {
     let Some(parameters) = declaration.child("type_parameters") else {
         return Vec::new();
     };
