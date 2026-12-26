@@ -54,6 +54,49 @@ pub struct Annotation {
     pub elements: Vec<(String, ElementValue)>,
 }
 
+/// What a type annotation is on (JVMS 4.7.20.1), outside `Code`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeTarget {
+    /// The declaration of a class's or method's type parameter, by index.
+    TypeParameter(u8),
+    /// A class's `extends` type (65535), else the `implements` type by index.
+    Supertype(u16),
+    /// A bound of a type parameter of a class or method.
+    TypeParameterBound { parameter: u8, bound: u8 },
+    /// The type of a field or record component.
+    Field,
+    /// A method's return type, or a constructor's new object.
+    Return,
+    /// A method's receiver type.
+    Receiver,
+    /// A formal parameter's type, by index.
+    FormalParameter(u8),
+    /// A thrown type, by its index in `Exceptions`.
+    Throws(u16),
+}
+
+/// One step from a type to the annotated part of it (JVMS 4.7.20.2).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypePathStep {
+    /// Into an array's element type.
+    Array,
+    /// Into a nested type.
+    Nested,
+    /// Into a wildcard's bound.
+    WildcardBound,
+    /// Into a type argument, by index.
+    TypeArgument(u8),
+}
+
+/// `Runtime(In)VisibleTypeAnnotations` (JVMS 4.7.20, 4.7.21).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeAnnotation {
+    pub target: TypeTarget,
+    /// Empty where the annotation is on the type itself.
+    pub path: Vec<TypePathStep>,
+    pub annotation: Annotation,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub access: u16,
@@ -62,6 +105,8 @@ pub struct Field {
     pub signature: Option<String>,
     pub constant: Option<Constant>,
     pub annotations: Vec<Annotation>,
+    /// Read by [`parse_with_type_annotations`] only.
+    pub type_annotations: Vec<TypeAnnotation>,
     pub deprecated: bool,
 }
 
@@ -84,6 +129,8 @@ pub struct Method {
     pub parameter_annotations: Vec<Vec<Annotation>>,
     /// `AnnotationDefault`.
     pub default: Option<ElementValue>,
+    /// Read by [`parse_with_type_annotations`] only.
+    pub type_annotations: Vec<TypeAnnotation>,
     pub deprecated: bool,
 }
 
@@ -105,6 +152,8 @@ pub struct RecordComponent {
     pub descriptor: String,
     pub signature: Option<String>,
     pub annotations: Vec<Annotation>,
+    /// Read by [`parse_with_type_annotations`] only.
+    pub type_annotations: Vec<TypeAnnotation>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +172,8 @@ pub struct ClassFile {
     pub record: Option<Vec<RecordComponent>>,
     pub permitted: Vec<String>,
     pub annotations: Vec<Annotation>,
+    /// Read by [`parse_with_type_annotations`] only.
+    pub type_annotations: Vec<TypeAnnotation>,
     pub deprecated: bool,
 }
 
@@ -260,8 +311,18 @@ impl Pool {
     }
 }
 
-/// Parse a class file.
+/// Parse a class file, without its type annotations.
 pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
+    parse_class(bytes, false)
+}
+
+/// Parse a class file and the type annotations of the class, its fields,
+/// methods and record components.
+pub fn parse_with_type_annotations(bytes: &[u8]) -> Result<ClassFile> {
+    parse_class(bytes, true)
+}
+
+fn parse_class(bytes: &[u8], with_types: bool) -> Result<ClassFile> {
     let mut reader = Reader { bytes, at: 0 };
     if reader.u32()? != 0xCAFE_BABE {
         return Err("not a class file".to_owned());
@@ -289,13 +350,18 @@ pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
         record: None,
         permitted: Vec::new(),
         annotations: Vec::new(),
+        type_annotations: Vec::new(),
         deprecated: false,
     };
     for _ in 0..reader.u16()? {
-        class.fields.push(read_field(&mut reader, &pool)?);
+        class
+            .fields
+            .push(read_field(&mut reader, &pool, with_types)?);
     }
     for _ in 0..reader.u16()? {
-        class.methods.push(read_method(&mut reader, &pool)?);
+        class
+            .methods
+            .push(read_method(&mut reader, &pool, with_types)?);
     }
     for _ in 0..reader.u16()? {
         let (name, body) = read_attribute(&mut reader, &pool)?;
@@ -332,6 +398,7 @@ pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
                         descriptor,
                         signature: None,
                         annotations: Vec::new(),
+                        type_annotations: Vec::new(),
                     };
                     for _ in 0..body.u16()? {
                         let (attribute, inner) = read_attribute(&mut body, &pool)?;
@@ -345,6 +412,13 @@ pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
                                 component
                                     .annotations
                                     .extend(read_annotations(&mut inner, &pool)?);
+                            }
+                            "RuntimeVisibleTypeAnnotations" | "RuntimeInvisibleTypeAnnotations"
+                                if with_types =>
+                            {
+                                component
+                                    .type_annotations
+                                    .extend(read_type_annotations(&mut inner, &pool)?);
                             }
                             _ => {}
                         }
@@ -362,6 +436,11 @@ pub fn parse(bytes: &[u8]) -> Result<ClassFile> {
                 class
                     .annotations
                     .extend(read_annotations(&mut body, &pool)?);
+            }
+            "RuntimeVisibleTypeAnnotations" | "RuntimeInvisibleTypeAnnotations" if with_types => {
+                class
+                    .type_annotations
+                    .extend(read_type_annotations(&mut body, &pool)?);
             }
             "Deprecated" => class.deprecated = true,
             _ => {}
@@ -424,7 +503,7 @@ fn read_attribute<'a>(reader: &mut Reader<'a>, pool: &Pool) -> Result<(String, &
     Ok((name, reader.take(length)?))
 }
 
-fn read_field(reader: &mut Reader, pool: &Pool) -> Result<Field> {
+fn read_field(reader: &mut Reader, pool: &Pool, with_types: bool) -> Result<Field> {
     let access = reader.u16()?;
     let name = pool.utf8(reader.u16()?)?;
     let descriptor = pool.utf8(reader.u16()?)?;
@@ -435,6 +514,7 @@ fn read_field(reader: &mut Reader, pool: &Pool) -> Result<Field> {
         signature: None,
         constant: None,
         annotations: Vec::new(),
+        type_annotations: Vec::new(),
         deprecated: false,
     };
     for _ in 0..reader.u16()? {
@@ -446,6 +526,11 @@ fn read_field(reader: &mut Reader, pool: &Pool) -> Result<Field> {
             "RuntimeVisibleAnnotations" | "RuntimeInvisibleAnnotations" => {
                 field.annotations.extend(read_annotations(&mut body, pool)?);
             }
+            "RuntimeVisibleTypeAnnotations" | "RuntimeInvisibleTypeAnnotations" if with_types => {
+                field
+                    .type_annotations
+                    .extend(read_type_annotations(&mut body, pool)?);
+            }
             "Deprecated" => field.deprecated = true,
             _ => {}
         }
@@ -453,7 +538,7 @@ fn read_field(reader: &mut Reader, pool: &Pool) -> Result<Field> {
     Ok(field)
 }
 
-fn read_method(reader: &mut Reader, pool: &Pool) -> Result<Method> {
+fn read_method(reader: &mut Reader, pool: &Pool, with_types: bool) -> Result<Method> {
     let access = reader.u16()?;
     let name = pool.utf8(reader.u16()?)?;
     let descriptor = pool.utf8(reader.u16()?)?;
@@ -468,6 +553,7 @@ fn read_method(reader: &mut Reader, pool: &Pool) -> Result<Method> {
         annotations: Vec::new(),
         parameter_annotations: Vec::new(),
         default: None,
+        type_annotations: Vec::new(),
         deprecated: false,
     };
     let mut from_table: Option<Vec<String>> = None;
@@ -520,6 +606,11 @@ fn read_method(reader: &mut Reader, pool: &Pool) -> Result<Method> {
                     let annotations = read_annotations(&mut body, pool)?;
                     parameter.extend(annotations);
                 }
+            }
+            "RuntimeVisibleTypeAnnotations" | "RuntimeInvisibleTypeAnnotations" if with_types => {
+                method
+                    .type_annotations
+                    .extend(read_type_annotations(&mut body, pool)?);
             }
             "AnnotationDefault" => method.default = Some(read_element_value(&mut body, pool)?),
             "Deprecated" => method.deprecated = true,
@@ -634,6 +725,49 @@ fn read_annotation(reader: &mut Reader, pool: &Pool) -> Result<Annotation> {
     })
 }
 
+/// JVMS 4.7.20. The targets of `Code` (4.7.20.1: locals, catches, offsets)
+/// are not here: `Code`'s own attributes are never read for them.
+fn read_type_annotations(reader: &mut Reader, pool: &Pool) -> Result<Vec<TypeAnnotation>> {
+    let count = reader.u16()?;
+    let mut annotations = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        // JVMS 4.7.20.1, table 4.7.20-A.
+        let target = match reader.u8()? {
+            0x00 | 0x01 => TypeTarget::TypeParameter(reader.u8()?),
+            0x10 => TypeTarget::Supertype(reader.u16()?),
+            0x11 | 0x12 => TypeTarget::TypeParameterBound {
+                parameter: reader.u8()?,
+                bound: reader.u8()?,
+            },
+            0x13 => TypeTarget::Field,
+            0x14 => TypeTarget::Return,
+            0x15 => TypeTarget::Receiver,
+            0x16 => TypeTarget::FormalParameter(reader.u8()?),
+            0x17 => TypeTarget::Throws(reader.u16()?),
+            other => return Err(format!("unknown type annotation target {other:#04x}")),
+        };
+        let length = reader.u8()?;
+        let mut path = Vec::with_capacity(length as usize);
+        for _ in 0..length {
+            let kind = reader.u8()?;
+            let argument = reader.u8()?;
+            path.push(match kind {
+                0 => TypePathStep::Array,
+                1 => TypePathStep::Nested,
+                2 => TypePathStep::WildcardBound,
+                3 => TypePathStep::TypeArgument(argument),
+                _ => return Err(format!("unknown type path kind {kind}")),
+            });
+        }
+        annotations.push(TypeAnnotation {
+            target,
+            path,
+            annotation: read_annotation(reader, pool)?,
+        });
+    }
+    Ok(annotations)
+}
+
 fn read_element_value(reader: &mut Reader, pool: &Pool) -> Result<ElementValue> {
     let tag = reader.u8()?;
     Ok(match tag {
@@ -673,6 +807,101 @@ mod tests {
             vec![1, 2, 4]
         );
         assert!(descriptor_parameters("()V").is_empty());
+    }
+
+    /// Compile `source` as `T.java` with the machine's `javac` and give the
+    /// bytes of each named class; `None` where there is no `javac`.
+    fn compiled(source: &str, classes: &[&str]) -> Option<Vec<Vec<u8>>> {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("T.java");
+        std::fs::write(&file, source).unwrap();
+        let status = std::process::Command::new("javac")
+            .arg("-d")
+            .arg(directory.path())
+            .arg(&file)
+            .stderr(std::process::Stdio::null())
+            .status()
+            .ok()?;
+        assert!(status.success(), "javac failed");
+        let read = |name: &&str| std::fs::read(directory.path().join(format!("{name}.class")));
+        Some(classes.iter().map(|name| read(name).unwrap()).collect())
+    }
+
+    /// `target path annotation` for each, sorted.
+    fn described(annotations: &[TypeAnnotation]) -> Vec<String> {
+        let mut described: Vec<String> = annotations
+            .iter()
+            .map(|a| format!("{:?} {:?} {}", a.target, a.path, a.annotation.descriptor))
+            .collect();
+        described.sort();
+        described
+    }
+
+    #[test]
+    fn type_annotations_keep_their_target_and_path() {
+        let source = "
+            import java.lang.annotation.*;
+            import java.util.*;
+            @Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.RUNTIME) @interface V {}
+            @Target(ElementType.TYPE_USE) @interface I {}
+            class Outer { class In {} }
+            public class T<@V A extends @I Number> extends @V Object implements @I Runnable {
+                @V List<? extends @I String>[] field;
+                Outer.@V In nested;
+                <@I B extends @V Object> @V int[] method(@V T<A> this, int a, List<@I B> b)
+                        throws @V Exception {
+                    @V int local = 0;
+                    return null;
+                }
+                public void run() {}
+                record R(@V String part) {}
+            }";
+        let Some(classes) = compiled(source, &["T", "T$R"]) else {
+            return;
+        };
+        let class = parse_with_type_annotations(&classes[0]).unwrap();
+        assert_eq!(
+            described(&class.type_annotations),
+            [
+                "Supertype(0) [] LI;",
+                "Supertype(65535) [] LV;",
+                "TypeParameter(0) [] LV;",
+                "TypeParameterBound { parameter: 0, bound: 0 } [] LI;",
+            ]
+        );
+        assert_eq!(
+            described(&class.fields[0].type_annotations),
+            // `@V List<..>[]` annotates the element type, not the array.
+            [
+                "Field [Array, TypeArgument(0), WildcardBound] LI;",
+                "Field [Array] LV;",
+            ]
+        );
+        assert_eq!(
+            described(&class.fields[1].type_annotations),
+            ["Field [Nested] LV;"]
+        );
+        let method = class.methods.iter().find(|m| m.name == "method").unwrap();
+        assert_eq!(
+            described(&method.type_annotations),
+            [
+                "FormalParameter(1) [TypeArgument(0)] LI;",
+                "Receiver [] LV;",
+                "Return [Array] LV;",
+                "Throws(0) [] LV;",
+                "TypeParameter(0) [] LI;",
+                "TypeParameterBound { parameter: 0, bound: 0 } [] LV;",
+            ]
+        );
+
+        let record = parse_with_type_annotations(&classes[1]).unwrap();
+        let component = &record.record.as_ref().unwrap()[0];
+        assert_eq!(described(&component.type_annotations), ["Field [] LV;"]);
+
+        let plain = parse(&classes[0]).unwrap();
+        assert!(plain.type_annotations.is_empty());
+        assert!(plain.fields.iter().all(|f| f.type_annotations.is_empty()));
+        assert!(plain.methods.iter().all(|m| m.type_annotations.is_empty()));
     }
 
     #[test]
