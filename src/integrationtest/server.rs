@@ -1297,7 +1297,7 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
             );
             let extracted = super::cleanup::removed_at_exit(tempfile::tempdir().unwrap());
             let libraries = Libraries::extracting_into(extracted.path().join("sources"));
-            let mut zips = vec![zip];
+            let mut sources = vec![zip];
             if kotlin {
                 let stdlib = Path::new(KOTLIN_STDLIB_JAR);
                 assert!(
@@ -1305,13 +1305,26 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
                     "no harness Kotlin stdlib: {} is missing (see `rebuild_kotlin_stdlib`)",
                     stdlib.display()
                 );
-                zips.push(stdlib.to_owned());
+                sources.push(stdlib.to_owned());
             }
             // The libraries a case names (`//- library:`): the sources and the
             // class files cut from the pinned jars ([`super::library`]), as the
             // Kotlin LSP reads the jar it resolves against and its sources jar.
-            zips.extend(super::library::committed_jars_of(named));
-            libraries.replace(&zips);
+            let mut pairs = Vec::new();
+            for name in named {
+                let (sources_jar, class_jar): (Vec<PathBuf>, Vec<PathBuf>) =
+                    super::library::committed_jars_of(std::slice::from_ref(name))
+                        .into_iter()
+                        .partition(|jar| jar.to_string_lossy().ends_with("-sources.jar"));
+                match (class_jar.into_iter().next(), sources_jar.into_iter().next()) {
+                    (Some(class), source) => pairs.push((class, source)),
+                    (None, Some(source)) => sources.push(source),
+                    (None, None) => {}
+                }
+            }
+            libraries
+                .replace_with_binaries(&sources, &pairs)
+                .unwrap_or_else(|error| panic!("the harness libraries load: {error}"));
             (Arc::new(extracted), Arc::new(libraries))
         });
     Arc::clone(libraries)
