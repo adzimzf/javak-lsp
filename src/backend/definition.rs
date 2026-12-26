@@ -1,4 +1,10 @@
 use super::*;
+use crate::feature::java::view_place::Wanted;
+use crate::indexer::library::{Libraries, LibraryFile};
+
+#[cfg(test)]
+#[path = "definition_tests.rs"]
+mod tests;
 
 /// Whether the name at `at` is called as `super.name(…)`.
 pub(super) fn is_super_call(
@@ -138,6 +144,25 @@ pub(super) fn library_jar_name(uri: &Url) -> Option<String> {
     hashed.then(|| format!("{name}.jar"))
 }
 
+/// Where `wanted` is in the class view of `file`, which is made if it is
+/// not there yet.
+fn place_in_view(
+    libraries: &Libraries,
+    file: &LibraryFile,
+    wanted: &Wanted,
+    length: u32,
+) -> Option<Location> {
+    let view = libraries.class_view(file)?;
+    let place = wanted.place(&view.places)?;
+    Some(Location {
+        uri: Url::from_file_path(&view.path).ok()?,
+        range: Range {
+            start: tower_lsp::lsp_types::Position::new(place.line, place.column),
+            end: tower_lsp::lsp_types::Position::new(place.line, place.column + length),
+        },
+    })
+}
+
 impl Backend {
     pub(super) async fn goto_definition(
         &self,
@@ -169,11 +194,14 @@ impl Backend {
             }
             return Ok(None);
         };
+        let in_view = self.wanted_in_class_view(&at.text_document.uri, &found);
         // The Kotlin LSP answers nothing for the accessor of a Java record.
         let at_name = identifier_start(&snapshot, &at.text_document.uri, cursor(at.position));
-        if at_name.is_some_and(|name| {
+        let accessor = at_name.is_some_and(|name| {
             snapshot.is_record_accessor_call(&at.text_document.uri, name, &found)
-        }) {
+        });
+        // A view declares the accessor, so it is looked for there first.
+        if accessor && in_view.is_none() {
             return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
         }
         let target = found.file.uri.clone();
@@ -194,6 +222,16 @@ impl Backend {
             range,
         };
         drop(snapshot);
+        if let Some((file, wanted, length)) = in_view {
+            let libraries = Arc::clone(&self.indexer.libraries);
+            let place = blocking(move || Ok(place_in_view(&libraries, &file, &wanted, length)));
+            if let Some(place) = place.await? {
+                return Ok(Some(GotoDefinitionResponse::Array(vec![place])));
+            }
+            if accessor {
+                return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
+            }
+        }
         // A class read from its class file is decompiled when it is opened,
         // as jdtls does; then the declaration is found again in the code.
         if self.decompile_class_at(&target).await {
@@ -207,6 +245,26 @@ impl Backend {
             }
         }
         Ok(Some(GotoDefinitionResponse::Array(vec![location])))
+    }
+
+    /// What to look for in a class view to answer `asking` with `found`:
+    /// the library file, the declaration and the length of its name. `None`
+    /// where the asking language reads no view, or the file has none.
+    fn wanted_in_class_view(
+        &self,
+        asking: &Url,
+        found: &crate::feature::semantic::Found<'_>,
+    ) -> Option<(LibraryFile, Wanted, u32)> {
+        if !found.file.library
+            || !protocol(self.indexer.language(asking)?).opens_class_files_as_declared()
+        {
+            return None;
+        }
+        let libraries = &self.indexer.libraries;
+        let file = libraries.file_at(&found.file.uri)?;
+        libraries.class_view_jar(&file.jar)?;
+        let length = found.name.text.encode_utf16().count() as u32;
+        Some((file, Wanted::of(found)?, length))
     }
 
     /// The method the one at the cursor overrides, as jdtls answers: a

@@ -17,6 +17,11 @@ impl LanguageProtocol for Kotlin {
         alone
     }
 
+    /// The Kotlin LSP shows a Java library class from its class file.
+    fn opens_class_files_as_declared(&self) -> bool {
+        true
+    }
+
     /// The KDoc, then the header in a fenced block, as Markdown.
     fn hover_markup(&self, header: &str, documentation: Option<&str>) -> Option<String> {
         let mut text = String::new();

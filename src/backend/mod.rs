@@ -70,6 +70,11 @@ pub trait LanguageProtocol: Send + Sync {
     fn hover_markup(&self, _header: &str, _documentation: Option<&str>) -> Option<String> {
         None
     }
+    /// Whether a definition in a library class that has a class view is
+    /// answered with its place in that view, not in the library's source.
+    fn opens_class_files_as_declared(&self) -> bool {
+        false
+    }
     /// A syntax error as the server this language matches words it.
     fn syntax_problem(&self, _diagnostic: &mut Diagnostic) {}
     /// Whether the references list the declaration before its uses.
