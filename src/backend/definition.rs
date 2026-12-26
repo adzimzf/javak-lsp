@@ -36,6 +36,23 @@ fn identifier_start(
     snapshot.identifier_in(uri, at).map(|name| name.start)
 }
 
+/// Whether the name at `name` is the callee of a call: `Text(0, 1)` in
+/// Kotlin calls the class `Text`, and the name is the call's `name`.
+fn is_called(
+    snapshot: &crate::feature::semantic::Snapshot,
+    uri: &Url,
+    name: Position,
+) -> bool {
+    let Some(file) = snapshot.file(uri) else {
+        return false;
+    };
+    crate::feature::semantic::path_to(&file.tree, name)
+        .iter()
+        .rev()
+        .find(|node| node.kind == "method_invocation")
+        .is_some_and(|call| call.child("name").is_some_and(|callee| callee.start == name))
+}
+
 pub(super) fn as_jdtls_reports<'a>(
     snapshot: &'a crate::feature::semantic::Snapshot,
     found: &crate::feature::semantic::Found<'_>,
@@ -154,6 +171,7 @@ fn place_in_view(
     file: &LibraryFile,
     wanted: &Wanted,
     length: u32,
+    called: bool,
 ) -> Option<Location> {
     let indent_size = asking
         .to_file_path()
@@ -161,7 +179,14 @@ fn place_in_view(
             editorconfig::indent_size(&path)
         });
     let view = libraries.class_view(file, indent_size)?;
-    let place = wanted.place(&view.places)?;
+    // A class called as `Text(0, 1)` is its constructor when there is one.
+    let constructor = called
+        .then(|| wanted.sole_constructor(&view.places))
+        .flatten();
+    let place = match constructor {
+        Some(place) => place,
+        None => wanted.place(&view.places)?,
+    };
     Some(Location {
         uri: Url::from_file_path(&view.path).ok()?,
         range: Range {
@@ -229,12 +254,18 @@ impl Backend {
             uri: target.clone(),
             range,
         };
+        let called = at_name.is_some_and(|name| {
+            is_called(&snapshot, &at.text_document.uri, name)
+        });
         drop(snapshot);
         if let Some((file, wanted, length)) = in_view {
             let libraries = Arc::clone(&self.indexer.libraries);
             let asking = at.text_document.uri.clone();
-            let place =
-                blocking(move || Ok(place_in_view(&libraries, &asking, &file, &wanted, length)));
+            let place = blocking(move || {
+                Ok(place_in_view(
+                    &libraries, &asking, &file, &wanted, length, called,
+                ))
+            });
             if let Some(place) = place.await? {
                 return Ok(Some(GotoDefinitionResponse::Array(vec![place])));
             }
