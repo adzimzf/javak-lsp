@@ -2,7 +2,7 @@
 
 Most of the work runs on the cheapest model. Three rules make this safe:
 
-1. **Advisor.** The cheapest agent does the whole task. When it meets a decision that it cannot make, it asks a Lead agent for a short plan, and then it continues the task itself.
+1. **Advisor.** The cheapest agent does the whole task. When it meets a decision that it cannot make, it returns the question to its parent. The parent asks a Lead agent for a short plan, and then the cheapest agent continues the task.
 2. **Checkable or judgment.** Route a task by its type, not by how difficult it looks. A task that a command can check goes to the cheapest tier. Before you move a judgment task to a higher tier, try to make it checkable: write the steps and an example in the brief.
 3. **Cascade.** Every task starts at the cheapest tier. A check (the verifier) tests the result. The task goes to a higher tier only when the check fails and the agent cannot fix it.
 
@@ -44,13 +44,20 @@ Look at the type of the task. Do not look at how difficult it seems.
 
 Spend effort, not tier. Before you choose Senior or Lead, try to write a `procedure` and an `example` that make the task checkable at the base tier. Choose a higher tier only when you cannot.
 
+Hard rule: if a brief has a `root cause` or an `example`, a `procedure` and a `check`, start the task at the base tier. Give a task to Senior only in one of these two cases:
+
+- The base agent returned the task with `needs: higher-tier`.
+- You cannot write the `procedure`. Then write the reason in one sentence next to the task in the tracker, or in the `facts` line of the brief if there is no tracker. "The task looks difficult" is not a reason.
+
 Every brief has a `check`: the command that proves the task is done. A task without a check is not ready. Write the check first.
 
 ## Consult the Lead (advisor)
 
 A base or Senior agent consults the Lead of its own role when it meets a decision that the brief does not make. Examples: two possible root causes, a choice between two places for a fix, an expected result that the rule does not make clear, a check that fails for a reason that the agent does not understand.
 
-1. Start the Lead (`developer-lead` or `qa-lead`) with a short prompt in this format. Do not send files. Give paths.
+The agent does not start the Lead itself, because an agent that another agent started can have no tool to start agents. The consult goes through the parent, which is usually the PJM.
+
+1. The agent commits what is finished, writes its last step in `log.md`, and writes the question in `report.md` in this format. It gives paths and does not copy files. Then it returns `status: returned` with `needs: consult`.
 
    ```
    consult: <role>
@@ -60,10 +67,13 @@ A base or Senior agent consults the Lead of its own role when it meets a decisio
    options: <the options that you see>
    ```
 
-2. The Lead reads only what it needs, and it returns a plan of at most 15 lines: the decision, the reason, the steps, and the check. It does not do the task, it does not edit files, and it starts no agent except `spec-reader` or `scout`.
-3. Add the decision to `log.md`, and continue the task yourself.
+2. The parent starts the Lead of that role (`developer-lead` or `qa-lead`) with this text as the prompt. The parent does not answer the question itself.
+3. The Lead reads only what it needs, and it returns a plan of at most 15 lines: the decision, the reason, the steps, and the check. It does not do the task, it does not edit files, and it starts no agent except `spec-reader` or `scout`.
+4. The parent adds the plan to the `decisions` line of the same `brief.md`. Then it continues the same agent, or it starts a new agent of the same tier with the same brief. The new agent continues after the last step in `log.md`. A consult does not move the task to a higher tier.
 
-Consult again only with a new question or new facts. After two consults on the same task, return the task to your parent with `needs: higher-tier`.
+If the parent is an agent that cannot start the Lead, it returns the question to its own parent. If you have no parent, start the Lead yourself.
+
+Consult again only with a new question or new facts. After two consults on the same task (the `decisions` line shows them), return the task to your parent with `needs: higher-tier`.
 
 ## Cascade
 
@@ -115,7 +125,7 @@ Agents do not talk through GitHub issues. An agent sends every need that it cann
 An agent returns a summary when the check still fails after the cascade steps, when the task needs a decision that only a person can make, or when the work is in the other role and the agent does not start an agent for it. The agent commits what is finished, writes this summary in `report.md` (see `handoff.md`), and returns:
 
 ```
-needs: higher-tier | developer | qa | maintainer
+needs: consult | higher-tier | developer | qa | maintainer
 done: <what is finished and committed>
 left: <what is not finished>
 findings: <facts that it found, with paths and line numbers>
@@ -124,6 +134,7 @@ reason: <the check that fails, or the decision that is needed>
 
 Use the `needs` value like this:
 
+- `consult`: the task needs a decision from the Lead. The task stays at the same tier (see "Consult the Lead").
 - `higher-tier`: the check fails after two fix attempts and two consults, or the task needs an edit that the tier cannot do.
 - `developer`: javak is wrong, or the work is in the Developer area. QA uses this for a javak bug and gives the case, the rule and the evidence.
 - `qa`: a test is wrong or missing, or the work is in the QA area. The Developer uses this and does not fix the test.

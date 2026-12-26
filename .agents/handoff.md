@@ -66,6 +66,7 @@ The role boundaries in `AGENT.md` apply to these files too.
    edits: <each exact edit: file, place, old text, new text>   (exact edits only)
    expected: <the expected result and the variants> (QA)
    check: <the command that proves the task is done. Every brief has one>
+   decisions: <the plan of the Lead for each consult. The parent adds it after the consult>
    facts: <facts from earlier work, so that the child does not find them again>
    out of scope: <what the child must not do>
    ```
@@ -76,7 +77,7 @@ The role boundaries in `AGENT.md` apply to these files too.
 
 1. Read `brief.md`. If `log.md` exists, read it and continue after its last step. Do not do a finished step again.
 2. After each step, add one line to `log.md`: what you did, and the result. Example: `3. cargo test hover::loop_var: pass`.
-3. After each consult with a Lead, add its decision to `log.md`.
+3. If you need a consult, follow "Consult the Lead" in `routing.md`. When you continue after it, read the `decisions` line in `brief.md` first.
 4. Before you start `spec-reader`, look in `spec/`. If a report for the same construct exists, use it. After `spec-reader` returns, save its report in `spec/<construct>.md`.
 5. Tell `runner` to save the full output in `out/` and to return only the failures.
 
