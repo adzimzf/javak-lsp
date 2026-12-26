@@ -3,7 +3,7 @@ use super::*;
 /// Compile `sources` (`(path, text)`) with the machine's `javac` into a
 /// jar, keeping parameter names only where `parameters` asks; `None`
 /// where there is no `javac`.
-pub(in crate::dependency_sync) fn compiled(
+pub(crate) fn compiled(
     directory: &Path,
     sources: &[(&str, &str)],
     options: &[&str],

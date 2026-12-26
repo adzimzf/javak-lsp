@@ -1,0 +1,177 @@
+//! The class view of a library file
+//! ([`crate::dependency_sync::class_view`]): made from the class files of
+//! the file's binary jar when first asked, written to the cache so a client
+//! can open it.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use dashmap::mapref::entry::Entry;
+
+use super::{Libraries, LibraryFile};
+use crate::classfile::{self, ClassFile};
+use crate::dependency_sync::class_view::{Place, render};
+
+/// A class view on disk. The text is not kept.
+#[derive(Debug)]
+pub struct ClassViewFile {
+    pub path: PathBuf,
+    /// Where each declared name is in the file.
+    pub(crate) places: Vec<Place>,
+}
+
+impl Libraries {
+    /// The class view of `file`, made once. `None` where its jar needs none
+    /// ([`Self::class_view_jar`]), where it is not a Java source, where the
+    /// binary jar lacks its class, or where a jar or the cache fails.
+    pub fn class_view(&self, file: &LibraryFile) -> Option<Arc<ClassViewFile>> {
+        let binary = self.class_view_jar(&file.jar)?;
+        let top = file.entry.strip_suffix(".java")?;
+        match self.class_view_files.entry(file.clone()) {
+            Entry::Occupied(made) => Some(made.get().clone()),
+            Entry::Vacant(vacant) => {
+                let view = render(&classes_of(&binary, top)?, top)?;
+                let path = self.path_below(&binary, "-sources", &file.entry)?;
+                if let Err(error) = write(&path, &view.text) {
+                    log::warn!("libraries: cannot write {}: {error}", path.display());
+                    return None;
+                }
+                let made = Arc::new(ClassViewFile {
+                    path,
+                    places: view.places,
+                });
+                vacant.insert(made.clone());
+                Some(made)
+            }
+        }
+    }
+}
+
+/// The top-level class `top` (internal name) of `jar` and the classes whose
+/// names it starts with a `$`: no other entry is read.
+fn classes_of(jar: &Path, top: &str) -> Option<HashMap<String, ClassFile>> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
+    let entries: Vec<String> = archive
+        .file_names()
+        .filter(|name| {
+            name.strip_suffix(".class")
+                .and_then(|class| class.strip_prefix(top))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('$'))
+        })
+        .map(str::to_owned)
+        .collect();
+    let mut classes = HashMap::with_capacity(entries.len());
+    let mut bytes = Vec::new();
+    for entry in entries {
+        bytes.clear();
+        archive.by_name(&entry).ok()?.read_to_end(&mut bytes).ok()?;
+        let class = classfile::parse_with_type_annotations(&bytes).ok()?;
+        classes.insert(class.name.clone(), class);
+    }
+    Some(classes)
+}
+
+fn write(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory)?;
+    }
+    std::fs::write(path, text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dependency_sync::class_view::Member;
+    use crate::dependency_sync::stubs::tests::compiled;
+    use crate::indexer::library::jar_fingerprint;
+    use crate::indexer::library::tests::jar_named;
+    use crate::language::Language;
+
+    fn file(jar: &Path, entry: &str) -> LibraryFile {
+        LibraryFile {
+            jar: jar.to_path_buf(),
+            entry: entry.to_owned(),
+            language: Language::Java,
+            package: "p".to_owned(),
+            rank: 2,
+        }
+    }
+
+    /// An index of a mounted sources jar that needs a class view, and the
+    /// binary jar; `None` where there is no `javac`.
+    fn libraries(directory: &Path) -> Option<(Libraries, PathBuf, PathBuf)> {
+        let binary = compiled(
+            directory,
+            &[
+                (
+                    "p/Box.java",
+                    "package p; public class Box { public static class Lid {} }",
+                ),
+                ("p/Boxes.java", "package p; public class Boxes {}"),
+            ],
+            &["--release", "17"],
+        )?;
+        let mounted = jar_named(directory, "lib-sources.jar", &[]);
+        let libraries = Libraries::extracting_into(directory.join("sources"));
+        libraries.set_class_views(HashMap::from([(mounted.clone(), binary.clone())]));
+        Some((libraries, mounted, binary))
+    }
+
+    #[test]
+    fn a_class_view_is_written_once_with_its_places() {
+        let directory = tempfile::tempdir().unwrap();
+        let Some((libraries, mounted, binary)) = libraries(directory.path()) else {
+            return;
+        };
+        let file = file(&mounted, "p/Box.java");
+        let made = libraries.class_view(&file).unwrap();
+        let folder = format!("lib-sources-{:016x}", jar_fingerprint(&binary).unwrap());
+        let expected = directory.path().join("sources").join(folder);
+        assert_eq!(made.path, expected.join("p/Box.java"));
+        let text = std::fs::read_to_string(&made.path).unwrap();
+        assert!(text.contains("public class Box {"));
+        assert!(text.contains("public static class Lid {"));
+        assert!(
+            made.places
+                .iter()
+                .any(|place| place.class == ["Lid"] && place.member == Member::Class)
+        );
+        let again = libraries.class_view(&file).unwrap();
+        assert!(Arc::ptr_eq(&made, &again));
+        libraries.replace(std::slice::from_ref(&mounted));
+        assert!(!Arc::ptr_eq(&made, &libraries.class_view(&file).unwrap()));
+    }
+
+    #[test]
+    fn only_the_classes_of_the_top_class_are_read() {
+        let directory = tempfile::tempdir().unwrap();
+        let Some((_, _, binary)) = libraries(directory.path()) else {
+            return;
+        };
+        let mut names: Vec<String> = classes_of(&binary, "p/Box").unwrap().into_keys().collect();
+        names.sort();
+        assert_eq!(names, ["p/Box", "p/Box$Lid"]);
+    }
+
+    #[test]
+    fn some_files_have_no_class_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let Some((libraries, mounted, _)) = libraries(directory.path()) else {
+            return;
+        };
+        assert!(libraries.class_view(&file(&mounted, "p/Box.kt")).is_none());
+        assert!(
+            libraries
+                .class_view(&file(&mounted, "p/Gone.java"))
+                .is_none()
+        );
+        let other = directory.path().join("other-sources.jar");
+        assert!(libraries.class_view(&file(&other, "p/Box.java")).is_none());
+        let unread = directory.path().join("unread-sources.jar");
+        let absent = directory.path().join("absent.jar");
+        libraries.set_class_views(HashMap::from([(unread.clone(), absent)]));
+        assert!(libraries.class_view(&file(&unread, "p/Box.java")).is_none());
+    }
+}

@@ -18,8 +18,8 @@
 //! (`index_sources_jars`, `index_compiled_jars_phase`); the backend's
 //! watcher (`backend::dependency_watcher`) re-syncs when build files change.
 
-mod class_view;
 pub(crate) mod binary_jars;
+pub(crate) mod class_view;
 pub(crate) mod decompile;
 pub(crate) mod gradle;
 pub(crate) mod maven;

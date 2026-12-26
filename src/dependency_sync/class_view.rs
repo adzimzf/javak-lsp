@@ -21,14 +21,14 @@ const STRICT: u16 = 0x0800;
 
 /// The text of a top-level class and where its names are.
 #[derive(Debug, Default, PartialEq)]
-pub(super) struct ClassView {
+pub(crate) struct ClassView {
     pub text: String,
     pub places: Vec<Place>,
 }
 
 /// Where one declared name is.
 #[derive(Debug, PartialEq)]
-pub(super) struct Place {
+pub(crate) struct Place {
     /// The simple names of the nested classes from the top class to the
     /// declaring class, or to the class itself for [`Member::Class`]; empty
     /// for the top class.
@@ -42,7 +42,7 @@ pub(super) struct Place {
 
 /// What a [`Place`] names.
 #[derive(Debug, PartialEq)]
-pub(super) enum Member {
+pub(crate) enum Member {
     Class,
     Field(String),
     Method {
@@ -53,7 +53,7 @@ pub(super) enum Member {
 
 /// The view of the top-level class `top` (internal name); `None` where
 /// `classes` has no such class.
-pub(super) fn render(classes: &HashMap<String, ClassFile>, top: &str) -> Option<ClassView> {
+pub(crate) fn render(classes: &HashMap<String, ClassFile>, top: &str) -> Option<ClassView> {
     let class = classes.get(top)?;
     let (package, simple) = split_internal(&class.name);
     let mut writer = Writer::default();

@@ -17,6 +17,9 @@ use std::sync::{Arc, RwLock};
 use dashmap::DashMap;
 use tower_lsp::lsp_types::Url;
 
+mod class_views;
+pub use class_views::ClassViewFile;
+
 use super::layout;
 use super::words::WordIndex;
 use crate::language::Language;
@@ -120,6 +123,8 @@ pub struct Libraries {
     jars: RwLock<Vec<PathBuf>>,
     /// Each jar indexed that needs a class view → its binary jar.
     class_views: RwLock<HashMap<PathBuf, PathBuf>>,
+    /// The class view made of each file asked for ([`Self::class_view`]).
+    class_view_files: DashMap<LibraryFile, Arc<ClassViewFile>>,
     /// Each jar's words ([`WordIndex`]), read or built when first asked.
     words: DashMap<PathBuf, Arc<WordIndex>>,
     /// Held while a word index is read or built, so that a request and the
@@ -155,6 +160,7 @@ impl Libraries {
             extracted: directory,
             jars: RwLock::default(),
             class_views: RwLock::default(),
+            class_view_files: DashMap::new(),
             words: DashMap::new(),
             building_words: std::sync::Mutex::new(()),
             archives: DashMap::new(),
@@ -240,6 +246,7 @@ impl Libraries {
             *indexed = listing;
         }
         self.loaded.clear();
+        self.class_view_files.clear();
         self.words.retain(|jar, _| jars.contains(jar));
         self.archives.clear();
         if let Ok(mut known) = self.class_views.write() {
@@ -1048,6 +1055,11 @@ impl Libraries {
     /// Where a library file is extracted, so a client can open it:
     /// `<extracted>/<jar>-<fingerprint>/<entry>`.
     fn extracted_path(&self, jar: &Path, entry: &str) -> Option<PathBuf> {
+        self.path_below(jar, "", entry)
+    }
+
+    /// `<extracted>/<jar><suffix>-<fingerprint>/<entry>`.
+    fn path_below(&self, jar: &Path, suffix: &str, entry: &str) -> Option<PathBuf> {
         let stem = jar.file_stem()?.to_string_lossy().into_owned();
         let fingerprint = jar_fingerprint(jar)?;
         let relative: PathBuf = entry
@@ -1056,7 +1068,7 @@ impl Libraries {
             .collect();
         Some(
             self.extracted
-                .join(format!("{stem}-{fingerprint:016x}"))
+                .join(format!("{stem}{suffix}-{fingerprint:016x}"))
                 .join(relative),
         )
     }

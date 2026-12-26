@@ -1112,4 +1112,4 @@ fn unescape_pairs(literal: &str) -> String {
 
 #[cfg(test)]
 #[path = "stubs_tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;
