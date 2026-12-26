@@ -1,0 +1,4 @@
+# Class files of the pinned jar: Maven Central has no sources jar of it.
+com/fasterxml/jackson/annotation/JacksonAnnotation.class
+com/fasterxml/jackson/annotation/JsonProperty.class
+com/fasterxml/jackson/annotation/JsonProperty$Access.class

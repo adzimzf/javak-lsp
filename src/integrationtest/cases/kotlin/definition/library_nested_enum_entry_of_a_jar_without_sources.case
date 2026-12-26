@@ -1,0 +1,11 @@
+//- library: jackson-annotations
+//- /com/demo/Main.kt
+package com.demo
+
+import com.fasterxml.jackson.annotation.JsonProperty
+
+val access = JsonProperty.Access.READ_$0ONLY
+//= expected (pending)
+[{"range":{"end":{"character":17,"line":188},"start":{"character":8,"line":188}},"uri":"<library>/jackson-annotations-2.17.1.jar/com/fasterxml/jackson/annotation/JsonProperty.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":17,"line":188},"start":{"character":8,"line":188}},"uri":"<library>/jackson-annotations-2.17.1.jar/com/fasterxml/jackson/annotation/JsonProperty.java"}]
