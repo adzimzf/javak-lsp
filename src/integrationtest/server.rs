@@ -1307,21 +1307,7 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
                 );
                 sources.push(stdlib.to_owned());
             }
-            // The libraries a case names (`//- library:`): the sources and the
-            // class files cut from the pinned jars ([`super::library`]), as the
-            // Kotlin LSP reads the jar it resolves against and its sources jar.
-            let mut pairs = Vec::new();
-            for name in named {
-                let (sources_jar, class_jar): (Vec<PathBuf>, Vec<PathBuf>) =
-                    super::library::committed_jars_of(std::slice::from_ref(name))
-                        .into_iter()
-                        .partition(|jar| jar.to_string_lossy().ends_with("-sources.jar"));
-                match (class_jar.into_iter().next(), sources_jar.into_iter().next()) {
-                    (Some(class), source) => pairs.push((class, source)),
-                    (None, Some(source)) => sources.push(source),
-                    (None, None) => {}
-                }
-            }
+            let pairs = super::library::add_committed_jars(named, &mut sources);
             libraries
                 .replace_with_binaries(&sources, &pairs)
                 .unwrap_or_else(|error| panic!("the harness libraries load: {error}"));

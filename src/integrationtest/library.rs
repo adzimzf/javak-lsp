@@ -165,14 +165,23 @@ fn committed(name: &str, cut: &Cut) -> Option<PathBuf> {
     jar.is_file().then_some(jar)
 }
 
-/// The jars this crate's server reads for a case that names `names`: each
-/// library's cut sources jar, and its cut class jar, in that order.
-pub(super) fn committed_jars_of(names: &[String]) -> Vec<PathBuf> {
-    names
-        .iter()
-        .flat_map(|name| [&SOURCES, &CLASSES].map(|cut| committed(name, cut)))
-        .flatten()
-        .collect()
+/// The jars this crate's server reads for a case that names `names`, as
+/// the server's binary libraries: a library with a cut class jar gives one
+/// pair (class jar, its cut sources jar or none), and a library with only a
+/// cut sources jar goes into `sources`.
+pub(super) fn add_committed_jars(
+    names: &[String],
+    sources: &mut Vec<PathBuf>,
+) -> Vec<(PathBuf, Option<PathBuf>)> {
+    let mut pairs = Vec::new();
+    for name in names {
+        match (committed(name, &CLASSES), committed(name, &SOURCES)) {
+            (Some(class), source) => pairs.push((class, source)),
+            (None, Some(source)) => sources.push(source),
+            (None, None) => {}
+        }
+    }
+    pairs
 }
 
 /// The entries `libraries/<name>/<list>` names (one per line, `#` starts a
