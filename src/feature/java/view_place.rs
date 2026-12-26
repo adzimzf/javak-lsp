@@ -76,6 +76,22 @@ impl Wanted {
         Some(Self { class, member })
     }
 
+    /// The only constructor of the class this declares, among `places`: a
+    /// call of the class name (`Text(0, 1)` in Kotlin) goes there, as the
+    /// Kotlin LSP answers. `None` where the class has no constructor or more
+    /// than one, and where this is not a class.
+    pub(crate) fn sole_constructor<'a>(&self, places: &'a [Place]) -> Option<&'a Place> {
+        if self.member != Member::Class {
+            return None;
+        }
+        let mut constructors = places.iter().filter(|place| {
+            place.class == self.class
+                && matches!(&place.member, Member::Method { name, .. } if name == "<init>")
+        });
+        let only = constructors.next()?;
+        constructors.next().is_none().then_some(only)
+    }
+
     /// The place of this declaration among `places`.
     pub(crate) fn place<'a>(&self, places: &'a [Place]) -> Option<&'a Place> {
         places
@@ -182,5 +198,52 @@ mod tests {
         ] {
             assert_eq!(bare(written), plain, "{written}");
         }
+    }
+
+    fn place(class: &[&str], member: Member) -> Place {
+        Place {
+            class: class.iter().map(|name| (*name).to_owned()).collect(),
+            member,
+            line: 0,
+            column: 0,
+        }
+    }
+
+    fn constructor(parameters: &[&str]) -> Member {
+        Member::Method {
+            name: "<init>".to_owned(),
+            parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_class_call_goes_to_its_only_constructor() {
+        let wanted = Wanted {
+            class: Vec::new(),
+            member: Member::Class,
+        };
+        let one = [
+            place(&[], Member::Class),
+            place(&[], constructor(&["int"])),
+            place(&["Inner"], constructor(&[])),
+        ];
+        let found = wanted.sole_constructor(&one).expect("one constructor");
+        assert_eq!(found.member, constructor(&["int"]));
+        let two = [place(&[], constructor(&[])), place(&[], constructor(&["int"]))];
+        assert!(wanted.sole_constructor(&two).is_none());
+        let none = [place(&[], Member::Class), place(&[], Member::Field("X".to_owned()))];
+        assert!(wanted.sole_constructor(&none).is_none());
+    }
+
+    #[test]
+    fn only_a_class_name_has_a_sole_constructor() {
+        let wanted = Wanted {
+            class: Vec::new(),
+            member: Member::Method {
+                name: "run".to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        assert!(wanted.sole_constructor(&[place(&[], constructor(&[]))]).is_none());
     }
 }
