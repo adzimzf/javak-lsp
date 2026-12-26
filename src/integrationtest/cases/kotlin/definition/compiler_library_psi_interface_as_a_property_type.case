@@ -10,3 +10,5 @@ internal class Main(private val ktElement: KtElement) {
 }
 //= expected (pending)
 [{"range":{"end":{"character":27,"line":6},"start":{"character":17,"line":6}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/psi/PsiElement.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":27,"line":6},"start":{"character":17,"line":6}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/psi/PsiElement.java"}]

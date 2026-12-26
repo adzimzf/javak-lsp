@@ -12,6 +12,10 @@
 //! - This crate's server replays without the network: it reads the sources
 //!   the case needs from `libraries/<name>/<jar name>-sources.jar`, cut from
 //!   the pinned sources jar and committed ([`rebuild_library_sources`]),
+//! - A class the sources jar does not hold is read from the class file, as
+//!   the Kotlin LSP reads it. The class files a case needs are listed in
+//!   `libraries/<name>/classes.txt`, cut from the pinned jar into
+//!   `libraries/<name>/<jar name>.jar` and committed by the same test,
 //!   as the harness's JDK and Kotlin stdlib sources are. The jar is named
 //!   as the library's own sources jar, so a place in it is named
 //!   `<library>/<jar name>/…` ([`super::places`]).
@@ -24,7 +28,24 @@ use super::pins::{self, LibraryPin, Pin};
 /// Where the harness keeps what it cuts from the libraries' sources jars:
 /// `libraries/<name>/files.txt` lists the entries, and the cut jar
 /// `libraries/<name>/<name>-<version>-sources.jar` holds them.
+/// [`CLASSES`] does the same for the class files of the jar.
 const COMMITTED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/integrationtest/libraries");
+
+/// One committed cut of a pinned jar: the list of its entries, and what the
+/// cut jar's name ends in after `<name>-<version>`.
+struct Cut {
+    list: &'static str,
+    suffix: &'static str,
+}
+
+const SOURCES: Cut = Cut {
+    list: "files.txt",
+    suffix: "-sources.jar",
+};
+const CLASSES: Cut = Cut {
+    list: "classes.txt",
+    suffix: ".jar",
+};
 
 /// A library's pinned download, in the cache.
 pub(super) struct Downloaded {
@@ -135,29 +156,29 @@ pub(super) fn pom_parts(names: &[String], repository: Option<&Path>) -> (String,
     (repositories, dependencies)
 }
 
-/// The committed sources jar of `name`, if the library has one: what this
-/// crate's server reads of it.
-pub(super) fn committed_sources(name: &str) -> Option<PathBuf> {
+/// The committed `cut` jar of `name`, if the library has one.
+fn committed(name: &str, cut: &Cut) -> Option<PathBuf> {
     let library = pins::library(name);
     let jar = Path::new(COMMITTED)
         .join(name)
-        .join(format!("{name}-{}-sources.jar", library.jar.version));
+        .join(format!("{name}-{}{}", library.jar.version, cut.suffix));
     jar.is_file().then_some(jar)
 }
 
-/// The sources jars this crate's server reads for a case that names
-/// `names`, in that order.
-pub(super) fn committed_sources_of(names: &[String]) -> Vec<PathBuf> {
+/// The jars this crate's server reads for a case that names `names`: each
+/// library's cut sources jar, and its cut class jar, in that order.
+pub(super) fn committed_jars_of(names: &[String]) -> Vec<PathBuf> {
     names
         .iter()
-        .filter_map(|name| committed_sources(name))
+        .flat_map(|name| [&SOURCES, &CLASSES].map(|cut| committed(name, cut)))
+        .flatten()
         .collect()
 }
 
-/// The entries `libraries/<name>/files.txt` lists (one per line, `#`
-/// starts a comment), or none when the library has no such file.
-fn wanted_entries(name: &str) -> Vec<String> {
-    let list = std::fs::read_to_string(Path::new(COMMITTED).join(name).join("files.txt"))
+/// The entries `libraries/<name>/<list>` names (one per line, `#` starts a
+/// comment), or none when the library has no such file.
+fn wanted_entries(name: &str, cut: &Cut) -> Vec<String> {
+    let list = std::fs::read_to_string(Path::new(COMMITTED).join(name).join(cut.list))
         .unwrap_or_default();
     let mut wanted: Vec<String> = list
         .lines()
@@ -196,9 +217,10 @@ fn cut(source: &Path, entries: &[String], target: &Path) {
     writer.finish().expect("the zip is finished");
 }
 
-/// Rebuilds every committed sources jar from the pinned download: for each
-/// `libraries/<name>/files.txt`, the entries it lists, cut from the sources
-/// jar `versions.toml` pins. Run it after adding an entry or a library:
+/// Rebuilds every committed jar from the pinned download: for each
+/// `libraries/<name>/files.txt` the entries of the sources jar it lists, and
+/// for each `classes.txt` those of the jar, both pinned in `versions.toml`.
+/// Run it after adding an entry or a library:
 ///
 /// ```text
 /// cargo test --lib integrationtest::library::rebuild_library_sources -- --ignored
@@ -207,41 +229,54 @@ fn cut(source: &Path, entries: &[String], target: &Path) {
 #[ignore = "downloads the pinned libraries; run it by hand"]
 fn rebuild_library_sources() {
     for name in pins::library_names() {
-        let wanted = wanted_entries(&name);
-        if wanted.is_empty() {
-            continue;
+        for part in [&SOURCES, &CLASSES] {
+            let wanted = wanted_entries(&name, part);
+            if wanted.is_empty() {
+                continue;
+            }
+            let downloaded = download(&name);
+            let source = if part.list == SOURCES.list {
+                downloaded.sources.unwrap_or_else(|| {
+                    panic!(
+                        "{name}: {} lists entries, but no sources jar is pinned",
+                        part.list
+                    )
+                })
+            } else {
+                downloaded.jar
+            };
+            let version = pins::library(&name).jar.version;
+            let target = Path::new(COMMITTED)
+                .join(&name)
+                .join(format!("{name}-{version}{}", part.suffix));
+            cut(&source, &wanted, &target);
+            eprintln!("{name}: {} files from {}", wanted.len(), source.display());
         }
-        let sources = download(&name).sources.unwrap_or_else(|| {
-            panic!("{name}: files.txt lists entries, but no sources jar is pinned")
-        });
-        let version = pins::library(&name).jar.version;
-        let target = Path::new(COMMITTED)
-            .join(&name)
-            .join(format!("{name}-{version}-sources.jar"));
-        cut(&sources, &wanted, &target);
-        eprintln!("{name}: {} files from {}", wanted.len(), sources.display());
     }
 }
 
 #[test]
-fn a_committed_sources_jar_holds_what_its_list_names_from_the_pinned_jar() {
-    // Replay never downloads: the committed jar's entries are compared with
-    // the CRCs of the file list alone, so a list and a jar that drift
-    // apart are found without the network.
+fn a_committed_jar_holds_what_its_list_names() {
+    // Replay never downloads: each committed jar's entries are compared with
+    // its list, so a list and a jar that drift apart are found without the
+    // network.
     for name in pins::library_names() {
-        let wanted = wanted_entries(&name);
-        let jar = committed_sources(&name);
-        assert_eq!(
-            wanted.is_empty(),
-            jar.is_none(),
-            "{name}: libraries/{name}/files.txt and the committed sources jar go together"
-        );
-        let Some(jar) = jar else { continue };
-        let archive = zip::ZipArchive::new(std::fs::File::open(&jar).expect("the jar opens"))
-            .expect("the jar is a zip");
-        let mut held: Vec<String> = archive.file_names().map(str::to_owned).collect();
-        held.sort();
-        assert_eq!(held, wanted, "{name}: {}", jar.display());
+        for part in [&SOURCES, &CLASSES] {
+            let wanted = wanted_entries(&name, part);
+            let jar = committed(&name, part);
+            assert_eq!(
+                wanted.is_empty(),
+                jar.is_none(),
+                "{name}: libraries/{name}/{} and its committed jar go together",
+                part.list
+            );
+            let Some(jar) = jar else { continue };
+            let archive = zip::ZipArchive::new(std::fs::File::open(&jar).expect("the jar opens"))
+                .expect("the jar is a zip");
+            let mut held: Vec<String> = archive.file_names().map(str::to_owned).collect();
+            held.sort();
+            assert_eq!(held, wanted, "{name}: {}", jar.display());
+        }
     }
 }
 
