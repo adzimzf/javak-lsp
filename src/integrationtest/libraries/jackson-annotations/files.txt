@@ -1,0 +1,2 @@
+com/fasterxml/jackson/annotation/JacksonAnnotation.java
+com/fasterxml/jackson/annotation/JsonProperty.java
