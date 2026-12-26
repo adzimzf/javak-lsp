@@ -23,20 +23,19 @@ fn declared(classes: &HashMap<String, ClassFile>, top: &str) -> String {
     head.to_owned()
 }
 
-/// The body of `top` without its braces, checking the place of each member.
-fn body_of(classes: &HashMap<String, ClassFile>, top: &str) -> String {
-    let view = render(classes, top).unwrap();
+/// Check that the name of each place is where the place says, after the
+/// class names of its path.
+fn check_places(view: &ClassView, top: &str) {
     let lines: Vec<&str> = view.text.split('\n').collect();
-    for place in &view.places[1..] {
+    let top = top.rsplit('/').next().unwrap();
+    for place in &view.places {
+        let class = place.class.last().map_or(top, String::as_str);
         let (name, ends): (&str, &[char]) = match &place.member {
+            Member::Class => (class, &[' ', '<', '(']),
             Member::Field(name) => (name, &[';', ',', ' ']),
-            Member::Method { name, .. } if name == "<init>" => {
-                (top.rsplit('/').next().unwrap(), &['('])
-            }
+            Member::Method { name, .. } if name == "<init>" => (class, &['(']),
             Member::Method { name, .. } => (name, &['(']),
-            Member::Class => panic!("a member expected: {place:?}"),
         };
-        assert!(place.class.is_empty());
         let units: Vec<u16> = lines[place.line as usize]
             .encode_utf16()
             .skip(place.column as usize)
@@ -45,6 +44,12 @@ fn body_of(classes: &HashMap<String, ClassFile>, top: &str) -> String {
         let after = at.strip_prefix(name).unwrap();
         assert!(after.starts_with(ends), "{name}: {at}");
     }
+}
+
+/// The body of `top` without its braces, checking the place of each member.
+fn body_of(classes: &HashMap<String, ClassFile>, top: &str) -> String {
+    let view = render(classes, top).unwrap();
+    check_places(&view, top);
     let (_, body) = view.text.split_once(" {").unwrap();
     body.strip_suffix("\n}").unwrap().to_owned()
 }
@@ -417,4 +422,292 @@ fn a_constructor_does_not_show_the_outer_instance() {
         };
         assert_eq!(view.places[1].member, constructor);
     }
+}
+
+/// The whole reference texts, without their annotations. The sources declare
+/// the parameter names IntelliJ makes up.
+#[test]
+fn the_whole_text_is_that_of_the_kotlin_lsp() {
+    let Some(classes) = named_classes_of(&[
+        (
+            "p/Shapes.java",
+            r#"package p;
+import java.lang.annotation.*;
+import java.util.*;
+import java.util.function.*;
+@Deprecated
+@SuppressWarnings("x")
+public abstract class Shapes<T extends Number & Comparable<T>, U> extends AbstractList<T> implements Runnable, Supplier<Map.Entry<? extends T, ? super U>> {
+  public static final int A = 1; public static final long L = -5L; public static final float F = 1.5f; static final double D = Double.NaN;
+  protected static final String S = "a\"b\n\té"; private static final char C = '\''; static final boolean B = true; static final byte BY = 3; static final short SH = 4;
+  static final double PI = Double.POSITIVE_INFINITY; static final float FN = Float.NEGATIVE_INFINITY; static final int MIN = Integer.MIN_VALUE;
+  static final Object O = null; transient volatile int[] arr[]; @Deprecated T t; List<? extends U>[] g;
+  static { System.out.println(); }
+  protected Shapes(int i, String... strings) throws java.io.IOException {}
+  Shapes() {}
+  @Deprecated public <X extends Throwable, Y> Map<X, Y[]> m(final X x, @Tag(value="q", n={1,2}, k=Kind.TWO, c=String.class, a=@Deprecated) List<Y> list) throws X, IllegalStateException { return null; }
+  public abstract void abs();
+  public final synchronized native void nat();
+  static strictfp void st(int[]... ints) {}
+  public void run() {}
+  private class Inner { int z; class Deep {} }
+  static class Nested<Q> { Q q; Nested(Q q) {} }
+  interface I { int K = 2; void f(); default int d() { return 1; } static void s() {} private void pr() {} }
+  enum Kind { ONE, TWO { void z() {} }; int v; Kind() {} void z() {} }
+  @Retention(RetentionPolicy.RUNTIME) @Target({ElementType.PARAMETER, ElementType.METHOD}) @interface Tag { String value() default "d"; int[] n() default {}; Kind k() default Kind.ONE; Class<?> c() default Object.class; Deprecated a() default @Deprecated; }
+  record Rec<Z>(int a, @Tag Z... b) { static int s; Rec { } void m() {} }
+  sealed interface Seal permits P1, P2 {} static final class P1 implements Seal {} static non-sealed class P2 implements Seal {}
+  Object anon = new Object() {};
+}
+"#,
+        ),
+        (
+            "p/Uses.java",
+            r#"package p;
+import java.lang.annotation.*;
+import java.util.*;
+@Target({ElementType.TYPE_USE}) @interface Ann {}
+interface Uses { @Ann String a(@Ann List<@Ann String> list, String @Ann [] strings, Map.@Ann Entry<String, ?> entry); }
+"#,
+        ),
+        ("p/E.java", "package p;\npublic enum E {}\n"),
+        ("p/Empty.java", "package p;\npublic class Empty {}\n"),
+        (
+            "NoPkg.java",
+            r#"public interface NoPkg { int a(); int b(); }
+"#,
+        ),
+    ]) else {
+        return;
+    };
+    for (top, text) in [
+        (
+            "p/Shapes",
+            r#"
+  // IntelliJ API Decompiler stub source generated from a class file
+  // Implementation of methods is not available
+
+package p;
+
+/**
+ * @deprecated
+ */
+public abstract class Shapes <T extends java.lang.Number & java.lang.Comparable<T>, U> extends java.util.AbstractList<T> implements java.lang.Runnable, java.util.function.Supplier<java.util.Map.Entry<? extends T,? super U>> {
+    public static final int A = 1;
+    public static final long L = -5L;
+    public static final float F = 1.5f;
+    static final double D = 0.0d / 0.0;
+    protected static final java.lang.String S = "a\"b\n\té";
+    private static final char C = '\'';
+    static final boolean B = true;
+    static final byte BY = 3;
+    static final short SH = 4;
+    static final double PI = 1.0 / 0.0;
+    static final float FN = -1.0f / 0.0;
+    static final int MIN = -2147483648;
+    static final java.lang.Object O;
+    transient volatile int[][] arr;
+    /**
+     * @deprecated
+     */
+    T t;
+    java.util.List<? extends U>[] g;
+    java.lang.Object anon;
+
+    protected Shapes(int i, java.lang.String... strings) throws java.io.IOException { /* compiled code */ }
+
+    Shapes() { /* compiled code */ }
+
+    /**
+     * @deprecated
+     */
+    public <X extends java.lang.Throwable, Y> java.util.Map<X,Y[]> m(X x, java.util.List<Y> list) throws X, java.lang.IllegalStateException { /* compiled code */ }
+
+    public abstract void abs();
+
+    public final native synchronized void nat();
+
+    static void st(int[]... ints) { /* compiled code */ }
+
+    public void run() { /* compiled code */ }
+
+    static class P2 implements p.Shapes.Seal {
+        P2() { /* compiled code */ }
+    }
+
+    static final class P1 implements p.Shapes.Seal {
+        P1() { /* compiled code */ }
+    }
+
+    static sealed interface Seal permits p.Shapes.P1, p.Shapes.P2 {
+    }
+
+    static final record Rec<Z>(int a, Z... b) {
+        static int s;
+
+        Rec(int a, Z... b) { /* compiled code */ }
+
+        void m() { /* compiled code */ }
+
+        public int a() { /* compiled code */ }
+
+        public Z[] b() { /* compiled code */ }
+    }
+
+    static @interface Tag {
+        java.lang.String value() default "d";
+
+        int[] n() default {};
+
+        p.Shapes.Kind k() default p.Shapes.Kind.ONE;
+
+        java.lang.Class<?> c() default java.lang.Object.class;
+
+        java.lang.Deprecated a() default @java.lang.Deprecated;
+    }
+
+    static sealed enum Kind permits p.Shapes$Kind$1 {
+        ONE, TWO;
+
+        int v;
+
+        private Kind() { /* compiled code */ }
+
+        void z() { /* compiled code */ }
+    }
+
+    static interface I {
+        int K = 2;
+
+        void f();
+
+        default int d() { /* compiled code */ }
+
+        static void s() { /* compiled code */ }
+
+        private default void pr() { /* compiled code */ }
+    }
+
+    static class Nested <Q> {
+        Q q;
+
+        Nested(Q q) { /* compiled code */ }
+    }
+
+    private class Inner {
+        int z;
+
+        private Inner() { /* compiled code */ }
+
+        class Deep {
+            Deep() { /* compiled code */ }
+        }
+    }
+}"#,
+        ),
+        (
+            "p/E",
+            r#"
+  // IntelliJ API Decompiler stub source generated from a class file
+  // Implementation of methods is not available
+
+package p;
+
+public enum E {
+    ;
+
+    private E() { /* compiled code */ }
+}"#,
+        ),
+        (
+            "p/Empty",
+            r#"
+  // IntelliJ API Decompiler stub source generated from a class file
+  // Implementation of methods is not available
+
+package p;
+
+public class Empty {
+    public Empty() { /* compiled code */ }
+}"#,
+        ),
+        (
+            "p/Uses",
+            r#"
+  // IntelliJ API Decompiler stub source generated from a class file
+  // Implementation of methods is not available
+
+package p;
+
+interface Uses {
+    java.lang.String a(java.util.List<java.lang.String> list, java.lang.String[] strings, java.util.Map.Entry<java.lang.String,?> entry);
+}"#,
+        ),
+        (
+            "NoPkg",
+            r#"
+  // IntelliJ API Decompiler stub source generated from a class file
+  // Implementation of methods is not available
+
+public interface NoPkg {
+    int a();
+
+    int b();
+}"#,
+        ),
+    ] {
+        let view = render(&classes, top).unwrap();
+        assert_eq!(view.text, text);
+        check_places(&view, top);
+    }
+}
+
+#[test]
+fn a_place_has_the_path_of_its_nested_class() {
+    let Some(classes) = classes_of(&[(
+        "p/A.java",
+        "package p;\n\
+         public interface A { @Deprecated class B { public enum C { ; static class D { int f; } } } }\n",
+    )]) else {
+        return;
+    };
+    let view = render(&classes, "p/A").unwrap();
+    check_places(&view, "p/A");
+    let (_, body) = view.text.split_once("public interface A {").unwrap();
+    assert_eq!(
+        body,
+        r#"
+    /**
+     * @deprecated
+     */
+    static class B {
+        public B() { /* compiled code */ }
+
+        public static enum C {
+            ;
+
+            private C() { /* compiled code */ }
+
+            static class D {
+                int f;
+
+                D() { /* compiled code */ }
+            }
+        }
+    }
+}"#
+    );
+    let field = view
+        .places
+        .iter()
+        .find(|place| place.member == Member::Field("f".to_owned()))
+        .unwrap();
+    assert_eq!(field.class, ["B", "C", "D"]);
+    let classes: Vec<String> = view
+        .places
+        .iter()
+        .filter(|place| place.member == Member::Class)
+        .map(|place| place.class.join("."))
+        .collect();
+    assert_eq!(classes, ["", "B", "B.C", "B.C.D"]);
 }

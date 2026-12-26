@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use super::stubs::{constant_literal, primitive, split_internal};
 use crate::classfile::{
-    self, Annotation, ClassFile, Constant, ElementValue, Field, Method, RecordComponent, access,
+    self, Annotation, ClassFile, Constant, ElementValue, Field, InnerClass, Method,
+    RecordComponent, access,
 };
 
 const HEADER: &str = "\n  // IntelliJ API Decompiler stub source generated from a class file\n  \
@@ -29,7 +30,8 @@ pub(super) struct ClassView {
 #[derive(Debug, PartialEq)]
 pub(super) struct Place {
     /// The simple names of the nested classes from the top class to the
-    /// declaring class; empty for the top class.
+    /// declaring class, or to the class itself for [`Member::Class`]; empty
+    /// for the top class.
     pub class: Vec<String>,
     pub member: Member,
     /// From 0, as in LSP.
@@ -59,12 +61,74 @@ pub(super) fn render(classes: &HashMap<String, ClassFile>, top: &str) -> Option<
     if !package.is_empty() {
         writer.push(&format!("package {};\n\n", package.replace('/', ".")));
     }
-    declaration(class, simple, &mut writer);
-    writer.push(" {");
-    fields(class, &mut writer);
-    methods(class, simple, &mut writer);
-    writer.push("\n}");
+    View {
+        classes,
+        path: Vec::new(),
+    }
+    .class(class, class.access, false, simple, &mut writer);
     Some(writer.view)
+}
+
+/// Where the walk of a top-level class and its member classes is.
+struct View<'a> {
+    classes: &'a HashMap<String, ClassFile>,
+    /// As in [`Place::class`].
+    path: Vec<String>,
+}
+
+impl View<'_> {
+    /// One class, from its `@deprecated` comment to its `}`. `flags` are
+    /// those of its declaration.
+    fn class(
+        &mut self,
+        class: &ClassFile,
+        flags: u16,
+        in_interface: bool,
+        simple: &str,
+        writer: &mut Writer,
+    ) {
+        let indent = INDENT.repeat(self.path.len());
+        declaration(class, flags, in_interface, simple, &self.path, writer);
+        writer.push(" {");
+        fields(self.classes, class, &self.path, writer);
+        methods(class, simple, &self.path, writer);
+        self.member_classes(class, writer);
+        writer.push(&format!("\n{indent}}}"));
+    }
+
+    /// The member classes of `class`, each after a blank line but the first
+    /// thing of the body.
+    fn member_classes(&mut self, class: &ClassFile, writer: &mut Writer) {
+        let in_interface = class.access & access::INTERFACE != 0;
+        for (entry, member) in member_classes(self.classes, class) {
+            let Some(name) = entry.name.as_deref() else {
+                continue;
+            };
+            writer.separate();
+            self.path.push(name.to_owned());
+            writer.push(&format!("\n{}", INDENT.repeat(self.path.len())));
+            self.class(member, entry.access, in_interface, name, writer);
+            self.path.pop();
+        }
+    }
+}
+
+/// The member classes `InnerClasses` (JVMS 4.7.6) gives `class`, in its
+/// order, without the compiler's own; local and anonymous classes have no
+/// outer class or no name there.
+fn member_classes<'a>(
+    classes: &'a HashMap<String, ClassFile>,
+    class: &'a ClassFile,
+) -> impl Iterator<Item = (&'a InnerClass, &'a ClassFile)> {
+    class
+        .inner_classes
+        .iter()
+        .filter(|entry| {
+            entry.outer.as_deref() == Some(class.name.as_str())
+                && entry.name.is_some()
+                && entry.access & access::SYNTHETIC == 0
+        })
+        .filter_map(|entry| Some((entry, classes.get(&entry.inner)?)))
 }
 
 /// Text that knows its current line, so a place costs only its own line.
@@ -76,6 +140,13 @@ struct Writer {
 }
 
 impl Writer {
+    /// A blank line before anything but the first thing of a body.
+    fn separate(&mut self) {
+        if !self.view.text.ends_with('{') {
+            self.push("\n");
+        }
+    }
+
     fn push(&mut self, text: &str) {
         if let Some(last) = text.rfind('\n') {
             self.line += text.matches('\n').count() as u32;
@@ -108,24 +179,38 @@ fn is_enum(class: &ClassFile) -> bool {
     class.access & access::ENUM != 0 && class.super_class.as_deref() == Some("java/lang/Enum")
 }
 
-/// Everything of a top-level class before its `{`.
-fn declaration(class: &ClassFile, simple: &str, writer: &mut Writer) {
+/// Everything of a class before its `{`. `flags` are those of the class
+/// file for a top-level class, and of `InnerClasses` for a member class.
+fn declaration(
+    class: &ClassFile,
+    flags: u16,
+    in_interface: bool,
+    simple: &str,
+    path: &[String],
+    writer: &mut Writer,
+) {
     let is_interface = class.access & access::INTERFACE != 0;
     let is_annotation = class.access & access::ANNOTATION != 0;
     let is_enum = is_enum(class);
     let is_record = class.record.is_some();
 
     if class.deprecated {
-        writer.deprecated("");
+        writer.deprecated(&INDENT.repeat(path.len()));
     }
-    if class.access & access::PUBLIC != 0 {
-        writer.push("public ");
-    }
-    if class.access & access::ABSTRACT != 0 && !is_interface {
-        writer.push("abstract ");
-    }
-    if class.access & access::FINAL != 0 && !is_enum {
-        writer.push("final ");
+    for (flag, word) in [
+        (access::PUBLIC, "public "),
+        (access::PROTECTED, "protected "),
+        (access::PRIVATE, "private "),
+        (access::STATIC, "static "),
+        (access::ABSTRACT, "abstract "),
+        (access::FINAL, "final "),
+    ] {
+        let implicit = flag == access::PUBLIC && in_interface
+            || flag == access::ABSTRACT && is_interface
+            || flag == access::FINAL && is_enum;
+        if flags & flag != 0 && !implicit {
+            writer.push(word);
+        }
     }
     if !class.permitted.is_empty() {
         writer.push("sealed ");
@@ -141,7 +226,7 @@ fn declaration(class: &ClassFile, simple: &str, writer: &mut Writer) {
     } else {
         "class "
     });
-    writer.name(simple, Vec::new(), Member::Class);
+    writer.name(simple, path.to_vec(), Member::Class);
 
     let generic = class
         .signature
@@ -240,8 +325,15 @@ fn written_type(class: &ClassFile, signature: Option<&str>, descriptor: &str) ->
         .unwrap_or_else(|| signature.to_owned())
 }
 
-/// The enum constants and fields of a top-level class, each from a new line.
-fn fields(class: &ClassFile, writer: &mut Writer) {
+/// The enum constants and fields of the class at `path`, each from a new
+/// line.
+fn fields(
+    classes: &HashMap<String, ClassFile>,
+    class: &ClassFile,
+    path: &[String],
+    writer: &mut Writer,
+) {
+    let indent = INDENT.repeat(path.len() + 1);
     let is_enum = is_enum(class);
     let is_interface = class.access & access::INTERFACE != 0;
     // Compiler-made fields, and those a record's components declare.
@@ -256,27 +348,31 @@ fn fields(class: &ClassFile, writer: &mut Writer) {
         .partition(|field| is_enum && field.access & access::ENUM != 0);
     for (index, field) in constants.iter().enumerate() {
         if index == 0 {
-            writer.push(&format!("\n{INDENT}"));
+            writer.push(&format!("\n{indent}"));
         } else {
             writer.push(", ");
         }
         if field.deprecated {
-            writer.deprecated(INDENT);
+            writer.deprecated(&indent);
         }
-        writer.name(&field.name, Vec::new(), Member::Field(field.name.clone()));
+        writer.name(
+            &field.name,
+            path.to_vec(),
+            Member::Field(field.name.clone()),
+        );
     }
     if !constants.is_empty() {
         writer.push(";");
         if !others.is_empty() {
             writer.push("\n");
         }
-    } else if is_enum && others.is_empty() && has_enum_members(class) {
-        writer.push(&format!("\n{INDENT};"));
+    } else if is_enum && others.is_empty() && has_enum_members(classes, class) {
+        writer.push(&format!("\n{indent};"));
     }
     for field in others {
-        writer.push(&format!("\n{INDENT}"));
+        writer.push(&format!("\n{indent}"));
         if field.deprecated {
-            writer.deprecated(INDENT);
+            writer.deprecated(&indent);
         }
         for (flag, word) in [
             (access::PUBLIC, "public "),
@@ -296,7 +392,11 @@ fn fields(class: &ClassFile, writer: &mut Writer) {
         }
         let kind = written_type(class, field.signature.as_deref(), &field.descriptor);
         writer.push(&format!("{kind} "));
-        writer.name(&field.name, Vec::new(), Member::Field(field.name.clone()));
+        writer.name(
+            &field.name,
+            path.to_vec(),
+            Member::Field(field.name.clone()),
+        );
         if let Some(constant) = &field.constant {
             writer.push(&format!(" = {}", value(constant, &field.descriptor)));
         }
@@ -319,38 +419,33 @@ fn shows_method(class: &ClassFile, method: &Method) -> bool {
 }
 
 /// Whether an enum shows a method or a member class.
-fn has_enum_members(class: &ClassFile) -> bool {
+fn has_enum_members(classes: &HashMap<String, ClassFile>, class: &ClassFile) -> bool {
     class
         .methods
         .iter()
         .any(|method| shows_method(class, method))
-        || class.inner_classes.iter().any(|inner| {
-            inner.outer.as_deref() == Some(class.name.as_str())
-                && inner.name.is_some()
-                && inner.access & access::SYNTHETIC == 0
-        })
+        || member_classes(classes, class).next().is_some()
 }
 
-/// The methods and constructors of a top-level class, in class-file order,
+/// The methods and constructors of the class at `path`, in class-file order,
 /// with a blank line before each but the first thing of the body.
-fn methods(class: &ClassFile, simple: &str, writer: &mut Writer) {
+fn methods(class: &ClassFile, simple: &str, path: &[String], writer: &mut Writer) {
+    let indent = INDENT.repeat(path.len() + 1);
     for method in &class.methods {
         if !shows_method(class, method) {
             continue;
         }
-        if !writer.view.text.ends_with('{') {
-            writer.push("\n");
-        }
-        writer.push(&format!("\n{INDENT}"));
+        writer.separate();
+        writer.push(&format!("\n{indent}"));
         if method.deprecated {
-            writer.deprecated(INDENT);
+            writer.deprecated(&indent);
         }
-        self::method(class, simple, method, writer);
+        self::method(class, simple, method, path, writer);
     }
 }
 
 /// One method or constructor, from its modifiers to its `;` or body.
-fn method(class: &ClassFile, simple: &str, method: &Method, writer: &mut Writer) {
+fn method(class: &ClassFile, simple: &str, method: &Method, path: &[String], writer: &mut Writer) {
     let is_interface = class.access & access::INTERFACE != 0;
     let is_constructor = method.name == "<init>";
     let is_abstract = method.access & access::ABSTRACT != 0;
@@ -420,7 +515,7 @@ fn method(class: &ClassFile, simple: &str, method: &Method, writer: &mut Writer)
         name: method.name.clone(),
         parameters: types.parameters.clone(),
     };
-    writer.name(name, Vec::new(), member);
+    writer.name(name, path.to_vec(), member);
 
     // Known names are the last ones of the list; else `p1`, `p2`.
     let known = method
