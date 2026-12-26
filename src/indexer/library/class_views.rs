@@ -9,10 +9,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dashmap::mapref::entry::Entry;
+use tower_lsp::lsp_types::Url;
 
 use super::{Libraries, LibraryFile};
 use crate::classfile::{self, ClassFile};
 use crate::dependency_sync::class_view::{Place, render};
+
+/// The file that marks a folder of the cache as one of class views: by its
+/// name alone such a folder reads as one of extracted sources. It is on disk,
+/// so a view a client kept open is known after a restart.
+const MARKER: &str = ".class-view";
 
 /// A class view on disk. The text is not kept.
 #[derive(Debug)]
@@ -34,7 +40,8 @@ impl Libraries {
             Entry::Vacant(vacant) => {
                 let view = render(&classes_of(&binary, top)?, top)?;
                 let path = self.path_below(&binary, "-sources", &file.entry)?;
-                if let Err(error) = write(&path, &view.text) {
+                let marker = self.path_below(&binary, "-sources", MARKER)?;
+                if let Err(error) = write(&marker, "").and_then(|()| write(&path, &view.text)) {
                     log::warn!("libraries: cannot write {}: {error}", path.display());
                     return None;
                 }
@@ -46,6 +53,17 @@ impl Libraries {
                 Some(made)
             }
         }
+    }
+
+    /// Whether `uri` is a class view. It shows a library's class again, so it
+    /// is no file of the workspace.
+    pub fn is_class_view(&self, uri: &Url) -> bool {
+        uri.to_file_path().is_ok_and(|path| {
+            path.strip_prefix(&self.extracted)
+                .ok()
+                .and_then(|below| below.components().next())
+                .is_some_and(|folder| self.extracted.join(folder).join(MARKER).is_file())
+        })
     }
 }
 
@@ -142,6 +160,27 @@ mod tests {
         assert!(Arc::ptr_eq(&made, &again));
         libraries.replace(std::slice::from_ref(&mounted));
         assert!(!Arc::ptr_eq(&made, &libraries.class_view(&file).unwrap()));
+    }
+
+    #[test]
+    fn a_view_is_told_from_extracted_sources_and_workspace_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let Some((libraries, mounted, _)) = libraries(directory.path()) else {
+            return;
+        };
+        let file = file(&mounted, "p/Box.java");
+        let made = libraries.class_view(&file).unwrap();
+        let view = Url::from_file_path(&made.path).unwrap();
+        assert!(libraries.is_class_view(&view));
+        // A new process has made no view yet.
+        let restarted = Libraries::extracting_into(directory.path().join("sources"));
+        assert!(restarted.is_class_view(&view));
+        libraries.extract(&file, "package p;");
+        assert!(!libraries.is_class_view(&libraries.uri_of(&file).unwrap()));
+        let workspace = Url::from_file_path(directory.path().join("p/Box.java")).unwrap();
+        assert!(!libraries.is_class_view(&workspace));
+        let other = Url::parse("untitled:Box.java").unwrap();
+        assert!(!libraries.is_class_view(&other));
     }
 
     #[test]
