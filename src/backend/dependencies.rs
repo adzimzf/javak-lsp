@@ -508,6 +508,14 @@ async fn index_libraries(
         indexed.jdk = platform::jdk_sources(java_home.as_deref());
         jars.extend(indexed.jdk.clone());
         log::info!("dependency sync: indexing {} sources jars", jars.len());
+        // Only a Kotlin request reads them.
+        let class_views = manifest
+            .as_ref()
+            .filter(|_| indexed.wants_kotlin)
+            .map(DependencyManifest::class_view_jars);
+        indexer
+            .libraries
+            .set_class_views(class_views.unwrap_or_default());
         indexed.types = indexer.libraries.replace_counted(&jars, Some(&tally));
         // Parse the library files the open files name now, rather than on
         // the first request.

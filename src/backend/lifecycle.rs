@@ -224,7 +224,9 @@ impl Backend {
 
     pub(super) async fn did_save(&self, params: DidSaveTextDocumentParams) {
         let uri = params.text_document.uri;
-        self.indexer.reread(&uri);
+        if !self.indexer.libraries.is_class_view(&uri) {
+            self.indexer.reread(&uri);
+        }
         if uri
             .to_file_path()
             .is_ok_and(|path| DependencySync::is_build_file(&path))
@@ -265,6 +267,10 @@ impl Backend {
 
     pub(super) async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let document = params.text_document;
+        // An indexed view would be a second class of its name.
+        if self.indexer.libraries.is_class_view(&document.uri) {
+            return;
+        }
         let language = language_of(&document.language_id, &document.uri);
         self.indexer
             .open(document.uri.clone(), document.text, language);
@@ -273,6 +279,9 @@ impl Backend {
 
     pub(super) async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri;
+        if self.indexer.libraries.is_class_view(&uri) {
+            return;
+        }
         if let Some(change) = params.content_changes.into_iter().next_back() {
             self.indexer.change(&uri, change.text);
         }

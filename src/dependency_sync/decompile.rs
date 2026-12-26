@@ -355,7 +355,7 @@ pub(crate) fn decompile_missing_sources(
         let mut kotlin = Vec::new();
         let mut written = 0usize;
         for (index, jar, missing) in candidates {
-            match write_stubs_of(&jar, &missing) {
+            match write_stubs_of(&jar, &missing, &decompiled_dir()) {
                 Ok(Some(stubs)) => {
                     dependencies[index].decompiled = Some(stubs);
                     written += 1;
@@ -444,9 +444,15 @@ pub(crate) fn decompile_missing_sources(
 
 /// The stubs of what of `jar` is `missing`, written once per jar version;
 /// `None` for a Kotlin library.
-fn write_stubs_of(jar: &Path, missing: &Missing) -> Result<Option<PathBuf>, String> {
-    let destination = output_path(jar, missing, Output::Stubs)
-        .ok_or_else(|| "cannot read the jar's metadata".to_owned())?;
+pub(crate) fn write_stubs_of(
+    jar: &Path,
+    missing: &Missing,
+    directory: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let destination = directory.join(
+        output_name(jar, missing, Output::Stubs)
+            .ok_or_else(|| "cannot read the jar's metadata".to_owned())?,
+    );
     if destination.is_file() {
         return Ok(Some(destination));
     }
@@ -471,6 +477,11 @@ fn is_decompilable_jar(jar: &Path) -> bool {
 /// Where what is made of `jar` is cached: one file per jar version, and
 /// for a jar with a sources jar one per set of packages it lacks.
 fn output_path(jar: &Path, missing: &Missing, output: Output) -> Option<PathBuf> {
+    Some(decompiled_dir().join(output_name(jar, missing, output)?))
+}
+
+/// The file name of what is made of `jar` (see [`output_path`]).
+pub(crate) fn output_name(jar: &Path, missing: &Missing, output: Output) -> Option<String> {
     let stem = jar.file_stem()?.to_string_lossy().into_owned();
     let fingerprint = crate::indexer::library::jar_fingerprint(jar)?;
     let base = match missing {
@@ -482,13 +493,13 @@ fn output_path(jar: &Path, missing: &Missing, output: Output) -> Option<PathBuf>
             format!("{stem}-{fingerprint:016x}-{packages:016x}-missing")
         }
     };
-    Some(decompiled_dir().join(match output {
+    Some(match output {
         Output::Decompiled if matches!(missing, Missing::Everything) => {
             format!("{base}-decompiled-sources.jar")
         }
         Output::Decompiled => format!("{base}-sources.jar"),
         Output::Stubs => format!("{base}{STUBS_SUFFIX}"),
-    }))
+    })
 }
 
 /// Where a failure to make `output` of `jar` is recorded, beside it.

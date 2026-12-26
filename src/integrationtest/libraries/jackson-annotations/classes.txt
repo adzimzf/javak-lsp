@@ -1,0 +1,5 @@
+# Class files of the pinned jar. The cut sources jar of the same library
+# (files.txt) holds the sources of the same classes.
+com/fasterxml/jackson/annotation/JacksonAnnotation.class
+com/fasterxml/jackson/annotation/JsonProperty.class
+com/fasterxml/jackson/annotation/JsonProperty$Access.class

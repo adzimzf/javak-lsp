@@ -19,6 +19,7 @@ pub mod backend;
 pub(crate) mod classfile;
 pub(crate) mod debugger;
 pub(crate) mod dependency_sync;
+mod editorconfig;
 pub mod feature;
 pub mod indexer;
 pub(crate) mod interop;

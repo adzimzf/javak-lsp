@@ -1297,7 +1297,7 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
             );
             let extracted = super::cleanup::removed_at_exit(tempfile::tempdir().unwrap());
             let libraries = Libraries::extracting_into(extracted.path().join("sources"));
-            let mut zips = vec![zip];
+            let mut sources = vec![zip];
             if kotlin {
                 let stdlib = Path::new(KOTLIN_STDLIB_JAR);
                 assert!(
@@ -1305,13 +1305,12 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
                     "no harness Kotlin stdlib: {} is missing (see `rebuild_kotlin_stdlib`)",
                     stdlib.display()
                 );
-                zips.push(stdlib.to_owned());
+                sources.push(stdlib.to_owned());
             }
-            // The libraries a case names (`//- library:`): the sources cut from
-            // the pinned jars ([`super::library`]), as the Kotlin LSP reads the
-            // sources jar of the jar it resolves against.
-            zips.extend(super::library::committed_sources_of(named));
-            libraries.replace(&zips);
+            let pairs = super::library::add_committed_jars(named, &mut sources);
+            libraries
+                .replace_with_binaries(&sources, &pairs)
+                .unwrap_or_else(|error| panic!("the harness libraries load: {error}"));
             (Arc::new(extracted), Arc::new(libraries))
         });
     Arc::clone(libraries)

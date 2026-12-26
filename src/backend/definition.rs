@@ -1,4 +1,11 @@
 use super::*;
+use crate::editorconfig;
+use crate::feature::java::view_place::Wanted;
+use crate::indexer::library::{Libraries, LibraryFile};
+
+#[cfg(test)]
+#[path = "definition_tests.rs"]
+mod tests;
 
 /// Whether the name at `at` is called as `super.name(…)`.
 pub(super) fn is_super_call(
@@ -27,6 +34,23 @@ fn identifier_start(
     at: Position,
 ) -> Option<Position> {
     snapshot.identifier_in(uri, at).map(|name| name.start)
+}
+
+/// Whether the name at `name` is the callee of a call: `Text(0, 1)` in
+/// Kotlin calls the class `Text`, and the name is the call's `name`.
+fn is_called(
+    snapshot: &crate::feature::semantic::Snapshot,
+    uri: &Url,
+    name: Position,
+) -> bool {
+    let Some(file) = snapshot.file(uri) else {
+        return false;
+    };
+    crate::feature::semantic::path_to(&file.tree, name)
+        .iter()
+        .rev()
+        .find(|node| node.kind == "method_invocation")
+        .is_some_and(|call| call.child("name").is_some_and(|callee| callee.start == name))
 }
 
 pub(super) fn as_jdtls_reports<'a>(
@@ -138,6 +162,40 @@ pub(super) fn library_jar_name(uri: &Url) -> Option<String> {
     hashed.then(|| format!("{name}.jar"))
 }
 
+/// Where `wanted` is in the class view of `file`, which is made if it is
+/// not there yet. The Kotlin LSP indents the view as `.editorconfig` says for
+/// the file that asks.
+fn place_in_view(
+    libraries: &Libraries,
+    asking: &Url,
+    file: &LibraryFile,
+    wanted: &Wanted,
+    length: u32,
+    called: bool,
+) -> Option<Location> {
+    let indent_size = asking
+        .to_file_path()
+        .map_or(editorconfig::DEFAULT_INDENT_SIZE, |path| {
+            editorconfig::indent_size(&path)
+        });
+    let view = libraries.class_view(file, indent_size)?;
+    // A class called as `Text(0, 1)` is its constructor when there is one.
+    let constructor = called
+        .then(|| wanted.sole_constructor(&view.places))
+        .flatten();
+    let place = match constructor {
+        Some(place) => place,
+        None => wanted.place(&view.places)?,
+    };
+    Some(Location {
+        uri: Url::from_file_path(&view.path).ok()?,
+        range: Range {
+            start: tower_lsp::lsp_types::Position::new(place.line, place.column),
+            end: tower_lsp::lsp_types::Position::new(place.line, place.column + length),
+        },
+    })
+}
+
 impl Backend {
     pub(super) async fn goto_definition(
         &self,
@@ -169,11 +227,14 @@ impl Backend {
             }
             return Ok(None);
         };
+        let in_view = self.wanted_in_class_view(&at.text_document.uri, &found);
         // The Kotlin LSP answers nothing for the accessor of a Java record.
         let at_name = identifier_start(&snapshot, &at.text_document.uri, cursor(at.position));
-        if at_name.is_some_and(|name| {
+        let accessor = at_name.is_some_and(|name| {
             snapshot.is_record_accessor_call(&at.text_document.uri, name, &found)
-        }) {
+        });
+        // A view declares the accessor, so it is looked for there first.
+        if accessor && in_view.is_none() {
             return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
         }
         let target = found.file.uri.clone();
@@ -193,7 +254,25 @@ impl Backend {
             uri: target.clone(),
             range,
         };
+        let called = at_name.is_some_and(|name| {
+            is_called(&snapshot, &at.text_document.uri, name)
+        });
         drop(snapshot);
+        if let Some((file, wanted, length)) = in_view {
+            let libraries = Arc::clone(&self.indexer.libraries);
+            let asking = at.text_document.uri.clone();
+            let place = blocking(move || {
+                Ok(place_in_view(
+                    &libraries, &asking, &file, &wanted, length, called,
+                ))
+            });
+            if let Some(place) = place.await? {
+                return Ok(Some(GotoDefinitionResponse::Array(vec![place])));
+            }
+            if accessor {
+                return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
+            }
+        }
         // A class read from its class file is decompiled when it is opened,
         // as jdtls does; then the declaration is found again in the code.
         if self.decompile_class_at(&target).await {
@@ -207,6 +286,26 @@ impl Backend {
             }
         }
         Ok(Some(GotoDefinitionResponse::Array(vec![location])))
+    }
+
+    /// What to look for in a class view to answer `asking` with `found`:
+    /// the library file, the declaration and the length of its name. `None`
+    /// where the asking language reads no view, or the file has none.
+    fn wanted_in_class_view(
+        &self,
+        asking: &Url,
+        found: &crate::feature::semantic::Found<'_>,
+    ) -> Option<(LibraryFile, Wanted, u32)> {
+        if !found.file.library
+            || !protocol(self.indexer.language(asking)?).opens_class_files_as_declared()
+        {
+            return None;
+        }
+        let libraries = &self.indexer.libraries;
+        let file = libraries.file_at(&found.file.uri)?;
+        libraries.class_view_jar(&file.jar)?;
+        let length = found.name.text.encode_utf16().count() as u32;
+        Some((file, Wanted::of(found)?, length))
     }
 
     /// The method the one at the cursor overrides, as jdtls answers: a
@@ -344,7 +443,7 @@ impl Backend {
                 }
             }));
         };
-                // A declaration read as another language has it is worded by the
+        // A declaration read as another language has it is worded by the
         // language of the file asked from.
         let shown = match snapshot.file(&at.text_document.uri) {
             Some(asking) if hover.in_asking_language => asking.language,
@@ -354,8 +453,8 @@ impl Backend {
         if hover.found.file.language == crate::language::Language::Java
             && let Some(requesting) = snapshot.file(&at.text_document.uri)
             && requesting.language != hover.found.file.language
-            && let Some(markup) = crate::feature::features(requesting.language)
-                .java_hover(&snapshot, &hover.found)
+            && let Some(markup) =
+                crate::feature::features(requesting.language).java_hover(&snapshot, &hover.found)
         {
             let range = snapshot
                 .identifier_in(&at.text_document.uri, cursor(at.position))
@@ -368,8 +467,8 @@ impl Backend {
                 range,
             }));
         }
-        if let Some(markup) = protocol(shown)
-            .hover_markup(&hover.signature, hover.documentation.as_deref())
+        if let Some(markup) =
+            protocol(shown).hover_markup(&hover.signature, hover.documentation.as_deref())
         {
             let range = snapshot
                 .identifier_in(&at.text_document.uri, cursor(at.position))
@@ -458,11 +557,13 @@ impl Backend {
         let Some(help) = crate::feature::signature::help_at(&snapshot, file, cursor(at.position))
         else {
             // jdtls answers no signature as an empty list, not as null.
-            return Ok(protocol(file.language).follows_jdtls().then(|| SignatureHelp {
-                signatures: Vec::new(),
-                active_signature: None,
-                active_parameter: None,
-            }));
+            return Ok(protocol(file.language)
+                .follows_jdtls()
+                .then(|| SignatureHelp {
+                    signatures: Vec::new(),
+                    active_signature: None,
+                    active_parameter: None,
+                }));
         };
         let information = |parameters: &[String]| -> Vec<ParameterInformation> {
             parameters

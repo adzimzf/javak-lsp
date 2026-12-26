@@ -1,5 +1,7 @@
 //! How Java writes and offers things.
 
+pub(crate) mod view_place;
+
 use super::semantic::{Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
 use crate::parser::Syn;

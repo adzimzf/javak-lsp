@@ -1,0 +1,11 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+import org.jetbrains.kotlin.com.intellij.openapi.util.Pair
+
+fun take(pair: Pair.Non$0Null<String, String>) {}
+//= expected
+[{"range":{"end":{"character":31,"line":43},"start":{"character":24,"line":43}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/openapi/util/Pair.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":31,"line":43},"start":{"character":24,"line":43}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/openapi/util/Pair.java"}]
