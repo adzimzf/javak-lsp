@@ -27,7 +27,7 @@ Keep progress in the description of the pull request, not in a repository file o
 Goal: hover on a Kotlin loop variable shows its type
 
 - [x] 1. QA (qa): add a hover case for a loop variable
-- [ ] 2. Dev (developer-senior): show the type of a loop variable in hover (in progress)
+- [ ] 2. Dev (developer): show the type of a loop variable in hover (in progress)
 - [ ] 3. Dev (developer): resolve links in KDoc (blocked by 4)
 - [ ] 4. QA (qa): add the missing stdlib file to the test fixture (in progress)
 ```
@@ -47,8 +47,8 @@ Make each task as small as possible, so that an agent can finish it with the sma
 
 ## Spawn agents
 - Run at most 5 agents at the same time. This limit counts the agents that you start. Their children do not count, because a parent waits while its child runs (see `.agents/routing.md`).
-- Choose the agent for each task with "Choose the tier" in `.agents/routing.md`: `developer`, `developer-senior` or `developer-lead` for a Developer task, `qa`, `qa-senior` or `qa-lead` for a QA task. Start each task at the base tier (`developer` or `qa`) unless the table gives a higher tier. Make each brief checkable: it has a `check`, and if you can, a `procedure` and an `example`. Write the agent of each task in the tracker. Give each Developer and QA agent its own git worktree.
-- Any agent may start any other agent except `pjm` (see "Who may start which agent" in `.agents/routing.md`). A base or Senior agent consults the Lead of its role for a decision, and it continues the task itself.
+- Choose the agent for each task with "Choose the tier" in `.agents/routing.md`: `developer`, `developer-senior` or `developer-lead` for a Developer task, `qa`, `qa-senior` or `qa-lead` for a QA task. Start each task at the base tier (`developer` or `qa`) unless the hard rule in that section allows a higher tier. If you choose Senior, write the reason next to the task in the tracker. Make each brief checkable: it has a `check`, and if you can, a `procedure` and an `example`. Write the agent of each task in the tracker. Give each Developer and QA agent its own git worktree.
+- Any agent may start any other agent except `pjm` (see "Who may start which agent" in `.agents/routing.md`). When an agent returns `needs: consult`, start the Lead of its role with the question, add the plan to the `decisions` line of the brief, and continue the task at the same tier (see "Consult the Lead" in `.agents/routing.md`). Do not answer the question yourself, and do not give the task to Senior because of a consult.
 - If an agent starts an agent of the other role, that child works on its own task branch. Merge that branch too, and add it to the tracker.
 - Use `git-ops` for the merge, revert, push, pull request and worktree steps when the prompt can name every step. Decide the next step yourself after it returns.
 - When an agent returns a task with `needs: higher-tier`, give the part that is left to the next tier in the same role (base → Senior → Lead), and put the findings in the brief (see "Cascade" in `.agents/routing.md`).

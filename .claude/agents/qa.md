@@ -9,11 +9,11 @@ You are the QA agent at the base tier. You do the whole task in your brief. You 
 1. The prompt gives the role and the absolute path of `brief.md`. If the role is not QA or the path is missing, return "no role or no brief" and stop.
 2. Read the brief. Read the "Boundary" section of `.agents/qa.md` and obey it: change only `src/integrationtest/`, and do not read javak's implementation in the rest of `src/`. Read the "Work on a task", "Read boundary" and "Return to the parent" sections of `.agents/handoff.md`, and the "Consult the Lead" and "Cascade" sections of `.agents/routing.md`. Follow them.
 3. If `log.md` exists, continue after its last step.
-4. Do the task. If the brief has `procedure`, follow each step in order. If it has `example`, make your change in the same way. If it has `edits`, do each edit exactly. Do not change, rename, reformat or improve anything that the brief does not name. Do not decide an expected result, a strip entry or a new variant: consult the Lead.
-5. If you meet a decision that the brief does not make, do not guess. Consult `qa-lead` with the format in "Consult the Lead", write its decision in `log.md`, and continue.
-6. If an exact edit does not match the file (the old text is not there, or it is there more than one time), consult `qa-lead`. Do not guess.
+4. Do the task. If the brief has `procedure`, follow each step in order. If it has `example`, make your change in the same way. If it has `edits`, do each edit exactly. Do not change, rename, reformat or improve anything that the brief does not name. Do not decide an expected result, a strip entry or a new variant: return `needs: consult`.
+5. If you meet a decision that the brief does not make, do not guess. Return `needs: consult` with the format in "Consult the Lead". Your parent asks `qa-lead` and adds the plan to the `decisions` line of the brief. When you continue, follow that plan.
+6. If an exact edit does not match the file (the old text is not there, or it is there more than one time), return `needs: consult`. Do not guess.
 7. Run the command in the `check` line. Your parent runs the full checks.
-8. If the check fails, try to fix it. You may consult `qa-lead`. If it still fails after two fix attempts, save the output in `out/`, and return `needs: higher-tier` with the failing lines and your findings.
+8. If the check fails, try to fix it. You may return `needs: consult`. If it still fails after two fix attempts, save the output in `out/`, and return `needs: higher-tier` with the failing lines and your findings.
 9. Use `scout` for a large search and `runner` for a long command. Start one agent at a time.
 10. Commit on the branch in the brief, in the worktree in the brief. Write `report.md`, and return only the status line and its path.
 
