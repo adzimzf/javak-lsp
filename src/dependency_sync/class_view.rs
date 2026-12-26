@@ -6,10 +6,17 @@
 use std::collections::HashMap;
 
 use super::stubs::{constant_literal, primitive, split_internal};
-use crate::classfile::{ClassFile, Constant, Field, RecordComponent, access};
+use crate::classfile::{
+    self, Annotation, ClassFile, Constant, ElementValue, Field, Method, RecordComponent, access,
+};
 
 const HEADER: &str = "\n  // IntelliJ API Decompiler stub source generated from a class file\n  \
                       // Implementation of methods is not available\n\n";
+
+const INDENT: &str = "    ";
+
+/// `ACC_STRICT` of a method, in class files before Java 17 (JVMS 4.6-A).
+const STRICT: u16 = 0x0800;
 
 /// The text of a top-level class and where its names are.
 #[derive(Debug, Default, PartialEq)]
@@ -55,6 +62,7 @@ pub(super) fn render(classes: &HashMap<String, ClassFile>, top: &str) -> Option<
     declaration(class, simple, &mut writer);
     writer.push(" {");
     fields(class, &mut writer);
+    methods(class, simple, &mut writer);
     writer.push("\n}");
     Some(writer.view)
 }
@@ -234,7 +242,6 @@ fn written_type(class: &ClassFile, signature: Option<&str>, descriptor: &str) ->
 
 /// The enum constants and fields of a top-level class, each from a new line.
 fn fields(class: &ClassFile, writer: &mut Writer) {
-    const INDENT: &str = "    ";
     let is_enum = is_enum(class);
     let is_interface = class.access & access::INTERFACE != 0;
     // Compiler-made fields, and those a record's components declare.
@@ -297,18 +304,208 @@ fn fields(class: &ClassFile, writer: &mut Writer) {
     }
 }
 
+/// Whether the view shows `method`: the compiler's own are left out.
+fn shows_method(class: &ClassFile, method: &Method) -> bool {
+    let enum_lookup = is_enum(class)
+        && (method.name == "values" && method.descriptor.starts_with("()")
+            || method.name == "valueOf" && method.descriptor.starts_with("(Ljava/lang/String;)"));
+    let record_object_method = class.record.is_some()
+        && method.invokes_dynamic_only
+        && matches!(method.name.as_str(), "toString" | "hashCode" | "equals");
+    method.access & access::SYNTHETIC == 0
+        && method.name != "<clinit>"
+        && !enum_lookup
+        && !record_object_method
+}
+
 /// Whether an enum shows a method or a member class.
 fn has_enum_members(class: &ClassFile) -> bool {
-    class.methods.iter().any(|method| {
-        method.access & access::SYNTHETIC == 0
-            && method.name != "<clinit>"
-            && !(method.name == "values" && method.descriptor.starts_with("()"))
-            && !(method.name == "valueOf" && method.descriptor.starts_with("(Ljava/lang/String;)"))
-    }) || class.inner_classes.iter().any(|inner| {
-        inner.outer.as_deref() == Some(class.name.as_str())
-            && inner.name.is_some()
-            && inner.access & access::SYNTHETIC == 0
-    })
+    class
+        .methods
+        .iter()
+        .any(|method| shows_method(class, method))
+        || class.inner_classes.iter().any(|inner| {
+            inner.outer.as_deref() == Some(class.name.as_str())
+                && inner.name.is_some()
+                && inner.access & access::SYNTHETIC == 0
+        })
+}
+
+/// The methods and constructors of a top-level class, in class-file order,
+/// with a blank line before each but the first thing of the body.
+fn methods(class: &ClassFile, simple: &str, writer: &mut Writer) {
+    for method in &class.methods {
+        if !shows_method(class, method) {
+            continue;
+        }
+        if !writer.view.text.ends_with('{') {
+            writer.push("\n");
+        }
+        writer.push(&format!("\n{INDENT}"));
+        if method.deprecated {
+            writer.deprecated(INDENT);
+        }
+        self::method(class, simple, method, writer);
+    }
+}
+
+/// One method or constructor, from its modifiers to its `;` or body.
+fn method(class: &ClassFile, simple: &str, method: &Method, writer: &mut Writer) {
+    let is_interface = class.access & access::INTERFACE != 0;
+    let is_constructor = method.name == "<init>";
+    let is_abstract = method.access & access::ABSTRACT != 0;
+    for (flag, word) in [
+        (access::PUBLIC, "public "),
+        (access::PROTECTED, "protected "),
+        (access::PRIVATE, "private "),
+        (access::STATIC, "static "),
+        (access::ABSTRACT, "abstract "),
+        (access::FINAL, "final "),
+        (access::NATIVE, "native "),
+        (access::SYNCHRONIZED, "synchronized "),
+        (STRICT, "strictfp "),
+    ] {
+        // An interface's methods are `public` and `abstract` unless said.
+        let implicit = is_interface && matches!(flag, access::PUBLIC | access::ABSTRACT);
+        if method.access & flag != 0 && !implicit {
+            writer.push(word);
+        }
+    }
+    if is_interface && method.access & (access::STATIC | access::ABSTRACT) == 0 {
+        writer.push("default ");
+    }
+
+    // The parameters javac adds are in the descriptor, not in the source
+    // and not in the generic signature.
+    let mut erased = Signature::new(class, &method.descriptor)
+        .method()
+        .unwrap_or_default();
+    let added = if is_constructor {
+        added_parameters(class, &method.descriptor)
+    } else {
+        0
+    };
+    erased
+        .parameters
+        .drain(..added.min(erased.parameters.len()));
+    let mut types = method
+        .signature
+        .as_deref()
+        .and_then(|signature| Signature::new(class, signature).method())
+        .unwrap_or(erased);
+    if types.throws.is_empty() {
+        types.throws = method
+            .exceptions
+            .iter()
+            .map(|name| type_name(class, name))
+            .collect();
+    }
+    if method.access & access::VARARGS != 0
+        && let Some(last) = types.parameters.last_mut()
+        && let Some(element) = last.strip_suffix("[]")
+    {
+        *last = format!("{element}...");
+    }
+
+    if !types.type_parameters.is_empty() {
+        writer.push(&format!("{} ", types.type_parameters));
+    }
+    let name = if is_constructor {
+        simple
+    } else {
+        writer.push(&format!("{} ", types.return_type));
+        &method.name
+    };
+    let member = Member::Method {
+        name: method.name.clone(),
+        parameters: types.parameters.clone(),
+    };
+    writer.name(name, Vec::new(), member);
+
+    // Known names are the last ones of the list; else `p1`, `p2`.
+    let known = method
+        .parameter_names
+        .as_deref()
+        .and_then(|names| names.get(names.len().checked_sub(types.parameters.len())?..));
+    let parameters: Vec<String> = types
+        .parameters
+        .iter()
+        .enumerate()
+        .map(|(index, kind)| match known {
+            Some(names) => format!("{kind} {}", names[index]),
+            None => format!("{kind} p{}", index + 1),
+        })
+        .collect();
+    writer.push(&format!("({})", parameters.join(", ")));
+    if !types.throws.is_empty() {
+        writer.push(&format!(" throws {}", types.throws.join(", ")));
+    }
+    if let Some(default) = &method.default {
+        writer.push(&format!(" default {}", element_value(class, default)));
+    }
+    writer.push(if is_abstract || method.access & access::NATIVE != 0 {
+        ";"
+    } else {
+        " { /* compiled code */ }"
+    });
+}
+
+/// How many leading parameters of a constructor javac added: an enum's name
+/// and ordinal, or an inner member class's outer instance.
+fn added_parameters(class: &ClassFile, descriptor: &str) -> usize {
+    let parameters = classfile::descriptor_parameters(descriptor);
+    if is_enum(class) {
+        let lookup = parameters.starts_with(&["Ljava/lang/String;", "I"]);
+        return if lookup { 2 } else { 0 };
+    }
+    let outer = class.as_inner().and_then(|inner| {
+        (inner.access & access::STATIC == 0 && inner.name.is_some())
+            .then_some(inner.outer.as_deref()?)
+    });
+    let takes_outer = outer.is_some_and(|outer| {
+        parameters
+            .first()
+            .is_some_and(|first| *first == format!("L{outer};"))
+    });
+    usize::from(takes_outer)
+}
+
+/// An annotation method's default value (JVMS 4.7.22).
+fn element_value(class: &ClassFile, value: &ElementValue) -> String {
+    let kind = |descriptor: &str| written_type(class, None, descriptor);
+    match value {
+        ElementValue::Const(tag, constant) => {
+            let descriptor = match tag {
+                b's' => "Ljava/lang/String;".to_owned(),
+                other => char::from(*other).to_string(),
+            };
+            self::value(constant, &descriptor)
+        }
+        ElementValue::Enum(descriptor, name) => format!("{}.{name}", kind(descriptor)),
+        ElementValue::Class(descriptor) => format!("{}.class", kind(descriptor)),
+        ElementValue::Annotation(annotation) => annotation_text(class, annotation),
+        ElementValue::Array(values) => {
+            let values: Vec<String> = values
+                .iter()
+                .map(|value| element_value(class, value))
+                .collect();
+            format!("{{{}}}", values.join(", "))
+        }
+    }
+}
+
+/// `@a.B`, `@a.B(v)` or `@a.B(k = v, l = w)`.
+fn annotation_text(class: &ClassFile, annotation: &Annotation) -> String {
+    let name = written_type(class, None, &annotation.descriptor);
+    let elements: Vec<String> = match annotation.elements.as_slice() {
+        [] => return format!("@{name}"),
+        [(key, value)] if key == "value" => vec![element_value(class, value)],
+        elements => elements
+            .iter()
+            .map(|(key, value)| format!("{key} = {}", element_value(class, value)))
+            .collect(),
+    };
+    format!("@{name}({})", elements.join(", "))
 }
 
 /// A field's value as IntelliJ writes it, which differs from the stubs for
@@ -339,7 +536,16 @@ fn type_name(class: &ClassFile, internal: &str) -> String {
     }
 }
 
-/// A generic signature (JVMS 4.7.9.1), or a field descriptor, which is one
+/// What a method signature or descriptor declares.
+#[derive(Default)]
+struct MethodTypes {
+    type_parameters: String,
+    parameters: Vec<String>,
+    return_type: String,
+    throws: Vec<String>,
+}
+
+/// A generic signature (JVMS 4.7.9.1), or a descriptor, which is one
 /// without generics, read into fully qualified Java types.
 struct Signature<'a> {
     class: &'a ClassFile,
@@ -375,6 +581,27 @@ impl<'a> Signature<'a> {
             interfaces.push(self.kind()?);
         }
         Some((type_parameters, Some(super_class), interfaces))
+    }
+
+    /// A `MethodSignature` or a method descriptor.
+    fn method(mut self) -> Option<MethodTypes> {
+        let type_parameters = self.type_parameters()?;
+        self.eat('(').then_some(())?;
+        let mut parameters = Vec::new();
+        while !self.eat(')') {
+            parameters.push(self.kind()?);
+        }
+        let return_type = self.kind()?;
+        let mut throws = Vec::new();
+        while self.eat('^') {
+            throws.push(self.kind()?);
+        }
+        Some(MethodTypes {
+            type_parameters,
+            parameters,
+            return_type,
+            throws,
+        })
     }
 
     /// `<T extends A & B, U>`, empty where there are none.

@@ -129,6 +129,10 @@ pub struct Method {
     pub parameter_annotations: Vec<Vec<Annotation>>,
     /// `AnnotationDefault`.
     pub default: Option<ElementValue>,
+    /// The body only passes its receiver, and at most one argument, to an
+    /// `invokedynamic` call: javac's `toString`, `hashCode` and `equals` of
+    /// a record.
+    pub invokes_dynamic_only: bool,
     /// Read by [`parse_with_type_annotations`] only.
     pub type_annotations: Vec<TypeAnnotation>,
     pub deprecated: bool,
@@ -553,6 +557,7 @@ fn read_method(reader: &mut Reader, pool: &Pool, with_types: bool) -> Result<Met
         annotations: Vec::new(),
         parameter_annotations: Vec::new(),
         default: None,
+        invokes_dynamic_only: false,
         type_annotations: Vec::new(),
         deprecated: false,
     };
@@ -588,6 +593,7 @@ fn read_method(reader: &mut Reader, pool: &Pool, with_types: bool) -> Result<Met
                 }
             }
             "Code" => {
+                method.invokes_dynamic_only = invokes_dynamic_only(body.bytes);
                 from_table = parameters_from_code(body.bytes, pool, &method)
                     .ok()
                     .flatten()
@@ -621,6 +627,22 @@ fn read_method(reader: &mut Reader, pool: &Pool, with_types: bool) -> Result<Met
         method.parameter_names = from_table;
     }
     Ok(method)
+}
+
+/// Whether a `Code` attribute is `aload_0 [aload_1] invokedynamic xreturn`.
+fn invokes_dynamic_only(code: &[u8]) -> bool {
+    // max_stack, max_locals and code_length come before the instructions.
+    let Some((length, rest)) = code.get(4..).and_then(<[u8]>::split_first_chunk) else {
+        return false;
+    };
+    let Some(instructions) = rest.get(..u32::from_be_bytes(*length) as usize) else {
+        return false;
+    };
+    let Some(call) = instructions.strip_prefix(&[0x2a]) else {
+        return false;
+    };
+    let call = call.strip_prefix(&[0x2b]).unwrap_or(call);
+    matches!(call, [0xba, _, _, 0, 0, 0xac..=0xb0])
 }
 
 /// The parameters' names from a `Code` attribute's `LocalVariableTable`:

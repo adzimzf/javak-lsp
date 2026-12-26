@@ -23,13 +23,18 @@ fn declared(classes: &HashMap<String, ClassFile>, top: &str) -> String {
     head.to_owned()
 }
 
-/// The body of `top` without its braces, checking the place of each field.
+/// The body of `top` without its braces, checking the place of each member.
 fn body_of(classes: &HashMap<String, ClassFile>, top: &str) -> String {
     let view = render(classes, top).unwrap();
     let lines: Vec<&str> = view.text.split('\n').collect();
     for place in &view.places[1..] {
-        let Member::Field(name) = &place.member else {
-            panic!("a field expected: {place:?}");
+        let (name, ends): (&str, &[char]) = match &place.member {
+            Member::Field(name) => (name, &[';', ',', ' ']),
+            Member::Method { name, .. } if name == "<init>" => {
+                (top.rsplit('/').next().unwrap(), &['('])
+            }
+            Member::Method { name, .. } => (name, &['(']),
+            Member::Class => panic!("a member expected: {place:?}"),
         };
         assert!(place.class.is_empty());
         let units: Vec<u16> = lines[place.line as usize]
@@ -37,8 +42,8 @@ fn body_of(classes: &HashMap<String, ClassFile>, top: &str) -> String {
             .skip(place.column as usize)
             .collect();
         let at = String::from_utf16(&units).unwrap();
-        let after = at.strip_prefix(name.as_str()).unwrap();
-        assert!(after.starts_with([';', ',', ' ']), "{name}: {at}");
+        let after = at.strip_prefix(name).unwrap();
+        assert!(after.starts_with(ends), "{name}: {at}");
     }
     let (_, body) = view.text.split_once(" {").unwrap();
     body.strip_suffix("\n}").unwrap().to_owned()
@@ -192,15 +197,24 @@ public abstract class Shapes<T, U> {
      */
     T t;
     java.util.List<? extends U>[] g;
-    java.lang.Object anon;"#
+    java.lang.Object anon;
+
+    public Shapes() { /* compiled code */ }"#
     );
-    assert_eq!(body_of(&classes, "p/E"), "\n    ;");
-    assert_eq!(body_of(&classes, "p/Empty"), "");
+    // The reference lines.
+    assert_eq!(
+        body_of(&classes, "p/E"),
+        "\n    ;\n\n    private E() { /* compiled code */ }"
+    );
+    assert_eq!(
+        body_of(&classes, "p/Empty"),
+        "\n    public Empty() { /* compiled code */ }"
+    );
 }
 
 #[test]
 fn enum_interface_and_record_fields() {
-    let Some(classes) = classes_of(&[(
+    let Some(classes) = named_classes_of(&[(
         "p/Kind.java",
         "package p;\n\
          public enum Kind { ONE, @Deprecated TWO, THREE; int v; }\n\
@@ -214,12 +228,23 @@ fn enum_interface_and_record_fields() {
     for (top, body) in [
         (
             "p/Kind",
-            "\n    ONE, /**\n     * @deprecated\n     */\n    TWO, THREE;\n\n    int v;",
+            "\n    ONE, /**\n     * @deprecated\n     */\n    TWO, THREE;\n\n    int v;\n\n    \
+             private Kind() { /* compiled code */ }",
         ),
-        ("p/Only", "\n    A, B;"),
-        ("p/NoConstant", "\n    static int n;"),
+        (
+            "p/Only",
+            "\n    A, B;\n\n    private Only() { /* compiled code */ }",
+        ),
+        (
+            "p/NoConstant",
+            "\n    static int n;\n\n    private NoConstant() { /* compiled code */ }",
+        ),
         ("p/I", "\n    int K = 2;"),
-        ("p/Rec", "\n    static int s;"),
+        (
+            "p/Rec",
+            "\n    static int s;\n\n    Rec(int a) { /* compiled code */ }\n\n    \
+             public int a() { /* compiled code */ }",
+        ),
     ] {
         assert_eq!(body_of(&classes, top), body);
     }
@@ -232,4 +257,164 @@ fn a_column_counts_utf16_units() {
     writer.name("N", Vec::new(), Member::Class);
     let place = &writer.view.places[0];
     assert_eq!((place.line, place.column), (1, 3));
+}
+
+/// The classes of `sources`, with the parameter names of the source.
+fn named_classes_of(sources: &[(&str, &str)]) -> Option<HashMap<String, ClassFile>> {
+    let directory = tempfile::tempdir().unwrap();
+    let options = ["--release", "17", "-parameters"];
+    let jar = compiled(directory.path(), sources, &options)?;
+    read_classes(&jar, None).unwrap()
+}
+
+/// The reference lines have the parameter names IntelliJ makes up, so the
+/// sources here declare those names; method annotations are left out.
+#[test]
+fn methods_are_those_of_the_kotlin_lsp() {
+    let Some(classes) = named_classes_of(&[
+        (
+            "p/Shapes.java",
+            r#"package p;
+import java.util.*;
+import java.util.function.*;
+public abstract class Shapes<T extends Number & Comparable<T>, U> extends AbstractList<T>
+    implements Runnable, Supplier<Map.Entry<? extends T, ? super U>> {
+  Object last;
+  static { System.out.println(); }
+  protected Shapes(int i, String... strings) throws java.io.IOException {}
+  Shapes() {}
+  @Deprecated public <X extends Throwable, Y> Map<X, Y[]> m(X x, List<Y> list) throws X, IllegalStateException { return null; }
+  public abstract void abs();
+  public final synchronized native void nat();
+  static strictfp void st(int[]... ints) {}
+  public void run() {}
+}
+"#,
+        ),
+        (
+            "p/Uses.java",
+            "package p;\nimport java.util.*;\ninterface Uses { String a(List<String> list, \
+             String[] strings, Map.Entry<String, ?> entry); }\n",
+        ),
+    ]) else {
+        return;
+    };
+    assert_eq!(
+        body_of(&classes, "p/Shapes"),
+        r#"
+    java.lang.Object last;
+
+    protected Shapes(int i, java.lang.String... strings) throws java.io.IOException { /* compiled code */ }
+
+    Shapes() { /* compiled code */ }
+
+    /**
+     * @deprecated
+     */
+    public <X extends java.lang.Throwable, Y> java.util.Map<X,Y[]> m(X x, java.util.List<Y> list) throws X, java.lang.IllegalStateException { /* compiled code */ }
+
+    public abstract void abs();
+
+    public final native synchronized void nat();
+
+    static void st(int[]... ints) { /* compiled code */ }
+
+    public void run() { /* compiled code */ }"#
+    );
+    assert_eq!(
+        body_of(&classes, "p/Uses"),
+        "\n    java.lang.String a(java.util.List<java.lang.String> list, java.lang.String[] strings, \
+         java.util.Map.Entry<java.lang.String,?> entry);"
+    );
+    let view = render(&classes, "p/Shapes").unwrap();
+    let constructor = Member::Method {
+        name: "<init>".to_owned(),
+        parameters: vec!["int".to_owned(), "java.lang.String...".to_owned()],
+    };
+    assert!(view.places.iter().any(|place| place.member == constructor));
+}
+
+#[test]
+fn interface_record_and_annotation_methods() {
+    let Some(classes) = named_classes_of(&[(
+        "p/I.java",
+        "package p;\n\
+         public interface I { void f(); default int d() { return 1; } static void s() {} private void pr() {} }\n\
+         record Rec(int a) { void m() {} }\n\
+         record Own(int a) { public String toString() { return \"\"; } public final int hashCode() { return a; } }\n\
+         class Bridge implements Comparable<Bridge> { public int compareTo(Bridge other) { return 0; } }\n\
+         @interface Tag { String value() default \"d\"; int[] n() default {}; Class<?> c() default Object.class; \
+         Deprecated a() default @Deprecated; E e() default E.ONE; }\n\
+         enum E { ONE; E() {} static E of(int i) { return ONE; } }\n",
+    )]) else {
+        return;
+    };
+    for (top, body) in [
+        (
+            "p/I",
+            "\n    void f();\n\n    default int d() { /* compiled code */ }\n\n    \
+             static void s() { /* compiled code */ }\n\n    \
+             private default void pr() { /* compiled code */ }",
+        ),
+        (
+            "p/Rec",
+            "\n    Rec(int a) { /* compiled code */ }\n\n    void m() { /* compiled code */ }\n\n    \
+             public int a() { /* compiled code */ }",
+        ),
+        (
+            "p/Own",
+            "\n    Own(int a) { /* compiled code */ }\n\n    \
+             public java.lang.String toString() { /* compiled code */ }\n\n    \
+             public final int hashCode() { /* compiled code */ }\n\n    \
+             public int a() { /* compiled code */ }",
+        ),
+        (
+            "p/Bridge",
+            "\n    Bridge() { /* compiled code */ }\n\n    \
+             public int compareTo(p.Bridge other) { /* compiled code */ }",
+        ),
+        (
+            "p/Tag",
+            "\n    java.lang.String value() default \"d\";\n\n    int[] n() default {};\n\n    \
+             java.lang.Class<?> c() default java.lang.Object.class;\n\n    \
+             java.lang.Deprecated a() default @java.lang.Deprecated;\n\n    \
+             p.E e() default p.E.ONE;",
+        ),
+        (
+            "p/E",
+            "\n    ONE;\n\n    private E() { /* compiled code */ }\n\n    \
+             static p.E of(int i) { /* compiled code */ }",
+        ),
+    ] {
+        assert_eq!(body_of(&classes, top), body);
+    }
+}
+
+#[test]
+fn an_unknown_parameter_name_is_its_number() {
+    let Some(classes) = classes_of(&[(
+        "p/A.java",
+        "package p;\ninterface A { void f(int x, long y); }\n",
+    )]) else {
+        return;
+    };
+    assert_eq!(body_of(&classes, "p/A"), "\n    void f(int p1, long p2);");
+}
+
+#[test]
+fn a_constructor_does_not_show_the_outer_instance() {
+    let Some(classes) = classes_of(&[(
+        "p/A.java",
+        "package p;\nclass A { class In { In(int x) {} } static class Nested { Nested(A a) {} } }\n",
+    )]) else {
+        return;
+    };
+    for (top, parameters) in [("p/A$In", "int"), ("p/A$Nested", "p.A")] {
+        let view = render(&classes, top).unwrap();
+        let constructor = Member::Method {
+            name: "<init>".to_owned(),
+            parameters: vec![parameters.to_owned()],
+        };
+        assert_eq!(view.places[1].member, constructor);
+    }
 }
