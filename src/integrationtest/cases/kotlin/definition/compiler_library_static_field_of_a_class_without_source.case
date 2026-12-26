@@ -5,7 +5,7 @@ package com.demo
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
 
 fun empty() = TextRange.EMPTY_$0RANGE
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":92,"line":8},"start":{"character":81,"line":8}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/openapi/util/TextRange.java"}]
 //= kotlinlsp
 [{"range":{"end":{"character":92,"line":8},"start":{"character":81,"line":8}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/com/intellij/openapi/util/TextRange.java"}]
