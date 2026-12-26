@@ -1307,10 +1307,10 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
                 );
                 zips.push(stdlib.to_owned());
             }
-            // The libraries a case names (`//- library:`): the sources cut from
-            // the pinned jars ([`super::library`]), as the Kotlin LSP reads the
-            // sources jar of the jar it resolves against.
-            zips.extend(super::library::committed_sources_of(named));
+            // The libraries a case names (`//- library:`): the sources and the
+            // class files cut from the pinned jars ([`super::library`]), as the
+            // Kotlin LSP reads the jar it resolves against and its sources jar.
+            zips.extend(super::library::committed_jars_of(named));
             libraries.replace(&zips);
             (Arc::new(extracted), Arc::new(libraries))
         });

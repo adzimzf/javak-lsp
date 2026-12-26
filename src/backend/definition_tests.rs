@@ -110,3 +110,53 @@ async fn a_jar_with_no_class_view_is_answered_with_the_source() {
     assert_eq!(found.0, SOURCE);
     assert!(there(&found).starts_with("size(String... items)"));
 }
+
+#[tokio::test]
+async fn an_opened_class_view_is_not_indexed() {
+    let Some((_directory, service)) = server(true) else {
+        return;
+    };
+    let text = definition(&service, "Main.kt", "box.size").await.0;
+    let params = GotoDefinitionParams {
+        text_document_position_params: TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier {
+                uri: uri("Main.kt"),
+            },
+            position: tower_lsp::lsp_types::Position::new(3, 8),
+        },
+        work_done_progress_params: Default::default(),
+        partial_result_params: Default::default(),
+    };
+    let backend = service.inner();
+    let Some(GotoDefinitionResponse::Array(places)) =
+        backend.goto_definition(params).await.unwrap()
+    else {
+        panic!("no view");
+    };
+    let view = places[0].uri.clone();
+    backend
+        .did_open(DidOpenTextDocumentParams {
+            text_document: TextDocumentItem::new(view.clone(), "java".to_owned(), 1, text.clone()),
+        })
+        .await;
+    backend
+        .did_change(DidChangeTextDocumentParams {
+            text_document: VersionedTextDocumentIdentifier::new(view.clone(), 2),
+            content_changes: vec![TextDocumentContentChangeEvent {
+                range: None,
+                range_length: None,
+                text,
+            }],
+        })
+        .await;
+    backend
+        .did_save(DidSaveTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: view.clone() },
+            text: None,
+        })
+        .await;
+    assert_eq!(backend.indexer.text(&view), None);
+    assert_eq!(backend.indexer.open_uris().len(), 2);
+    let snapshot = backend.indexer.snapshot();
+    assert!(snapshot.file(&view).is_none());
+}

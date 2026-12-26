@@ -37,6 +37,8 @@ sha256 = "e0407b58bd94622dad6ceb8752cb146b970fdaa12ee6ea8d34d36a1b1f9fd08d"
 # `libraries/<name>/<jar name>-sources.jar` (`library::rebuild_library_sources`).
 # A library with a `sources_url` and no `libraries/<name>/files.txt` has
 # nothing committed: javak reads none of its files.
+# A class the sources jar does not hold is committed as its class file, listed
+# in `libraries/<name>/classes.txt`: `libraries/<name>/<jar name>.jar`.
 
 [library.jackson-databind]
 group = "com.fasterxml.jackson.core"
