@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use super::stubs::{constant_literal, primitive, split_internal};
 use crate::classfile::{
     self, Annotation, ClassFile, Constant, ElementValue, Field, InnerClass, Method,
-    RecordComponent, access,
+    RecordComponent, TypeAnnotation, TypePathStep, TypeTarget, access,
 };
 
 const HEADER: &str = "\n  // IntelliJ API Decompiler stub source generated from a class file\n  \
@@ -197,6 +197,12 @@ fn declaration(
     if class.deprecated {
         writer.deprecated(&INDENT.repeat(path.len()));
     }
+    annotation_lines(
+        class,
+        &class.annotations,
+        &INDENT.repeat(path.len()),
+        writer,
+    );
     for (flag, word) in [
         (access::PUBLIC, "public "),
         (access::PROTECTED, "protected "),
@@ -228,21 +234,26 @@ fn declaration(
     });
     writer.name(simple, path.to_vec(), Member::Class);
 
+    let notes = &class.type_annotations;
     let generic = class
         .signature
         .as_deref()
-        .and_then(|signature| Signature::new(class, signature).class());
+        .and_then(|signature| Signature::new(class, signature).class(notes));
     let (type_parameters, super_class, interfaces) = generic.unwrap_or_else(|| {
+        let supertype = |name: &str, index| {
+            class_type(class, name, &marks(notes, TypeTarget::Supertype(index)))
+        };
         (
             String::new(),
             class
                 .super_class
                 .as_deref()
-                .map(|name| type_name(class, name)),
+                .map(|name| supertype(name, u16::MAX)),
             class
                 .interfaces
                 .iter()
-                .map(|name| type_name(class, name))
+                .zip(0..)
+                .map(|(name, index)| supertype(name, index))
                 .collect(),
         )
     });
@@ -302,27 +313,95 @@ fn record_components(class: &ClassFile, components: &[RecordComponent]) -> Strin
         .iter()
         .enumerate()
         .map(|(index, component)| {
-            let mut kind =
-                written_type(class, component.signature.as_deref(), &component.descriptor);
+            let mut kind = written_type(
+                class,
+                component.signature.as_deref(),
+                &component.descriptor,
+                &marks(&component.type_annotations, TypeTarget::Field),
+            );
             if varargs
                 && index + 1 == components.len()
                 && let Some(element) = kind.strip_suffix("[]")
             {
                 kind = format!("{element}...");
             }
-            format!("{kind} {}", component.name)
+            let annotations = inline_annotations(class, &component.annotations);
+            format!("{annotations}{kind} {}", component.name)
         })
         .collect();
     rendered.join(", ")
 }
 
 /// The type of a field or record component, from its generic signature where
-/// it has one.
-fn written_type(class: &ClassFile, signature: Option<&str>, descriptor: &str) -> String {
+/// it has one, with its type annotations `marks`.
+fn written_type(
+    class: &ClassFile,
+    signature: Option<&str>,
+    descriptor: &str,
+    marks: &[Mark],
+) -> String {
     let signature = signature.unwrap_or(descriptor);
     Signature::new(class, signature)
-        .kind()
+        .kind(marks)
         .unwrap_or_else(|| signature.to_owned())
+}
+
+/// The class `internal` as a type with its type annotations `marks`.
+fn class_type(class: &ClassFile, internal: &str, marks: &[Mark]) -> String {
+    let signature = format!("L{internal};");
+    Signature::new(class, &signature)
+        .kind(marks)
+        .unwrap_or_else(|| type_name(class, internal))
+}
+
+/// Whether the view writes `annotation`: not one of a name with `+` or `-`,
+/// which only a compiler makes.
+fn shows_annotation(annotation: &Annotation) -> bool {
+    !annotation.descriptor.contains(['+', '-'])
+}
+
+/// The annotations of a class, method or field: one per line.
+fn annotation_lines(
+    class: &ClassFile,
+    annotations: &[Annotation],
+    indent: &str,
+    writer: &mut Writer,
+) {
+    for annotation in annotations.iter().filter(|a| shows_annotation(a)) {
+        writer.push(&format!("{}\n{indent}", annotation_text(class, annotation)));
+    }
+}
+
+/// `@a.B @a.C `: the annotations of a parameter or record component.
+fn inline_annotations(class: &ClassFile, annotations: &[Annotation]) -> String {
+    annotations
+        .iter()
+        .filter(|a| shows_annotation(a))
+        .map(|annotation| format!("{} ", annotation_text(class, annotation)))
+        .collect()
+}
+
+/// A type annotation and the path (JVMS 4.7.20.2) left to the type it is on.
+type Mark<'a> = (&'a [TypePathStep], &'a Annotation);
+
+/// The type annotations of `notes` on `target`.
+fn marks(notes: &[TypeAnnotation], target: TypeTarget) -> Vec<Mark<'_>> {
+    notes
+        .iter()
+        .filter(|note| note.target == target && shows_annotation(&note.annotation))
+        .map(|note| (note.path.as_slice(), &note.annotation))
+        .collect()
+}
+
+/// The marks of `marks` within the part of the type `step` leads to.
+fn within<'a>(marks: &[Mark<'a>], step: &TypePathStep) -> Vec<Mark<'a>> {
+    marks
+        .iter()
+        .filter_map(|(path, annotation)| {
+            let (first, rest) = path.split_first()?;
+            (first == step).then_some((rest, *annotation))
+        })
+        .collect()
 }
 
 /// The enum constants and fields of the class at `path`, each from a new
@@ -355,6 +434,7 @@ fn fields(
         if field.deprecated {
             writer.deprecated(&indent);
         }
+        annotation_lines(class, &field.annotations, &indent, writer);
         writer.name(
             &field.name,
             path.to_vec(),
@@ -374,6 +454,7 @@ fn fields(
         if field.deprecated {
             writer.deprecated(&indent);
         }
+        annotation_lines(class, &field.annotations, &indent, writer);
         for (flag, word) in [
             (access::PUBLIC, "public "),
             (access::PROTECTED, "protected "),
@@ -390,7 +471,12 @@ fn fields(
                 writer.push(word);
             }
         }
-        let kind = written_type(class, field.signature.as_deref(), &field.descriptor);
+        let kind = written_type(
+            class,
+            field.signature.as_deref(),
+            &field.descriptor,
+            &marks(&field.type_annotations, TypeTarget::Field),
+        );
         writer.push(&format!("{kind} "));
         writer.name(
             &field.name,
@@ -440,6 +526,7 @@ fn methods(class: &ClassFile, simple: &str, path: &[String], writer: &mut Writer
         if method.deprecated {
             writer.deprecated(&indent);
         }
+        annotation_lines(class, &method.annotations, &indent, writer);
         self::method(class, simple, method, path, writer);
     }
 }
@@ -472,35 +559,19 @@ fn method(class: &ClassFile, simple: &str, method: &Method, path: &[String], wri
 
     // The parameters javac adds are in the descriptor, not in the source
     // and not in the generic signature.
-    let mut erased = Signature::new(class, &method.descriptor)
-        .method()
-        .unwrap_or_default();
     let added = if is_constructor {
         added_parameters(class, &method.descriptor)
     } else {
         0
     };
-    erased
-        .parameters
-        .drain(..added.min(erased.parameters.len()));
-    let mut types = method
-        .signature
-        .as_deref()
-        .and_then(|signature| Signature::new(class, signature).method())
-        .unwrap_or(erased);
-    if types.throws.is_empty() {
-        types.throws = method
-            .exceptions
-            .iter()
-            .map(|name| type_name(class, name))
-            .collect();
-    }
-    if method.access & access::VARARGS != 0
-        && let Some(last) = types.parameters.last_mut()
-        && let Some(element) = last.strip_suffix("[]")
-    {
-        *last = format!("{element}...");
-    }
+    // A place names the types without their annotations.
+    let plain = method_types(class, method, added, &[]);
+    let types = if method.type_annotations.is_empty() {
+        None
+    } else {
+        Some(method_types(class, method, added, &method.type_annotations))
+    };
+    let types = types.as_ref().unwrap_or(&plain);
 
     if !types.type_parameters.is_empty() {
         writer.push(&format!("{} ", types.type_parameters));
@@ -513,7 +584,7 @@ fn method(class: &ClassFile, simple: &str, method: &Method, path: &[String], wri
     };
     let member = Member::Method {
         name: method.name.clone(),
-        parameters: types.parameters.clone(),
+        parameters: plain.parameters.clone(),
     };
     writer.name(name, path.to_vec(), member);
 
@@ -526,9 +597,21 @@ fn method(class: &ClassFile, simple: &str, method: &Method, path: &[String], wri
         .parameters
         .iter()
         .enumerate()
-        .map(|(index, kind)| match known {
-            Some(names) => format!("{kind} {}", names[index]),
-            None => format!("{kind} p{}", index + 1),
+        .map(|(index, kind)| {
+            // An old compiler also counts the parameters it added.
+            let skip = method
+                .parameter_annotations
+                .len()
+                .saturating_sub(types.parameters.len());
+            let annotations = method
+                .parameter_annotations
+                .get(skip + index)
+                .map(|annotations| inline_annotations(class, annotations))
+                .unwrap_or_default();
+            match known {
+                Some(names) => format!("{annotations}{kind} {}", names[index]),
+                None => format!("{annotations}{kind} p{}", index + 1),
+            }
         })
         .collect();
     writer.push(&format!("({})", parameters.join(", ")));
@@ -543,6 +626,44 @@ fn method(class: &ClassFile, simple: &str, method: &Method, path: &[String], wri
     } else {
         " { /* compiled code */ }"
     });
+}
+
+/// The types of `method` as written, with the type annotations of `notes`.
+/// `added` leading parameters of its descriptor are javac's.
+fn method_types(
+    class: &ClassFile,
+    method: &Method,
+    added: usize,
+    notes: &[TypeAnnotation],
+) -> MethodTypes {
+    let generic = method
+        .signature
+        .as_deref()
+        .and_then(|signature| Signature::new(class, signature).method(notes, 0));
+    let mut types = generic.unwrap_or_else(|| {
+        let mut erased = Signature::new(class, &method.descriptor)
+            .method(notes, added)
+            .unwrap_or_default();
+        erased
+            .parameters
+            .drain(..added.min(erased.parameters.len()));
+        erased
+    });
+    if types.throws.is_empty() {
+        types.throws = method
+            .exceptions
+            .iter()
+            .zip(0..)
+            .map(|(name, index)| class_type(class, name, &marks(notes, TypeTarget::Throws(index))))
+            .collect();
+    }
+    if method.access & access::VARARGS != 0
+        && let Some(last) = types.parameters.last_mut()
+        && let Some(element) = last.strip_suffix("[]")
+    {
+        *last = format!("{element}...");
+    }
+    types
 }
 
 /// How many leading parameters of a constructor javac added: an enum's name
@@ -567,7 +688,7 @@ fn added_parameters(class: &ClassFile, descriptor: &str) -> usize {
 
 /// An annotation method's default value (JVMS 4.7.22).
 fn element_value(class: &ClassFile, value: &ElementValue) -> String {
-    let kind = |descriptor: &str| written_type(class, None, descriptor);
+    let kind = |descriptor: &str| written_type(class, None, descriptor, &[]);
     match value {
         ElementValue::Const(tag, constant) => {
             let descriptor = match tag {
@@ -591,7 +712,7 @@ fn element_value(class: &ClassFile, value: &ElementValue) -> String {
 
 /// `@a.B`, `@a.B(v)` or `@a.B(k = v, l = w)`.
 fn annotation_text(class: &ClassFile, annotation: &Annotation) -> String {
-    let name = written_type(class, None, &annotation.descriptor);
+    let name = written_type(class, None, &annotation.descriptor, &[]);
     let elements: Vec<String> = match annotation.elements.as_slice() {
         [] => return format!("@{name}"),
         [(key, value)] if key == "value" => vec![element_value(class, value)],
@@ -631,6 +752,39 @@ fn type_name(class: &ClassFile, internal: &str) -> String {
     }
 }
 
+/// The parts of [`type_name`] from the top-level class down, each with
+/// whether it is an inner class, which has an outer instance (JLS 8.1.3).
+fn name_parts(class: &ClassFile, internal: &str) -> Vec<(String, bool)> {
+    let member = class
+        .inner_classes
+        .iter()
+        .find(|inner| inner.inner == internal)
+        .and_then(|inner| {
+            Some((
+                inner.outer.as_deref()?,
+                inner.name.as_deref()?,
+                inner.access,
+            ))
+        });
+    match member {
+        Some((outer, name, flags)) => {
+            let mut parts = name_parts(class, outer);
+            parts.push((name.to_owned(), flags & access::STATIC == 0));
+            parts
+        }
+        None => vec![(internal.replace('/', "."), false)],
+    }
+}
+
+/// `@a.B @a.C `: the annotations of `marks` on the type itself.
+fn prefix(class: &ClassFile, marks: &[Mark]) -> String {
+    marks
+        .iter()
+        .filter(|(path, _)| path.is_empty())
+        .map(|(_, annotation)| format!("{} ", annotation_text(class, annotation)))
+        .collect()
+}
+
 /// What a method signature or descriptor declares.
 #[derive(Default)]
 struct MethodTypes {
@@ -668,28 +822,40 @@ impl<'a> Signature<'a> {
     }
 
     /// A `ClassSignature`: type parameters, superclass, interfaces.
-    fn class(mut self) -> Option<(String, Option<String>, Vec<String>)> {
-        let type_parameters = self.type_parameters()?;
-        let super_class = self.kind()?;
+    fn class(mut self, notes: &[TypeAnnotation]) -> Option<(String, Option<String>, Vec<String>)> {
+        let type_parameters = self.type_parameters(notes)?;
+        let super_class = self.kind(&marks(notes, TypeTarget::Supertype(u16::MAX)))?;
         let mut interfaces = Vec::new();
-        while !self.rest.is_empty() {
-            interfaces.push(self.kind()?);
+        for index in 0.. {
+            if self.rest.is_empty() {
+                break;
+            }
+            interfaces.push(self.kind(&marks(notes, TypeTarget::Supertype(index)))?);
         }
         Some((type_parameters, Some(super_class), interfaces))
     }
 
-    /// A `MethodSignature` or a method descriptor.
-    fn method(mut self) -> Option<MethodTypes> {
-        let type_parameters = self.type_parameters()?;
+    /// A `MethodSignature` or a method descriptor. The first `added`
+    /// parameters are not in the source, so no annotation counts them.
+    fn method(mut self, notes: &[TypeAnnotation], added: usize) -> Option<MethodTypes> {
+        let type_parameters = self.type_parameters(notes)?;
         self.eat('(').then_some(())?;
         let mut parameters = Vec::new();
         while !self.eat(')') {
-            parameters.push(self.kind()?);
+            let index = parameters.len().checked_sub(added);
+            let marks = index
+                .and_then(|index| u8::try_from(index).ok())
+                .map(|index| marks(notes, TypeTarget::FormalParameter(index)))
+                .unwrap_or_default();
+            parameters.push(self.kind(&marks)?);
         }
-        let return_type = self.kind()?;
+        let return_type = self.kind(&marks(notes, TypeTarget::Return))?;
         let mut throws = Vec::new();
-        while self.eat('^') {
-            throws.push(self.kind()?);
+        for index in 0.. {
+            if !self.eat('^') {
+                break;
+            }
+            throws.push(self.kind(&marks(notes, TypeTarget::Throws(index)))?);
         }
         Some(MethodTypes {
             type_parameters,
@@ -700,70 +866,135 @@ impl<'a> Signature<'a> {
     }
 
     /// `<T extends A & B, U>`, empty where there are none.
-    fn type_parameters(&mut self) -> Option<String> {
+    fn type_parameters(&mut self, notes: &[TypeAnnotation]) -> Option<String> {
         if !self.eat('<') {
             return Some(String::new());
         }
         let mut parameters = Vec::new();
         while !self.eat('>') {
+            let parameter = u8::try_from(parameters.len()).ok()?;
+            let declared = marks(notes, TypeTarget::TypeParameter(parameter));
+            let annotations = prefix(self.class, &declared);
             let name = self.identifier(&[':'])?;
             let mut bounds = Vec::new();
             // The class bound, which may be empty, then interface bounds.
-            while self.eat(':') {
+            for bound in 0.. {
+                if !self.eat(':') {
+                    break;
+                }
                 if self.rest.starts_with(['L', 'T', '[']) {
-                    bounds.push(self.kind()?);
+                    let target = TypeTarget::TypeParameterBound { parameter, bound };
+                    bounds.push(self.kind(&marks(notes, target))?);
                 }
             }
             bounds.retain(|bound| bound != "java.lang.Object");
             parameters.push(if bounds.is_empty() {
-                name.to_owned()
+                format!("{annotations}{name}")
             } else {
-                format!("{name} extends {}", bounds.join(" & "))
+                format!("{annotations}{name} extends {}", bounds.join(" & "))
             });
         }
         Some(format!("<{}>", parameters.join(", ")))
     }
 
-    /// One type.
-    fn kind(&mut self) -> Option<String> {
+    /// One type, with its type annotations `marks`.
+    fn kind(&mut self, marks: &[Mark]) -> Option<String> {
         let first = self.rest.chars().next()?;
         self.rest = &self.rest[first.len_utf8()..];
         match first {
-            'L' => {
-                let internal = self.identifier(&['<', '.', ';'])?;
-                let mut text = type_name(self.class, internal);
-                text.push_str(&self.type_arguments()?);
-                while self.eat('.') {
-                    text.push('.');
-                    text.push_str(self.identifier(&['<', '.', ';'])?);
-                    text.push_str(&self.type_arguments()?);
-                }
-                self.eat(';').then_some(text)
-            }
+            'L' => self.class_kind(marks),
             'T' => {
                 let name = self.identifier(&[';'])?;
-                self.eat(';').then(|| name.to_owned())
+                let annotations = prefix(self.class, marks);
+                self.eat(';').then(|| format!("{annotations}{name}"))
             }
-            '[' => Some(format!("{}[]", self.kind()?)),
-            other => primitive(u8::try_from(other).ok()?).map(str::to_owned),
+            '[' => {
+                // The annotations of each `[]`, the outermost first.
+                let mut levels = vec![prefix(self.class, marks)];
+                let mut element = within(marks, &TypePathStep::Array);
+                while self.eat('[') {
+                    levels.push(prefix(self.class, &element));
+                    element = within(&element, &TypePathStep::Array);
+                }
+                let mut text = self.kind(&element)?;
+                for annotations in levels {
+                    if !annotations.is_empty() {
+                        text.push(' ');
+                        text.push_str(&annotations);
+                    }
+                    text.push_str("[]");
+                }
+                Some(text)
+            }
+            other => {
+                let name = primitive(u8::try_from(other).ok()?)?;
+                Some(format!("{}{name}", prefix(self.class, marks)))
+            }
         }
     }
 
+    /// The rest of a class type after its `L`. A path's [`TypePathStep::Nested`]
+    /// counts from the innermost class of the name that is not an inner one
+    /// (JVMS 4.7.20.2), and a type annotation goes before the simple name.
+    fn class_kind(&mut self, marks: &[Mark]) -> Option<String> {
+        let internal = self.identifier(&['<', '.', ';'])?;
+        let parts = name_parts(self.class, internal);
+        let outermost = parts.iter().rposition(|(_, inner)| !inner).unwrap_or(0);
+        let mut marks = marks.to_vec();
+        let mut text = String::new();
+        for (index, (part, _)) in parts.iter().enumerate() {
+            if index > outermost {
+                marks = within(&marks, &TypePathStep::Nested);
+            }
+            if index > 0 {
+                text.push('.');
+            }
+            let simple = part.rfind('.').map_or(0, |dot| dot + 1);
+            text.push_str(&part[..simple]);
+            if index >= outermost {
+                text.push_str(&prefix(self.class, &marks));
+            }
+            text.push_str(&part[simple..]);
+        }
+        text.push_str(&self.type_arguments(&marks)?);
+        // The inner classes of a generic class.
+        while self.eat('.') {
+            marks = within(&marks, &TypePathStep::Nested);
+            text.push('.');
+            text.push_str(&prefix(self.class, &marks));
+            text.push_str(self.identifier(&['<', '.', ';'])?);
+            text.push_str(&self.type_arguments(&marks)?);
+        }
+        self.eat(';').then_some(text)
+    }
+
     /// `<A,? extends B>`, empty where there are none.
-    fn type_arguments(&mut self) -> Option<String> {
+    fn type_arguments(&mut self, marks: &[Mark]) -> Option<String> {
         if !self.eat('<') {
             return Some(String::new());
         }
         let mut arguments = Vec::new();
         while !self.eat('>') {
-            arguments.push(if self.eat('*') {
-                "?".to_owned()
+            let index = u8::try_from(arguments.len()).ok()?;
+            let marks = within(marks, &TypePathStep::TypeArgument(index));
+            let wildcard = if self.eat('*') {
+                Some("?")
             } else if self.eat('+') {
-                format!("? extends {}", self.kind()?)
+                Some("? extends ")
             } else if self.eat('-') {
-                format!("? super {}", self.kind()?)
+                Some("? super ")
             } else {
-                self.kind()?
+                None
+            };
+            arguments.push(match wildcard {
+                None => self.kind(&marks)?,
+                Some(wildcard) => {
+                    let mut text = prefix(self.class, &marks) + wildcard;
+                    if wildcard != "?" {
+                        text.push_str(&self.kind(&within(&marks, &TypePathStep::WildcardBound))?);
+                    }
+                    text
+                }
             });
         }
         Some(format!("<{}>", arguments.join(",")))

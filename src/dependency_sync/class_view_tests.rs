@@ -1,12 +1,31 @@
+use std::io::Read;
+use std::path::Path;
+
 use super::*;
-use crate::dependency_sync::stubs::{read_classes, tests::compiled};
+use crate::dependency_sync::stubs::tests::compiled;
 
 /// The classes `javac --release 17` makes of `sources`; `None` where there
 /// is no `javac`.
 fn classes_of(sources: &[(&str, &str)]) -> Option<HashMap<String, ClassFile>> {
     let directory = tempfile::tempdir().unwrap();
     let jar = compiled(directory.path(), sources, &["--release", "17"])?;
-    read_classes(&jar, None).unwrap()
+    Some(with_type_annotations(&jar))
+}
+
+fn with_type_annotations(jar: &Path) -> HashMap<String, ClassFile> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(jar).unwrap()).unwrap();
+    let mut classes = HashMap::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        if !entry.name().ends_with(".class") {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let class = classfile::parse_with_type_annotations(&bytes).unwrap();
+        classes.insert(class.name.clone(), class);
+    }
+    classes
 }
 
 /// The view of `top` up to the end of its declaration line, checking the
@@ -80,7 +99,6 @@ fn the_header_and_declaration_are_those_of_the_kotlin_lsp() {
     ]) else {
         return;
     };
-    // The `@java.lang.Deprecated` line of the reference comes with annotations.
     assert_eq!(
         declared(&classes, "p/Shapes"),
         "\n  // IntelliJ API Decompiler stub source generated from a class file\n\
@@ -91,6 +109,7 @@ fn the_header_and_declaration_are_those_of_the_kotlin_lsp() {
          /**\n\
          \x20* @deprecated\n\
          \x20*/\n\
+         @java.lang.Deprecated\n\
          public abstract class Shapes <T extends java.lang.Number & java.lang.Comparable<T>, U> \
          extends java.util.AbstractList<T> implements java.lang.Runnable, \
          java.util.function.Supplier<java.util.Map.Entry<? extends T,? super U>>"
@@ -179,7 +198,7 @@ public abstract class Shapes<T, U> {
     ]) else {
         return;
     };
-    // The reference lines, but for `@java.lang.Deprecated`.
+    // The reference lines.
     assert_eq!(
         body_of(&classes, "p/Shapes"),
         r#"
@@ -200,6 +219,7 @@ public abstract class Shapes<T, U> {
     /**
      * @deprecated
      */
+    @java.lang.Deprecated
     T t;
     java.util.List<? extends U>[] g;
     java.lang.Object anon;
@@ -233,7 +253,7 @@ fn enum_interface_and_record_fields() {
     for (top, body) in [
         (
             "p/Kind",
-            "\n    ONE, /**\n     * @deprecated\n     */\n    TWO, THREE;\n\n    int v;\n\n    \
+            "\n    ONE, /**\n     * @deprecated\n     */\n    @java.lang.Deprecated\n    TWO, THREE;\n\n    int v;\n\n    \
              private Kind() { /* compiled code */ }",
         ),
         (
@@ -269,11 +289,11 @@ fn named_classes_of(sources: &[(&str, &str)]) -> Option<HashMap<String, ClassFil
     let directory = tempfile::tempdir().unwrap();
     let options = ["--release", "17", "-parameters"];
     let jar = compiled(directory.path(), sources, &options)?;
-    read_classes(&jar, None).unwrap()
+    Some(with_type_annotations(&jar))
 }
 
 /// The reference lines have the parameter names IntelliJ makes up, so the
-/// sources here declare those names; method annotations are left out.
+/// sources here declare those names.
 #[test]
 fn methods_are_those_of_the_kotlin_lsp() {
     let Some(classes) = named_classes_of(&[
@@ -316,6 +336,7 @@ public abstract class Shapes<T extends Number & Comparable<T>, U> extends Abstra
     /**
      * @deprecated
      */
+    @java.lang.Deprecated
     public <X extends java.lang.Throwable, Y> java.util.Map<X,Y[]> m(X x, java.util.List<Y> list) throws X, java.lang.IllegalStateException { /* compiled code */ }
 
     public abstract void abs();
@@ -424,8 +445,8 @@ fn a_constructor_does_not_show_the_outer_instance() {
     }
 }
 
-/// The whole reference texts, without their annotations. The sources declare
-/// the parameter names IntelliJ makes up.
+/// The whole reference texts. The sources declare the parameter names
+/// IntelliJ makes up.
 #[test]
 fn the_whole_text_is_that_of_the_kotlin_lsp() {
     let Some(classes) = named_classes_of(&[
@@ -492,6 +513,7 @@ package p;
 /**
  * @deprecated
  */
+@java.lang.Deprecated
 public abstract class Shapes <T extends java.lang.Number & java.lang.Comparable<T>, U> extends java.util.AbstractList<T> implements java.lang.Runnable, java.util.function.Supplier<java.util.Map.Entry<? extends T,? super U>> {
     public static final int A = 1;
     public static final long L = -5L;
@@ -510,6 +532,7 @@ public abstract class Shapes <T extends java.lang.Number & java.lang.Comparable<
     /**
      * @deprecated
      */
+    @java.lang.Deprecated
     T t;
     java.util.List<? extends U>[] g;
     java.lang.Object anon;
@@ -521,7 +544,8 @@ public abstract class Shapes <T extends java.lang.Number & java.lang.Comparable<
     /**
      * @deprecated
      */
-    public <X extends java.lang.Throwable, Y> java.util.Map<X,Y[]> m(X x, java.util.List<Y> list) throws X, java.lang.IllegalStateException { /* compiled code */ }
+    @java.lang.Deprecated
+    public <X extends java.lang.Throwable, Y> java.util.Map<X,Y[]> m(X x, @p.Shapes.Tag(value = "q", n = {1, 2}, k = p.Shapes.Kind.TWO, c = java.lang.String.class, a = @java.lang.Deprecated) java.util.List<Y> list) throws X, java.lang.IllegalStateException { /* compiled code */ }
 
     public abstract void abs();
 
@@ -545,15 +569,18 @@ public abstract class Shapes <T extends java.lang.Number & java.lang.Comparable<
     static final record Rec<Z>(int a, Z... b) {
         static int s;
 
-        Rec(int a, Z... b) { /* compiled code */ }
+        Rec(int a, @p.Shapes.Tag Z... b) { /* compiled code */ }
 
         void m() { /* compiled code */ }
 
         public int a() { /* compiled code */ }
 
+        @p.Shapes.Tag
         public Z[] b() { /* compiled code */ }
     }
 
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @java.lang.annotation.Target({java.lang.annotation.ElementType.PARAMETER, java.lang.annotation.ElementType.METHOD})
     static @interface Tag {
         java.lang.String value() default "d";
 
@@ -640,7 +667,7 @@ public class Empty {
 package p;
 
 interface Uses {
-    java.lang.String a(java.util.List<java.lang.String> list, java.lang.String[] strings, java.util.Map.Entry<java.lang.String,?> entry);
+    java.lang.@p.Ann String a(java.util.@p.Ann List<java.lang.@p.Ann String> list, java.lang.String @p.Ann [] strings, java.util.Map.@p.Ann Entry<java.lang.String,?> entry);
 }"#,
         ),
         (
@@ -680,6 +707,7 @@ fn a_place_has_the_path_of_its_nested_class() {
     /**
      * @deprecated
      */
+    @java.lang.Deprecated
     static class B {
         public B() { /* compiled code */ }
 
@@ -710,4 +738,112 @@ fn a_place_has_the_path_of_its_nested_class() {
         .map(|place| place.class.join("."))
         .collect();
     assert_eq!(classes, ["", "B", "B.C", "B.C.D"]);
+}
+
+const MARKS: &str = r#"package p;
+import java.lang.annotation.*;
+import java.util.*;
+@Target({ElementType.TYPE_USE, ElementType.TYPE_PARAMETER}) @interface A {}
+@Retention(RetentionPolicy.RUNTIME) @interface V {}
+@interface I {}
+"#;
+
+/// Each place a type annotation can be (JVMS 4.7.20.1 targets, 4.7.20.2
+/// paths), outside `Code`.
+#[test]
+fn a_type_annotation_is_before_the_simple_name_of_its_type() {
+    let Some(classes) = named_classes_of(&[
+        ("p/A.java", MARKS),
+        (
+            "p/T.java",
+            r#"package p;
+import java.util.*;
+class Outer<X> { class In { class Deep {} } static class Nested {} }
+abstract class T<@A K, V extends @A Object & @A Comparable<V>> extends @A AbstractList<K> implements @A Runnable {
+  int @A [] @A [] a; int[] @A [] b; @A int c; List<@A ?> d; List<@A ? extends @A K> e; List<? super @A String>[] f;
+  Outer.@A Nested g; Outer<@A K>.@A In h; Outer<K>.In.@A Deep i; Map<String, @A Integer[]> j;
+  T() {}
+  abstract <@A X extends @A Number> @A X m(@A String @A ... s) throws @A Exception;
+  abstract void n(int x, @A K k) throws @A RuntimeException, Error;
+}
+"#,
+        ),
+    ]) else {
+        return;
+    };
+    assert_eq!(
+        line_of(&classes, "p/T"),
+        "abstract class T <@p.A K, V extends java.lang.@p.A Object & \
+         java.lang.@p.A Comparable<V>> extends java.util.@p.A AbstractList<K> \
+         implements java.lang.@p.A Runnable"
+    );
+    assert_eq!(
+        body_of(&classes, "p/T"),
+        r#"
+    int @p.A [] @p.A [] a;
+    int[] @p.A [] b;
+    @p.A int c;
+    java.util.List<@p.A ?> d;
+    java.util.List<@p.A ? extends @p.A K> e;
+    java.util.List<? super java.lang.@p.A String>[] f;
+    p.Outer.@p.A Nested g;
+    p.Outer<@p.A K>.@p.A In h;
+    p.Outer<K>.In.@p.A Deep i;
+    java.util.Map<java.lang.String,java.lang.@p.A Integer[]> j;
+
+    T() { /* compiled code */ }
+
+    abstract <@p.A X extends java.lang.@p.A Number> @p.A X m(java.lang.@p.A String @p.A ... s) throws java.lang.@p.A Exception;
+
+    abstract void n(int x, @p.A K k) throws java.lang.@p.A RuntimeException, java.lang.Error;"#
+    );
+    // A place names the types without annotations.
+    let view = render(&classes, "p/T").unwrap();
+    let method = Member::Method {
+        name: "m".to_owned(),
+        parameters: vec!["java.lang.String...".to_owned()],
+    };
+    assert!(view.places.iter().any(|place| place.member == method));
+}
+
+/// Visible annotations are first; the parameters javac adds to an inner
+/// class's or an enum's constructor do not move an annotation.
+#[test]
+fn annotations_of_declarations_and_parameters() {
+    let Some(classes) = named_classes_of(&[
+        ("p/A.java", MARKS),
+        (
+            "p/T.java",
+            r#"package p;
+@I @V class T {
+  class In { In(@I @V String s, @A int n) {} }
+  enum E { @V ONE(1); E(@V int n) {} }
+  record R(@V int a) {}
+}
+"#,
+        ),
+    ]) else {
+        return;
+    };
+    let text = render(&classes, "p/T").unwrap().text;
+    for part in [
+        "\n@p.V\n@p.I\nclass T {",
+        "In(@p.V @p.I java.lang.String s, @p.A int n)",
+        "        @p.V\n        ONE;",
+        "private E(@p.V int n)",
+        "record R(@p.V int a)",
+    ] {
+        assert!(text.contains(part), "{part} not in {text}");
+    }
+}
+
+#[test]
+fn an_annotation_only_a_compiler_names_is_left_out() {
+    let annotation = |descriptor: &str| Annotation {
+        descriptor: descriptor.to_owned(),
+        elements: Vec::new(),
+    };
+    assert!(shows_annotation(&annotation("La/B;")));
+    assert!(!shows_annotation(&annotation("La/B+C;")));
+    assert!(!shows_annotation(&annotation("La/B-C;")));
 }
