@@ -31,7 +31,7 @@ fn with_type_annotations(jar: &Path) -> HashMap<String, ClassFile> {
 /// The view of `top` up to the end of its declaration line, checking the
 /// shape of the rest and the place of the class name.
 fn declared(classes: &HashMap<String, ClassFile>, top: &str) -> String {
-    let view = render(classes, top).unwrap();
+    let view = render(classes, top, 4).unwrap();
     let (head, _) = view.text.split_once(" {\n").unwrap();
     let place = &view.places[0];
     assert_eq!((&place.class, &place.member), (&Vec::new(), &Member::Class));
@@ -67,7 +67,7 @@ fn check_places(view: &ClassView, top: &str) {
 
 /// The body of `top` without its braces, checking the place of each member.
 fn body_of(classes: &HashMap<String, ClassFile>, top: &str) -> String {
-    let view = render(classes, top).unwrap();
+    let view = render(classes, top, 4).unwrap();
     check_places(&view, top);
     let (_, body) = view.text.split_once(" {").unwrap();
     body.strip_suffix("\n}").unwrap().to_owned()
@@ -130,7 +130,7 @@ fn the_header_and_declaration_are_those_of_the_kotlin_lsp() {
          \n\
          public interface NoPkg"
     );
-    assert_eq!(render(&classes, "p/Missing"), None);
+    assert_eq!(render(&classes, "p/Missing", 4), None);
 }
 
 #[test]
@@ -352,7 +352,7 @@ public abstract class Shapes<T extends Number & Comparable<T>, U> extends Abstra
         "\n    java.lang.String a(java.util.List<java.lang.String> list, java.lang.String[] strings, \
          java.util.Map.Entry<java.lang.String,?> entry);"
     );
-    let view = render(&classes, "p/Shapes").unwrap();
+    let view = render(&classes, "p/Shapes", 4).unwrap();
     let constructor = Member::Method {
         name: "<init>".to_owned(),
         parameters: vec!["int".to_owned(), "java.lang.String...".to_owned()],
@@ -436,7 +436,7 @@ fn a_constructor_does_not_show_the_outer_instance() {
         return;
     };
     for (top, parameters) in [("p/A$In", "int"), ("p/A$Nested", "p.A")] {
-        let view = render(&classes, top).unwrap();
+        let view = render(&classes, top, 4).unwrap();
         let constructor = Member::Method {
             name: "<init>".to_owned(),
             parameters: vec![parameters.to_owned()],
@@ -683,7 +683,7 @@ public interface NoPkg {
 }"#,
         ),
     ] {
-        let view = render(&classes, top).unwrap();
+        let view = render(&classes, top, 4).unwrap();
         assert_eq!(view.text, text);
         check_places(&view, top);
     }
@@ -698,7 +698,7 @@ fn a_place_has_the_path_of_its_nested_class() {
     )]) else {
         return;
     };
-    let view = render(&classes, "p/A").unwrap();
+    let view = render(&classes, "p/A", 4).unwrap();
     check_places(&view, "p/A");
     let (_, body) = view.text.split_once("public interface A {").unwrap();
     assert_eq!(
@@ -798,7 +798,7 @@ abstract class T<@A K, V extends @A Object & @A Comparable<V>> extends @A Abstra
     abstract void n(int x, @p.A K k) throws java.lang.@p.A RuntimeException, java.lang.Error;"#
     );
     // A place names the types without annotations.
-    let view = render(&classes, "p/T").unwrap();
+    let view = render(&classes, "p/T", 4).unwrap();
     let method = Member::Method {
         name: "m".to_owned(),
         parameters: vec!["java.lang.String...".to_owned()],
@@ -825,7 +825,7 @@ fn annotations_of_declarations_and_parameters() {
     ]) else {
         return;
     };
-    let text = render(&classes, "p/T").unwrap().text;
+    let text = render(&classes, "p/T", 4).unwrap().text;
     for part in [
         "\n@p.V\n@p.I\nclass T {",
         "In(@p.V @p.I java.lang.String s, @p.A int n)",
@@ -846,4 +846,20 @@ fn an_annotation_only_a_compiler_names_is_left_out() {
     assert!(shows_annotation(&annotation("La/B;")));
     assert!(!shows_annotation(&annotation("La/B+C;")));
     assert!(!shows_annotation(&annotation("La/B-C;")));
+}
+
+#[test]
+fn each_level_is_indented_by_the_indent_size() {
+    let Some(classes) = classes_of(&[(
+        "p/A.java",
+        "package p; public class A { public static class B { @Deprecated public int c; } }",
+    )]) else {
+        return;
+    };
+    let view = render(&classes, "p/A", 2).unwrap();
+    check_places(&view, "p/A");
+    assert!(view.text.contains(
+        "\n  public static class B {\n    /**\n     * @deprecated\n     */\n    \
+         @java.lang.Deprecated\n    public int c;\n"
+    ));
 }

@@ -63,7 +63,9 @@ impl<'a> PrefixMatch<'a> {
         // Without a lower-cased copy of each name: a request looks at
         // every type of the JDK.
         let mut lowered = name.chars().flat_map(char::to_lowercase);
-        self.lowered.chars().all(|typed| lowered.next() == Some(typed))
+        self.lowered
+            .chars()
+            .all(|typed| lowered.next() == Some(typed))
             || (self.camel && crate::feature::query::camel_case_matches(self.typed, name))
     }
 }
@@ -123,8 +125,9 @@ pub struct Libraries {
     jars: RwLock<Vec<PathBuf>>,
     /// Each jar indexed that needs a class view → its binary jar.
     class_views: RwLock<HashMap<PathBuf, PathBuf>>,
-    /// The class view made of each file asked for ([`Self::class_view`]).
-    class_view_files: DashMap<LibraryFile, Arc<ClassViewFile>>,
+    /// The class view made of each file and indent size asked for
+    /// ([`Self::class_view`]).
+    class_view_files: DashMap<(LibraryFile, usize), Arc<ClassViewFile>>,
     /// Each jar's words ([`WordIndex`]), read or built when first asked.
     words: DashMap<PathBuf, Arc<WordIndex>>,
     /// Held while a word index is read or built, so that a request and the
@@ -949,7 +952,11 @@ fn list_jar(jar: &Path, listing: &mut Listing) -> Result<(), String> {
                 .push(file.clone());
         }
         for declared in layout.library_type_aliases(&text) {
-            listing.aliases.entry(declared).or_default().push(file.clone());
+            listing
+                .aliases
+                .entry(declared)
+                .or_default()
+                .push(file.clone());
         }
         for declared in layout.library_functions(&text) {
             let files = listing.functions.entry(declared).or_default();
@@ -1055,13 +1062,13 @@ impl Libraries {
     /// Where a library file is extracted, so a client can open it:
     /// `<extracted>/<jar>-<fingerprint>/<entry>`.
     fn extracted_path(&self, jar: &Path, entry: &str) -> Option<PathBuf> {
-        self.path_below(jar, "", entry)
+        self.path_below(jar, "", 0, entry)
     }
 
-    /// `<extracted>/<jar><suffix>-<fingerprint>/<entry>`.
-    fn path_below(&self, jar: &Path, suffix: &str, entry: &str) -> Option<PathBuf> {
+    /// `<extracted>/<jar><suffix>-<fingerprint + variant>/<entry>`.
+    fn path_below(&self, jar: &Path, suffix: &str, variant: u64, entry: &str) -> Option<PathBuf> {
         let stem = jar.file_stem()?.to_string_lossy().into_owned();
-        let fingerprint = jar_fingerprint(jar)?;
+        let fingerprint = jar_fingerprint(jar)?.wrapping_add(variant);
         let relative: PathBuf = entry
             .split('/')
             .filter(|part| !part.is_empty() && *part != "..")
