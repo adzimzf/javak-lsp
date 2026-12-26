@@ -19,6 +19,7 @@
 //! watcher (`backend::dependency_watcher`) re-syncs when build files change.
 
 mod class_view;
+pub(crate) mod binary_jars;
 pub(crate) mod decompile;
 pub(crate) mod gradle;
 pub(crate) mod maven;
