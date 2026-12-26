@@ -5,8 +5,8 @@
 
 use std::collections::HashMap;
 
-use super::stubs::{primitive, split_internal};
-use crate::classfile::{ClassFile, RecordComponent, access};
+use super::stubs::{constant_literal, primitive, split_internal};
+use crate::classfile::{ClassFile, Constant, Field, RecordComponent, access};
 
 const HEADER: &str = "\n  // IntelliJ API Decompiler stub source generated from a class file\n  \
                       // Implementation of methods is not available\n\n";
@@ -53,7 +53,9 @@ pub(super) fn render(classes: &HashMap<String, ClassFile>, top: &str) -> Option<
         writer.push(&format!("package {};\n\n", package.replace('/', ".")));
     }
     declaration(class, simple, &mut writer);
-    writer.push(" {\n}");
+    writer.push(" {");
+    fields(class, &mut writer);
+    writer.push("\n}");
     Some(writer.view)
 }
 
@@ -85,18 +87,28 @@ impl Writer {
         });
         self.push(name);
     }
+
+    /// The `@deprecated` comment before a declaration at `indent`.
+    fn deprecated(&mut self, indent: &str) {
+        self.push(&format!(
+            "/**\n{indent} * @deprecated\n{indent} */\n{indent}"
+        ));
+    }
+}
+
+fn is_enum(class: &ClassFile) -> bool {
+    class.access & access::ENUM != 0 && class.super_class.as_deref() == Some("java/lang/Enum")
 }
 
 /// Everything of a top-level class before its `{`.
 fn declaration(class: &ClassFile, simple: &str, writer: &mut Writer) {
     let is_interface = class.access & access::INTERFACE != 0;
     let is_annotation = class.access & access::ANNOTATION != 0;
-    let is_enum =
-        class.access & access::ENUM != 0 && class.super_class.as_deref() == Some("java/lang/Enum");
+    let is_enum = is_enum(class);
     let is_record = class.record.is_some();
 
     if class.deprecated {
-        writer.push("/**\n * @deprecated\n */\n");
+        writer.deprecated("");
     }
     if class.access & access::PUBLIC != 0 {
         writer.push("public ");
@@ -197,13 +209,8 @@ fn record_components(class: &ClassFile, components: &[RecordComponent]) -> Strin
         .iter()
         .enumerate()
         .map(|(index, component)| {
-            let signature = component
-                .signature
-                .as_deref()
-                .unwrap_or(&component.descriptor);
-            let mut kind = Signature::new(class, signature)
-                .kind()
-                .unwrap_or_else(|| signature.to_owned());
+            let mut kind =
+                written_type(class, component.signature.as_deref(), &component.descriptor);
             if varargs
                 && index + 1 == components.len()
                 && let Some(element) = kind.strip_suffix("[]")
@@ -214,6 +221,107 @@ fn record_components(class: &ClassFile, components: &[RecordComponent]) -> Strin
         })
         .collect();
     rendered.join(", ")
+}
+
+/// The type of a field or record component, from its generic signature where
+/// it has one.
+fn written_type(class: &ClassFile, signature: Option<&str>, descriptor: &str) -> String {
+    let signature = signature.unwrap_or(descriptor);
+    Signature::new(class, signature)
+        .kind()
+        .unwrap_or_else(|| signature.to_owned())
+}
+
+/// The enum constants and fields of a top-level class, each from a new line.
+fn fields(class: &ClassFile, writer: &mut Writer) {
+    const INDENT: &str = "    ";
+    let is_enum = is_enum(class);
+    let is_interface = class.access & access::INTERFACE != 0;
+    // Compiler-made fields, and those a record's components declare.
+    let shown = |field: &&Field| {
+        field.access & access::SYNTHETIC == 0
+            && !(class.record.is_some() && field.access & access::FINAL != 0)
+    };
+    let (constants, others): (Vec<&Field>, Vec<&Field>) = class
+        .fields
+        .iter()
+        .filter(shown)
+        .partition(|field| is_enum && field.access & access::ENUM != 0);
+    for (index, field) in constants.iter().enumerate() {
+        if index == 0 {
+            writer.push(&format!("\n{INDENT}"));
+        } else {
+            writer.push(", ");
+        }
+        if field.deprecated {
+            writer.deprecated(INDENT);
+        }
+        writer.name(&field.name, Vec::new(), Member::Field(field.name.clone()));
+    }
+    if !constants.is_empty() {
+        writer.push(";");
+        if !others.is_empty() {
+            writer.push("\n");
+        }
+    } else if is_enum && others.is_empty() && has_enum_members(class) {
+        writer.push(&format!("\n{INDENT};"));
+    }
+    for field in others {
+        writer.push(&format!("\n{INDENT}"));
+        if field.deprecated {
+            writer.deprecated(INDENT);
+        }
+        for (flag, word) in [
+            (access::PUBLIC, "public "),
+            (access::PROTECTED, "protected "),
+            (access::PRIVATE, "private "),
+            (access::STATIC, "static "),
+            (access::FINAL, "final "),
+            (access::TRANSIENT, "transient "),
+            (access::VOLATILE, "volatile "),
+        ] {
+            // An interface's fields are all `public static final`.
+            let implicit =
+                is_interface && matches!(flag, access::PUBLIC | access::STATIC | access::FINAL);
+            if field.access & flag != 0 && !implicit {
+                writer.push(word);
+            }
+        }
+        let kind = written_type(class, field.signature.as_deref(), &field.descriptor);
+        writer.push(&format!("{kind} "));
+        writer.name(&field.name, Vec::new(), Member::Field(field.name.clone()));
+        if let Some(constant) = &field.constant {
+            writer.push(&format!(" = {}", value(constant, &field.descriptor)));
+        }
+        writer.push(";");
+    }
+}
+
+/// Whether an enum shows a method or a member class.
+fn has_enum_members(class: &ClassFile) -> bool {
+    class.methods.iter().any(|method| {
+        method.access & access::SYNTHETIC == 0
+            && method.name != "<clinit>"
+            && !(method.name == "values" && method.descriptor.starts_with("()"))
+            && !(method.name == "valueOf" && method.descriptor.starts_with("(Ljava/lang/String;)"))
+    }) || class.inner_classes.iter().any(|inner| {
+        inner.outer.as_deref() == Some(class.name.as_str())
+            && inner.name.is_some()
+            && inner.access & access::SYNTHETIC == 0
+    })
+}
+
+/// A field's value as IntelliJ writes it, which differs from the stubs for
+/// some numbers that are not finite.
+fn value(constant: &Constant, descriptor: &str) -> String {
+    match *constant {
+        Constant::Float(number) if number.is_infinite() => {
+            format!("{}1.0f / 0.0", if number < 0.0 { "-" } else { "" })
+        }
+        Constant::Float(number) if number.is_nan() => "0.0f / 0.0".to_owned(),
+        Constant::Double(number) if number.is_nan() => "0.0d / 0.0".to_owned(),
+        _ => constant_literal(constant, descriptor),
+    }
 }
 
 /// The source name of the internal name `internal`, as `class` names it:

@@ -1014,7 +1014,7 @@ fn is_identifier(name: &str) -> bool {
 }
 
 /// A constant as a Java literal of the type `descriptor`.
-fn constant_literal(constant: &Constant, descriptor: &str) -> String {
+pub(super) fn constant_literal(constant: &Constant, descriptor: &str) -> String {
     match constant {
         Constant::Int(value) => match descriptor {
             "Z" => (*value != 0).to_string(),
