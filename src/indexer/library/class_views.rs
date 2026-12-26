@@ -14,6 +14,7 @@ use tower_lsp::lsp_types::Url;
 use super::{Libraries, LibraryFile};
 use crate::classfile::{self, ClassFile};
 use crate::dependency_sync::class_view::{Place, render};
+use crate::editorconfig::DEFAULT_INDENT_SIZE;
 
 /// The file that marks a folder of the cache as one of class views: by its
 /// name alone such a folder reads as one of extracted sources. It is on disk,
@@ -29,18 +30,22 @@ pub struct ClassViewFile {
 }
 
 impl Libraries {
-    /// The class view of `file`, made once. `None` where its jar needs none
-    /// ([`Self::class_view_jar`]), where it is not a Java source, where the
-    /// binary jar lacks its class, or where a jar or the cache fails.
-    pub fn class_view(&self, file: &LibraryFile) -> Option<Arc<ClassViewFile>> {
+    /// The class view of `file` indented by `indent_size`, made once.
+    /// `None` where its jar needs none ([`Self::class_view_jar`]), where it
+    /// is not a Java source, where the binary jar lacks its class, or where a
+    /// jar or the cache fails.
+    pub fn class_view(&self, file: &LibraryFile, indent_size: usize) -> Option<Arc<ClassViewFile>> {
         let binary = self.class_view_jar(&file.jar)?;
         let top = file.entry.strip_suffix(".java")?;
-        match self.class_view_files.entry(file.clone()) {
+        match self.class_view_files.entry((file.clone(), indent_size)) {
             Entry::Occupied(made) => Some(made.get().clone()),
             Entry::Vacant(vacant) => {
-                let view = render(&classes_of(&binary, top)?, top)?;
-                let path = self.path_below(&binary, "-sources", &file.entry)?;
-                let marker = self.path_below(&binary, "-sources", MARKER)?;
+                let view = render(&classes_of(&binary, top)?, top, indent_size)?;
+                // Each indent size has its own folder; the default one keeps
+                // the plain fingerprint.
+                let variant = (indent_size as u64).wrapping_sub(DEFAULT_INDENT_SIZE as u64);
+                let path = self.path_below(&binary, "-sources", variant, &file.entry)?;
+                let marker = self.path_below(&binary, "-sources", variant, MARKER)?;
                 if let Err(error) = write(&marker, "").and_then(|()| write(&path, &view.text)) {
                     log::warn!("libraries: cannot write {}: {error}", path.display());
                     return None;
@@ -144,7 +149,7 @@ mod tests {
             return;
         };
         let file = file(&mounted, "p/Box.java");
-        let made = libraries.class_view(&file).unwrap();
+        let made = libraries.class_view(&file, 4).unwrap();
         let folder = format!("lib-sources-{:016x}", jar_fingerprint(&binary).unwrap());
         let expected = directory.path().join("sources").join(folder);
         assert_eq!(made.path, expected.join("p/Box.java"));
@@ -156,10 +161,17 @@ mod tests {
                 .iter()
                 .any(|place| place.class == ["Lid"] && place.member == Member::Class)
         );
-        let again = libraries.class_view(&file).unwrap();
+        let again = libraries.class_view(&file, 4).unwrap();
         assert!(Arc::ptr_eq(&made, &again));
+        let narrow = libraries.class_view(&file, 2).unwrap();
+        assert_ne!(narrow.path, made.path);
+        let text = std::fs::read_to_string(&narrow.path).unwrap();
+        assert!(text.contains("\n  public static class Lid {"));
         libraries.replace(std::slice::from_ref(&mounted));
-        assert!(!Arc::ptr_eq(&made, &libraries.class_view(&file).unwrap()));
+        assert!(!Arc::ptr_eq(
+            &made,
+            &libraries.class_view(&file, 4).unwrap()
+        ));
     }
 
     #[test]
@@ -169,12 +181,16 @@ mod tests {
             return;
         };
         let file = file(&mounted, "p/Box.java");
-        let made = libraries.class_view(&file).unwrap();
+        let made = libraries.class_view(&file, 4).unwrap();
+        let narrow = libraries.class_view(&file, 2).unwrap();
+        let narrow = Url::from_file_path(&narrow.path).unwrap();
+        assert!(libraries.is_class_view(&narrow));
         let view = Url::from_file_path(&made.path).unwrap();
         assert!(libraries.is_class_view(&view));
         // A new process has made no view yet.
         let restarted = Libraries::extracting_into(directory.path().join("sources"));
         assert!(restarted.is_class_view(&view));
+        assert!(restarted.is_class_view(&narrow));
         libraries.extract(&file, "package p;");
         assert!(!libraries.is_class_view(&libraries.uri_of(&file).unwrap()));
         let workspace = Url::from_file_path(directory.path().join("p/Box.java")).unwrap();
@@ -200,17 +216,29 @@ mod tests {
         let Some((libraries, mounted, _)) = libraries(directory.path()) else {
             return;
         };
-        assert!(libraries.class_view(&file(&mounted, "p/Box.kt")).is_none());
         assert!(
             libraries
-                .class_view(&file(&mounted, "p/Gone.java"))
+                .class_view(&file(&mounted, "p/Box.kt"), 4)
+                .is_none()
+        );
+        assert!(
+            libraries
+                .class_view(&file(&mounted, "p/Gone.java"), 4)
                 .is_none()
         );
         let other = directory.path().join("other-sources.jar");
-        assert!(libraries.class_view(&file(&other, "p/Box.java")).is_none());
+        assert!(
+            libraries
+                .class_view(&file(&other, "p/Box.java"), 4)
+                .is_none()
+        );
         let unread = directory.path().join("unread-sources.jar");
         let absent = directory.path().join("absent.jar");
         libraries.set_class_views(HashMap::from([(unread.clone(), absent)]));
-        assert!(libraries.class_view(&file(&unread, "p/Box.java")).is_none());
+        assert!(
+            libraries
+                .class_view(&file(&unread, "p/Box.java"), 4)
+                .is_none()
+        );
     }
 }

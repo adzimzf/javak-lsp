@@ -14,8 +14,6 @@ use crate::classfile::{
 const HEADER: &str = "\n  // IntelliJ API Decompiler stub source generated from a class file\n  \
                       // Implementation of methods is not available\n\n";
 
-const INDENT: &str = "    ";
-
 /// `ACC_STRICT` of a method, in class files before Java 17 (JVMS 4.6-A).
 const STRICT: u16 = 0x0800;
 
@@ -51,12 +49,19 @@ pub(crate) enum Member {
     },
 }
 
-/// The view of the top-level class `top` (internal name); `None` where
-/// `classes` has no such class.
-pub(crate) fn render(classes: &HashMap<String, ClassFile>, top: &str) -> Option<ClassView> {
+/// The view of the top-level class `top` (internal name), each level of it
+/// indented by `indent_size` spaces; `None` where `classes` has no such class.
+pub(crate) fn render(
+    classes: &HashMap<String, ClassFile>,
+    top: &str,
+    indent_size: usize,
+) -> Option<ClassView> {
     let class = classes.get(top)?;
     let (package, simple) = split_internal(&class.name);
-    let mut writer = Writer::default();
+    let mut writer = Writer {
+        indent_size,
+        ..Writer::default()
+    };
     writer.push(HEADER);
     if !package.is_empty() {
         writer.push(&format!("package {};\n\n", package.replace('/', ".")));
@@ -87,7 +92,7 @@ impl View<'_> {
         simple: &str,
         writer: &mut Writer,
     ) {
-        let indent = INDENT.repeat(self.path.len());
+        let indent = writer.indent(self.path.len());
         declaration(class, flags, in_interface, simple, &self.path, writer);
         writer.push(" {");
         fields(self.classes, class, &self.path, writer);
@@ -106,7 +111,7 @@ impl View<'_> {
             };
             writer.separate();
             self.path.push(name.to_owned());
-            writer.push(&format!("\n{}", INDENT.repeat(self.path.len())));
+            writer.push(&format!("\n{}", writer.indent(self.path.len())));
             self.class(member, entry.access, in_interface, name, writer);
             self.path.pop();
         }
@@ -137,9 +142,16 @@ struct Writer {
     view: ClassView,
     line: u32,
     line_start: usize,
+    indent_size: usize,
 }
 
 impl Writer {
+    /// The spaces before a line that is `depth` levels in. The Kotlin LSP
+    /// writes spaces even where the project indents with tabs.
+    fn indent(&self, depth: usize) -> String {
+        " ".repeat(self.indent_size * depth)
+    }
+
     /// A blank line before anything but the first thing of a body.
     fn separate(&mut self) {
         if !self.view.text.ends_with('{') {
@@ -195,12 +207,12 @@ fn declaration(
     let is_record = class.record.is_some();
 
     if class.deprecated {
-        writer.deprecated(&INDENT.repeat(path.len()));
+        writer.deprecated(&writer.indent(path.len()));
     }
     annotation_lines(
         class,
         &class.annotations,
-        &INDENT.repeat(path.len()),
+        &writer.indent(path.len()),
         writer,
     );
     for (flag, word) in [
@@ -412,7 +424,7 @@ fn fields(
     path: &[String],
     writer: &mut Writer,
 ) {
-    let indent = INDENT.repeat(path.len() + 1);
+    let indent = writer.indent(path.len() + 1);
     let is_enum = is_enum(class);
     let is_interface = class.access & access::INTERFACE != 0;
     // Compiler-made fields, and those a record's components declare.
@@ -516,7 +528,7 @@ fn has_enum_members(classes: &HashMap<String, ClassFile>, class: &ClassFile) -> 
 /// The methods and constructors of the class at `path`, in class-file order,
 /// with a blank line before each but the first thing of the body.
 fn methods(class: &ClassFile, simple: &str, path: &[String], writer: &mut Writer) {
-    let indent = INDENT.repeat(path.len() + 1);
+    let indent = writer.indent(path.len() + 1);
     for method in &class.methods {
         if !shows_method(class, method) {
             continue;
