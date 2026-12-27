@@ -1,0 +1,20 @@
+//- /com/demo/Numbers.java
+package com.demo;
+
+public class Numbers {
+    public int sum(final int... values) {
+        return values.length;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Numbers numbers) {
+        numbers.su$0
+    }
+}
+//= expected (pending)
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}},"replace":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["8","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Numbers.sum(int... values) : int","filterText":"sum(int... values) : int","insertText":"sum","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"sum","labelDetails":{"description":"int","detail":"(int... values)"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}},"newText":"sum(${1:values})","replace":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}}},"textEditText":"sum(${1:values})"}]}
+//= jdtls
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}},"replace":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["8","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Numbers.sum(int... values) : int","filterText":"sum(int... values) : int","insertText":"sum","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"sum","labelDetails":{"description":"int","detail":"(int... values)"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}},"newText":"sum(${1:values})","replace":{"end":{"character":18,"line":4},"start":{"character":16,"line":4}}},"textEditText":"sum(${1:values})"}]}
