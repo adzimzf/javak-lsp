@@ -20,6 +20,7 @@ mod function_types;
 mod hover;
 mod linker;
 mod lambda_overloads;
+mod lambda_types;
 mod lookup;
 mod member_extensions;
 mod modern;
