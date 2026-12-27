@@ -758,7 +758,7 @@ impl Snapshot {
         lambda: &Syn,
         from: &FileView,
     ) -> Option<(Option<Type>, Vec<Type>)> {
-        self.lambda_function_type(lambda, from)
+        self.lambda_function_type(lambda, from, false)
             .map(|(receiver, parameters, _)| (receiver, parameters))
     }
 
@@ -766,13 +766,17 @@ impl Snapshot {
     /// the function type it is passed as: `Boolean` of `(T) -> Boolean`.
     /// None where it is a type variable of the callee that nothing binds.
     pub(super) fn lambda_wanted_result(&self, lambda: &Syn, from: &FileView) -> Option<Type> {
-        self.lambda_function_type(lambda, from)?.2
+        self.lambda_function_type(lambda, from, true)?.2
     }
 
+    /// `by_result` picks the callee as a call's result does (its overload
+    /// by the lambda's return type); otherwise by its arguments alone, which
+    /// keeps the lambda's own result from being needed again.
     fn lambda_function_type(
         &self,
         lambda: &Syn,
         from: &FileView,
+        by_result: bool,
     ) -> Option<(Option<Type>, Vec<Type>, Option<Type>)> {
         let path = path_to(&from.tree, lambda.start);
         let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
@@ -792,7 +796,11 @@ impl Snapshot {
         {
             return None;
         }
-        let callee = self.invoked(call, from)?;
+        let callee = if by_result {
+            self.invoked(call, from)?
+        } else {
+            self.picked(call, from)?
+        };
         // `check<Any?> { … }`: the type arguments written stand for the
         // function's type parameters.
         let mut bindings = callee.bindings.clone();
