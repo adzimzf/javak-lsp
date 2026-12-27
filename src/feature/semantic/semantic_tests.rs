@@ -757,3 +757,39 @@ mod lambda_return_overloads {
         assert_eq!(line, Some(4));
     }
 }
+
+#[cfg(test)]
+mod implicit_package_types_stay_bare {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::feature::semantic::Type;
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+
+    /// `Iterator` of `kotlin.collections` is written bare: its package is
+    /// implicit in every file. `Box` of `demo.api` keeps its qualifier.
+    #[test]
+    fn a_top_level_type_of_an_implicit_package_has_no_qualifier() {
+        let indexer = Indexer::new();
+        let open = |path: &str, source: &str| {
+            let uri = Url::parse(&format!("file:///demo/{path}")).unwrap();
+            indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+            uri
+        };
+        open(
+            "kotlin/collections/Iterator.kt",
+            "package kotlin.collections\n\ninterface Iterator<out T>\n",
+        );
+        open("api/Box.kt", "package demo.api\n\nclass Box<T>\n");
+        let uri = open(
+            "ext/Ext.kt",
+            "package demo.ext\n\nimport demo.api.Box\n\nfun f() {}\n",
+        );
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let iterator = snapshot.anchored(Type::named("Iterator"), file, &[]);
+        assert_eq!(iterator.qualifier, None);
+        let box_type = snapshot.anchored(Type::named("Box"), file, &[]);
+        assert_eq!(box_type.qualifier.as_deref(), Some("demo.api"));
+    }
+}
