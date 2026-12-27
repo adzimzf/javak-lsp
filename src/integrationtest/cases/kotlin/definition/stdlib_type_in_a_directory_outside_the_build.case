@@ -1,0 +1,29 @@
+//- /settings.gradle.kts (not open)
+rootProject.name = "compat"
+include("core")
+//- /core/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+//- /core/src/main/kotlin/com/demo/core/Greeter.kt
+package com.demo.core
+
+class Greeter {
+    fun greet(): String {
+        return "hi"
+    }
+}
+//- /extra/src/main/kotlin/com/demo/extra/Main.kt
+package com.demo.extra
+
+fun run(): Str$0ing {
+    return "a"
+}
+//= expected
+[{"range":{"end":{"character":25,"line":1487},"start":{"character":19,"line":1487}},"uri":"<library>/util-8.jar/kotlin/kotlin.kotlin_builtins"}]
+//= kotlinlsp
+[{"range":{"end":{"character":25,"line":1487},"start":{"character":19,"line":1487}},"uri":"<library>/util-8.jar/kotlin/kotlin.kotlin_builtins"}]
