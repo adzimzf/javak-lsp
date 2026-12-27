@@ -343,6 +343,33 @@ mod vararg_overloads {
         assert_eq!(pick("fun spread(a: Array<Layer>) = pick(*a)"), 2);
     }
 
+    /// JLS 8.4.1: a modifier or an annotation is not the type of `T... x`.
+    #[test]
+    fn a_modified_varargs_parameter_keeps_its_type() {
+        for (written, expected) in [
+            ("String... x", "String"),
+            ("final String... x", "String"),
+            ("final int... x", "int"),
+            ("@SuppressWarnings(\"unused\") String... x", "String"),
+            ("@SuppressWarnings(\"unused\") final String... x", "String"),
+            ("final java.lang.String... x", "String"),
+            ("final java.util.List<String>... x", "List<String>"),
+            ("final String[]... x", "String[]"),
+        ] {
+            let source = format!("class C {{ void m({written}) {{}} }}");
+            let java = crate::language::Language::of_path("C.java").unwrap();
+            let tree = crate::parser::syntax(java).tree(&source);
+            let method = tree
+                .walk()
+                .into_iter()
+                .find(|node| node.kind == "method_declaration")
+                .unwrap();
+            let parameters = crate::feature::semantic::parameters(method, &Default::default());
+            assert_eq!(parameters[0].written, expected, "{written}");
+            assert!(parameters[0].spread);
+        }
+    }
+
     /// JLS 15.12.2: variable arity is only the third phase.
     #[test]
     fn a_java_call_of_one_argument_needs_no_varargs() {
