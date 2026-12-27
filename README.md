@@ -1,4 +1,4 @@
-<h1 align="center">javak-lsp: a Java and Kotlin language server with full interop</h1>
+<h1 align="center">A Java and Kotlin language server with full interop</h1>
 
 <div align="center">
 
