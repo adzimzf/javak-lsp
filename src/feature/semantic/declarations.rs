@@ -739,19 +739,22 @@ pub fn defaulted_parameters(declaration: &Syn) -> Vec<bool> {
     defaulted
 }
 
-/// The element type written for a `String...` or `vararg` parameter. A Java
-/// one has no `type` field and may start with modifiers; a Kotlin one starts
-/// with its name.
-pub(super) fn spread_element_type(parameter: &Syn) -> Option<Type> {
-    parameter
-        .children
-        .iter()
-        .find(|child| {
-            child.field.as_deref() == Some("type")
-                || child.kind.ends_with("_type")
-                || child.kind == "type_identifier"
+/// The node of the element type written for a `String...` or `vararg`
+/// parameter. A Kotlin one has a `type` field; a Java one does not.
+// JLS 8.4.1: `final` and annotations are VariableModifiers, not the type.
+pub(super) fn spread_type_node(parameter: &Syn) -> Option<&Syn> {
+    parameter.child("type").or_else(|| {
+        parameter.children.iter().find(|child| {
+            !matches!(
+                child.kind.as_str(),
+                "modifiers" | "..." | "variable_declarator"
+            ) && !child.kind.ends_with("comment")
         })
-        .map(type_of_node)
+    })
+}
+
+pub(super) fn spread_element_type(parameter: &Syn) -> Option<Type> {
+    spread_type_node(parameter).map(type_of_node)
 }
 
 pub fn parameters_of(declaration: &Syn) -> Vec<&Syn> {
