@@ -133,27 +133,27 @@ language-servers = ["javak-lsp"]
 <!-- benchmark:start -->
 | Feature | Priority | Java (JDTLS) | Kotlin (Kotlin LSP) |
 | --- | --- | ---: | ---: |
-| Completion | P0 | 75% | 4.8% |
+| Completion | P0 | 77.8% | 4.8% |
 | Definition | P0 | 100% | 90.3% |
-| Diagnostics | P0 | 96.3% | 62.5% |
-| Hover | P0 | 91.7% | 72.5% |
-| References | P1 | 56.7% | 46.2% |
+| Diagnostics | P0 | 100% | 63.6% |
+| Hover | P0 | 95.5% | 76.4% |
+| References | P1 | 70.7% | 46.2% |
 | Rename | P1 | 97.4% | 31.8% |
 | Signature help | P1 | 100% | 20% |
-| Call hierarchy | P2 | 0% | 9.1% |
+| Call hierarchy | P2 | 3.1% | 9.1% |
 | Code action | P2 | 26.7% | 0% |
 | Declaration | P2 | 100% | 95.2% |
-| Document highlight | P2 | 91.7% | 9.5% |
-| Implementation | P2 | 89.5% | 56.1% |
+| Document highlight | P2 | 91.7% | 12.5% |
+| Implementation | P2 | 92.3% | 56.1% |
 | Prepare rename | P2 | 100% | 100% |
 | Selection range | P2 | 100% | 100% |
 | Type definition | P2 | 100% | 87.1% |
-| Type hierarchy | P2 | 75% | 8.3% |
-| Workspace symbol | P2 | 13% | 0% |
+| Type hierarchy | P2 | 88.2% | 8.3% |
+| Workspace symbol | P2 | 16.7% | 0% |
 
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
 
-Tested on [jsoup](https://github.com/jhy/jsoup), [eladmin](https://github.com/elunez/eladmin), [konsist](https://github.com/LemonAppDev/konsist).
+Tested on [jsoup](https://github.com/jhy/jsoup), [eladmin](https://github.com/elunez/eladmin), [konsist](https://github.com/LemonAppDev/konsist), [strikt](https://github.com/robfletcher/strikt).
 <!-- benchmark:end -->
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).

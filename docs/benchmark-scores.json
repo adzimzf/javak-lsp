@@ -3,7 +3,7 @@
     "callHierarchy": {
       "date": "2026-12-27",
       "lsp": "textDocument/prepareCallHierarchy",
-      "percent": 0.0,
+      "percent": 3.1,
       "priority": "P2"
     },
     "codeAction": {
@@ -15,7 +15,7 @@
     "completion": {
       "date": "2026-12-27",
       "lsp": "textDocument/completion",
-      "percent": 75.0,
+      "percent": 77.8,
       "priority": "P0"
     },
     "declaration": {
@@ -33,7 +33,7 @@
     "diagnostics": {
       "date": "2026-12-27",
       "lsp": "textDocument/diagnostic",
-      "percent": 96.3,
+      "percent": 100.0,
       "priority": "P0"
     },
     "documentHighlight": {
@@ -45,13 +45,13 @@
     "hover": {
       "date": "2026-12-27",
       "lsp": "textDocument/hover",
-      "percent": 91.7,
+      "percent": 95.5,
       "priority": "P0"
     },
     "implementation": {
       "date": "2026-12-27",
       "lsp": "textDocument/implementation",
-      "percent": 89.5,
+      "percent": 92.3,
       "priority": "P2"
     },
     "prepareRename": {
@@ -63,7 +63,7 @@
     "references": {
       "date": "2026-12-27",
       "lsp": "textDocument/references",
-      "percent": 56.7,
+      "percent": 70.7,
       "priority": "P1"
     },
     "rename": {
@@ -93,13 +93,13 @@
     "typeHierarchy": {
       "date": "2026-12-27",
       "lsp": "textDocument/prepareTypeHierarchy",
-      "percent": 75.0,
+      "percent": 88.2,
       "priority": "P2"
     },
     "workspaceSymbol": {
       "date": "2026-12-27",
       "lsp": "workspace/symbol",
-      "percent": 13.0,
+      "percent": 16.7,
       "priority": "P2"
     }
   },
@@ -137,19 +137,19 @@
     "diagnostics": {
       "date": "2026-12-27",
       "lsp": "textDocument/diagnostic",
-      "percent": 62.5,
+      "percent": 63.6,
       "priority": "P0"
     },
     "documentHighlight": {
       "date": "2026-12-27",
       "lsp": "textDocument/documentHighlight",
-      "percent": 9.5,
+      "percent": 12.5,
       "priority": "P2"
     },
     "hover": {
       "date": "2026-12-27",
       "lsp": "textDocument/hover",
-      "percent": 72.5,
+      "percent": 76.4,
       "priority": "P0"
     },
     "implementation": {
@@ -222,6 +222,10 @@
       {
         "name": "konsist",
         "url": "https://github.com/LemonAppDev/konsist"
+      },
+      {
+        "name": "strikt",
+        "url": "https://github.com/robfletcher/strikt"
       }
     ]
   }
