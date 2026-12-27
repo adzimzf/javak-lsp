@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Cache<T> {
+    fun create(value: (String) -> T) {
+        value.i$0
+    }
+}
+//= expected (pending)
+[]
