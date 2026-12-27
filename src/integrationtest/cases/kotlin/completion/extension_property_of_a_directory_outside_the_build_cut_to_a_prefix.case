@@ -20,7 +20,7 @@ package com.demo.core
 fun use(names: Collection<String>) {
     names.probe$0
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[]}
 //= kotlinlsp
 {"isIncomplete":true,"items":[]}
