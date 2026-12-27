@@ -129,6 +129,49 @@ pub(super) fn read_classes(
     Ok(Some(classes))
 }
 
+/// The Kotlin source of each file facade of `jar` in `packages` (every
+/// package where `None`), as `(entry, text)`. A decompiler cannot write an
+/// extension function back with its receiver, and fails on some facades; the
+/// metadata holds both.
+pub(crate) fn kotlin_facade_sources(
+    jar: &Path,
+    packages: Option<&[String]>,
+) -> Result<Vec<(String, String)>, String> {
+    let file = std::fs::File::open(jar).map_err(|error| error.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    let mut found = Vec::new();
+    let mut bytes = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
+        let name = entry.name().to_owned();
+        let Some(stem) = name.strip_suffix(".class") else {
+            continue;
+        };
+        let directory = stem.rsplit_once('/').map_or("", |(directory, _)| directory);
+        if name.starts_with("META-INF/")
+            || packages.is_some_and(|packages| !packages.iter().any(|package| package == directory))
+        {
+            continue;
+        }
+        bytes.clear();
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        if !classfile::mentions_kotlin_metadata(&bytes) {
+            continue;
+        }
+        let Ok(class) = classfile::parse(&bytes) else {
+            continue;
+        };
+        if kotlin_stubs::shape(&class) == kotlin_stubs::Shape::Facade
+            && let Some(source) = kotlin_stubs::render(&class)
+        {
+            found.push(source);
+        }
+    }
+    Ok(found)
+}
+
 /// Every top-level class of `classes` as `(entry, text)`, sorted.
 pub(crate) fn render_all(classes: &HashMap<String, ClassFile>) -> Vec<(String, String)> {
     // Every nested class any class file names, `a/Outer$Inner` → its outer

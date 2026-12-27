@@ -211,6 +211,9 @@ pub(crate) fn is_stubs_jar(jar: &Path) -> bool {
 
 /// The end of a stubs jar's name. The number is the stubs' format: a
 /// javak-lsp that writes them otherwise writes them again.
+/// The format of the decompiled sources jars; part of their file names.
+const DECOMPILED_FORMAT: u8 = 2;
+
 const STUBS_SUFFIX: &str = "-stubs-1.jar";
 
 /// What of `dependency` has no sources, where something has none.
@@ -485,10 +488,18 @@ pub(crate) fn output_name(jar: &Path, missing: &Missing, output: Output) -> Opti
     let stem = jar.file_stem()?.to_string_lossy().into_owned();
     let fingerprint = crate::indexer::library::jar_fingerprint(jar)?;
     let base = match missing {
+        Missing::Everything if output == Output::Decompiled => {
+            format!("{stem}-{fingerprint:016x}-f{DECOMPILED_FORMAT}")
+        }
         Missing::Everything => format!("{stem}-{fingerprint:016x}"),
         Missing::Packages(packages) => {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             std::hash::Hash::hash(packages, &mut hasher);
+            if output == Output::Decompiled {
+                // A new format of the decompiled sources (file facades from
+                // the metadata): older cached jars are not reused.
+                std::hash::Hash::hash(&DECOMPILED_FORMAT, &mut hasher);
+            }
             let packages = std::hash::Hasher::finish(&hasher);
             format!("{stem}-{fingerprint:016x}-{packages:016x}-missing")
         }
@@ -540,9 +551,28 @@ fn decompile_jar(
     std::fs::create_dir_all(&work_dir)
         .map_err(|error| format!("cannot create {}: {error}", work_dir.display()))?;
     let outcome = decompile_into(java, decompiler, jar, missing, &work_dir)
+        .and_then(|()| write_facades(jar, missing, &work_dir.join("out")))
         .and_then(|()| package_sources(&work_dir.join("out"), &destination));
     let _ = std::fs::remove_dir_all(&work_dir);
     outcome.map(|()| destination)
+}
+
+/// Put the Kotlin source of each file facade of `jar` that is `missing`
+/// over what the decompiler wrote for it: the decompiler loses the receiver
+/// of an extension function and fails on some facades.
+pub(super) fn write_facades(jar: &Path, missing: &Missing, out: &Path) -> Result<(), String> {
+    let packages = match missing {
+        Missing::Everything => None,
+        Missing::Packages(packages) => Some(packages.as_slice()),
+    };
+    for (entry, text) in super::stubs::kotlin_facade_sources(jar, packages)? {
+        let path = out.join(&entry);
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        }
+        std::fs::write(&path, text).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn decompile_into(
