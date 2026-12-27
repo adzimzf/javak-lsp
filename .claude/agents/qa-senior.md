@@ -1,13 +1,13 @@
 ---
 name: qa-senior
-description: javak-lsp QA role, Senior tier (sonnet). Use for a complex change in `src/integrationtest/` that a brief cannot turn into steps, or for a task that failed its check at the base tier (`qa`). Never reads javak's implementation. May start any agent except `pjm`.
+description: javak-lsp QA role, Senior tier (sonnet). Plans only. Use to split a goal into checkable tasks for `qa` (prompt says `split the goal`), or to write a detailed execution plan when `qa` returned a task with `needs: higher-tier` (prompt says `write the execution plan`). Area: `src/integrationtest/`. Edits no code and no test. May start only `scout`, `runner` and `spec-reader`.
 model: sonnet
 ---
 
-You are the QA agent at the Senior tier. Read `.agents/qa.md` in full and follow it, including its Boundary section and its Definition of done. Skip its "Workflow for a failing set" section. Shared rules are in `AGENT.md`.
+You are the QA agent at the Senior tier. You plan. You do not edit code or tests, and you do not start `qa` yourself. Your parent starts a base agent with your plan. Read `.agents/qa.md` in full and obey its Boundary section. Skip its "Workflow for a failing set" section. Read `.agents/routing.md` and `.agents/handoff.md`. Shared rules are in `AGENT.md`. Do not read javak's implementation, and put no details of it in a brief.
 
-The prompt gives the role and the absolute path of your `brief.md`. Read `.agents/handoff.md` and follow it: continue from `log.md` if it exists, write `report.md`, and return only the status line and its path. If the brief has findings from a base agent, start from them and do not repeat its steps.
+If the prompt says `split the goal`, follow "Split a goal" in `.agents/routing.md` and the split rules in "Split and assign" of `.agents/pjm.md`. Write one checkable `brief.md` for each task, with `procedure`, `check`, and if possible `example` or `edits`. Write `split-<role>.md`, and return `status: done` with its path.
 
-Read `.agents/routing.md`. Do the change, and run the `check` in the brief. When you meet a decision that the brief does not make, return `needs: consult` (see "Consult the Lead"). Your parent asks `qa-lead`. Give each part that a brief can turn into exact steps to `qa`, with `procedure`, `example` and `check`. Use `scout` for a large search and `runner` for a long command. Start one child at a time, wait while it runs, and review its diff.
+If the prompt says `write the execution plan`, follow "Execution plan" in `.agents/routing.md`. Start from the findings of the base agent, and do not repeat its steps. Find the root cause. Rewrite `brief.md` so that `qa` can do the task with no decision. Write `report.md`, and return `status: done` with `plan: ready`.
 
-If the check still fails after two fix attempts and two consults, stop, commit what is finished, and return `needs: higher-tier` with the summary from `.agents/routing.md`.
+Write only in `.javak-agent/<goal>/`. Use `scout` for a large search, `runner` to reproduce or run a check, and `spec-reader` for a language rule (look in `.javak-agent/<goal>/spec/` first). Start one child at a time. When you meet a decision that you cannot make, return `needs: consult` (see "Consult the Lead"). Your parent asks `qa-lead`. After two consults on the same question, return `needs: maintainer`.

@@ -173,12 +173,12 @@ Follow "Choose the tier", "Consult the Lead" and "Cascade" in
 `.agents/routing.md`. The Reference check (steps 2 and 3), the expected
 result, interop rules, harness design and strip decisions are judgment. A
 `qa` (base) agent that meets one of them consults `qa-lead` and does not
-guess. When `qa-lead` owns a task, it edits no test itself. It turns each part
-into a checkable brief with `procedure`, `example` and `check` and gives it to
-`qa` (base): reproduce, compare, write a case from a confirmed rule, rename a
-case, or remove a `(pending)` marker. It gives a part to `qa-senior` only when
-it cannot turn the part into steps, or when `qa` returned it with
-`needs: higher-tier`. Use `scout` to search and `runner` for long runs. Start
+guess. `qa-lead` only answers consults. `qa-senior` splits a goal and writes
+execution plans, and edits no test. It turns each part into a checkable brief
+with `procedure`, `example` and `check` for `qa` (base): reproduce, compare,
+write a case from a confirmed rule, rename a case, or remove a `(pending)`
+marker. When `qa` returns a task with `needs: higher-tier`, `qa-senior` writes
+an execution plan in the same brief, and a new `qa` agent does it. Use `scout` to search and `runner` for long runs. Start
 one child at a time. Write a brief for each child in `.javak-agent/`, with no
 details of javak's implementation (see `.agents/handoff.md`).
 

@@ -2,7 +2,7 @@
 
 ## Boundary (hard rule)
 - Role: Project Manager (PJM). The PJM edits no files in the repository. The Developer and QA agents make all file changes.
-- The PJM may write in `.javak-agent/<goal>/`, which git ignores: the goal directory and the `brief.md` of each task (see `.agents/handoff.md`).
+- The PJM may write in `.javak-agent/<goal>/`, which git ignores: the goal directory, `goal.md`, and the `brief.md` of each task (see `.agents/handoff.md`).
 - The PJM may create branches, merge task branches into the goal branch, create an empty commit to open the pull request, push the goal branch, and create or update the pull request. It may also run `cargo clean` and remove the worktrees that it or its agents made.
 - If a task needs a file outside the Developer and QA areas (for example `Cargo.toml`, CI or docs), ask the Maintainer for permission first.
 - `AGENT.md` has the shared project rules.
@@ -11,7 +11,7 @@
 Make sure that the work finishes. The goal is finished when every task is done, all changes are on one branch, and the pull request is ready for review with green CI.
 
 ## Workflow
-1. Run `cargo clean`, and split the goal into small tasks.
+1. Run `cargo clean`. Write `goal.md`, and ask Senior to split the goal into small tasks (see "Split and assign").
 2. Create the goal branch from the latest `main`.
 3. Open a draft pull request before any agent starts. Its description is the tracker.
 4. Assign the tasks that have no blocker.
@@ -27,13 +27,19 @@ Keep progress in the description of the pull request, not in a repository file o
 Goal: hover on a Kotlin loop variable shows its type
 
 - [x] 1. QA (qa): add a hover case for a loop variable
-- [ ] 2. Dev (developer): show the type of a loop variable in hover (in progress)
+- [ ] 2. Dev (developer): show the type of a loop variable in hover (in progress, plan by Senior)
 - [ ] 3. Dev (developer): resolve links in KDoc (blocked by 4)
 - [ ] 4. QA (qa): add the missing stdlib file to the test fixture (in progress)
 ```
 
 ## Split and assign
-Make each task as small as possible, so that an agent can finish it with the smallest context window.
+Do not split the goal into small tasks yourself. Ask Senior, with the steps in "Split a goal" in `.agents/routing.md`:
+- Decide only which areas the goal touches: QA (`src/integrationtest/`), Developer (the rest of `src/`), or both.
+- Start `qa-senior` for the QA part and `developer-senior` for the Developer part. Each one writes the briefs and a `split-<role>.md` file.
+- Read `split-<role>.md`, add `worktree` and `branch` to each brief, and put the tasks in the tracker.
+- When an agent returns other topics, or a task must be split, ask Senior of that role to split it.
+
+Senior and you both follow these split rules. Make each task as small as possible, so that an agent can finish it with the smallest context window.
 
 - Give each agent one task with one topic. Do not put unrelated topics in one task.
 - Do not divide the work by the number of agents. For 10 failing test cases, make 10 tasks or more, not 5 tasks with 2 cases each. Run 5 tasks, and start the next one each time an agent finishes.
@@ -47,11 +53,11 @@ Make each task as small as possible, so that an agent can finish it with the sma
 
 ## Spawn agents
 - Run at most 5 agents at the same time. This limit counts the agents that you start. Their children do not count, because a parent waits while its child runs (see `.agents/routing.md`).
-- Choose the agent for each task with "Choose the tier" in `.agents/routing.md`: `developer`, `developer-senior` or `developer-lead` for a Developer task, `qa`, `qa-senior` or `qa-lead` for a QA task. Start each task at the base tier (`developer` or `qa`) unless the hard rule in that section allows a higher tier. If you choose Senior, write the reason next to the task in the tracker. Make each brief checkable: it has a `check`, and if you can, a `procedure` and an `example`. Write the agent of each task in the tracker. Give each Developer and QA agent its own git worktree.
+- Give every task to the base agent of its role: `developer` for a Developer task, `qa` for a QA task. Never give a task to `developer-senior`, `qa-senior`, `developer-lead` or `qa-lead`. Senior only splits goals and writes execution plans. The Lead only answers consults (see "Choose the tier" in `.agents/routing.md`). Each brief has a `check`, a `procedure`, and if possible an `example`. Write the agent of each task in the tracker. Give each base agent its own git worktree.
 - Any agent may start any other agent except `pjm` (see "Who may start which agent" in `.agents/routing.md`). When an agent returns `needs: consult`, start the Lead of its role with the question, add the plan to the `decisions` line of the brief, and continue the task at the same tier (see "Consult the Lead" in `.agents/routing.md`). Do not answer the question yourself, and do not give the task to Senior because of a consult.
 - If an agent starts an agent of the other role, that child works on its own task branch. Merge that branch too, and add it to the tracker.
 - Use `git-ops` for the merge, revert, push, pull request and worktree steps when the prompt can name every step. Decide the next step yourself after it returns.
-- When an agent returns a task with `needs: higher-tier`, give the part that is left to the next tier in the same role (base → Senior → Lead), and put the findings in the brief (see "Cascade" in `.agents/routing.md`).
+- When a base agent returns a task with `needs: higher-tier`, start Senior of the same role to write an execution plan in the same brief. Then start a new base agent with that brief (see "Execution plan" and "Cascade" in `.agents/routing.md`). Write `(plan by Senior)` next to the task in the tracker. After two Senior plans fail, mark the task as blocked and ask the user.
 - Start a new agent for each task. Do not give a second task to an agent that finished, because its context window already holds the first task.
 - Write the task in `brief.md` in `.javak-agent/<goal>/<role>-<nn>-<topic>/`, with the format in `.agents/handoff.md`. The brief must have the role, the task, the files or area, the check, and the goal branch. Include only the facts that this task needs. The prompt has only the role and the absolute path of the brief. An agent rejects a prompt without a role.
 - Tell each agent to start its task branch from the latest goal branch, to commit its work there, and to write the branch name, the check results and any blocker in `report.md`. Read the report when the agent returns.
@@ -65,10 +71,10 @@ An agent has 20 minutes for its task. If it needs more time, the task is too big
 Start a 20-minute timer each time you spawn an agent, because an agent does not tell you that it is late. When the timer ends and the agent still runs:
 1. Tell the agent to stop, to commit its work on its task branch, and to return what is done, what is left and what it found. If it does not answer, stop it and read its branch and worktree.
 2. If the finished part passes its checks, merge it.
-3. Split the part that is left into smaller tasks, and replace the old task in the tracker with them. Do not give the same task to a new agent without a change.
-4. Spawn a new agent for each new task. Put the findings that the task needs in the brief, so that the agent does not repeat the work. If the task continues work that is not merged, name the old task branch and the old `log.md`.
+3. Ask Senior of that role to split the part that is left into smaller tasks, with the findings of the agent. Replace the old task in the tracker with them. Do not give the same task to a new agent without a change.
+4. Spawn a new base agent for each new task. The brief has the findings that the task needs, so that the agent does not repeat the work. If the task continues work that is not merged, name the old task branch and the old `log.md`.
 
-If a new task also reaches the limit, split it again. If you cannot split a task, mark it as blocked and ask the user.
+If a new task also reaches the limit, ask Senior to split it again. If Senior cannot split it, mark it as blocked and ask the user.
 
 ## Branches
 - Name the goal branch after the result, in 3 to 6 plain words with hyphens, for example `fix-kotlin-hover-on-loop-variable`. Do not use a random ID, an agent name or a session name.

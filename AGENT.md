@@ -38,7 +38,7 @@ Role details live in separate, tool-agnostic agent files (any AI tool or human c
 - QA → `.agents/qa.md`
 - PJM → `.agents/pjm.md`
 
-Agent routing (which model and which agent gets each task) → `.agents/routing.md`. Developer and QA each have three tiers: Lead (opus), Senior (sonnet) and the base agent (haiku). Every task starts at the base agent (`developer` or `qa`). The base agent does the whole task, runs the check in its brief, and consults the Lead when it meets a decision. A task moves to a higher tier only when its check fails and the agent cannot fix it. Any agent may start any other agent except the PJM. Only the PJM has a long session.
+Agent routing (which model and which agent gets each task) → `.agents/routing.md`. Developer and QA each have three tiers: Lead (opus), Senior (sonnet) and the base agent (haiku). The PJM gives every task to the base agent (`developer` or `qa`). Only the base agent edits code and tests. It does the whole task, runs the check in its brief, and consults the Lead when it meets a decision. Senior splits each goal into tasks for the PJM. When a base agent cannot finish its task, Senior writes a detailed execution plan, and a new base agent does it. The Lead only gives advice. Any agent may start any other agent except the PJM. Only the PJM has a long session.
 
 Agents send tasks and results as files in `.javak-agent/` (git ignores it) → `.agents/handoff.md`.
 
