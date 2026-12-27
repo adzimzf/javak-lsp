@@ -5,7 +5,7 @@ fun run(value: Any): Int = when (value) {
     is String -> value.length
     else -> throw Unsupported$0OperationException("Unsupported ${value.javaClass.simpleName}")
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":73,"line":16},"start":{"character":44,"line":16}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/TypeAliases.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":73,"line":16},"start":{"character":44,"line":16}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/TypeAliases.kt"}]
