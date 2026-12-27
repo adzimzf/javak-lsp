@@ -2,7 +2,7 @@
 package com.demo
 
 fun fail(): Nothing = throw Illegal$0StateException()
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":65,"line":14},"start":{"character":44,"line":14}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/TypeAliases.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":65,"line":14},"start":{"character":44,"line":14}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/TypeAliases.kt"}]
