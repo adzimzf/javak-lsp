@@ -500,6 +500,19 @@ impl Indexer {
             snapshot
                 .files
                 .retain(|file| file.library || file.uri == *uri || self.outside_build(&file.uri));
+        } else if self.language(uri) == Some(Language::Kotlin) {
+            // The Kotlin LSP gives a file the sources of its own module and
+            // of the modules its build file names, not of every module.
+            if let (Ok(from), Ok(projects)) = (uri.to_file_path(), self.projects.read()) {
+                snapshot.files.retain(|file| {
+                    file.library
+                        || file.uri == *uri
+                        || file
+                            .uri
+                            .to_file_path()
+                            .map_or(true, |path| projects.sees(&from, &path))
+                });
+            }
         }
         snapshot
     }
