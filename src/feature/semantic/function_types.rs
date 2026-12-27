@@ -93,6 +93,17 @@ fn shape(written: &str) -> Option<Shape<'_>> {
     })
 }
 
+/// The parameters (the receiver first, where one is written) and the result
+/// of the function type written `name`, as written. None where `name` is no
+/// function type, or a suspending one, which has another `invoke`.
+pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
+    let shape = shape(name).filter(|shape| !shape.suspends)?;
+    Some((
+        shape.parameters.iter().map(|parameter| (*parameter).to_owned()).collect(),
+        shape.result.to_owned(),
+    ))
+}
+
 /// `List` of `kotlin.collections.List<T>`.
 fn simple_name(written: &str) -> &str {
     let bare = written.split('<').next().unwrap_or(written).trim();
