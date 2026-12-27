@@ -923,8 +923,7 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
             Wants::Anything => true,
             Wants::Boolean => written.dimensions == 0 && matches!(simple, "boolean" | "Boolean"),
             Wants::Reference => written.dimensions > 0 || !simple.starts_with(char::is_lowercase),
-            // jdtls offers `format` on an array of texts too.
-            Wants::Text => simple == "String",
+            Wants::Text => names_a_string(context, written),
             Wants::Array => written.dimensions > 0,
             Wants::Iterable => {
                 written.dimensions > 0
@@ -997,6 +996,23 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
             offer
         })
         .collect()
+}
+
+/// Whether jdtls offers `format` on a value of `written`: the qualified
+/// name of its type (of its element type, for an array) begins
+/// `java.lang.String`, as `StringBuilder`'s and `StringBuffer`'s do.
+fn names_a_string(context: &Context<'_>, written: &Type) -> bool {
+    match context.snapshot.of_type(written, context.file) {
+        Some(found) if is_type_declaration(found.node) => is_string_name(
+            &context.snapshot.qualified_type_name(found.file, found.node),
+        ),
+        // No JDK to resolve against.
+        _ => written.name == "String",
+    }
+}
+
+fn is_string_name(qualified: &str) -> bool {
+    qualified.starts_with("java.lang.String")
 }
 
 /// The imports writing `written` in the file needs: of the type and of
@@ -1364,7 +1380,18 @@ pub(super) fn in_a_block(path: &[&Syn]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{name_of_variable, unused_name};
+    use super::{is_string_name, name_of_variable, unused_name};
+
+    #[test]
+    fn format_is_offered_on_a_type_named_after_string() {
+        assert!(is_string_name("java.lang.String"));
+        assert!(is_string_name("java.lang.StringBuilder"));
+        assert!(is_string_name("java.lang.StringBuffer"));
+        assert!(is_string_name("java.lang.StringIndexOutOfBoundsException"));
+        assert!(!is_string_name("java.lang.CharSequence"));
+        assert!(!is_string_name("java.util.StringTokenizer"));
+        assert!(!is_string_name("com.demo.String"));
+    }
 
     #[test]
     fn a_variable_is_named_as_jdtls_names_it() {
