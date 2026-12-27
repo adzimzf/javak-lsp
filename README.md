@@ -23,18 +23,6 @@ Running JDTLS for Java and the Kotlin LSP for Kotlin has three costs. Each serve
 2. Add the server to your editor (see [Editor setup](#editor-setup)).
 3. Open a folder that has a Maven or Gradle project. The server indexes the project and fetches the library sources.
 
-## Install
-
-The command above installs the newest release, release candidates included, as `~/.local/bin/javak-lsp`. It also installs `javak-debug-server.jar` in `~/.local/share/javak-lsp`. Run it again to update.
-
-| Option | What it does |
-| --- | --- |
-| `--stable` | Skips release candidates. |
-| `--version v0.1.0-rc.3` | Installs that release. |
-| `--prefix /usr/local` | Installs in another place. |
-
-It supports Linux and macOS, on x86_64 and arm64. If `~/.local/bin` is not on your `PATH`, add it.
-
 ## Editor setup
 
 javak-lsp talks over standard input and output. Start `javak-lsp` with no arguments for `java` and `kotlin` files. These examples use the usual settings of each editor.
