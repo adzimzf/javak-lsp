@@ -119,6 +119,9 @@ struct Listing {
 pub struct Libraries {
     by_name: RwLock<Listing>,
     loaded: DashMap<LibraryFile, Arc<Loaded>>,
+    /// The files being read now: a request for one of them waits, so that
+    /// requests at the same time do not parse it twice.
+    loading: DashMap<LibraryFile, Arc<std::sync::Mutex<()>>>,
     /// Where library files are extracted.
     extracted: PathBuf,
     /// The jars indexed.
@@ -160,6 +163,7 @@ impl Libraries {
         Self {
             by_name: RwLock::default(),
             loaded: DashMap::new(),
+            loading: DashMap::new(),
             extracted: directory,
             jars: RwLock::default(),
             class_views: RwLock::default(),
@@ -817,6 +821,18 @@ impl Libraries {
         if let Some(loaded) = self.loaded.get(file) {
             return Some(loaded.clone());
         }
+        let turn = self.loading.entry(file.clone()).or_default().clone();
+        let _turn = turn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let loaded = match self.loaded.get(file) {
+            Some(loaded) => Some(loaded.clone()),
+            None => self.parse(file),
+        };
+        self.loading.remove(file);
+        loaded
+    }
+
+    /// [`Self::load`] of a file not read yet.
+    fn parse(&self, file: &LibraryFile) -> Option<Arc<Loaded>> {
         let text = self.read_entry(&file.jar, &file.entry)?;
         let path = self.extracted_path(&file.jar, &file.entry)?;
         if is_stale(&path, &file.jar, &text) {
@@ -1116,6 +1132,34 @@ pub(crate) mod tests {
         }
         zip.finish().unwrap();
         path
+    }
+
+    #[test]
+    fn requests_at_the_same_time_share_one_parse() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let jar = jar(
+            directory.path(),
+            &[("a/Big.java", &format!("package a; class Big {{{}}}", "int x;".repeat(2000)))],
+        );
+        let libraries = Libraries::extracting_into(directory.path().join("out"));
+        libraries.replace(&[jar]);
+        let file = libraries.declaring("Big").remove(0);
+        let start = std::sync::Barrier::new(4);
+        let loaded: Vec<_> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        libraries.load(&file).expect("the file loads")
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .map(|thread| thread.join().expect("no panic"))
+                .collect()
+        });
+        assert!(loaded.iter().all(|other| Arc::ptr_eq(other, &loaded[0])));
     }
 
     #[test]
