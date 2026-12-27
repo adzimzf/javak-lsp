@@ -504,10 +504,14 @@ pub(super) fn implicit_enum_methods(
         ),
         ("values", Vec::new(), Vec::new(), format!("{name}[]")),
     ];
-    let declared = members_of(of.node)
-        .into_iter()
-        .map(|(_, named)| named.text.clone())
-        .collect::<Vec<_>>();
+    let types = |parameters: Option<&[String]>| -> Vec<String> {
+        parameters
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|parameter| parameter.rsplit_once(' '))
+            .map(|(written, _)| written.to_owned())
+            .collect()
+    };
     for (method, written, names, returns) in methods {
         let proposed = Proposed {
             shown: Shown {
@@ -537,14 +541,16 @@ pub(super) fn implicit_enum_methods(
             index: usize::MAX,
             ..Proposed::default()
         };
-        if declared.iter().any(|known| known == method) {
-            continue;
-        }
-        // Beside `Enum`'s `valueOf(Class, String)`, an overload of it.
+        // Beside `Enum`'s `valueOf(Class, String)`, or one the enum declares
+        // (`valueOf(int)`), an overload of it.
         match offers
             .iter_mut()
             .find(|offer| offer.name == method && offer.kind == OfferKind::Method)
         {
+            // A stub of a class file can declare the method itself.
+            Some(offer) if offer.declarations.iter().any(|known| {
+                types(known.parameters.as_deref()) == types(proposed.parameters.as_deref())
+            }) => {}
             Some(offer) => offer.declarations.insert(0, proposed),
             None => offers.push(Offer {
                 name: method.to_owned(),

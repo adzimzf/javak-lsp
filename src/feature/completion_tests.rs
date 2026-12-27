@@ -651,7 +651,7 @@ fn a_value_of_an_enum_has_the_members_of_enum_and_the_static_ones() {
         ),
         (
             "file:///work/q/Suit.java",
-            "package q;\npublic enum Suit { HEARTS, SPADES }\n",
+            "package q;\npublic enum Suit {\n  HEARTS, SPADES;\n  public static Suit valueOf(int rank) { return HEARTS; }\n}\n",
         ),
         (
             "file:///work/p/Use.java",
@@ -679,5 +679,8 @@ fn a_value_of_an_enum_has_the_members_of_enum_and_the_static_ones() {
         assert!(offers.iter().any(|offer| offer.name == name), "{name}");
     }
     assert_eq!(written("compareTo"), ["Suit o"]);
-    assert_eq!(written("valueOf"), ["String name", "Class<T> type, String name"]);
+    assert_eq!(
+        written("valueOf"),
+        ["String name", "int rank", "Class<T> type, String name"]
+    );
 }
