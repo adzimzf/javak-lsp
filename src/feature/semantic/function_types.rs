@@ -121,6 +121,53 @@ pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
     ))
 }
 
+/// The function type `written` without the names of its parameters, at any
+/// depth: `(name: Item) -> String` is `(Item) -> String`. The Kotlin LSP
+/// writes the type a name stands for in the signature of an extension that
+/// way, and keeps the names only in the `invoke` of the value.
+pub fn without_parameter_names(written: &str) -> String {
+    if !is_function_type(written) {
+        return written.to_owned();
+    }
+    let characters: Vec<char> = written.chars().collect();
+    let mut text = String::with_capacity(written.len());
+    let mut at = 0;
+    while at < characters.len() {
+        if matches!(characters[at], '(' | ',') {
+            text.push(characters[at]);
+            at += 1;
+            let start = at;
+            while characters.get(at).is_some_and(|c| c.is_whitespace()) {
+                at += 1;
+            }
+            let name = at;
+            while characters.get(at).is_some_and(|c| c.is_alphanumeric() || *c == '_') {
+                at += 1;
+            }
+            let mut after = at;
+            while characters.get(after).is_some_and(|c| c.is_whitespace()) {
+                after += 1;
+            }
+            if at > name && characters.get(after) == Some(&':') {
+                at = after + 1;
+                while characters.get(at).is_some_and(|c| c.is_whitespace()) {
+                    at += 1;
+                }
+                // Keep the space a list had after its comma.
+                if characters[start - 1] == ',' && start < name {
+                    text.push(' ');
+                }
+            } else {
+                at = start;
+            }
+        } else {
+            text.push(characters[at]);
+            at += 1;
+        }
+    }
+    text
+}
+
 /// `List` of `kotlin.collections.List<T>`.
 fn simple_name(written: &str) -> &str {
     let bare = written.split('<').next().unwrap_or(written).trim();
@@ -202,6 +249,17 @@ impl Snapshot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_function_type_loses_the_names_of_its_parameters() {
+        use super::without_parameter_names as bare;
+        assert_eq!(bare("(name: Item) -> String"), "(Item) -> String");
+        assert_eq!(bare("(a: A, b: List<B>) -> C"), "(A, List<B>) -> C");
+        assert_eq!(bare("((x: Int) -> Unit, y: Int) -> String"), "((Int) -> Unit, Int) -> String");
+        assert_eq!(bare("T.(n: Int) -> R"), "T.(Int) -> R");
+        assert_eq!(bare("(Item) -> String"), "(Item) -> String");
+        assert_eq!(bare("List<String>"), "List<String>");
+    }
+
     use tower_lsp::lsp_types::Url;
 
     use crate::indexer::Indexer;
