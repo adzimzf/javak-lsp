@@ -1112,7 +1112,13 @@ pub(super) fn import_offers(context: &Context<'_>) -> Vec<Offer> {
             // The methods every enum has without declaring them.
             if owner.node.kind == "enum_declaration" {
                 let before = offers.len();
-                super::super::implicit_enum_methods(snapshot, &owner, None, &mut offers);
+                super::super::implicit_enum_methods(
+                    snapshot,
+                    &owner,
+                    Wanted::Static,
+                    None,
+                    &mut offers,
+                );
                 for offer in &mut offers[before..] {
                     offer.member = false;
                     for proposed in &mut offer.declarations {

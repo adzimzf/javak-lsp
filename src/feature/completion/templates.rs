@@ -9,6 +9,7 @@
 //! every other offer.
 
 use super::java::{Context, starts_with};
+use super::naming::{camel_case_of_constant, suggested_name};
 use super::{ItemKind, Offer, OfferKind, Shown};
 use crate::feature::semantic::{Type, is_type_declaration, types_of};
 use crate::parser::{Position, Syn};
@@ -886,6 +887,11 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         .or(assignment.as_deref())
         .or(written_expression.as_deref())
         .unwrap_or(receiver.text.trim());
+    // Without any of those, parentheses around the value may be left out.
+    let (from, expression) = (from == receiver.start && expression == receiver.text.trim())
+        .then(|| super::parentheses::inside_parentheses(receiver))
+        .flatten()
+        .unwrap_or((from, expression));
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
     let name = if let Some((_, name)) = around {
@@ -909,6 +915,7 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         suggested_name(
             context,
             receiver,
+            written_type,
             (in_call_argument(context) && !call.is_some_and(|call| call.names_taken))
                 || in_condition(context),
         )
@@ -922,8 +929,7 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
             Wants::Anything => true,
             Wants::Boolean => written.dimensions == 0 && matches!(simple, "boolean" | "Boolean"),
             Wants::Reference => written.dimensions > 0 || !simple.starts_with(char::is_lowercase),
-            // jdtls offers `format` on an array of texts too.
-            Wants::Text => simple == "String",
+            Wants::Text => names_a_string(context, written),
             Wants::Array => written.dimensions > 0,
             Wants::Iterable => {
                 written.dimensions > 0
@@ -996,6 +1002,23 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
             offer
         })
         .collect()
+}
+
+/// Whether jdtls offers `format` on a value of `written`: the qualified
+/// name of its type (of its element type, for an array) begins
+/// `java.lang.String`, as `StringBuilder`'s and `StringBuffer`'s do.
+fn names_a_string(context: &Context<'_>, written: &Type) -> bool {
+    match context.snapshot.of_type(written, context.file) {
+        Some(found) if is_type_declaration(found.node) => is_string_name(
+            &context.snapshot.qualified_type_name(found.file, found.node),
+        ),
+        // No JDK to resolve against.
+        _ => written.name == "String",
+    }
+}
+
+fn is_string_name(qualified: &str) -> bool {
+    qualified.starts_with("java.lang.String")
 }
 
 /// The imports writing `written` in the file needs: of the type and of
@@ -1085,65 +1108,6 @@ fn in_condition(context: &Context<'_>) -> bool {
         }
     }
     false
-}
-
-/// The name a variable taking `expression` is given: a call's method
-/// name, a variable's name with `2` after it.
-fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) -> String {
-    match expression.kind.as_str() {
-        // A keyword is no name: JDT adds a number.
-        "super" => "super1".to_owned(),
-        "method_invocation" => expression.child("name").map_or_else(
-            || "value".to_owned(),
-            |name| name_from_method(&name.text),
-        ),
-        // A local's name is taken, a field's is not: JDT writes `dog2`
-        // for a parameter `dog`, `pet` for a field `pet`.
-        _ if expression
-            .text
-            .chars()
-            .all(|character| character.is_alphanumeric() || character == '_') =>
-        {
-            // jdtls keeps the receiver's name in a call's argument.
-            let local = !in_argument
-                && context
-                    .snapshot
-                    .names_in_scope(context.file, expression.start)
-                    .contains(&expression.text);
-            if local {
-                format!("{}2", expression.text)
-            } else {
-                expression.text.clone()
-            }
-        }
-        "field_access" => expression
-            .child("field")
-            .map_or_else(|| "value".to_owned(), |field| format!("{}2", field.text)),
-        _ => "value".to_owned(),
-    }
-}
-
-/// The verbs JDT drops from a method's name to name a variable
-/// (`StubUtility.KNOWN_METHOD_NAME_PREFIXES` in jdt.core.manipulation).
-const KNOWN_METHOD_NAME_PREFIXES: [&str; 17] = [
-    "get", "is", "to", "create", "load", "find", "build", "generate", "prepare", "parse",
-    "current", "read", "resolve", "retrieve", "make", "add", "extract",
-];
-
-/// The name JDT takes from a method's name: `getName` is `name`,
-/// `currentThread` is `thread`. A prefix must end at an upper-case
-/// letter, so `trim` and `emptyList` keep their names; a name that is
-/// only the prefix (`make`) is kept too.
-fn name_from_method(method: &str) -> String {
-    for prefix in KNOWN_METHOD_NAME_PREFIXES {
-        if let Some(rest) = method
-            .strip_prefix(prefix)
-            .filter(|rest| rest.starts_with(char::is_uppercase))
-        {
-            return decapitalized(rest);
-        }
-    }
-    method.to_owned()
 }
 
 /// `List<T>` with its unbound type variable as `Object`, as JDT infers
@@ -1286,19 +1250,7 @@ fn variable_name_of_field(field: &str) -> String {
     if field.contains(char::is_lowercase) {
         return field.to_lowercase();
     }
-    let mut name = String::with_capacity(field.len());
-    for word in field.split('_').filter(|word| !word.is_empty()) {
-        let mut characters = word.chars();
-        if let Some(first) = characters.next() {
-            if name.is_empty() {
-                name.extend(first.to_lowercase());
-            } else {
-                name.extend(first.to_uppercase());
-            }
-            name.push_str(&characters.as_str().to_lowercase());
-        }
-    }
-    name
+    camel_case_of_constant(field)
 }
 
 pub(super) fn decapitalized(name: &str) -> String {
@@ -1334,4 +1286,20 @@ fn in_an_initializer(path: &[&Syn]) -> bool {
 pub(super) fn in_a_block(path: &[&Syn]) -> bool {
     path.iter()
         .any(|node| matches!(node.kind.as_str(), "block" | "constructor_body"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_string_name;
+
+    #[test]
+    fn format_is_offered_on_a_type_named_after_string() {
+        assert!(is_string_name("java.lang.String"));
+        assert!(is_string_name("java.lang.StringBuilder"));
+        assert!(is_string_name("java.lang.StringBuffer"));
+        assert!(is_string_name("java.lang.StringIndexOutOfBoundsException"));
+        assert!(!is_string_name("java.lang.CharSequence"));
+        assert!(!is_string_name("java.util.StringTokenizer"));
+        assert!(!is_string_name("com.demo.String"));
+    }
 }

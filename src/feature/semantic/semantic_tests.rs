@@ -343,6 +343,33 @@ mod vararg_overloads {
         assert_eq!(pick("fun spread(a: Array<Layer>) = pick(*a)"), 2);
     }
 
+    /// JLS 8.4.1: a modifier or an annotation is not the type of `T... x`.
+    #[test]
+    fn a_modified_varargs_parameter_keeps_its_type() {
+        for (written, expected) in [
+            ("String... x", "String"),
+            ("final String... x", "String"),
+            ("final int... x", "int"),
+            ("@SuppressWarnings(\"unused\") String... x", "String"),
+            ("@SuppressWarnings(\"unused\") final String... x", "String"),
+            ("final java.lang.String... x", "String"),
+            ("final java.util.List<String>... x", "List<String>"),
+            ("final String[]... x", "String[]"),
+        ] {
+            let source = format!("class C {{ void m({written}) {{}} }}");
+            let java = crate::language::Language::of_path("C.java").unwrap();
+            let tree = crate::parser::syntax(java).tree(&source);
+            let method = tree
+                .walk()
+                .into_iter()
+                .find(|node| node.kind == "method_declaration")
+                .unwrap();
+            let parameters = crate::feature::semantic::parameters(method, &Default::default());
+            assert_eq!(parameters[0].written, expected, "{written}");
+            assert!(parameters[0].spread);
+        }
+    }
+
     /// JLS 15.12.2: variable arity is only the third phase.
     #[test]
     fn a_java_call_of_one_argument_needs_no_varargs() {
@@ -403,6 +430,56 @@ mod overridden_java_getter {
         assert_eq!(declared("Child"), ("Child.java".to_owned(), 2));
         // No Java getter, so no property.
         assert_eq!(declared("Unrelated"), (String::new(), 0));
+    }
+}
+
+mod expected_type_tests {
+    use crate::feature::semantic::{FileView, Snapshot, path_to};
+    use crate::language::Language;
+
+    fn wanted(statement: &str) -> Option<String> {
+        let text = format!("class A {{\n void a(boolean ok) {{\n  {statement};\n }}\n}}\n");
+        let file = FileView {
+            uri: tower_lsp::lsp_types::Url::parse("file:///demo/A.java").expect("a url"),
+            language: Language::Java,
+            text: std::sync::Arc::new(text.clone()),
+            tree: std::sync::Arc::new(crate::parser::syntax(Language::Java).tree(&text)),
+            library: false,
+        };
+        let snapshot = Snapshot::new(vec![file.clone()]);
+        let offset = text.find("m()").expect("the call");
+        let line = text[..offset].matches('\n').count() as u32;
+        let column = (offset - text[..offset].rfind('\n').map_or(0, |at| at + 1)) as u32;
+        let path = path_to(&file.tree, crate::parser::Position { line, column });
+        let call = path.iter().rev().find(|node| node.kind == "method_invocation")?;
+        snapshot
+            .expected_type_of(call, &file)
+            .map(|wanted| wanted.written())
+    }
+
+    #[test]
+    fn an_operand_of_a_conditional_and_or_is_a_boolean() {
+        for statement in [
+            "Object o = ok && T.m()",
+            "int n = ok || (T.m())",
+            "if (ok && (ok || T.m())) {}",
+            "while ((ok || T.m()) && ok) {}",
+        ] {
+            assert_eq!(wanted(statement).as_deref(), Some("boolean"), "{statement}");
+        }
+        assert_ne!(wanted("int n = 1 + T.m()").as_deref(), Some("boolean"));
+    }
+
+    #[test]
+    fn an_operand_of_an_equality_is_not_wanted_as_the_returned_type() {
+        for statement in [
+            "return ok && T.m() != null ? 1 : 2",
+            "return ok && null == (T.m()) ? 1 : 2",
+            "return T.m().length() == 0",
+        ] {
+            assert_eq!(wanted(statement), None, "{statement}");
+        }
+        assert_eq!(wanted("return ok ? T.m() : 2").as_deref(), Some("void"));
     }
 }
 

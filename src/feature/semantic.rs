@@ -277,7 +277,7 @@ impl PartialEq for Type {
 impl Eq for Type {}
 
 impl Type {
-    fn named(name: &str) -> Self {
+    pub(crate) fn named(name: &str) -> Self {
         Self {
             name: name.to_owned(),
             ..Self::default()

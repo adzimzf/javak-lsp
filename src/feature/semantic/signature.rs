@@ -434,10 +434,14 @@ pub fn parameters(declaration: &Syn, bindings: &Bindings) -> Vec<Parameter> {
         .iter()
         .map(|parameter| {
             // A spread parameter writes its type by position, not under a
-            // `type` field.
-            let written = parameter
-                .child("type")
-                .or_else(|| parameter.children.first())
+            // `type` field, after its modifiers.
+            let written = match parameter.kind.as_str() {
+                "spread_parameter" => spread_type_node(parameter),
+                _ => parameter
+                    .child("type")
+                    .or_else(|| parameter.children.first()),
+            };
+            let written = written
                 .map(type_of_node)
                 .unwrap_or_default();
             let name = declared_name(parameter)

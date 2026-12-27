@@ -1,0 +1,12 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(StringBuilder out) {
+        out.form$0
+    }
+}
+//= expected
+{"isIncomplete":false,"items":[{"command":{"arguments":["5","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Sends the affected object to the String.format(..) method","documentation":{"kind":"markdown","value":"```java\nString.format(out, );\n```"},"filterText":"out.format","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"format","labelDetails":{"description":"Sends the affected object to the String.format(..) method"},"sortText":"999999999","textEdit":{"newText":"String.format(out, ${0});","range":{"end":{"character":16,"line":4},"start":{"character":8,"line":4}}}}]}
+//= jdtls
+{"isIncomplete":false,"items":[{"command":{"arguments":["5","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Sends the affected object to the String.format(..) method","documentation":{"kind":"markdown","value":"```java\nString.format(out, );\n```"},"filterText":"out.format","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"format","labelDetails":{"description":"Sends the affected object to the String.format(..) method"},"sortText":"999999999","textEdit":{"newText":"String.format(out, ${0});","range":{"end":{"character":16,"line":4},"start":{"character":8,"line":4}}}}]}

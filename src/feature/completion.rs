@@ -11,6 +11,8 @@ mod gather;
 mod java;
 mod jvm_view;
 mod members;
+mod naming;
+mod parentheses;
 mod shown;
 mod templates;
 mod text;

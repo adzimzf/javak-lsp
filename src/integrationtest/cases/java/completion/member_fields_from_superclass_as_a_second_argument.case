@@ -1,0 +1,34 @@
+//- /com/demo/Base.java
+package com.demo;
+
+class Base {
+    int baseIndex;
+}
+//- /com/demo/Child.java
+package com.demo;
+
+class Child extends Base {
+    Box box() {
+        return null;
+    }
+}
+//- /com/demo/Box.java
+package com.demo;
+
+class Box {
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void take(int size, Object value) {
+    }
+
+    void run(Child child) {
+        take(1, child.b$0());
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}},"replace":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["10","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Child.box() : Box","filterText":"box() : Box","insertText":"box","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"box","labelDetails":{"description":"Box","detail":"()"},"sortText":"999998715","textEdit":{"insert":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}},"newText":"box","replace":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}}},"textEditText":"box"}]}
+//= jdtls
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}},"replace":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["10","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Child.box() : Box","filterText":"box() : Box","insertText":"box","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"box","labelDetails":{"description":"Box","detail":"()"},"sortText":"999998715","textEdit":{"insert":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}},"newText":"box","replace":{"end":{"character":23,"line":7},"start":{"character":22,"line":7}}},"textEditText":"box"}]}
