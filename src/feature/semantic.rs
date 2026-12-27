@@ -16,6 +16,7 @@ mod enclosing;
 mod enum_entries;
 mod expressions;
 mod extensions;
+mod function_types;
 mod hover;
 mod linker;
 mod lookup;

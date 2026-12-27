@@ -1,6 +1,8 @@
 //! What the name at the cursor means: its declaration, wherever it is.
 
 use super::*;
+use super::extensions::{same_module, sees_source_set};
+use super::rules::modifiers_say;
 
 /// What the name at the cursor means: its declaration, wherever it is.
 impl Snapshot {
@@ -10,8 +12,70 @@ impl Snapshot {
     pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         self.alias_at(uri, at).or_else(|| {
             let found = self.declaration_at(uri, at)?;
-            Some(self.actual_alias_of(&found).map_or(found, |(alias, _)| alias))
+            Some(self.through_alias(uri, at, found))
         })
+    }
+
+    /// The fallback of the Kotlin LSP for a member call or a property read
+    /// that no member and no fitting extension answers: every top-level
+    /// extension of that name that the file sees, whatever its receiver.
+    /// For the cursor at `at`, after [`Self::definition_at`] found nothing.
+    pub fn inapplicable_extensions_at(&self, uri: &Url, at: Position) -> Vec<Found<'_>> {
+        let mut found = Vec::new();
+        let Some(from) = self.file(uri) else {
+            return found;
+        };
+        if !features(from.language).has_extension_properties() {
+            return found;
+        }
+        let Some(name) = identifier_at(&from.tree, at) else {
+            return found;
+        };
+        let path = path_to(&from.tree, name.start);
+        let Some(parent) = parent_of(&path, name).filter(|parent| selects(parent, name)) else {
+            return found;
+        };
+        let wanted = match parent.kind.as_str() {
+            "method_invocation" => "method_declaration",
+            "field_access" => "field_declaration",
+            _ => return found,
+        };
+        let packages = self.packages_seen(from, Some(&name.text));
+        // The sources of the workspace: a library has no index of its
+        // extensions by name alone.
+        let others = self.project_files().filter(|file| {
+            file.uri != from.uri
+                && !file.library
+                && file.language == from.language
+                && sees_source_set(&from.uri, &file.uri)
+                && packages.contains(&self.package(file).unwrap_or_default())
+        });
+        for file in std::iter::once(from).chain(others) {
+            for declaration in file.tree.children.iter().filter(|node| {
+                node.kind == wanted && node.child("receiver").is_some()
+            }) {
+                let hidden = file.uri != from.uri
+                    && (modifiers_say(declaration, "private")
+                        || modifiers_say(declaration, "internal")
+                            && !same_module(&from.uri, &file.uri));
+                let named = if wanted == "field_declaration" {
+                    declaration
+                        .all("variable_declarator")
+                        .find_map(|declarator| declarator.child("name"))
+                } else {
+                    declaration.child("name")
+                };
+                if let Some(named) = named.filter(|named| !hidden && named.text == name.text) {
+                    found.push(Found {
+                        file,
+                        node: declaration,
+                        name: named,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
+        }
+        found
     }
 
     pub(super) fn alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
@@ -26,19 +90,7 @@ impl Snapshot {
         }
         // A member selected through a receiver is not the type.
         let parent = parent_of(&path, name)?;
-        let selected = match parent.kind.as_str() {
-            "method_invocation" => {
-                parent
-                    .child("name")
-                    .is_some_and(|child| child.start == name.start)
-                    && parent.child("object").is_some()
-            }
-            "field_access" => parent
-                .child("field")
-                .is_some_and(|child| child.start == name.start),
-            _ => false,
-        };
-        if selected {
+        if selects(parent, name) {
             return None;
         }
         let (import, alias) = file.tree.all("import_declaration").find_map(|import| {
@@ -792,4 +844,18 @@ fn assigns_plainly(file: &FileView, access: &Syn) -> bool {
         && assignment
             .child("operator")
             .is_none_or(|operator| operator.text == "=")
+}
+
+/// Whether `name` is the member that `parent` selects through a receiver.
+pub(super) fn selects(parent: &Syn, name: &Syn) -> bool {
+    let is_the = |field: &str| {
+        parent
+            .child(field)
+            .is_some_and(|child| child.start == name.start)
+    };
+    match parent.kind.as_str() {
+        "method_invocation" => is_the("name") && parent.child("object").is_some(),
+        "field_access" => is_the("field"),
+        _ => false,
+    }
 }

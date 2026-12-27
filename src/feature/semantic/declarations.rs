@@ -335,6 +335,9 @@ fn type_without_mark(node: &Syn) -> Type {
                 None => Type::named("?"),
             }
         }
+        // A function type is named by all of it: `T.() -> R` is not `R`
+        // qualified by `T.()`.
+        "function_type" => Type::named(node.text.trim()),
         _ => {
             let text = written_name(node);
             let mut written = Type::named(last_segment(&text));

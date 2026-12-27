@@ -232,7 +232,15 @@ impl Backend {
                 };
                 return Ok(Some(GotoDefinitionResponse::Array(places)));
             }
-            return Ok(None);
+            let places: Vec<Location> = snapshot
+                .inapplicable_extensions_at(asking, cursor(at.position))
+                .into_iter()
+                .map(|found| Location {
+                    uri: found.file.uri.clone(),
+                    range: name_range(found.name),
+                })
+                .collect();
+            return Ok((!places.is_empty()).then_some(GotoDefinitionResponse::Array(places)));
         };
         let in_view = self.wanted_in_class_view(&at.text_document.uri, &found);
         // The Kotlin LSP answers nothing for the accessor of a Java record.

@@ -1,0 +1,12 @@
+//- /com/demo2/Describe.kt
+package com.demo2
+
+fun <Receiver, Result> (Receiver.() -> Result).describe(): String = ""
+//- /com/demo2/Main.kt
+package com.demo2
+
+fun <T, R> run(function: T.() -> R) = function.desc$0ribe()
+//= expected
+[{"range":{"end":{"character":55,"line":2},"start":{"character":47,"line":2}},"uri":"file:///com/demo2/Describe.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":55,"line":2},"start":{"character":47,"line":2}},"uri":"file:///com/demo2/Describe.kt"}]
