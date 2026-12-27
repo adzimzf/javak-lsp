@@ -641,3 +641,119 @@ mod own_name_of_a_declaration {
         assert_eq!(found.name.start.line, 5);
     }
 }
+
+/// Kotlin 1.9 "Using lambda return type to refine function applicability":
+/// the overload whose function type the lambda's return type fits.
+#[cfg(test)]
+mod lambda_return_overloads {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The line of the `change` declaration that the call `body` (the last
+    /// line of the file) goes to. Line 1 is the `Char` overload, line 3 the
+    /// `CharSequence` one, line 5 the `Unit` one.
+    fn picked_line(body: &str) -> u32 {
+        let declarations = "@OverloadResolutionByLambdaReturnType\n\
+            fun String.change(transform: (Char) -> Char): String = TODO()\n\
+            @OverloadResolutionByLambdaReturnType\n\
+            fun String.change(transform: (Char) -> CharSequence): String = TODO()\n\
+            @OverloadResolutionByLambdaReturnType\n\
+            fun String.change(transform: (Char) -> Unit): String = TODO()\n";
+        let indexer = Indexer::new();
+        let stdlib = "package kotlin\nclass Unit\nclass Char\ninterface CharSequence\nclass String : CharSequence\n";
+        indexer.open(Url::parse("file:///work/kotlin/Stdlib.kt").unwrap(), stdlib.to_owned(), Language::Kotlin);
+        let uri = Url::parse("file:///work/Change.kt").unwrap();
+        let source = format!("{declarations}{body}\n");
+        indexer.open(uri.clone(), source.clone(), Language::Kotlin);
+        let at = Position {
+            line: source.lines().count() as u32 - 1,
+            column: body.find("change").unwrap() as u32,
+        };
+        let snapshot = indexer.snapshot();
+        snapshot
+            .definition_at(&uri, at)
+            .map(|found| found.name.start.line)
+            .unwrap_or(u32::MAX)
+    }
+
+    #[test]
+    fn a_string_result_picks_the_char_sequence_overload() {
+        assert_eq!(picked_line("fun f(s: String) = s.change { \"x\" }"), 3);
+    }
+
+    #[test]
+    fn a_char_result_picks_the_char_overload() {
+        assert_eq!(picked_line("fun f(s: String) = s.change { it }"), 1);
+    }
+
+    #[test]
+    fn an_empty_or_assigning_body_and_a_bare_label_return_are_unit() {
+        assert_eq!(picked_line("fun f(s: String) = s.change { }"), 5);
+        assert_eq!(picked_line("fun f(s: String) = s.change { var z = it; z = it }"), 5);
+        assert_eq!(picked_line("fun f(s: String) = s.change { return@change }"), 5);
+        assert_eq!(picked_line("fun f(s: String) = s.change { return@change \"x\" }"), 3);
+    }
+
+    #[test]
+    fn every_branch_of_a_value_is_typed() {
+        assert_eq!(picked_line("fun f(s: String) = s.change { if (it == 'a') \"x\" else \"y\" }"), 3);
+        assert_eq!(picked_line("fun f(s: String) = s.change { when { it == 'a' -> \"x\" else -> \"y\" } }"), 3);
+        assert_eq!(picked_line("fun f(s: String) = s.change { try { \"x\" } catch (e: Exception) { \"y\" } }"), 3);
+        assert_eq!(picked_line("fun f(s: String) = s.change { if (it == 'a') \"x\" else throw Exception() }"), 3);
+        assert_eq!(picked_line("fun f(s: String) = s.change { if (it == 'a') \"x\" else 'c' }"), 1);
+    }
+
+    #[test]
+    fn a_lambda_in_parentheses_or_named_is_chosen_by_its_result() {
+        assert_eq!(picked_line("fun f(s: String) = s.change({ \"x\" })"), 3);
+        assert_eq!(picked_line("fun f(s: String) = s.change(transform = { \"x\" })"), 3);
+    }
+
+    #[test]
+    fn a_typed_lambda_parameter_is_chosen_by_its_result() {
+        assert_eq!(picked_line("fun f(s: String) = s.change { c: Char -> \"x\" }"), 3);
+    }
+
+    #[test]
+    fn an_anonymous_function_is_chosen_by_its_result() {
+        assert_eq!(picked_line("fun f(s: String) = s.change(fun(c: Char): String { return \"x\" })"), 3);
+    }
+
+    #[test]
+    fn an_anonymous_function_without_a_written_result_is_typed_by_its_returns() {
+        assert_eq!(picked_line("fun f(s: String) = s.change(fun(c: Char) { return \"x\" })"), 3);
+        assert_eq!(picked_line("fun f(s: String) = s.change(fun(c: Char) { })"), 5);
+    }
+
+    #[test]
+    fn a_nested_lambda_is_typed_by_its_own_result() {
+        assert_eq!(picked_line("fun f(s: String) = s.change { s.change { \"x\" }; \"y\" }"), 3);
+    }
+
+    #[test]
+    fn a_member_overload_is_chosen_by_its_result() {
+        let declarations = "class Box {\n\
+            @OverloadResolutionByLambdaReturnType\n\
+            fun change(transform: (Char) -> Char): String = TODO()\n\
+            @OverloadResolutionByLambdaReturnType\n\
+            fun change(transform: (Char) -> CharSequence): String = TODO()\n\
+            }\n";
+        let indexer = Indexer::new();
+        let stdlib = "package kotlin\nclass Unit\nclass Char\ninterface CharSequence\nclass String : CharSequence\n";
+        indexer.open(Url::parse("file:///work/kotlin/Stdlib.kt").unwrap(), stdlib.to_owned(), Language::Kotlin);
+        let uri = Url::parse("file:///work/Box.kt").unwrap();
+        let body = "fun f() = Box().change { \"x\" }";
+        let source = format!("{declarations}{body}\n");
+        indexer.open(uri.clone(), source.clone(), Language::Kotlin);
+        let at = Position {
+            line: source.lines().count() as u32 - 1,
+            column: body.find("change").unwrap() as u32,
+        };
+        let snapshot = indexer.snapshot();
+        let line = snapshot.definition_at(&uri, at).map(|found| found.name.start.line);
+        assert_eq!(line, Some(4));
+    }
+}

@@ -458,6 +458,16 @@ fn gradle_decompiler_line_is_read() {
 }
 
 #[test]
+fn gradle_resolves_the_decompiler_whenever_it_is_asked_for() {
+    // javak asks for the decompiler when none is cached. A sources jar that
+    // lacks some packages needs it as much as a missing sources jar does, so
+    // the script must not wait for a dependency with no sources jar at all.
+    let script = include_str!("javak-lsp-dependencies.gradle");
+    assert!(script.contains("if (decompilerCoordinate != null) {"));
+    assert!(!script.contains("anyWithoutSources"));
+}
+
+#[test]
 fn gradle_module_lines_say_where_each_project_keeps_its_sources() {
     let parsed = gradle::parse_output(concat!(
         "{\"coordinate\":\"a:b:1\",\"jar\":\"/c/b-1.jar\",\"sources\":null}\n",
