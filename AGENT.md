@@ -40,6 +40,8 @@ Role details live in separate, tool-agnostic agent files (any AI tool or human c
 
 Agent routing (which model and which agent gets each task) → `.agents/routing.md`. Developer and QA each have three tiers: Lead (opus), Senior (sonnet) and the base agent (haiku). Every task starts at the base agent (`developer` or `qa`). The base agent does the whole task, runs the check in its brief, and consults the Lead when it meets a decision. A task moves to a higher tier only when its check fails and the agent cannot fix it. Any agent may start any other agent except the PJM. Only the PJM has a long session.
 
+Team mode is an experiment: workers claim tasks from a shared board, and the PJM leads and owns the one PR → `.agents/team.md`. Use it only when the user asks for it.
+
 Agents send tasks and results as files in `.javak-agent/` (git ignores it) → `.agents/handoff.md`.
 
 Boundaries between them are strict: Developer never touches `src/integrationtest`; QA never touches anything else or reads javak's implementation; PJM never edits files. Agents do not talk through GitHub issues. Decisions for a person go to the parent agent as a summary (see "Return to the parent" in `.agents/routing.md`). The parent of a top-level agent is the user.

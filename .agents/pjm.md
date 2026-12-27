@@ -20,6 +20,9 @@ Make sure that the work finishes. The goal is finished when every task is done, 
 7. Run the final checks, write the final description and mark the pull request as ready for review.
 8. Clean up.
 
+## Team mode
+If the user asks for team mode, read `.agents/team.md`. It replaces steps 4 to 6 of the workflow and the timer: workers claim the tasks from a shared board, and you merge them. The rest of this file stays valid.
+
 ## Tracker
 Keep progress in the description of the pull request, not in a repository file or a GitHub issue. A new session must be able to continue from the tracker alone. Update the tracker each time the state of a task changes.
 
