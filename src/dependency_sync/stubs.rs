@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 use std::io::{Read, Write as _};
 use std::path::Path;
 
+use super::kotlin_stubs;
 use crate::classfile::{self, Annotation, ClassFile, Constant, ElementValue, Method, access};
 
 /// The entry of a stubs jar naming the jar its stubs were written from.
@@ -45,7 +46,13 @@ pub(crate) fn write_stubs(
     let Some(classes) = classes else {
         return Ok(Stubbed::Kotlin);
     };
-    let files = render_all(&classes);
+    let mut files = render_all(&classes);
+    files.extend(
+        classes
+            .values()
+            .filter(|class| kotlin_stubs::shape(class) == kotlin_stubs::Shape::Facade)
+            .filter_map(kotlin_stubs::render),
+    );
     if files.is_empty() {
         return Err("the jar has no class to write a stub of".to_owned());
     }
@@ -105,7 +112,10 @@ pub(super) fn read_classes(
             .map_err(|error| error.to_string())?;
         if classfile::mentions_kotlin_metadata(&bytes) {
             let class = classfile::parse(&bytes)?;
-            if class.is_kotlin() {
+            // A file's top-level declarations are written as Kotlin; any
+            // other Kotlin class has the jar decompiled.
+            if class.is_kotlin() && kotlin_stubs::shape(&class) == kotlin_stubs::Shape::Declaration
+            {
                 return Ok(None);
             }
         }
@@ -157,6 +167,7 @@ pub(crate) fn render_all(classes: &HashMap<String, ClassFile>) -> Vec<(String, S
 
 fn is_top_level(class: &ClassFile, nested: &HashMap<&str, (&str, &str)>) -> bool {
     class.access & access::SYNTHETIC == 0
+        && !class.is_kotlin()
         && !class.enclosed_in_method
         && !nested.contains_key(class.name.as_str())
         && class
