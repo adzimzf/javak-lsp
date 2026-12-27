@@ -1,0 +1,28 @@
+//- /com/demo/Parser.java
+package com.demo;
+
+class Parser {
+}
+//- /com/demo/Doc.java
+package com.demo;
+
+class Doc {
+    Doc parent() {
+        return null;
+    }
+    Parser parser() {
+        return null;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Parser run(Doc doc) {
+        return doc != null ? doc.p$0() : new Parser();
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}},"replace":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["3","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Doc.parser() : Parser","filterText":"parser() : Parser","insertText":"parser","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"parser","labelDetails":{"description":"Parser","detail":"()"},"sortText":"999998555","textEdit":{"insert":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}},"newText":"parser","replace":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}}},"textEditText":"parser"},{"command":{"arguments":["3","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Doc.parent() : Doc","filterText":"parent() : Doc","insertText":"parent","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"parent","labelDetails":{"description":"Doc","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}},"newText":"parent","replace":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}}},"textEditText":"parent"},{"command":{"arguments":["5","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Places the expression in parentheses","documentation":{"kind":"markdown","value":"```java\n(doc)\n```"},"filterText":"doc.par","kind":15,"label":"par","labelDetails":{"description":"Places the expression in parentheses"},"sortText":"999999999","textEdit":{"newText":"(doc)","range":{"end":{"character":34,"line":4},"start":{"character":29,"line":4}}}}]}
+//= jdtls
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}},"replace":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["3","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Doc.parser() : Parser","filterText":"parser() : Parser","insertText":"parser","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"parser","labelDetails":{"description":"Parser","detail":"()"},"sortText":"999998555","textEdit":{"insert":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}},"newText":"parser","replace":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}}},"textEditText":"parser"},{"command":{"arguments":["3","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Doc.parent() : Doc","filterText":"parent() : Doc","insertText":"parent","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"parent","labelDetails":{"description":"Doc","detail":"()"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}},"newText":"parent","replace":{"end":{"character":34,"line":4},"start":{"character":33,"line":4}}},"textEditText":"parent"},{"command":{"arguments":["5","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Places the expression in parentheses","documentation":{"kind":"markdown","value":"```java\n(doc)\n```"},"filterText":"doc.par","kind":15,"label":"par","labelDetails":{"description":"Places the expression in parentheses"},"sortText":"999999999","textEdit":{"newText":"(doc)","range":{"end":{"character":34,"line":4},"start":{"character":29,"line":4}}}}]}
