@@ -1,6 +1,7 @@
 //! The type an expression, a declaration or a lambda has, as far as the sources say.
 
 use super::*;
+use super::function_types::is_function_type;
 
 impl Snapshot {
     /// The type an expression has, as far as the sources say.
@@ -569,7 +570,9 @@ impl Snapshot {
                 Some(inferred) => inferred,
                 None => written,
             }
-        } else if features(declaration.file.language).anchors_written_types_at_declaration() {
+        } else if features(declaration.file.language).anchors_written_types_at_declaration()
+            && !declares_its_own_name(node)
+        {
             // Read where it is written: `Node` in a file importing
             // `org.demo.Node` is that one, wherever the declaration is used.
             let mut variables = type_parameter_names(node);
@@ -595,7 +598,13 @@ impl Snapshot {
             .into_iter()
             .map(|argument| self.anchored(argument, file, variables))
             .collect();
-        if written.qualifier.is_some() || written.name == "?" || variables.contains(&written.name) {
+        // A function type names no class: its parts are anchored where they
+        // are used (`lambda_function`).
+        if written.qualifier.is_some()
+            || written.name == "?"
+            || is_function_type(&written.name)
+            || variables.contains(&written.name)
+        {
             return written;
         }
         if let Some(found) = self.type_named(&written.name, file) {
@@ -833,12 +842,12 @@ impl Snapshot {
             .iter()
             .take_while(|child| child.kind != "function_type_parameters")
             .find(is_type)
-            .map(|written| substituted(type_of_node(written), &bindings));
+            .map(|written| substituted(self.anchored_in_callee(&callee, type_of_node(written)), &bindings));
         let parameters = types
             .children
             .iter()
             .filter(is_type)
-            .map(|child| substituted(type_of_node(child), &bindings))
+            .map(|child| substituted(self.anchored_in_callee(&callee, type_of_node(child)), &bindings))
             .collect();
         let result = function
             .children
@@ -852,7 +861,7 @@ impl Snapshot {
                 bindings.contains_key(&result.name)
                     || !type_parameter_names(callee.node).contains(&result.name)
             })
-            .map(|result| substituted(result, &bindings));
+            .map(|result| substituted(self.anchored_in_callee(&callee, result), &bindings));
         Some((receiver, parameters, result))
     }
 
@@ -1010,12 +1019,18 @@ impl Snapshot {
     pub(super) fn parameter_type_at(&self, callee: &Found<'_>, at: usize) -> Option<Type> {
         let parameter = *parameters_of(callee.node).get(at)?;
         let written = parameter.child("type").map(type_of_node)?;
+        let written = self.anchored_in_callee(callee, written);
+        Some(substituted(written, &callee.bindings))
+    }
+
+    /// `written`, a type the callee writes, read in the callee's file: its
+    /// type variables stay, every other name means what that file means.
+    fn anchored_in_callee(&self, callee: &Found<'_>, written: Type) -> Type {
         let mut variables = type_parameter_names(callee.node);
         for enclosing in path_to(&callee.file.tree, callee.node.start) {
             variables.extend(type_parameter_names(enclosing));
         }
-        let written = self.anchored(written, callee.file, &variables);
-        Some(substituted(written, &callee.bindings))
+        self.anchored(written, callee.file, &variables)
     }
 
     /// What an argument of a method call is wanted as, as jdtls reads it:
@@ -1455,6 +1470,16 @@ fn is_an_equality_operand(path: &[&Syn], expression: &Syn) -> bool {
 }
 
 /// What a branch of a Kotlin `if` evaluates to: its last statement.
+/// Whether a declaration's type is its own name (`class Node` is `Node`).
+/// That name is not written where a file reads it, so it is not anchored
+/// there: a file may import another `Node`.
+fn declares_its_own_name(node: &Syn) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "class_declaration" | "record_declaration" | "interface_declaration" | "enum_declaration" | "enum_constant"
+    )
+}
+
 fn branch_value(branch: &Syn) -> Option<&Syn> {
     if branch.kind != "block" {
         return Some(branch);

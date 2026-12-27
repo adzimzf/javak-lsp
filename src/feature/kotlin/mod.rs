@@ -233,6 +233,11 @@ impl LanguageFeatures for Kotlin {
         true
     }
 
+    /// Whether the type a declaration writes is read where it is written (`Node` in a file importing `org.demo.Node`), whatever file uses the declaration.
+    fn anchors_written_types_at_declaration(&self) -> bool {
+        true
+    }
+
     /// Whether a call without a receiver is made on an implicit one: a lambda's receiver, the type an extension extends, the class.
     fn has_implicit_receivers(&self) -> bool {
         true

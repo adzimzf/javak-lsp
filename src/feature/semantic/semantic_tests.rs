@@ -513,3 +513,131 @@ mod inapplicable_extensions {
         assert_eq!(lines, [3]);
     }
 }
+
+mod nested_builder_of_another_package {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    const API: &str = "package demo.api\n\ninterface Assertion {\n    interface Builder<T> {\n        val subject: T\n        val prop: Builder<T>\n        fun self(): Builder<T>\n        fun dotted(): Assertion.Builder<T>\n        fun listed(): Pair2<Builder<T>>\n        fun scope(block: Builder<T>.() -> Unit): Unit\n        fun param(block: (Builder<T>) -> Unit): Unit\n        fun mark(): Unit\n    }\n}\nclass Pair2<A> { fun first(): A = TODO() }\n";
+    const LOCALE: &str = "package aaa.other\n\nclass Locale {\n    class Builder { }\n}\n";
+    /// The `mark()` of `API` is on line 11.
+    const MARK_LINE: u32 = 11;
+
+    /// The file and line of the definition found at `needle` on `line` of
+    /// `body`, a file of `demo.ext` that imports only `demo.api.Assertion`.
+    fn found_mark(body: &str, line: u32, needle: &str, competing_first: bool) -> Option<(String, u32)> {
+        let indexer = Indexer::new();
+        let open = |path: &str, source: &str| {
+            let uri = Url::parse(&format!("file:///demo/{path}")).unwrap();
+            indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+            uri
+        };
+        let (uri, _) = if competing_first {
+            open("aaa/Locale.kt", LOCALE);
+            let api_uri = open("api/Assertion.kt", API);
+            (open("ext/Ext.kt", body), api_uri)
+        } else {
+            let api_uri = open("api/Assertion.kt", API);
+            open("aaa/Locale.kt", LOCALE);
+            (open("ext/Ext.kt", body), api_uri)
+        };
+        let text = body.lines().nth(line as usize)?;
+        let column = text.find(needle)? as u32 + 1;
+        let snapshot = indexer.snapshot();
+        snapshot
+            .definition_at(&uri, Position { line, column })
+            .map(|found| {
+                let file = found.file.uri.path().rsplit('/').next().unwrap().to_owned();
+                (file, found.name.start.line)
+            })
+    }
+
+    const EXT: &str = "package demo.ext\n\nimport demo.api.Assertion\n\nfun <R : Any> Assertion.Builder<R>.a() {\n  self().mark()\n  dotted().mark()\n  listed().first().mark()\n  scope { mark() }\n  param { it.mark() }\n  param { b -> b.mark() }\n  val v = self()\n  v.mark()\n}\nfun other(q: Assertion.Builder<String>) {\n  q.scope { mark() }\n}\n";
+
+    /// Each call of the extension resolves to `mark` of `Assertion.Builder`,
+    /// with the other package's `Builder` present, in either indexing order.
+    #[test]
+    fn a_member_of_the_nested_builder_is_found_past_a_competing_builder() {
+        // (line, the text to point into)
+        let calls = [
+            (5, "mark()"),
+            (6, "mark()"),
+            (7, "mark()"),
+            (8, "mark()"),
+            (9, "mark()"),
+            (10, "mark()"),
+            (12, "mark()"),
+            (15, "mark()"),
+        ];
+        for competing_first in [false, true] {
+            for (line, needle) in calls {
+                let found = found_mark(EXT, line, needle, competing_first);
+                assert_eq!(
+                    found,
+                    Some(("Assertion.kt".to_owned(), MARK_LINE)),
+                    "line {line}, competing first {competing_first}"
+                );
+            }
+        }
+    }
+
+    /// A top-level class of the same name in another package is not the
+    /// one the file imports: the member of the imported class is found.
+    #[test]
+    fn a_top_level_type_of_the_same_name_in_another_package_is_not_used() {
+        let indexer = Indexer::new();
+        let open = |path: &str, source: &str| {
+            let uri = Url::parse(&format!("file:///demo/{path}")).unwrap();
+            indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+            uri
+        };
+        let api_uri = open(
+            "api/Box.kt",
+            "package demo.api\n\nclass Box<T> {\n    fun pick(): T? = null\n    fun <R> get(function: T.() -> R): Box<R> = TODO()\n}\n",
+        );
+        open("aaa/Box.kt", "package aaa.other\n\nclass Box<T> {\n    fun pick(): T? = null\n}\n");
+        let body = "package demo.ext\n\nimport demo.api.Box\n\nfun <R : Any> Box<R>.a() = get { pick() }\n";
+        let uri = open("ext/Ext.kt", body);
+        let column = body.lines().nth(4).unwrap().find("pick()").unwrap() as u32 + 1;
+        let snapshot = indexer.snapshot();
+        let found = snapshot
+            .definition_at(&uri, Position { line: 4, column })
+            .expect("pick resolves");
+        assert_eq!(found.file.uri, api_uri);
+        assert_eq!(found.name.start.line, 3);
+    }
+}
+
+#[cfg(test)]
+mod own_name_of_a_declaration {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// `FilePeek` names the object of `strikt.internal`, not the class of the
+    /// same name that its own file imports. The object's member is found.
+    #[test]
+    fn an_object_is_not_read_as_an_import_of_its_own_name() {
+        let indexer = Indexer::new();
+        let open = |path: &str, source: &str| {
+            let uri = Url::parse(&format!("file:///demo/{path}")).unwrap();
+            indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+            uri
+        };
+        open("filepeek/FilePeek.kt", "package filepeek\n\nclass FilePeek(val paths: List<String>) {\n    fun getCallerFileInfo(): Info = Info()\n}\nclass Info(val line: Int)\n");
+        let object_uri = open("strikt/internal/FilePeek.kt", "package strikt.internal\n\nimport filepeek.FilePeek\n\ninternal object FilePeek {\n  val filePeek by lazy {\n    FilePeek(listOf(\"a\"))\n  }\n}\n");
+        let body = "package strikt.api\n\nimport strikt.internal.FilePeek\n\nfun f() {\n  val line = FilePeek.filePeek.getCallerFileInfo().line\n}\n";
+        let uri = open("strikt/api/Assertion.kt", body);
+        let snapshot = indexer.snapshot();
+        let found = snapshot
+            .definition_at(&uri, Position { line: 5, column: 24 })
+            .expect("filePeek resolves");
+        assert_eq!(found.file.uri, object_uri);
+        assert_eq!(found.name.start.line, 5);
+    }
+}
