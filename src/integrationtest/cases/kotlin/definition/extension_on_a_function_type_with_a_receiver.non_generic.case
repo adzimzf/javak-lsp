@@ -1,0 +1,10 @@
+//- /com/demo5/Main.kt
+package com.demo5
+
+fun (String.() -> Int).describe(): String = ""
+
+fun run(function: String.() -> Int) = function.desc$0ribe()
+//= expected
+[{"range":{"end":{"character":31,"line":2},"start":{"character":23,"line":2}},"uri":"file:///com/demo5/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":31,"line":2},"start":{"character":23,"line":2}},"uri":"file:///com/demo5/Main.kt"}]
