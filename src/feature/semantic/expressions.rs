@@ -612,6 +612,23 @@ impl Snapshot {
             written.qualifier = qualified
                 .rsplit_once('.')
                 .map(|(qualifier, _)| qualifier.to_owned());
+            // A Kotlin top-level type of a package every file sees
+            // (`kotlin.collections.Iterator`) stays bare, as the checks that
+            // read a receiver without a qualifier expect. Its name still
+            // resolves in any file, because the package is implicit there.
+            // A nested type keeps its qualifier: its outer type is not a package.
+            if found.file.language == crate::language::Language::Kotlin
+                && written
+                    .qualifier
+                    .as_deref()
+                    .is_some_and(|qualifier| {
+                        features(found.file.language)
+                            .implicit_packages()
+                            .contains(&qualifier)
+                    })
+            {
+                written.qualifier = None;
+            }
         }
         written
     }
