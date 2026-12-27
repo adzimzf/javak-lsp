@@ -10,7 +10,7 @@ impl Snapshot {
     pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         self.alias_at(uri, at).or_else(|| {
             let found = self.declaration_at(uri, at)?;
-            Some(self.actual_alias_of(&found).map_or(found, |(alias, _)| alias))
+            Some(self.through_alias(uri, at, found))
         })
     }
 
@@ -26,19 +26,7 @@ impl Snapshot {
         }
         // A member selected through a receiver is not the type.
         let parent = parent_of(&path, name)?;
-        let selected = match parent.kind.as_str() {
-            "method_invocation" => {
-                parent
-                    .child("name")
-                    .is_some_and(|child| child.start == name.start)
-                    && parent.child("object").is_some()
-            }
-            "field_access" => parent
-                .child("field")
-                .is_some_and(|child| child.start == name.start),
-            _ => false,
-        };
-        if selected {
+        if selects(parent, name) {
             return None;
         }
         let (import, alias) = file.tree.all("import_declaration").find_map(|import| {
@@ -792,4 +780,18 @@ fn assigns_plainly(file: &FileView, access: &Syn) -> bool {
         && assignment
             .child("operator")
             .is_none_or(|operator| operator.text == "=")
+}
+
+/// Whether `name` is the member that `parent` selects through a receiver.
+pub(super) fn selects(parent: &Syn, name: &Syn) -> bool {
+    let is_the = |field: &str| {
+        parent
+            .child(field)
+            .is_some_and(|child| child.start == name.start)
+    };
+    match parent.kind.as_str() {
+        "method_invocation" => is_the("name") && parent.child("object").is_some(),
+        "field_access" => is_the("field"),
+        _ => false,
+    }
 }

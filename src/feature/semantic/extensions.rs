@@ -89,12 +89,20 @@ impl Snapshot {
         if !expect.file.library || !is_expected(expect.node) || !is_type_declaration(expect.node) {
             return None;
         }
-        let name = expect.name.text.as_str();
         let package = self.package(expect.file)?;
+        self.library_alias(&expect.name.text, |declaring| declaring == package)
+    }
+
+    /// The `typealias` called `name` of a library package that `accepts`.
+    fn library_alias<'a>(
+        &'a self,
+        name: &str,
+        accepts: impl Fn(&str) -> bool,
+    ) -> Option<(Found<'a>, TypeAlias)> {
         let declaring = self.libraries.as_ref()?.declaring_alias(name);
         declaring
             .into_iter()
-            .filter(|candidate| candidate.package == package)
+            .filter(|candidate| accepts(&candidate.package))
             .find_map(|candidate| {
                 let file = self.library_file(&candidate)?;
                 let alias = file.text.lines().find_map(|line| alias_on(line, name))?;
@@ -124,6 +132,58 @@ impl Snapshot {
                 };
                 Some((found, alias))
             })
+    }
+
+    /// Where a go-to-definition on a type's name goes: to the library type
+    /// alias the name stands for, else to `found`. A constructor call names
+    /// its class.
+    pub(super) fn through_alias<'a>(&'a self, uri: &Url, at: Position, found: Found<'a>) -> Found<'a> {
+        let alias = self.file(uri).and_then(|from| {
+            let written = identifier_at(&from.tree, at)?;
+            let class = self.class_called(&found, &written.text)?;
+            self.actual_alias_of(&class)
+                .or_else(|| self.default_alias_of(&class, written, from))
+        });
+        alias.map_or(found, |(alias, _)| alias)
+    }
+
+    /// The type declaration `name` stands for where it means `found`:
+    /// `found` itself, or the class of a constructor.
+    fn class_called<'a>(&'a self, found: &Found<'a>, name: &str) -> Option<Found<'a>> {
+        let node = if found.node.kind == "constructor_declaration" {
+            path_to(&found.file.tree, found.node.start)
+                .into_iter()
+                .rev()
+                .find(|node| is_type_declaration(node))?
+        } else {
+            found.node
+        };
+        self.declared(found.file, node)
+            .filter(|class| is_type_declaration(class.node) && class.name.text == name)
+    }
+
+    /// The default-imported `typealias` that names `class` where the file
+    /// sees it by no import of its own (`kotlin.collections.ArrayList` for
+    /// `java.util.ArrayList`): where the sources hold no `expect` of it.
+    fn default_alias_of<'a>(
+        &'a self,
+        class: &Found<'a>,
+        written: &Syn,
+        from: &'a FileView,
+    ) -> Option<(Found<'a>, TypeAlias)> {
+        let path = path_to(&from.tree, written.start);
+        let qualified = parent_of(&path, written).is_some_and(|parent| {
+            selects(parent, written)
+                || parent.kind == "scoped_type_identifier"
+                    && parent.children.last().is_some_and(|last| last.start == written.start)
+        });
+        if !class.file.library || qualified || self.type_is_in_scope(&written.text, from) {
+            return None;
+        }
+        let packages = features(from.language).implicit_packages();
+        let target = self.qualified_type_name(class.file, class.node);
+        self.library_alias(&written.text, |declaring| packages.contains(&declaring))
+            .filter(|(_, alias)| alias.target.split('<').next().map(str::trim) == Some(target.as_str()))
     }
 
     /// The header hover shows for an `actual` alias: its annotations
