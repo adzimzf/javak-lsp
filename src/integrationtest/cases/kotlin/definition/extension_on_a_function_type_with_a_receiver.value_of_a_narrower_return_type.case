@@ -4,7 +4,7 @@ package com.demo9
 fun (String.() -> Any).describe(): String = ""
 
 fun run(function: String.() -> Int) = function.desc$0ribe()
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":31,"line":2},"start":{"character":23,"line":2}},"uri":"file:///com/demo9/Main.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":31,"line":2},"start":{"character":23,"line":2}},"uri":"file:///com/demo9/Main.kt"}]

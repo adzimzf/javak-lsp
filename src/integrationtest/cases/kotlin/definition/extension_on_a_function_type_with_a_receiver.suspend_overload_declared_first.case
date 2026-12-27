@@ -6,7 +6,7 @@ fun <Receiver, Result> (suspend Receiver.() -> Result).describe(): Int = 0
 fun <Receiver, Result> (Receiver.() -> Result).describe(): String = ""
 
 fun <T, R> run(function: T.() -> R) = function.desc$0ribe()
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":55,"line":4},"start":{"character":47,"line":4}},"uri":"file:///com/demo8/Main.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":55,"line":4},"start":{"character":47,"line":4}},"uri":"file:///com/demo8/Main.kt"}]
