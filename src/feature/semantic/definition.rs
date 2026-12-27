@@ -10,6 +10,14 @@ impl Snapshot {
     pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         self.alias_at(uri, at).or_else(|| {
             let found = self.declaration_at(uri, at)?;
+            // Kotlin: a call C(args) names the classifier C, which an actual typealias stands for
+            if found.file.library
+                && super::overrides::is_constructor(found.node)
+                && let Some(class) = self.enclosing(found.file, found.node.start)
+                && let Some((alias, _)) = self.actual_alias_of(&class)
+            {
+                return Some(alias);
+            }
             Some(self.actual_alias_of(&found).map_or(found, |(alias, _)| alias))
         })
     }
