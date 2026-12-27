@@ -69,7 +69,27 @@ Any LSP client can run `javak-lsp` over standard input and output. Give it the l
 ## Features
 
 <!-- benchmark:start -->
-The first scheduled benchmark run fills this table.
+| Feature | Priority | Java (JDTLS) | Kotlin (Kotlin LSP) |
+| --- | --- | ---: | ---: |
+| Completion | P0 | 66.7% | 4.8% |
+| Definition | P0 | 100% | 84.7% |
+| Diagnostics | P0 | 95.7% | 55.2% |
+| Hover | P0 | 91.7% | 72.5% |
+| References | P1 | 54.8% | 34.2% |
+| Rename | P1 | 93.9% | 26.2% |
+| Signature help | P1 | 100% | 0% |
+| Call hierarchy | P2 | 0% | 0% |
+| Code action | P2 | 26.7% | 0% |
+| Declaration | P2 | 100% | 95.2% |
+| Document highlight | P2 | 91.7% | 8.8% |
+| Implementation | P2 | 89.5% | 56.1% |
+| Prepare rename | P2 | 100% | 97.6% |
+| Selection range | P2 | 100% | 100% |
+| Type definition | P2 | 100% | 76.3% |
+| Type hierarchy | P2 | 75% | 8.3% |
+| Workspace symbol | P2 | 0% | 0% |
+
+Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
 <!-- benchmark:end -->
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).

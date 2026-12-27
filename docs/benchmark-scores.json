@@ -1,0 +1,210 @@
+{
+  "java": {
+    "callHierarchy": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareCallHierarchy",
+      "percent": 0.0,
+      "priority": "P2"
+    },
+    "codeAction": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/codeAction",
+      "percent": 26.7,
+      "priority": "P2"
+    },
+    "completion": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/completion",
+      "percent": 66.7,
+      "priority": "P0"
+    },
+    "declaration": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/declaration",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "definition": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/definition",
+      "percent": 100.0,
+      "priority": "P0"
+    },
+    "diagnostics": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/diagnostic",
+      "percent": 95.7,
+      "priority": "P0"
+    },
+    "documentHighlight": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/documentHighlight",
+      "percent": 91.7,
+      "priority": "P2"
+    },
+    "hover": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/hover",
+      "percent": 91.7,
+      "priority": "P0"
+    },
+    "implementation": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/implementation",
+      "percent": 89.5,
+      "priority": "P2"
+    },
+    "prepareRename": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareRename",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "references": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/references",
+      "percent": 54.8,
+      "priority": "P1"
+    },
+    "rename": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/rename",
+      "percent": 93.9,
+      "priority": "P1"
+    },
+    "selectionRange": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/selectionRange",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "signatureHelp": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/signatureHelp",
+      "percent": 100.0,
+      "priority": "P1"
+    },
+    "typeDefinition": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/typeDefinition",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "typeHierarchy": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareTypeHierarchy",
+      "percent": 75.0,
+      "priority": "P2"
+    },
+    "workspaceSymbol": {
+      "date": "2026-12-27",
+      "lsp": "workspace/symbol",
+      "percent": 0.0,
+      "priority": "P2"
+    }
+  },
+  "kotlin": {
+    "callHierarchy": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareCallHierarchy",
+      "percent": 0.0,
+      "priority": "P2"
+    },
+    "codeAction": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/codeAction",
+      "percent": 0.0,
+      "priority": "P2"
+    },
+    "completion": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/completion",
+      "percent": 4.8,
+      "priority": "P0"
+    },
+    "declaration": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/declaration",
+      "percent": 95.2,
+      "priority": "P2"
+    },
+    "definition": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/definition",
+      "percent": 84.7,
+      "priority": "P0"
+    },
+    "diagnostics": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/diagnostic",
+      "percent": 55.2,
+      "priority": "P0"
+    },
+    "documentHighlight": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/documentHighlight",
+      "percent": 8.8,
+      "priority": "P2"
+    },
+    "hover": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/hover",
+      "percent": 72.5,
+      "priority": "P0"
+    },
+    "implementation": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/implementation",
+      "percent": 56.1,
+      "priority": "P2"
+    },
+    "prepareRename": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareRename",
+      "percent": 97.6,
+      "priority": "P2"
+    },
+    "references": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/references",
+      "percent": 34.2,
+      "priority": "P1"
+    },
+    "rename": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/rename",
+      "percent": 26.2,
+      "priority": "P1"
+    },
+    "selectionRange": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/selectionRange",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "signatureHelp": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/signatureHelp",
+      "percent": 0.0,
+      "priority": "P1"
+    },
+    "typeDefinition": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/typeDefinition",
+      "percent": 76.3,
+      "priority": "P2"
+    },
+    "typeHierarchy": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareTypeHierarchy",
+      "percent": 8.3,
+      "priority": "P2"
+    },
+    "workspaceSymbol": {
+      "date": "2026-12-27",
+      "lsp": "workspace/symbol",
+      "percent": 0.0,
+      "priority": "P2"
+    }
+  }
+}
