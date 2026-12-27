@@ -37,7 +37,9 @@ pub(super) fn visible(
     let place = Place {
         snapshot,
         from,
-        java,
+        // JDT weighs the expected type of a member asked of a type's name
+        // (`at` is none) as of one asked of a value.
+        java: features(from.language).offers_jdt_completion_extras(),
         expected,
         cast,
         request,
@@ -1056,3 +1058,41 @@ fn erased_parameters(method: &Syn) -> Vec<String> {
 const PRIMITIVES: [&str; 8] = [
     "boolean", "byte", "char", "short", "int", "long", "float", "double",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::language::Language;
+
+    #[test]
+    fn a_static_member_is_weighed_against_the_expected_type() {
+        let text = "class T {\n static void none() {}\n static boolean yes() { return true; }\n}\n";
+        let file = FileView {
+            uri: tower_lsp::lsp_types::Url::parse("file:///demo/T.java").expect("a url"),
+            language: Language::Java,
+            text: std::sync::Arc::new(text.to_owned()),
+            tree: std::sync::Arc::new(crate::parser::syntax(Language::Java).tree(text)),
+            library: false,
+        };
+        let uri = file.uri.clone();
+        let snapshot = Snapshot::new(vec![file]);
+        let file = snapshot.file(&uri).expect("the file");
+        let owner = snapshot.type_named("T", file).expect("T");
+        let ask = Ask {
+            calling: false,
+            expected: Some("boolean"),
+            cast: false,
+            request: None,
+        };
+        let offers = visible(&snapshot, file, &owner, Wanted::Static, None, false, ask);
+        let relevance = |name: &str| {
+            let offer = offers.iter().find(|offer| offer.name == name);
+            offer.expect("an offer").declarations[0].relevance
+        };
+        assert_eq!(relevance("none"), relevance::NON_INHERITED + relevance::VOID);
+        assert_eq!(
+            relevance("yes"),
+            relevance::NON_INHERITED + relevance::EXACT_EXPECTED_TYPE
+        );
+    }
+}
