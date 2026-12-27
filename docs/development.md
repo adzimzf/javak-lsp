@@ -49,7 +49,7 @@ It does not run on pull requests. A run does three things:
 1. It writes `scores.json`: for each request, how many answers agree with
    the other server. The `publish` job keeps the best percentage of each
    request in `docs/benchmark-scores.json` and rewrites the feature table
-   in the README (`scripts/update-feature-scores.py`). A request counts
+   in the README (`scripts/update-feature-scores.py`). The same step writes the list of tested projects under the table, from the projects of the latest run. A request counts
    only when the run asked at least 10 questions of it.
 2. It opens one GitHub issue for each `P0` or `P1` request whose answers
    differ, labeled `benchmark`, the priority and the language. If an open

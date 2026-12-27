@@ -128,10 +128,6 @@ name = "kotlin"
 language-servers = ["javak-lsp"]
 ```
 
-### Other editors
-
-Any LSP client can run `javak-lsp` over standard input and output. Give it the language ids `java` and `kotlin`, and send the [settings](docs/configuration.md) as `initializationOptions`. For debugging, an editor that is set up for the debugger of JDTLS works unchanged. See [Debugging](docs/debugging.md).
-
 ## Features
 
 <!-- benchmark:start -->
@@ -156,20 +152,11 @@ Any LSP client can run `javak-lsp` over standard input and output. Give it the l
 | Workspace symbol | P2 | 0% | 0% |
 
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
+
+Tested on [jsoup](https://github.com/jhy/jsoup), [eladmin](https://github.com/elunez/eladmin), [konsist](https://github.com/LemonAppDev/konsist), [strikt](https://github.com/robfletcher/strikt).
 <!-- benchmark:end -->
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).
-
-## Tested projects
-
-The benchmark asks javak-lsp and the other server the same questions about these open source projects, every hour. The list is `src/integrationtest/benchmark/catalog.rs`.
-
-| Project | Language | Compared with | Version |
-| --- | --- | --- | --- |
-| [jsoup](https://github.com/jhy/jsoup) | Java | JDTLS | `jsoup-1.17.2` |
-| [eladmin](https://github.com/elunez/eladmin) | Java | JDTLS | `master` |
-| [Konsist](https://github.com/LemonAppDev/konsist) | Kotlin | Kotlin LSP | `v0.18.1` |
-| [Strikt](https://github.com/robfletcher/strikt) | Kotlin | Kotlin LSP | `v0.35.1` |
 
 ## License
 
