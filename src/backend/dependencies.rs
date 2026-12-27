@@ -485,6 +485,7 @@ async fn index_libraries(
         let manifest = root.as_deref().and_then(load_manifest);
         if let Some(manifest) = &manifest {
             indexer.apply_reported(&manifest.modules);
+            indexer.set_test_only_libraries(manifest.test_only_jars());
         }
         let (mut jars, stdlib) = manifest_sources(manifest.as_ref());
         let mut indexed = Indexed {
@@ -623,6 +624,7 @@ mod tests {
                     jar: None,
                     sources,
                     decompiled,
+                    test_only_in: Vec::new(),
                 }
             };
         let manifest = DependencyManifest {
