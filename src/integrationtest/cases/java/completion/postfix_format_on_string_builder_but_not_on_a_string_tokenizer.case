@@ -1,0 +1,10 @@
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(java.util.StringTokenizer out) {
+        out.form$0
+    }
+}
+//= expected
+{"isIncomplete":false,"items":[]}
