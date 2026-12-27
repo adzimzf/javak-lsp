@@ -1,14 +1,16 @@
-# javak-lsp: a Java and Kotlin language server
+<h1 align="center">javak-lsp: a Java and Kotlin language server with full interop</h1>
+
+<div align="center">
 
 [![license: GPL-3.0](https://img.shields.io/github/license/adzimzf/javak-lsp)](LICENSE)
 [![release](https://img.shields.io/github/v/release/adzimzf/javak-lsp?include_prereleases)](https://github.com/adzimzf/javak-lsp/releases)
 [![lint](https://github.com/adzimzf/javak-lsp/actions/workflows/lint.yml/badge.svg)](https://github.com/adzimzf/javak-lsp/actions/workflows/lint.yml)
 
+</div>
+
 javak-lsp is one Language Server Protocol (LSP) server for Java and Kotlin. It works in any editor that has an LSP client, such as Neovim, Helix, Zed and VS Code. Java and Kotlin share one index, so go to definition, references and rename work across both languages in the same project.
 
-The goal is to answer like JDTLS (for Java) and the Kotlin LSP (for Kotlin), but faster and with less memory than running both servers side by side. The server is written in Rust. It reads the declarations of your libraries from their class files without a JVM.
-
-Status: pre-release (`0.1.0`). Every pull request merged into `main` publishes a release candidate.
+Running JDTLS for Java and the Kotlin LSP for Kotlin has three costs. Each server runs its own JVM, so their memory use adds up. Each one indexes the project alone. Neither understands the other language, so a Java file cannot jump into Kotlin code, and a Kotlin file cannot jump into Java code. javak-lsp is one server with one index for both languages, and it answers like JDTLS for Java and like the Kotlin LSP for Kotlin. It reads the declarations of your libraries from their class files without a JVM.
 
 ## Quickstart
 
