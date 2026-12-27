@@ -46,6 +46,13 @@ fn kotlin_text(written: &Type) -> String {
         .filter(|qualifier| qualifier.starts_with(char::is_uppercase))
         .map(|qualifier| format!("{qualifier}."))
         .unwrap_or_default();
+    // `?` binds to the last type of a function type, so a nullable one is
+    // written in parentheses: `((String) -> T)?`.
+    let name = if !question.is_empty() && name.contains("->") {
+        format!("({name})")
+    } else {
+        name.to_owned()
+    };
     let text = format!(
         "{}{qualifier}{name}{arguments}{question}{}",
         written.wildcard.unwrap_or_default(),
@@ -73,27 +80,34 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
     }
     let mut result = String::new();
     let mut word = String::new();
-    let flush = |word: &mut String, result: &mut String| {
+    let flush = |word: &mut String, result: &mut String, receiver: bool| {
         match written.get(word.as_str()) {
             // A member read through an `out` projection (`Array<out E>`)
             // has the type captured for it, as the Kotlin LSP writes it.
             Some(bound) if bound.starts_with("out ") => {
                 result.push_str(&format!("Captured({bound})"));
             }
+            // The receiver of a function type (`T.() -> R`) that is a
+            // function type itself is written in parentheses.
+            Some(bound) if receiver && is_function_type_text(bound) => {
+                result.push_str(&format!("({bound})"));
+            }
             Some(bound) => result.push_str(bound),
             None => result.push_str(word),
         }
         word.clear();
     };
-    for character in text.chars() {
+    let characters: Vec<char> = text.chars().collect();
+    for (at, &character) in characters.iter().enumerate() {
         if character.is_alphanumeric() || character == '_' {
             word.push(character);
         } else {
-            flush(&mut word, &mut result);
+            let receiver = character == '.' && characters.get(at + 1) == Some(&'(');
+            flush(&mut word, &mut result, receiver);
             result.push(character);
         }
     }
-    flush(&mut word, &mut result);
+    flush(&mut word, &mut result, false);
     // The Kotlin LSP does not write `?` after a captured type
     // (`copyOf()` of `Array<out E>` is `Array<Captured(out E)>`).
     while let Some(at) = result.find("Captured(out ") {
@@ -112,6 +126,30 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
     // `T?` of a platform `T` is `JsonNode?`, not `JsonNode!?`.
     // A nullable type put in for a `T?` is written once nullable.
     result.replace('\u{1}', "Captured").replace("!?", "?").replace("??", "?")
+}
+
+/// Whether `text` is a function type: an arrow outside every bracket
+/// (`(A) -> B`), or one in parentheses made nullable (`((A) -> B)?`).
+fn is_function_type_text(text: &str) -> bool {
+    if text.starts_with('(') && text.ends_with(")?") {
+        return true;
+    }
+    let mut depth = 0usize;
+    let mut previous = ' ';
+    for character in text.chars() {
+        match character {
+            '(' | '<' => depth += 1,
+            '>' if previous == '-' => {
+                if depth == 0 {
+                    return true;
+                }
+            }
+            ')' | '>' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        previous = character;
+    }
+    false
 }
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.

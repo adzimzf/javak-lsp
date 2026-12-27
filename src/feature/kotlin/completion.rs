@@ -658,6 +658,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             .iter()
             .any(|name| match_tier(name, &site.prefix).is_some())
     });
+    // A value that may be null has no member a plain `.` can call: the
+    // Kotlin LSP lists its extensions first, then its members.
+    if receiver.nullable {
+        for entry in &mut entries {
+            if entry.key.group == 1 {
+                entry.key.group = 3;
+            }
+        }
+    }
     for entry in &mut entries {
         entry.key.weigh_name(&site.prefix);
     }
