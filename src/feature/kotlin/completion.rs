@@ -355,12 +355,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
     }
     if let Some((parameters, result)) = function {
-        let written = parameters
-            .iter()
-            .enumerate()
-            .map(|(index, parameter)| format!("p{}: {parameter}", index + 1))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let written = parameters.join(", ");
         let invoke = Item {
             label: "invoke".to_owned(),
             detail: format!("({written})"),

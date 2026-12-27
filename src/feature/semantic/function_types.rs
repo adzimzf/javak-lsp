@@ -13,6 +13,8 @@ struct Shape<'t> {
     suspends: bool,
     /// The receiver, where one is written, and then the parameters.
     parameters: Vec<&'t str>,
+    /// The name written for each of `parameters`, where there is one.
+    names: Vec<Option<&'t str>>,
     result: &'t str,
 }
 
@@ -68,6 +70,7 @@ fn shape(written: &str) -> Option<Shape<'_>> {
     let receiver = head[..open].trim().strip_suffix('.');
     let list = head[open + 1..].strip_suffix(')')?;
     let mut parameters: Vec<&str> = receiver.into_iter().collect();
+    let mut names: Vec<Option<&str>> = parameters.iter().map(|_| None).collect();
     let commas: Vec<usize> = outside_brackets(list)
         .filter(|(_, rest)| rest.starts_with(','))
         .map(|(at, _)| at)
@@ -77,29 +80,43 @@ fn shape(written: &str) -> Option<Shape<'_>> {
     for (start, end) in starts.zip(ends) {
         let mut parameter = list[start..end].trim();
         // `(name: A) -> B`
+        let mut name = None;
         if let Some((colon, _)) =
             outside_brackets(parameter).find(|(_, rest)| rest.starts_with(':'))
         {
+            name = Some(parameter[..colon].trim()).filter(|name| !name.is_empty());
             parameter = parameter[colon + 1..].trim();
         }
         if !parameter.is_empty() {
             parameters.push(parameter);
+            names.push(name);
         }
     }
     Some(Shape {
         suspends,
         parameters,
+        names,
         result,
     })
 }
 
 /// The parameters (the receiver first, where one is written) and the result
-/// of the function type written `name`, as written. None where `name` is no
+/// of the function type written `name`, as written. A parameter is
+/// `name: Type` where the type names it, else `pN: Type`. None where `name` is no
 /// function type, or a suspending one, which has another `invoke`.
 pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
     let shape = shape(name).filter(|shape| !shape.suspends)?;
     Some((
-        shape.parameters.iter().map(|parameter| (*parameter).to_owned()).collect(),
+        shape
+            .parameters
+            .iter()
+            .zip(&shape.names)
+            .enumerate()
+            .map(|(index, (parameter, name))| match name {
+                Some(name) => format!("{name}: {parameter}"),
+                None => format!("p{}: {parameter}", index + 1),
+            })
+            .collect(),
         shape.result.to_owned(),
     ))
 }
