@@ -622,4 +622,16 @@ mod tests {
         .unwrap();
         assert!(text.contains("Collection<T>.dumpCollection()"), "{text}");
     }
+
+    #[test]
+    fn a_facade_imports_the_java_comparator_it_names() {
+        let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/integrationtest/libraries/kotlin-compiler-embeddable")
+            .join("kotlin-compiler-embeddable-2.4.21.jar");
+        let Ok(Some(classes)) = super::super::stubs::read_classes(&jar, None) else { return };
+        let Some(class) = classes.get("org/jetbrains/kotlin/com/intellij/util/containers/UtilKt") else { return };
+        let (_, text) = render(class).unwrap();
+        assert!(text.contains("import java.util.Comparator"), "{text}");
+        assert!(text.contains("minimalElements(comparator: Comparator<in T>)"), "{text}");
+    }
 }
