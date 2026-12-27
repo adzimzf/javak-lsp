@@ -8,3 +8,5 @@ class Main {
 }
 //= expected
 {"isIncomplete":false,"items":[]}
+//= jdtls
+{"isIncomplete":false,"items":[]}
