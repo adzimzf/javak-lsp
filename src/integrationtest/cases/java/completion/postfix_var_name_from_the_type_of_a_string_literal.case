@@ -1,0 +1,12 @@
+//- /com/demo/Main.java
+package com.demo;
+
+final class Main {
+    void run() {
+        "text".var$0;
+    }
+}
+//= expected (pending)
+{"isIncomplete":false,"items":[{"additionalTextEdits":[{"newText":"","range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}}},{"newText":"","range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}}}],"command":{"arguments":["14","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates a new variable","documentation":{"kind":"markdown","value":"```java\nString string = \"text\";\n```"},"filterText":"\"text\".var","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"var","labelDetails":{"description":"Creates a new variable"},"sortText":"999999999","textEdit":{"newText":"String ${1:string} = \"text\";${0}","range":{"end":{"character":18,"line":4},"start":{"character":8,"line":4}}}}]}
+//= jdtls
+{"isIncomplete":false,"items":[{"additionalTextEdits":[{"newText":"","range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}}},{"newText":"","range":{"end":{"character":0,"line":0},"start":{"character":0,"line":0}}}],"command":{"arguments":["14","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates a new variable","documentation":{"kind":"markdown","value":"```java\nString string = \"text\";\n```"},"filterText":"\"text\".var","insertTextFormat":2,"insertTextMode":2,"kind":15,"label":"var","labelDetails":{"description":"Creates a new variable"},"sortText":"999999999","textEdit":{"newText":"String ${1:string} = \"text\";${0}","range":{"end":{"character":18,"line":4},"start":{"character":8,"line":4}}}}]}
