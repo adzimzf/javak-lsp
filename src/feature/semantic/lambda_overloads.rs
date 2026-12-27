@@ -61,8 +61,8 @@ impl Snapshot {
         };
         function_result(parameters.get(target)?)?;
         let siblings = self.same_name_declarations(found, name, file);
-        let annotated = has_annotation(found.node)
-            || siblings.iter().any(|sibling| has_annotation(sibling.node));
+        let annotated = has_annotation(found)
+            || siblings.iter().any(|sibling| has_annotation(sibling));
         if !annotated {
             return None;
         }
@@ -120,7 +120,7 @@ impl Snapshot {
         if fitting.len() > 1 {
             let plain: Vec<Found<'a>> = fitting
                 .iter()
-                .filter(|candidate| !has_annotation(candidate.node))
+                .filter(|candidate| !has_annotation(candidate))
                 .cloned()
                 .collect();
             if !plain.is_empty() {
@@ -440,10 +440,28 @@ fn written_of(node: Option<&Syn>) -> String {
         .unwrap_or_default()
 }
 
-fn has_annotation(declaration: &Syn) -> bool {
-    declaration
+/// `found` carries `@OverloadResolutionByLambdaReturnType`: in its modifiers,
+/// or in the annotations the grammar leaves above it as siblings. A stdlib
+/// header has a KDoc and `@SinceKotlin`, `@OptIn`, `@JvmName` … above
+/// `@kotlin.internal.InlineOnly`, and the annotation can be among them.
+fn has_annotation(found: &Found<'_>) -> bool {
+    let in_modifiers = found
+        .node
         .first("modifiers")
-        .is_some_and(|modifiers| modifiers.text.contains(ANNOTATION))
+        .is_some_and(|modifiers| modifiers.text.contains(ANNOTATION));
+    if in_modifiers {
+        return true;
+    }
+    let path = path_to(&found.file.tree, found.node.start);
+    let Some(at) = path.iter().position(|node| std::ptr::eq(*node, found.node)) else {
+        return false;
+    };
+    let Some(parent) = at.checked_sub(1).map(|up| path[up]) else {
+        return false;
+    };
+    leading_annotations(parent, found.node)
+        .iter()
+        .any(|annotation| annotation.text.contains(ANNOTATION))
 }
 
 /// The name a type has without its package or outer classes.
