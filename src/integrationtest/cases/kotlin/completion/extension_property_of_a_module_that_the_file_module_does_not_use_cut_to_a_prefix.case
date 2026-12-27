@@ -1,0 +1,34 @@
+//- /settings.gradle.kts (not open)
+rootProject.name = "compat"
+include("core", "extra")
+//- /core/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+//- /extra/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+//- /extra/src/main/kotlin/com/demo/fixture/Fixture.kt
+package com.demo.fixture
+
+val <T> T.probeOutside: T
+    get() = this
+//- /core/src/main/kotlin/com/demo/core/Main.kt
+package com.demo.core
+
+fun use(names: Collection<String>) {
+    names.probe$0
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[]}
