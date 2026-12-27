@@ -1254,6 +1254,13 @@ impl Snapshot {
                     return property.child("type").map(type_of_node);
                 }
                 "return_statement" => {
+                    // JLS 15.21: an operand of `==` or `!=` is not what is
+                    // returned; jdtls wants no type of it there.
+                    if features(file.language).offers_jdt_completion_extras()
+                        && is_an_equality_operand(&path[index + 1..], expression)
+                    {
+                        return None;
+                    }
                     let method = path
                         .iter()
                         .rev()
@@ -1433,6 +1440,18 @@ impl Snapshot {
         erased.dimensions = returned.dimensions;
         erased
     }
+}
+
+/// Whether the expression is inside an operand of `==` or `!=` of the path.
+fn is_an_equality_operand(path: &[&Syn], expression: &Syn) -> bool {
+    path.iter()
+        .take_while(|node| node.start != expression.start || node.end != expression.end)
+        .any(|node| {
+            node.kind == "binary_expression"
+                && node
+                    .child("operator")
+                    .is_some_and(|operator| matches!(operator.text.as_str(), "==" | "!="))
+        })
 }
 
 /// What a branch of a Kotlin `if` evaluates to: its last statement.

@@ -469,4 +469,16 @@ mod expected_type_tests {
         }
         assert_ne!(wanted("int n = 1 + T.m()").as_deref(), Some("boolean"));
     }
+
+    #[test]
+    fn an_operand_of_an_equality_is_not_wanted_as_the_returned_type() {
+        for statement in [
+            "return ok && T.m() != null ? 1 : 2",
+            "return ok && null == (T.m()) ? 1 : 2",
+            "return T.m().length() == 0",
+        ] {
+            assert_eq!(wanted(statement), None, "{statement}");
+        }
+        assert_eq!(wanted("return ok ? T.m() : 2").as_deref(), Some("void"));
+    }
 }
