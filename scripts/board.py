@@ -4,7 +4,7 @@
     scripts/board.py <goal> <who> <command> [arguments]
 
 <who> is `pjm`, or the name of a worker: its agent and a number, for example
-`developer-1` or `qa-senior-2`. The board is the append-only file
+`developer-1` or `qa-2`. The board is the append-only file
 .javak-agent/<goal>/board.jsonl of the main checkout. A lock protects each
 command, so two workers cannot claim the same task.
 """
@@ -19,8 +19,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-AGENTS = ("developer", "developer-senior", "qa", "qa-senior")
-NEEDS = ("consult", "higher-tier", "developer", "qa", "maintainer")
+AGENTS = {"dev": "developer", "qa": "qa"}  # The role in a task name, and its worker. No tiers: all workers are equal.
+NEEDS = ("help", "developer", "qa", "maintainer")
 MAX_TASKS = 3  # A worker stops after this number of claims. This keeps its session short.
 LATE_SECONDS = 20 * 60
 IDLE_SECONDS = 2 * 60
@@ -34,11 +34,6 @@ class BoardError(Exception):
 
 def role_of(who):
     return "pjm" if who == "pjm" else "qa" if who.startswith("qa") else "dev"
-
-
-def agent_of(who):
-    """`developer-senior-2` is a worker of the agent `developer-senior`."""
-    return who.rsplit("-", 1)[0]
 
 
 def paths_overlap(left, right):
@@ -64,8 +59,8 @@ class Board:
         self.who = who
         self.now = now
         self.file = self.dir / "board.jsonl"
-        if who != "pjm" and not (re.fullmatch(r".+-\d+", who) and agent_of(who) in AGENTS):
-            raise BoardError(f"unknown name {who!r}: use pjm, or an agent and a number, for example developer-1")
+        if who != "pjm" and not re.fullmatch(r"(developer|qa)-\d+", who):
+            raise BoardError(f"unknown name {who!r}: use pjm, developer-<number> or qa-<number>")
         if not self.dir.is_dir():
             raise BoardError(f"no goal directory {self.dir}")
 
@@ -91,7 +86,7 @@ class Board:
         for e in self.entries:
             kind = e["kind"]
             if kind == "add":
-                tasks[e["task"]] = {"state": "open", "agent": e["agent"], "files": e["files"], "after": e["after"],
+                tasks[e["task"]] = {"state": "open", "role": e["task"].split("-")[0], "files": e["files"], "after": e["after"],
                                     "worker": None, "at": e["at"], "worked": 0, "returns": 0, "text": ""}
                 continue
             if "task" not in e or kind in ("fact", "fail", "suggest"):
@@ -106,7 +101,7 @@ class Board:
             elif kind == "return":
                 task.update(state="returned", needs=e["needs"], returns=task["returns"] + 1)
             elif kind == "reopen":
-                task.update(state="open", agent=e["agent"], worker=None)
+                task.update(state="open", worker=None)
             else:  # done, merged, blocked
                 task["state"] = kind
         return tasks
@@ -128,20 +123,15 @@ class Board:
         if (self.who == "pjm") != pjm:
             raise BoardError("only the PJM can use this command" if pjm else "only a worker can use this command")
 
-    def check_agent(self, name, agent):
-        if agent not in AGENTS or name.split("-")[0] != role_of(agent):
-            raise BoardError(f"the agent {agent!r} cannot do {name}")
-
     # Commands of the PJM
 
-    def add(self, name, agent, files, after):
+    def add(self, name, files, after):
         self.only(pjm=True)
         tasks = self.tasks()
         if not re.fullmatch(r"(dev|qa)-\d+-[a-z0-9-]+", name):
             raise BoardError(f"{name!r} is not <dev|qa>-<nn>-<topic>")
         if name in tasks:
             raise BoardError(f"{name} is on the board already")
-        self.check_agent(name, agent)
         for other in after:
             if other not in tasks:
                 raise BoardError(f"--after names {other}, which is not on the board")
@@ -151,8 +141,8 @@ class Board:
         for field in ("role", "task", "check"):
             if not re.search(rf"^{field}:[ \t]*\S", brief.read_text(), re.M):
                 raise BoardError(f"{brief} has no `{field}:` line")
-        self.append("add", task=name, agent=agent, files=files, after=after)
-        return f"added {name} for {agent}"
+        self.append("add", task=name, files=files, after=after)
+        return f"added {name}"
 
     def merged(self, name):
         self.only(pjm=True)
@@ -166,21 +156,19 @@ class Board:
         self.append("blocked", task=name, text=one_line(reason, "the reason"))
         return f"{name} is blocked"
 
-    def reopen(self, name, agent):
+    def reopen(self, name):
         """Give a task back to the workers. Its next worker continues from log.md."""
         self.only(pjm=True)
-        task = self.get(name, "claimed", "done", "returned", "blocked")
-        agent = agent or task["agent"]
-        self.check_agent(name, agent)
-        self.append("reopen", task=name, agent=agent)
-        return f"{name} is open for {agent}"
+        self.get(name, "claimed", "done", "returned", "blocked")
+        self.append("reopen", task=name)
+        return f"{name} is open"
 
     # Commands of a worker
 
-    def claimable(self, tasks, agent):
+    def claimable(self, tasks, role):
         busy = [t["files"] for t in tasks.values() if t["state"] in ("claimed", "done")]
         return [name for name, t in tasks.items()
-                if t["state"] == "open" and t["agent"] == agent
+                if t["state"] == "open" and t["role"] == role
                 and all(tasks[other]["state"] == "merged" for other in t["after"])
                 and not any(paths_overlap(t["files"], files) for files in busy)]
 
@@ -192,7 +180,7 @@ class Board:
             return "you hold this task already\n" + self.describe(held[0])
         if sum(e["kind"] == "claim" and e["who"] == self.who for e in self.entries) >= MAX_TASKS:
             return f"stop: you did {MAX_TASKS} tasks. Return to the PJM, which starts a new worker"
-        free = self.claimable(tasks, agent_of(self.who))
+        free = self.claimable(tasks, role_of(self.who))
         if not free:
             return "stop: no task is free for you. Return to the PJM"
         self.append("claim", task=free[0])
@@ -253,13 +241,13 @@ class Board:
 
     def status(self):
         tasks, now = self.tasks(), self.now()
-        ready = {name for agent in AGENTS for name in self.claimable(tasks, agent)}
+        ready = {name for role in AGENTS for name in self.claimable(tasks, role)}
         lines = []
         for name, t in tasks.items():
             hidden = role_of(self.who) == "qa" and name.startswith("dev")
             worked = t["worked"] + (now - t["at"] if t["state"] == "claimed" else 0)
             state = "waits" if t["state"] == "open" and name not in ready else t["state"]
-            lines.append(f"{name}  {state}  {t['worker'] or t['agent']}  {worked / 60:.0f} min"
+            lines.append(f"{name}  {state}  {t['worker'] or AGENTS[t['role']]}  {worked / 60:.0f} min"
                          + (f"  returns: {t['returns']}" if t["returns"] else "")
                          + (f"  {t['text']}" if t["text"] and not hidden else ""))
         merged = sum(t["state"] == "merged" for t in tasks.values())
@@ -291,7 +279,7 @@ def wait(board, timeout, poll=5):
             lines = board.attention()
             states = board.tasks()
             tasks = states.values()
-            ready = any(board.claimable(states, agent) for agent in AGENTS)
+            ready = any(board.claimable(states, role) for role in AGENTS)
         now = time.monotonic()
         if any(t["state"] == "claimed" for t in tasks):
             idle = now
@@ -325,7 +313,6 @@ def parse(argv):
 
     p = sub.add_parser("add", help="PJM: put a task on the board")
     p.add_argument("task")
-    p.add_argument("--agent", required=True, choices=AGENTS)
     p.add_argument("--files", required=True, type=paths, help="files or directories to change, with commas between")
     p.add_argument("--after", default=[], type=paths, help="tasks that must be merged first, with commas between")
     p = sub.add_parser("merged", help="PJM: the branch of the task is in the goal branch")
@@ -335,7 +322,6 @@ def parse(argv):
     p.add_argument("reason")
     p = sub.add_parser("reopen", help="PJM: give the task to the workers again")
     p.add_argument("task")
-    p.add_argument("--agent", choices=AGENTS, help="another tier")
     p = sub.add_parser("wait", help="PJM: wait until there is something to do")
     p.add_argument("--timeout", type=float, default=1500, help="seconds")
     sub.add_parser("claim", help="worker: take the next free task")
@@ -368,13 +354,13 @@ def main(argv):
     with board.locked():
         c = args.command
         if c == "add":
-            print(board.add(args.task, args.agent, args.files, args.after))
+            print(board.add(args.task, args.files, args.after))
         elif c == "merged":
             print(board.merged(args.task))
         elif c == "block":
             print(board.blocked(args.task, args.reason))
         elif c == "reopen":
-            print(board.reopen(args.task, args.agent))
+            print(board.reopen(args.task))
         elif c == "claim":
             print(board.claim())
         elif c == "done":

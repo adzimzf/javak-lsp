@@ -22,11 +22,10 @@ class BoardTest(unittest.TestCase):
         with board.locked():
             return getattr(board, command)(*args, **kwargs)
 
-    def add(self, name, files=None, after=(), agent=None):
+    def add(self, name, files=None, after=()):
         (self.dir / name).mkdir()
         (self.dir / name / "brief.md").write_text("role: x\ntask: x\ncheck: true\n")
-        agent = agent or ("qa" if name.startswith("qa") else "developer")
-        self.do("pjm", "add", name, agent, files or [name], list(after))
+        self.do("pjm", "add", name, files or [name], list(after))
 
     def finish(self, who, name):
         (self.dir / name / "report.md").write_text("status: done\n")
@@ -39,11 +38,9 @@ class BoardTest(unittest.TestCase):
             claims = list(pool.map(lambda n: self.do(f"developer-{n}", "claim").splitlines()[0], range(20)))
         self.assertEqual(len(set(claims)), 20)
 
-    def test_a_worker_gets_only_tasks_of_its_agent(self):
+    def test_a_worker_gets_only_tasks_of_its_role(self):
         self.add("qa-01-x")
-        self.add("dev-02-x", agent="developer-senior")
         self.assertTrue(self.do("developer-1", "claim").startswith("stop"))
-        self.assertIn("claimed dev-02-x", self.do("developer-senior-1", "claim"))
         self.assertIn("claimed qa-01-x", self.do("qa-1", "claim"))
 
     def test_a_task_waits_until_the_task_before_it_is_merged(self):
@@ -80,15 +77,15 @@ class BoardTest(unittest.TestCase):
         with self.assertRaisesRegex(BoardError, "belongs to"):
             self.finish("developer-2", "dev-01-x")
 
-    def test_a_returned_task_goes_to_a_higher_tier(self):
+    def test_a_returned_task_goes_to_another_worker(self):
         self.add("dev-01-x")
         self.do("developer-1", "claim")
         (self.dir / "dev-01-x" / "report.md").write_text("status: returned\n")
-        self.do("developer-1", "give_back", "dev-01-x", "higher-tier", "the check fails")
-        self.assertIn("needs higher-tier", self.do("pjm", "attention")[0])
-        self.do("pjm", "reopen", "dev-01-x", "developer-senior")
+        self.do("developer-1", "give_back", "dev-01-x", "help", "the check fails")
+        self.assertIn("needs help", self.do("pjm", "attention")[0])
+        self.do("pjm", "reopen", "dev-01-x")
         self.assertEqual(self.do("pjm", "attention"), [])
-        self.assertIn("claimed dev-01-x", self.do("developer-senior-1", "claim"))
+        self.assertIn("claimed dev-01-x", self.do("developer-2", "claim"))
 
     def test_qa_does_not_see_the_work_of_a_developer(self):
         self.add("dev-01-x")
@@ -122,7 +119,7 @@ class BoardTest(unittest.TestCase):
         (self.dir / "dev-01-x").mkdir()
         (self.dir / "dev-01-x" / "brief.md").write_text("role: x\ntask: x\ncheck:\nfacts: y\n")
         with self.assertRaisesRegex(BoardError, "check"):
-            self.do("pjm", "add", "dev-01-x", "developer", ["a"], [])
+            self.do("pjm", "add", "dev-01-x", ["a"], [])
 
 
 if __name__ == "__main__":
