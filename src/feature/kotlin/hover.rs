@@ -7,7 +7,7 @@
 //! a modifier or an annotation is written as the source has it.
 
 use super::kdoc;
-use crate::feature::semantic::{Bindings, Found, Snapshot, imports, path_to};
+use crate::feature::semantic::{Bindings, Found, Snapshot, imports, leading_annotations, path_to};
 use crate::language::Language;
 use crate::parser::Syn;
 use crate::parser::kotlin::{SOURCE_RETENTION, bodiless_annotations, raw_tree};
@@ -29,20 +29,7 @@ impl<'t> Declaration<'t> {
         let Some(parent) = self.parents.last() else {
             return Vec::new();
         };
-        let Some(at) = parent
-            .children
-            .iter()
-            .position(|child| std::ptr::eq(child, self.node))
-        else {
-            return Vec::new();
-        };
-        let mut leading: Vec<&'t Syn> = parent.children[..at]
-            .iter()
-            .rev()
-            .take_while(|sibling| sibling.kind == "annotated_expression")
-            .collect();
-        leading.reverse();
-        leading
+        leading_annotations(parent, self.node)
     }
 
     /// The comment written above the declaration, if it is KDoc.

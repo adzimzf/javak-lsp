@@ -662,6 +662,12 @@ mod lambda_return_overloads {
             fun String.change(transform: (Char) -> CharSequence): String = TODO()\n\
             @OverloadResolutionByLambdaReturnType\n\
             fun String.change(transform: (Char) -> Unit): String = TODO()\n";
+        picked_in(declarations, body, "change")
+    }
+
+    /// Like `picked_line`, for the overloads that `declarations` holds and
+    /// the function `name` that the call `body` names.
+    fn picked_in(declarations: &str, body: &str, name: &str) -> u32 {
         let indexer = Indexer::new();
         let stdlib = "package kotlin\nclass Unit\nclass Char\ninterface CharSequence\nclass String : CharSequence\n";
         indexer.open(Url::parse("file:///work/kotlin/Stdlib.kt").unwrap(), stdlib.to_owned(), Language::Kotlin);
@@ -670,7 +676,7 @@ mod lambda_return_overloads {
         indexer.open(uri.clone(), source.clone(), Language::Kotlin);
         let at = Position {
             line: source.lines().count() as u32 - 1,
-            column: body.find("change").unwrap() as u32,
+            column: body.find(name).unwrap() as u32,
         };
         let snapshot = indexer.snapshot();
         snapshot
@@ -755,6 +761,37 @@ mod lambda_return_overloads {
         let snapshot = indexer.snapshot();
         let line = snapshot.definition_at(&uri, at).map(|found| found.name.start.line);
         assert_eq!(line, Some(4));
+    }
+
+    /// The stdlib header of `String.replaceFirstChar`: a KDoc comment and
+    /// several annotations before `@kotlin.internal.InlineOnly`.
+    #[test]
+    fn a_stdlib_header_with_a_long_annotation_run_is_annotated() {
+        let header = |jvm_name: &str, result: &str| {
+            format!(
+                "/**\n * Replaces the first character.\n */\n\
+                @SinceKotlin(\"1.5\")\n\
+                @WasExperimental(ExperimentalStdlibApi::class)\n\
+                @OptIn(kotlin.experimental.ExperimentalTypeInference::class)\n\
+                @OverloadResolutionByLambdaReturnType\n\
+                @JvmName(\"{jvm_name}\")\n\
+                @kotlin.internal.InlineOnly\n\
+                public inline fun String.replaceFirstChar(transform: (Char) -> {result}): String = TODO()\n"
+            )
+        };
+        let declarations = format!(
+            "package demo\n\nclass Marker\n\n{}{}",
+            header("replaceFirstCharWithChar", "Char"),
+            header("replaceFirstCharWithCharSequence", "CharSequence"),
+        );
+        assert_eq!(
+            picked_in(&declarations, "fun f(s: String) = s.replaceFirstChar { \"x\" }", "replaceFirstChar"),
+            declarations.lines().position(|line| line.contains("-> CharSequence): String")).unwrap() as u32,
+        );
+        assert_eq!(
+            picked_in(&declarations, "fun f(s: String) = s.replaceFirstChar { it }", "replaceFirstChar"),
+            declarations.lines().position(|line| line.contains("-> Char): String")).unwrap() as u32,
+        );
     }
 }
 
