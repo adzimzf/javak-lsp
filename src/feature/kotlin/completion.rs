@@ -183,6 +183,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         .then(|| crate::feature::semantic::function_signature(&receiver.name))
         .flatten();
     let function_tiers = if function.is_some() { 2 } else { 0 };
+    // The extensions of the value write its type without the parameter names.
+    receiver.name = crate::feature::semantic::without_parameter_names(&receiver.name);
     let any_index = function_tiers
         + family
             .iter()
@@ -1473,5 +1475,20 @@ mod tests {
         let file = snapshot.file(&uri).unwrap();
         let at = Position { line: 1, column: 4 };
         assert_eq!(unbounded_type_parameters(file, at), ["A"]);
+    }
+
+    #[test]
+    fn an_extension_writes_a_function_type_without_its_parameter_names() {
+        let source = "package demo\nclass Item\nfun <T> T.keep(): T = this\n\
+            fun render(value: (name: Item) -> String) {\n    value.ke\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 4, column: 12 };
+        let items = super::member_items(&snapshot, file, at).unwrap();
+        let keep = items.iter().find(|item| item.label == "keep").unwrap();
+        assert_eq!(keep.description, "(Item) -> String");
     }
 }
