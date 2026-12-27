@@ -1,0 +1,28 @@
+//- /com/demo/Document.java
+package com.demo;
+
+class Document {
+    Document(String base) {
+    }
+
+    Settings outputSettings() {
+        return null;
+    }
+}
+//- /com/demo/Settings.java
+package com.demo;
+
+class Settings {
+}
+//- /com/demo/Main.java
+package com.demo;
+
+final class Main {
+    static Settings run(Document owner) {
+        return owner != null ? owner.outputSettings() : (owner).o$0();
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}},"replace":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["6","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Document.outputSettings() : Settings","filterText":"outputSettings() : Settings","insertText":"outputSettings","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"outputSettings","labelDetails":{"description":"Settings","detail":"()"},"sortText":"999998555","textEdit":{"insert":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}},"newText":"outputSettings","replace":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}}},"textEditText":"outputSettings"},{"command":{"arguments":["8","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates an Optional.ofNullable(..) call","documentation":{"kind":"markdown","value":"```java\nOptional.ofNullable((owner))\n```"},"filterText":"(owner).opt","kind":15,"label":"opt","labelDetails":{"description":"Creates an Optional.ofNullable(..) call"},"sortText":"999999999","textEdit":{"newText":"Optional.ofNullable((owner))","range":{"end":{"character":65,"line":4},"start":{"character":56,"line":4}}}}]}
+//= jdtls
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}},"replace":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["6","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Document.outputSettings() : Settings","filterText":"outputSettings() : Settings","insertText":"outputSettings","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"outputSettings","labelDetails":{"description":"Settings","detail":"()"},"sortText":"999998555","textEdit":{"insert":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}},"newText":"outputSettings","replace":{"end":{"character":65,"line":4},"start":{"character":64,"line":4}}},"textEditText":"outputSettings"},{"command":{"arguments":["8","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Creates an Optional.ofNullable(..) call","documentation":{"kind":"markdown","value":"```java\nOptional.ofNullable((owner))\n```"},"filterText":"(owner).opt","kind":15,"label":"opt","labelDetails":{"description":"Creates an Optional.ofNullable(..) call"},"sortText":"999999999","textEdit":{"newText":"Optional.ofNullable((owner))","range":{"end":{"character":65,"line":4},"start":{"character":56,"line":4}}}}]}
