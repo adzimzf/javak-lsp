@@ -7,7 +7,7 @@ import org.jetbrains.kotlin.psi.KtClassOrObject
 fun members(type: KtClassOrObject) {
     type.bo$0dy
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":24,"line":53},"start":{"character":17,"line":53}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/psi/KtClassOrObject.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":24,"line":53},"start":{"character":17,"line":53}},"uri":"<library>/kotlin-compiler-embeddable-2.4.21.jar/org/jetbrains/kotlin/psi/KtClassOrObject.kt"}]
