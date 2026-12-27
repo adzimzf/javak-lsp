@@ -202,8 +202,15 @@ impl Backend {
         params: GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>> {
         let at = params.text_document_position_params;
-        let snapshot = self.indexer.snapshot();
-        let Some(found) = snapshot.definition_at(&at.text_document.uri, cursor(at.position)) else {
+        let asking = &at.text_document.uri;
+        let snapshot = self.indexer.snapshot_for(asking);
+        let found = snapshot
+            .definition_at(asking, cursor(at.position))
+            .filter(|found| {
+                !(self.indexer.sees_no_module(asking)
+                    && self.indexer.is_module_library(&found.file.uri))
+            });
+        let Some(found) = found else {
             // jdtls answers the `length` of an array with no place.
             if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
                 return Ok(Some(GotoDefinitionResponse::Array(Vec::new())));
@@ -276,7 +283,7 @@ impl Backend {
         // A class read from its class file is decompiled when it is opened,
         // as jdtls does; then the declaration is found again in the code.
         if self.decompile_class_at(&target).await {
-            let snapshot = self.indexer.snapshot();
+            let snapshot = self.indexer.snapshot_for(&at.text_document.uri);
             if let Some(found) = snapshot.declaration_at(&at.text_document.uri, cursor(at.position))
             {
                 return Ok(Some(GotoDefinitionResponse::Array(vec![Location {

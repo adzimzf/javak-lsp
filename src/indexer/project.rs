@@ -52,6 +52,8 @@ const GRADLE_BUILDS: &[&str] = &["build.gradle.kts", "build.gradle"];
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Projects {
     pub modules: Vec<Module>,
+    /// The root directories of the Gradle builds that have a settings file.
+    settings_dirs: Vec<PathBuf>,
 }
 
 /// One module: a directory its build compiles as a unit.
@@ -100,6 +102,7 @@ impl Projects {
     /// roots: a workspace without a build.
     pub fn single(workspace: &Path) -> Self {
         Self {
+            settings_dirs: Vec::new(),
             modules: vec![Module {
                 name: directory_name(workspace),
                 dir: workspace.to_path_buf(),
@@ -127,6 +130,42 @@ impl Projects {
             .filter(|root| path.starts_with(&root.dir))
             .max_by_key(|root| root.dir.components().count())
             .map(|root| root.dir.as_path())
+    }
+
+    /// Whether `path` is in a source directory (`<dir>/src/<set>/kotlin`)
+    /// of a directory that the settings file of its Gradle build does not
+    /// include. Gradle compiles no such directory, so it has no module.
+    pub fn outside_build(&self, path: &Path) -> bool {
+        let Some(module) = self.module_of(path) else {
+            return false;
+        };
+        if !self.settings_dirs.contains(&module.dir)
+            || module.roots.iter().any(|root| path.starts_with(&root.dir))
+        {
+            return false;
+        }
+        let Ok(below) = path.strip_prefix(&module.dir) else {
+            return false;
+        };
+        let parts: Vec<&std::ffi::OsStr> = below.iter().collect();
+        // `buildSrc` is a build of its own, which Gradle adds by itself, and
+        // the build's own `src` is not a directory of another project.
+        if parts.first().is_some_and(|first| *first == "buildSrc" || *first == "src") {
+            return false;
+        }
+        let Some(source) = parts
+            .windows(3)
+            .position(|part| part[0] == "src" && (part[2] == "kotlin" || part[2] == "java"))
+        else {
+            return false;
+        };
+        // A directory with its own settings file is a build of its own.
+        source > 0
+            && !(1..=source).any(|depth| {
+                let mut dir = module.dir.clone();
+                dir.extend(&parts[..depth]);
+                GRADLE_SETTINGS.iter().any(|name| dir.join(name).is_file())
+            })
     }
 
     /// The Java level of the module `path` is in.
@@ -236,8 +275,11 @@ impl Projects {
         let root_level = level_of(&root);
         let settings = GRADLE_SETTINGS
             .iter()
-            .find_map(|name| std::fs::read_to_string(root.join(name)).ok())
-            .unwrap_or_default();
+            .find_map(|name| std::fs::read_to_string(root.join(name)).ok());
+        if settings.is_some() {
+            self.settings_dirs.push(root.clone());
+        }
+        let settings = settings.unwrap_or_default();
         let settings = settings_without_comments(&settings);
         let mut dirs = vec![root.clone()];
         let moved = moved_projects(&settings);

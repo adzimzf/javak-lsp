@@ -46,6 +46,10 @@ impl SourceLayout for Kotlin {
         ]
     }
 
+    fn loses_modules_outside_build(&self) -> bool {
+        true
+    }
+
     /// A Kotlin file may declare any number of types, whatever its name:
     /// every `class`, `interface` and `object` written at the start of a
     /// line counts.
