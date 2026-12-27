@@ -86,6 +86,13 @@ impl<'a> Sources<'a> {
     }
 }
 
+/// Where the `invoke` of a function type is declared: no file holds it, so
+/// the documentation is told of by [`documentation`] from the arity, which
+/// the position carries in its line.
+pub(super) fn builtin_invoke_uri() -> Url {
+    Url::parse(super::completion_docs::BUILTIN_INVOKE).expect("a valid address")
+}
+
 /// Whether `name` is a Kotlin `object`.
 fn names_an_object(world: &Snapshot, file: &FileView, name: &str) -> bool {
     world
@@ -170,10 +177,19 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     let by_bound_name = type_parameters_at(probe_file, at).contains(&receiver.name);
     let mut sources = Sources::default();
     let operators = operators_of(&family, &mut sources);
-    let any_index = family
-        .iter()
-        .position(|class| class.name.text == "Any")
-        .unwrap_or(family.len());
+    // A value of a function type is an instance of `FunctionN` (which the
+    // stdlib sources do not hold) and `Function`: both come before `Any`.
+    let function = (family.len() == 1 && family[0].name.text == "Any")
+        .then(|| crate::feature::semantic::function_signature(&receiver.name))
+        .flatten();
+    let function_tiers = if function.is_some() { 2 } else { 0 };
+    // The extensions of the value write its type without the parameter names.
+    receiver.name = crate::feature::semantic::without_parameter_names(&receiver.name);
+    let any_index = function_tiers
+        + family
+            .iter()
+            .position(|class| class.name.text == "Any")
+            .unwrap_or(family.len());
     let mut entries: Vec<Entry> = Vec::new();
     let mut member_names: Vec<(String, usize)> = Vec::new();
     let mut signatures: Vec<(String, String)> = Vec::new();
@@ -295,7 +311,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             } else if java_twin && class.name.text == "Any" {
                 (1, (any_index * 2).saturating_sub(1))
             } else if class.name.text == "Any" || !class.file.library {
-                (1, class_index * 2)
+                (1, (class_index + function_tiers) * 2)
             } else if overrides {
                 // The Kotlin LSP lists a library member that only overrides
                 // one (`List.contains`) with `Any`'s, in one run by name.
@@ -339,6 +355,22 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 &declaration,
             );
         }
+    }
+    if let Some((parameters, result)) = function {
+        let written = parameters.join(", ");
+        let invoke = Item {
+            label: "invoke".to_owned(),
+            detail: format!("({written})"),
+            description: result,
+            kind: Some(Kind::Operator),
+            declaration: Some((builtin_invoke_uri(), Position { line: parameters.len() as u32, column: 0 })),
+            documented: true,
+        };
+        member_names.push(("invoke".to_owned(), parameters.len()));
+        let length = (parameters.len(), invoke.detail.len());
+        let called = Item { label: "()".to_owned(), ..invoke.clone() };
+        push(&mut entries, 1, 0, &site.prefix, called, length, 1);
+        push(&mut entries, 1, 0, &site.prefix, invoke, length, 1);
     }
     // What the Java classes the Kotlin collections stand for add, after
     // the Kotlin members and before those of `Any`.
@@ -577,7 +609,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let java = entry.item.kind.is_none() && entry.item.detail.starts_with('(');
             entry.key.exact_java = java && entry.item.description == *wanted;
             entry.key.unwanted = entry.key.group == 1
-                && entry.item.label != "[]"
+                && !matches!(entry.item.label.as_str(), "[]" | "()")
                 && aliases::without_expansion(&entry.item.description) != *wanted
                 && !(java && entry.item.description.strip_suffix('!') == Some(wanted.as_str()));
             // The rank of a member of group 1 is how its name matches.
@@ -623,6 +655,15 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             .iter()
             .any(|name| match_tier(name, &site.prefix).is_some())
     });
+    // A value that may be null has no member a plain `.` can call: the
+    // Kotlin LSP lists its extensions first, then its members.
+    if receiver.nullable {
+        for entry in &mut entries {
+            if entry.key.group == 1 {
+                entry.key.group = 3;
+            }
+        }
+    }
     for entry in &mut entries {
         entry.key.weigh_name(&site.prefix);
     }
@@ -1434,5 +1475,20 @@ mod tests {
         let file = snapshot.file(&uri).unwrap();
         let at = Position { line: 1, column: 4 };
         assert_eq!(unbounded_type_parameters(file, at), ["A"]);
+    }
+
+    #[test]
+    fn an_extension_writes_a_function_type_without_its_parameter_names() {
+        let source = "package demo\nclass Item\nfun <T> T.keep(): T = this\n\
+            fun render(value: (name: Item) -> String) {\n    value.ke\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 4, column: 12 };
+        let items = super::member_items(&snapshot, file, at).unwrap();
+        let keep = items.iter().find(|item| item.label == "keep").unwrap();
+        assert_eq!(keep.description, "(Item) -> String");
     }
 }

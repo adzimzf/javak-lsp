@@ -8,9 +8,24 @@ use crate::feature::features;
 use crate::feature::semantic::{Bindings, FileView, Found, Snapshot};
 use crate::parser::{Position, Syn};
 
+/// The place of the `invoke` of a function type, which no source file holds.
+pub(super) const BUILTIN_INVOKE: &str = "kotlin-builtin:///kotlin/jvm/functions/Function.kt";
+
 /// The KDoc of the declaration whose name is at `at` of the file at `uri`,
 /// as Markdown.
 pub fn documentation(snapshot: &Snapshot, uri: &Url, at: Position) -> Option<String> {
+    if uri.as_str() == BUILTIN_INVOKE {
+        // `Function0.invoke` .. `FunctionN.invoke` of the Kotlin built-ins;
+        // `at.line` is the number of parameters.
+        return Some(
+            match at.line {
+                0 => "Invokes the function.",
+                1 => "Invokes the function with the specified argument.",
+                _ => "Invokes the function with the specified arguments.",
+            }
+            .to_owned(),
+        );
+    }
     let file = snapshot
         .file(uri)
         .or_else(|| snapshot.read_library_at(uri))?;

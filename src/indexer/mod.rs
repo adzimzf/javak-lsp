@@ -11,7 +11,7 @@ pub mod library;
 pub mod project;
 pub mod words;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -133,6 +133,9 @@ pub struct Indexer {
     projects: RwLock<Projects>,
     /// What the build tool last said of its projects' source roots.
     reported: RwLock<Vec<ReportedModule>>,
+    /// Each module's directory → the library jars its main source set does
+    /// not have: those only its test classpaths bring.
+    test_only: RwLock<HashMap<PathBuf, Arc<HashSet<PathBuf>>>>,
     pub libraries: Arc<Libraries>,
 }
 
@@ -151,6 +154,7 @@ impl Indexer {
             on_disk: DashMap::new(),
             projects: RwLock::new(Projects::default()),
             reported: RwLock::new(Vec::new()),
+            test_only: RwLock::new(HashMap::new()),
             libraries: Arc::new(Libraries::default()),
         }
     }
@@ -493,13 +497,62 @@ impl Indexer {
             && self.outside_build(uri)
     }
 
+    /// Says which library jars each module's main source set does not have
+    /// ([`crate::dependency_sync::DependencyManifest::test_only_jars`]).
+    pub fn set_test_only_libraries(&self, test_only: HashMap<PathBuf, HashSet<PathBuf>>) {
+        if let Ok(mut known) = self.test_only.write() {
+            *known = test_only
+                .into_iter()
+                .map(|(module, jars)| (module, Arc::new(jars)))
+                .collect();
+        }
+    }
+
+    /// The library jars the file at `path` does not have: it is in the
+    /// main source set (`<module>/src/main/`) of a module, and a library
+    /// only the module's tests use is not on its classpath. A test file
+    /// has them all.
+    fn hidden_libraries(&self, path: &Path) -> Option<Arc<HashSet<PathBuf>>> {
+        let projects = self.projects.read().ok()?;
+        let module = projects.module_of(path)?;
+        if !path.starts_with(module.dir.join("src").join("main")) {
+            return None;
+        }
+        self.test_only
+            .read()
+            .ok()?
+            .get(&module.dir)
+            .filter(|jars| !jars.is_empty())
+            .cloned()
+    }
+
     /// [`Self::snapshot`] with the workspace files that `uri` can see.
     pub fn snapshot_for(&self, uri: &Url) -> Snapshot {
         let mut snapshot = self.snapshot();
+        if let Some(hidden) = uri
+            .to_file_path()
+            .ok()
+            .and_then(|path| self.hidden_libraries(&path))
+        {
+            snapshot = snapshot.reading(Some(Arc::new(self.libraries.hiding(hidden))));
+        }
         if self.sees_no_module(uri) {
             snapshot
                 .files
                 .retain(|file| file.library || file.uri == *uri || self.outside_build(&file.uri));
+        } else if self.language(uri) == Some(Language::Kotlin) {
+            // The Kotlin LSP gives a file the sources of its own module and
+            // of the modules its build file names, not of every module.
+            if let (Ok(from), Ok(projects)) = (uri.to_file_path(), self.projects.read()) {
+                snapshot.files.retain(|file| {
+                    file.library
+                        || file.uri == *uri
+                        || file
+                            .uri
+                            .to_file_path()
+                            .map_or(true, |path| projects.sees(&from, &path))
+                });
+            }
         }
         snapshot
     }
@@ -821,6 +874,30 @@ mod tests {
         indexer.close(&uri);
         assert!(!indexer.reread(&uri));
         assert!(indexer.snapshot().files.iter().all(|file| file.uri != uri));
+    }
+
+    #[test]
+    fn a_main_file_does_not_see_a_library_only_its_tests_have() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::write(root.join("settings.gradle.kts"), "include(\"lib\")").unwrap();
+        let module = root.join("lib");
+        std::fs::create_dir_all(module.join("src/main/kotlin")).unwrap();
+        std::fs::write(module.join("build.gradle.kts"), "").unwrap();
+        let indexer = Indexer::new();
+        *indexer.projects.write().unwrap() = Projects::discover(root);
+        let jar = module.join("kotest-sources.jar");
+        indexer.set_test_only_libraries(HashMap::from([(
+            module.clone(),
+            HashSet::from([jar.clone()]),
+        )]));
+        let hidden = |path: &str| indexer.hidden_libraries(&module.join(path));
+        assert_eq!(
+            hidden("src/main/kotlin/A.kt").as_deref(),
+            Some(&HashSet::from([jar]))
+        );
+        assert!(hidden("src/test/kotlin/A.kt").is_none(), "a test file has both");
+        assert!(hidden("src/integrationTest/kotlin/A.kt").is_none());
     }
 
     #[test]

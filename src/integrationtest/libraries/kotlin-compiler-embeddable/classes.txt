@@ -6,3 +6,6 @@ org/jetbrains/kotlin/com/intellij/openapi/util/TextRange.class
 org/jetbrains/kotlin/com/intellij/openapi/util/Iconable.class
 org/jetbrains/kotlin/com/intellij/openapi/util/UserDataHolder.class
 org/jetbrains/kotlin/com/intellij/psi/PsiElement.class
+org/jetbrains/kotlin/incremental/IncrementalJvmCacheKt.class
+org/jetbrains/kotlin/com/intellij/util/containers/UtilKt.class
+org/jetbrains/kotlin/utils/SetUtilsKt.class

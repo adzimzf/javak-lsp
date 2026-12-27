@@ -13,6 +13,8 @@ struct Shape<'t> {
     suspends: bool,
     /// The receiver, where one is written, and then the parameters.
     parameters: Vec<&'t str>,
+    /// The name written for each of `parameters`, where there is one.
+    names: Vec<Option<&'t str>>,
     result: &'t str,
 }
 
@@ -68,6 +70,7 @@ fn shape(written: &str) -> Option<Shape<'_>> {
     let receiver = head[..open].trim().strip_suffix('.');
     let list = head[open + 1..].strip_suffix(')')?;
     let mut parameters: Vec<&str> = receiver.into_iter().collect();
+    let mut names: Vec<Option<&str>> = parameters.iter().map(|_| None).collect();
     let commas: Vec<usize> = outside_brackets(list)
         .filter(|(_, rest)| rest.starts_with(','))
         .map(|(at, _)| at)
@@ -77,20 +80,92 @@ fn shape(written: &str) -> Option<Shape<'_>> {
     for (start, end) in starts.zip(ends) {
         let mut parameter = list[start..end].trim();
         // `(name: A) -> B`
+        let mut name = None;
         if let Some((colon, _)) =
             outside_brackets(parameter).find(|(_, rest)| rest.starts_with(':'))
         {
+            name = Some(parameter[..colon].trim()).filter(|name| !name.is_empty());
             parameter = parameter[colon + 1..].trim();
         }
         if !parameter.is_empty() {
             parameters.push(parameter);
+            names.push(name);
         }
     }
     Some(Shape {
         suspends,
         parameters,
+        names,
         result,
     })
+}
+
+/// The parameters (the receiver first, where one is written) and the result
+/// of the function type written `name`, as written. A parameter is
+/// `name: Type` where the type names it, else `pN: Type`. None where `name` is no
+/// function type, or a suspending one, which has another `invoke`.
+pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
+    let shape = shape(name).filter(|shape| !shape.suspends)?;
+    Some((
+        shape
+            .parameters
+            .iter()
+            .zip(&shape.names)
+            .enumerate()
+            .map(|(index, (parameter, name))| match name {
+                Some(name) => format!("{name}: {parameter}"),
+                None => format!("p{}: {parameter}", index + 1),
+            })
+            .collect(),
+        shape.result.to_owned(),
+    ))
+}
+
+/// The function type `written` without the names of its parameters, at any
+/// depth: `(name: Item) -> String` is `(Item) -> String`. The Kotlin LSP
+/// writes the type a name stands for in the signature of an extension that
+/// way, and keeps the names only in the `invoke` of the value.
+pub fn without_parameter_names(written: &str) -> String {
+    if !is_function_type(written) {
+        return written.to_owned();
+    }
+    let characters: Vec<char> = written.chars().collect();
+    let mut text = String::with_capacity(written.len());
+    let mut at = 0;
+    while at < characters.len() {
+        if matches!(characters[at], '(' | ',') {
+            text.push(characters[at]);
+            at += 1;
+            let start = at;
+            while characters.get(at).is_some_and(|c| c.is_whitespace()) {
+                at += 1;
+            }
+            let name = at;
+            while characters.get(at).is_some_and(|c| c.is_alphanumeric() || *c == '_') {
+                at += 1;
+            }
+            let mut after = at;
+            while characters.get(after).is_some_and(|c| c.is_whitespace()) {
+                after += 1;
+            }
+            if at > name && characters.get(after) == Some(&':') {
+                at = after + 1;
+                while characters.get(at).is_some_and(|c| c.is_whitespace()) {
+                    at += 1;
+                }
+                // Keep the space a list had after its comma.
+                if characters[start - 1] == ',' && start < name {
+                    text.push(' ');
+                }
+            } else {
+                at = start;
+            }
+        } else {
+            text.push(characters[at]);
+            at += 1;
+        }
+    }
+    text
 }
 
 /// `List` of `kotlin.collections.List<T>`.
@@ -174,6 +249,17 @@ impl Snapshot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_function_type_loses_the_names_of_its_parameters() {
+        use super::without_parameter_names as bare;
+        assert_eq!(bare("(name: Item) -> String"), "(Item) -> String");
+        assert_eq!(bare("(a: A, b: List<B>) -> C"), "(A, List<B>) -> C");
+        assert_eq!(bare("((x: Int) -> Unit, y: Int) -> String"), "((Int) -> Unit, Int) -> String");
+        assert_eq!(bare("T.(n: Int) -> R"), "T.(Int) -> R");
+        assert_eq!(bare("(Item) -> String"), "(Item) -> String");
+        assert_eq!(bare("List<String>"), "List<String>");
+    }
+
     use tower_lsp::lsp_types::Url;
 
     use crate::indexer::Indexer;

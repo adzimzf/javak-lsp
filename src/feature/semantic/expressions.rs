@@ -640,13 +640,31 @@ impl Snapshot {
     /// What a Kotlin property delegated to `lazy { … }` is: the type of
     /// the last expression of the lambda.
     pub(super) fn delegated_type(&self, declaration: &Found<'_>) -> Option<Type> {
-        let delegate = declaration.node.first("property_delegate")?;
+        let Some(delegate) = declaration.node.first("property_delegate") else {
+            return self.getter_type(declaration);
+        };
         let lazy = delegate.children.iter().find(|child| {
             child.kind == "method_invocation"
                 && child.child("name").is_some_and(|name| name.text == "lazy")
         })?;
         let lambda = lazy.first("annotated_lambda")?.first("lambda_literal")?;
         self.lambda_result(lambda, declaration.file)
+    }
+
+    /// What a Kotlin property without a written type is when its getter has
+    /// an expression body: `val String.isA get() = endsWith("a")`.
+    fn getter_type(&self, declaration: &Found<'_>) -> Option<Type> {
+        let body = declaration
+            .node
+            .first("getter")?
+            .first("function_body")?;
+        let [equals, value] = body.children.as_slice() else {
+            return None;
+        };
+        if equals.kind != "=" {
+            return None;
+        }
+        self.type_of_expression(value, declaration.file)
     }
 
     /// The type of the last expression of a Kotlin lambda.

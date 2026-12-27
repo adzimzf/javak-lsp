@@ -168,6 +168,101 @@ impl Projects {
             })
     }
 
+    /// Whether the file at `from` compiles with the file at `declaring`:
+    /// both are in one module, or the module of `from` names the other as a
+    /// project dependency (`project(":lib")`, `projects.lib`; `api`
+    /// dependencies of that module count too). Files of two Gradle builds
+    /// never see each other, nor does a build see a directory it does not
+    /// include. Where no Gradle build is known, or the module of `from` has
+    /// no build file to read, every file is seen.
+    pub fn sees(&self, from: &Path, declaring: &Path) -> bool {
+        let (Some(here), Some(there)) = (self.module_of(from), self.module_of(declaring)) else {
+            return true;
+        };
+        if self.outside_build(declaring) && !self.outside_build(from) {
+            return false;
+        }
+        if here.dir == there.dir {
+            return true;
+        }
+        let (Some(root), Some(other_root)) = (self.build_dir_of(here), self.build_dir_of(there)) else {
+            return true;
+        };
+        if root != other_root {
+            return false;
+        }
+        let Some(text) = GRADLE_BUILDS
+            .iter()
+            .find_map(|name| std::fs::read_to_string(here.dir.join(name)).ok())
+        else {
+            return true;
+        };
+        let mut wanted = vec![project_dependencies(&text)];
+        let mut checked = vec![here.dir.clone()];
+        while let Some(dependencies) = wanted.pop() {
+            for (name, _) in dependencies {
+                let Some(module) = self.project_named(root, &name) else {
+                    continue;
+                };
+                if module.dir == there.dir {
+                    return true;
+                }
+                if !checked.contains(&module.dir) {
+                    checked.push(module.dir.clone());
+                    if let Some(text) = GRADLE_BUILDS
+                        .iter()
+                        .find_map(|name| std::fs::read_to_string(module.dir.join(name)).ok())
+                    {
+                        wanted.push(
+                            project_dependencies(&text)
+                                .into_iter()
+                                .filter(|(_, api)| *api)
+                                .collect(),
+                        );
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// The root directory of the Gradle build that `module` is in.
+    fn build_dir_of(&self, module: &Module) -> Option<&Path> {
+        self.settings_dirs
+            .iter()
+            .filter(|dir| module.dir.starts_with(dir))
+            .max_by_key(|dir| dir.components().count())
+            .map(PathBuf::as_path)
+    }
+
+    /// The module that a dependency written as `name` (`:services:api`,
+    /// `services.api`) is, in the build at `root`. The words are compared
+    /// without case, dashes and underscores, as the type-safe accessors
+    /// write them.
+    fn project_named(&self, root: &Path, name: &str) -> Option<&Module> {
+        let plain = |text: &str| -> String {
+            text.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect()
+        };
+        let wanted: Vec<String> = name
+            .trim_start_matches(':')
+            .split([':', '.'])
+            .map(plain)
+            .collect();
+        self.modules.iter().find(|module| {
+            let Ok(below) = module.dir.strip_prefix(root) else {
+                return false;
+            };
+            let parts: Vec<String> = below
+                .iter()
+                .map(|part| plain(&part.to_string_lossy()))
+                .collect();
+            parts == wanted
+        })
+    }
+
     /// The Java level of the module `path` is in.
     pub fn java_level_of(&self, path: &Path) -> Option<u32> {
         self.module_of(path)?.java_level
@@ -612,6 +707,46 @@ fn moved_projects(settings: &str) -> Vec<(String, String)> {
         }
     }
     moved
+}
+
+/// The projects a Gradle build file depends on, each with whether it is an
+/// `api` dependency: `implementation(project(":lib"))`,
+/// `api(projects.lib)`.
+fn project_dependencies(build: &str) -> Vec<(String, bool)> {
+    let build = settings_without_comments(build);
+    let mut found = Vec::new();
+    for line in build.lines() {
+        // `api(project(":lib"))`: the words before the project, without
+        // the parentheses, end in `api`.
+        let is_api = |before: &str| before.trim_end_matches(['(', ' ']).ends_with("api");
+        let mut rest = line;
+        while let Some(at) = rest.find("project(") {
+            let api = is_api(&line[..line.len() - rest.len() + at]);
+            let after = &rest[at + "project(".len()..];
+            if let Some(name) = string_literals(after).into_iter().next() {
+                found.push((name, api));
+            }
+            rest = after;
+        }
+        let mut rest = line;
+        while let Some(at) = rest.find("projects.") {
+            let api = is_api(&line[..line.len() - rest.len() + at]);
+            let before = rest[..at].chars().next_back();
+            let after = &rest[at + "projects.".len()..];
+            rest = after;
+            if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+                continue;
+            }
+            let name: String = after
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
+                .collect();
+            if !name.is_empty() {
+                found.push((name, api));
+            }
+        }
+    }
+    found
 }
 
 /// The directory of an included project, below its build's root:

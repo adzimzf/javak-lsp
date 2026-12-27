@@ -22,6 +22,7 @@ pub(crate) mod binary_jars;
 pub(crate) mod class_view;
 pub(crate) mod decompile;
 pub(crate) mod gradle;
+pub(crate) mod kotlin_stubs;
 pub(crate) mod maven;
 pub(crate) mod platform;
 pub(crate) mod problems;
@@ -39,7 +40,7 @@ use sha2::{Digest, Sha256};
 
 /// Bumped whenever the way dependencies are resolved changes, so manifests
 /// written by an older javak-lsp are re-synced instead of trusted.
-pub(crate) const MANIFEST_FORMAT: u32 = 4;
+pub(crate) const MANIFEST_FORMAT: u32 = 5;
 
 /// A build-tool run that takes longer than this is killed; the sync counts
 /// as failed and is retried only after the build files change.
@@ -398,6 +399,11 @@ pub(crate) struct ResolvedDependency {
     /// decompiled into a cached sources jar (see [`decompile`]).
     #[serde(default)]
     pub(crate) decompiled: Option<PathBuf>,
+    /// The directories of the modules whose test classpaths have this
+    /// library and whose main classpath does not: a file of their main
+    /// source set does not see it (Gradle only).
+    #[serde(default)]
+    pub(crate) test_only_in: Vec<PathBuf>,
 }
 
 /// A build tool's answer: the dependencies, and whether some sources jar

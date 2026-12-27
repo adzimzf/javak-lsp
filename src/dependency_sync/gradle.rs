@@ -126,6 +126,8 @@ enum GradleOutputLine {
         coordinate: String,
         jar: Option<PathBuf>,
         sources: Option<PathBuf>,
+        #[serde(default, rename = "testOnlyIn")]
+        test_only_in: Vec<PathBuf>,
     },
     Status {
         #[serde(rename = "incompleteSources")]
@@ -208,11 +210,13 @@ pub(crate) fn parse_output(text: &str) -> Resolved {
                 coordinate,
                 jar,
                 sources,
+                test_only_in,
             }) => resolved.dependencies.push(ResolvedDependency {
                 coordinate,
                 jar,
                 sources,
                 decompiled: None,
+                test_only_in,
             }),
             Ok(GradleOutputLine::Status { incomplete_sources }) => {
                 resolved.incomplete_sources |= incomplete_sources;
