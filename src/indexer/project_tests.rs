@@ -355,3 +355,25 @@ fn a_source_directory_the_settings_file_does_not_include_is_outside_the_build() 
     assert!(!outside("nested/src/main/kotlin/A.kt"));
     assert!(!outside("extra/A.kt"));
 }
+
+#[test]
+fn a_module_sees_the_sources_of_the_modules_its_build_file_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle.kts", "include(\"app\", \"core\", \"util\", \"lone\")");
+    write(root, "app/build.gradle.kts", "dependencies { implementation(project(\":core\")) }");
+    write(root, "core/build.gradle.kts", "dependencies { api(projects.util) }");
+    write(root, "util/build.gradle.kts", "");
+    write(root, "lone/build.gradle.kts", "");
+    let projects = Projects::discover(root);
+    let sees = |from: &str, declaring: &str| projects.sees(&root.join(from), &root.join(declaring));
+    let app = "app/src/main/kotlin/A.kt";
+    assert!(sees(app, "app/src/test/kotlin/B.kt"));
+    assert!(sees(app, "core/src/main/kotlin/C.kt"));
+    // `util` comes through the `api` dependency of `core`.
+    assert!(sees(app, "util/src/main/kotlin/U.kt"));
+    assert!(!sees(app, "lone/src/main/kotlin/L.kt"));
+    assert!(!sees("core/src/main/kotlin/C.kt", app));
+    // A directory the settings file does not include.
+    assert!(!sees(app, "extra/src/main/kotlin/E.kt"));
+}
