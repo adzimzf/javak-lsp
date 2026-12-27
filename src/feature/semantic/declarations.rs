@@ -17,6 +17,16 @@ pub(super) fn is_private_java_field(member: &Found<'_>, from: &FileView) -> bool
         })
 }
 
+/// Whether a declaration is marked `override`.
+pub(super) fn is_override(declaration: &Syn) -> bool {
+    declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| word == "override")
+    })
+}
+
 pub(super) fn is_expected(declaration: &Syn) -> bool {
     declaration
         .children

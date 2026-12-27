@@ -130,7 +130,9 @@ pub fn accessor_names(
             };
             Some((Language::Java, names))
         }
-        Language::Java if getter => {
+        // A Kotlin override of a Java getter is read as the property too,
+        // by Kotlin.
+        _ if getter && jvm_name.is_none() => {
             let property = name.strip_prefix("get").and_then(|rest| {
                 let mut characters = rest.chars();
                 characters
