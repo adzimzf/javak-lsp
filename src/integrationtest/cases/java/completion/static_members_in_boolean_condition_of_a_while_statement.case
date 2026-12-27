@@ -1,0 +1,35 @@
+//- /com/demo/Tool.java
+package com.demo;
+
+public class Tool {
+    public static class Part {
+    }
+
+    public static int size;
+
+    public static String name(String text, String other) {
+        return text;
+    }
+
+    public static boolean matches(String text, String other) {
+        return true;
+    }
+
+    public static void print(String text, String other) {
+    }
+
+    public static boolean accepts(String text, String other) {
+        return true;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Tool tool, boolean ok) {
+        while (tool.hashCode() == 0 || Tool.$0("a", "b")) {
+        }
+    }
+}
+//= expected (pending)
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}},"replace":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["12","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Tool.accepts(String text, String other) : boolean","filterText":"accepts(String text, String other) : boolean","insertText":"accepts","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"accepts","labelDetails":{"description":"boolean","detail":"(String text, String other)"},"sortText":"999998699","textEdit":{"insert":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}},"newText":"accepts","replace":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}}},"textEditText":"accepts"},{"command":{"arguments":["12","1"],"command":"java.completion.onDidSelect","title":""},"detail":"Tool.matches(String text, String other) : boolean","filterText":"matches(String text, String other) : boolean","insertText":"matches","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"matches","labelDetails":{"description":"boolean","detail":"(String text, String other)"},"sortText":"999998699","textEdit":{"insert":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}},"newText":"matches","replace":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}}},"textEditText":"matches"},{"command":{"arguments":["12","2"],"command":"java.completion.onDidSelect","title":""},"detail":"Tool.name(String text, String other) : String","filterText":"name(String text, String other) : String","insertText":"name","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"name","labelDetails":{"description":"String","detail":"(String text, String other)"},"sortText":"999999179","textEdit":{"insert":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}},"newText":"name","replace":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}}},"textEditText":"name"},{"command":{"arguments":["12","3"],"command":"java.completion.onDidSelect","title":""},"detail":"Tool.print(String text, String other) : void","filterText":"print(String text, String other) : void","insertText":"print","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"print","labelDetails":{"description":"void","detail":"(String text, String other)"},"sortText":"999999259","textEdit":{"insert":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}},"newText":"print","replace":{"end":{"character":44,"line":4},"start":{"character":44,"line":4}}},"textEditText":"print"}]}
