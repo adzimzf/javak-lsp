@@ -27,40 +27,26 @@ Running JDTLS for Java and the Kotlin LSP for Kotlin has three costs. Each serve
 
 javak-lsp talks over standard input and output. Start `javak-lsp` with no arguments for `java` and `kotlin` files. These examples use the usual settings of each editor.
 
-### Neovim (0.11 or newer)
+### OpenIDEA
 
-```lua
-vim.lsp.config("javak-lsp", {
-  cmd = { "javak-lsp" },
-  filetypes = { "java", "kotlin" },
-  root_markers = { "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "pom.xml", ".git" },
-  init_options = {
-    dependencySync = "auto",
-    indexingOptions = { decompileLibraries = "onDemand" },
-  },
-})
-vim.lsp.enable("javak-lsp")
-```
+[OpenIDEA](https://github.com/l0ng-ai/openidea) is an open source IDE written in Rust, with the keymap and tool windows of IntelliJ IDEA. It reads each language from a TOML file in a `languages` folder of its configuration directory:
 
-### Helix
+- Linux: `~/.config/ai.l0ng.openidea/languages/`
+- macOS: `~/Library/Application Support/ai.l0ng.openidea/languages/`
+- Windows: `%APPDATA%\ai.l0ng.openidea\languages\`
 
-In `languages.toml`:
+A file with the `id` of a built-in language replaces the whole built-in definition, with no merge. Copy the built-in `java` file and the built-in `kotlin` file first. In each copy, replace the `[[language-servers]]` tables with this one:
 
 ```toml
-[language-server.javak-lsp]
+[[language-servers]]
+name = "javak-lsp"
 command = "javak-lsp"
-
-[language-server.javak-lsp.config]
-dependencySync = "auto"
-
-[[language]]
-name = "java"
-language-servers = ["javak-lsp"]
-
-[[language]]
-name = "kotlin"
-language-servers = ["javak-lsp"]
+root-markers = ["settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "pom.xml"]
+install-hint = "Install javak-lsp and make sure it is on the PATH"
+initialization-options = { dependencySync = "auto" }
 ```
+
+Restart the IDE. It reads the folder only at startup, and it skips a file that does not parse and writes the reason to its log. All regular servers of a language run side by side, so remove the other servers from the copy if you want only javak-lsp. javak-lsp takes no arguments, so leave out `args`. You can also change a server's command, arguments and options in **Settings > Languages & Frameworks > Language Servers**.
 
 ### VS Code
 
@@ -107,19 +93,40 @@ Its `language_server_command` method returns the command `javak-lsp`. The names 
 
 `path` must be an absolute path. `!name` removes a server from the list, and `"..."` keeps the other servers. Change the names after `!` to the servers that your Java and Kotlin extensions register.
 
-### IntelliJ IDEA
+### Neovim (0.11 or newer)
 
-IntelliJ IDEA 2026.3 connects to any language server in its own settings. The LSP Connection Manager plugin does this. It is bundled and on by default.
+```lua
+vim.lsp.config("javak-lsp", {
+  cmd = { "javak-lsp" },
+  filetypes = { "java", "kotlin" },
+  root_markers = { "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "pom.xml", ".git" },
+  init_options = {
+    dependencySync = "auto",
+    indexingOptions = { decompileLibraries = "onDemand" },
+  },
+})
+vim.lsp.enable("javak-lsp")
+```
 
-1. Press `Ctrl+Alt+S`. Open **Languages & Frameworks | Language Servers**.
-2. Click **Add LSP Server**.
-3. Set **Name** to `javak-lsp`. Set **Executable path** to the path of `javak-lsp`.
-4. Clear **Arguments**. The default is `--stdio`, and javak-lsp takes no arguments.
-5. Under **File name patterns**, add `*.java` and `*.kt`.
-6. Under **Initialization options (JSON)**, add `{ "dependencySync": "auto" }` if you want to set it.
-7. Apply. The server starts when you open a file that matches a pattern.
+### Helix
 
-The IDE saves this configuration in `.idea/workspace.xml` for the current project, and does not share it through version control. The server works only on a trusted project, and only on files in the project. JetBrains does not say whether `*.java` and `*.kt` can be mapped when the IDE already supports those languages itself. IntelliJ IDEA formats code with a language server only in files that have no other formatter.
+In `languages.toml`:
+
+```toml
+[language-server.javak-lsp]
+command = "javak-lsp"
+
+[language-server.javak-lsp.config]
+dependencySync = "auto"
+
+[[language]]
+name = "java"
+language-servers = ["javak-lsp"]
+
+[[language]]
+name = "kotlin"
+language-servers = ["javak-lsp"]
+```
 
 ### Other editors
 
@@ -151,6 +158,8 @@ Any LSP client can run `javak-lsp` over standard input and output. Give it the l
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
 <!-- benchmark:end -->
 
+How each part works: [How javak-lsp works](docs/how-it-works.md).
+
 ## Tested projects
 
 The benchmark asks javak-lsp and the other server the same questions about these open source projects, every hour. The list is `src/integrationtest/benchmark/catalog.rs`.
@@ -161,8 +170,6 @@ The benchmark asks javak-lsp and the other server the same questions about these
 | [eladmin](https://github.com/elunez/eladmin) | Java | JDTLS | `master` |
 | [Konsist](https://github.com/LemonAppDev/konsist) | Kotlin | Kotlin LSP | `v0.18.1` |
 | [Strikt](https://github.com/robfletcher/strikt) | Kotlin | Kotlin LSP | `v0.35.1` |
-
-How each part works: [How javak-lsp works](docs/how-it-works.md).
 
 ## License
 
