@@ -25,7 +25,7 @@ import com.demo.core.Gree$0ter
 fun run(greeter: Greeter): String {
     return greeter.greet()
 }
-//= expected (pending)
+//= expected
 null
 //= kotlinlsp
 null
