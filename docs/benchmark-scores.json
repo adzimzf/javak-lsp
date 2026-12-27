@@ -206,5 +206,27 @@
       "percent": 0.0,
       "priority": "P2"
     }
+  },
+  "projects": {
+    "java": [
+      {
+        "name": "jsoup",
+        "url": "https://github.com/jhy/jsoup"
+      },
+      {
+        "name": "eladmin",
+        "url": "https://github.com/elunez/eladmin"
+      }
+    ],
+    "kotlin": [
+      {
+        "name": "konsist",
+        "url": "https://github.com/LemonAppDev/konsist"
+      },
+      {
+        "name": "strikt",
+        "url": "https://github.com/robfletcher/strikt"
+      }
+    ]
   }
 }

@@ -27,6 +27,72 @@ Running JDTLS for Java and the Kotlin LSP for Kotlin has three costs. Each serve
 
 javak-lsp talks over standard input and output. Start `javak-lsp` with no arguments for `java` and `kotlin` files. These examples use the usual settings of each editor.
 
+### OpenIDEA
+
+[OpenIDEA](https://github.com/l0ng-ai/openidea) is an open source IDE written in Rust, with the keymap and tool windows of IntelliJ IDEA. It reads each language from a TOML file in a `languages` folder of its configuration directory:
+
+- Linux: `~/.config/ai.l0ng.openidea/languages/`
+- macOS: `~/Library/Application Support/ai.l0ng.openidea/languages/`
+- Windows: `%APPDATA%\ai.l0ng.openidea\languages\`
+
+A file with the `id` of a built-in language replaces the whole built-in definition, with no merge. Copy the built-in `java` file and the built-in `kotlin` file first. In each copy, replace the `[[language-servers]]` tables with this one:
+
+```toml
+[[language-servers]]
+name = "javak-lsp"
+command = "javak-lsp"
+root-markers = ["settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "pom.xml"]
+install-hint = "Install javak-lsp and make sure it is on the PATH"
+initialization-options = { dependencySync = "auto" }
+```
+
+Restart the IDE. It reads the folder only at startup, and it skips a file that does not parse and writes the reason to its log. All regular servers of a language run side by side, so remove the other servers from the copy if you want only javak-lsp. javak-lsp takes no arguments, so leave out `args`. You can also change a server's command, arguments and options in **Settings > Languages & Frameworks > Language Servers**.
+
+### VS Code
+
+VS Code runs a language server only through an extension. javak-lsp has no extension of its own yet. Use the Generic LSP Client (v2) extension (`zsol.vscode-glspc`). It starts one server and takes the language ids as a list. In `settings.json`:
+
+```json
+{
+  "glspc.server.command": "javak-lsp",
+  "glspc.server.languageId": ["java", "kotlin"],
+  "glspc.server.initializationOptions": {
+    "dependencySync": "auto"
+  }
+}
+```
+
+The extension's last commit is from February 2025. Turn off other Java and Kotlin language extensions for the workspace, so that only one server answers. Set `glspc.trace.server` to `"verbose"` to see the messages.
+
+### Zed
+
+Zed adds a new language server only through an extension. javak-lsp has no Zed extension yet. An extension declares the server in `extension.toml`:
+
+```toml
+[language_servers.javak-lsp]
+name = "javak-lsp"
+languages = ["Java", "Kotlin"]
+```
+
+Its `language_server_command` method returns the command `javak-lsp`. The names in `languages` must match the `name` of the language in its `config.toml`. When an extension provides the server, you set it in Zed's `settings.json`:
+
+```json
+{
+  "lsp": {
+    "javak-lsp": {
+      "binary": { "path": "/home/you/.local/bin/javak-lsp" },
+      "initialization_options": { "dependencySync": "auto" }
+    }
+  },
+  "languages": {
+    "Java": { "language_servers": ["javak-lsp", "!jdtls", "..."] },
+    "Kotlin": { "language_servers": ["javak-lsp", "!kotlin-language-server", "..."] }
+  }
+}
+```
+
+`path` must be an absolute path. `!name` removes a server from the list, and `"..."` keeps the other servers. Change the names after `!` to the servers that your Java and Kotlin extensions register.
+
 ### Neovim (0.11 or newer)
 
 ```lua
@@ -62,10 +128,6 @@ name = "kotlin"
 language-servers = ["javak-lsp"]
 ```
 
-### Other editors
-
-Any LSP client can run `javak-lsp` over standard input and output. Give it the language ids `java` and `kotlin`, and send the [settings](docs/configuration.md) as `initializationOptions`. For debugging, an editor that is set up for the debugger of JDTLS works unchanged. See [Debugging](docs/debugging.md).
-
 ## Features
 
 <!-- benchmark:start -->
@@ -90,6 +152,8 @@ Any LSP client can run `javak-lsp` over standard input and output. Give it the l
 | Workspace symbol | P2 | 0% | 0% |
 
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
+
+Tested on [jsoup](https://github.com/jhy/jsoup), [eladmin](https://github.com/elunez/eladmin), [konsist](https://github.com/LemonAppDev/konsist), [strikt](https://github.com/robfletcher/strikt).
 <!-- benchmark:end -->
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).

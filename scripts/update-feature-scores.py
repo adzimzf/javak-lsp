@@ -5,7 +5,8 @@ usage: update-feature-scores.py <scores.json>...
 
 Each argument is the `scores.json` of one benchmark run (one language). The
 script merges it into `docs/benchmark-scores.json`, which keeps the highest
-percentage ever seen for each language and request, then rewrites the
+percentage ever seen for each language and request, and the projects of
+the latest run of each language, then rewrites the
 feature table of `README.md` between the two benchmark markers.
 
 A score counts only when the run asked at least MIN_ASKED questions of that
@@ -45,6 +46,23 @@ def merge(best, run):
             }
 
 
+def keep_projects(best, run):
+    """Remember the projects of the latest run of each language."""
+    if run.get("projects"):
+        best.setdefault("projects", {})[run["language"]] = run["projects"]
+
+
+def project_line(best):
+    """The projects of every language as one list of links."""
+    projects = best.get("projects", {})
+    links = [
+        f"[{project['name']}]({project['url']})"
+        for language in COLUMNS
+        for project in projects.get(language, [])
+    ]
+    return "Tested on " + ", ".join(links) + "." if links else ""
+
+
 def label(name):
     """`callHierarchy` -> `Call hierarchy`."""
     words = re.sub(r"(?<!^)([A-Z])", r" \1", name).lower()
@@ -52,10 +70,11 @@ def label(name):
 
 
 def table(best):
-    names = {name for scores in best.values() for name in scores}
+    scored = {language: best.get(language, {}) for language in COLUMNS}
+    names = {name for scores in scored.values() for name in scores}
 
     def priority(name):
-        for scores in best.values():
+        for scores in scored.values():
             if name in scores:
                 return scores[name]["priority"]
 
@@ -66,7 +85,7 @@ def table(best):
     for name in sorted(names, key=lambda name: (priority(name), name)):
         cells = []
         for language in COLUMNS:
-            score = best.get(language, {}).get(name)
+            score = scored[language].get(name)
             cells.append("–" if score is None else f"{score['percent']:g}%")
         rows.append(f"| {label(name)} | {priority(name)} | " + " | ".join(cells) + " |")
     rows.append("")
@@ -77,13 +96,18 @@ def table(best):
         "[Development](docs/development.md#benchmark). `–` means no run asked "
         "enough questions yet."
     )
+    line = project_line(best)
+    if line:
+        rows.extend(["", line])
     return "\n".join(rows)
 
 
 def main(paths):
     best = json.loads(BEST.read_text()) if BEST.exists() else {}
     for path in paths:
-        merge(best, json.loads(Path(path).read_text()))
+        run = json.loads(Path(path).read_text())
+        merge(best, run)
+        keep_projects(best, run)
     BEST.write_text(json.dumps(best, indent=2, sort_keys=True) + "\n")
     readme = README.read_text()
     if START not in readme or END not in readme:

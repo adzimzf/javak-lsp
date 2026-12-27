@@ -8,6 +8,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::catalog::REPOS;
 use super::probe::{Method, Priority};
 use super::report::{ALL_METHODS, Difference, RepoReport, gh};
 
@@ -73,8 +74,18 @@ pub(super) fn scores(reports: &[RepoReport], asked: &str, seed: Option<u64>) -> 
         "seed": seed,
         "agree": agree,
         "total": total,
+        "projects": projects(reports),
         "methods": methods,
     })
+}
+
+/// The projects the run compared, each with the address of its repository.
+fn projects(reports: &[RepoReport]) -> Vec<Value> {
+    reports
+        .iter()
+        .filter_map(|report| REPOS.iter().find(|repo| repo.name == report.repo))
+        .map(|repo| json!({ "name": repo.name, "url": repo.url }))
+        .collect()
 }
 
 /// Writes `scores.json` beside the report.
@@ -257,6 +268,7 @@ mod tests {
         assert_eq!(scores["language"], "java");
         assert_eq!(scores["seed"], 7);
         assert_eq!(scores["total"], 0);
+        assert!(scores["projects"].as_array().unwrap().is_empty());
         assert!(scores["methods"].as_object().unwrap().is_empty());
     }
 }
