@@ -46,7 +46,7 @@ const COMMENT_LIMIT: usize = 60_000;
 const TERMINAL_LINES: usize = 40;
 const COMMENT_LINES: usize = 20;
 
-const ALL_METHODS: [Method; 23] = [
+pub(super) const ALL_METHODS: [Method; 23] = [
     Method::Definition,
     Method::Declaration,
     Method::TypeDefinition,
@@ -108,6 +108,7 @@ pub(super) struct Reopened {
 
 pub(super) struct Difference {
     pub(super) id: String,
+    pub(super) method: Method,
     pub(super) priority: Priority,
     /// `-`, `+` and `@@` lines.
     pub(super) diff: Vec<String>,
@@ -141,6 +142,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         let Some(actual) = theirs.get(expected.probe.id.as_str()) else {
             differences.push(Difference {
                 id: expected.probe.id.clone(),
+                method: expected.probe.method,
                 priority: expected.probe.method.priority(),
                 diff: vec!["+ (not asked)".to_owned()],
             });
@@ -154,6 +156,7 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
             }
             Some(diff) => differences.push(Difference {
                 id: expected.probe.id.clone(),
+                method: expected.probe.method,
                 priority: expected.probe.method.priority(),
                 diff,
             }),
@@ -196,6 +199,7 @@ fn compare_reopened(jdtls: &Recording, javak: &Recording) -> Reopened {
             None => reopened.agree += 1,
             Some(diff) => reopened.differences.push(Difference {
                 id: format!("{} (at once after didOpen)", expected.probe.id),
+                method: expected.probe.method,
                 priority: expected.probe.method.priority(),
                 diff,
             }),
@@ -772,7 +776,7 @@ pub(super) fn comment_on_pull_request(body_file: &Path, mark: &str) {
 }
 
 /// What `gh args…` prints, trimmed; `None` when it fails or prints nothing.
-fn gh(arguments: &[&str]) -> Option<String> {
+pub(super) fn gh(arguments: &[&str]) -> Option<String> {
     let output = Command::new("gh").args(arguments).output().ok()?;
     if !output.status.success() {
         eprintln!(

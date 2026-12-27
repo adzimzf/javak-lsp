@@ -37,6 +37,25 @@ Recordings and `report.md` are written to `target/jdtls-compat`. jdtls is
 `lib/src.zip` (on Ubuntu: `apt-get install openjdk-25-source`); without the
 JDK sources javak-lsp cannot see JDK types and every answer that needs one
 shows up as a difference, so the benchmark stops before it starts. jdtls
-1.63 needs Java 25. The `jdtls compat` workflow runs the same on
-every pull request and keeps one comment on it up to date with the result;
-the variables it reads are listed in `src/integrationtest/benchmark/mod.rs`.
+1.63 needs Java 25. The variables the benchmark reads are listed in
+`src/integrationtest/benchmark/mod.rs`.
+
+### Benchmark
+
+The `benchmark` workflow runs every hour, once for Java (against jdtls) and
+once for Kotlin (against the Kotlin LSP), each time with a new random seed.
+It does not run on pull requests. A run does three things:
+
+1. It writes `scores.json`: for each request, how many answers agree with
+   the other server. The `publish` job keeps the best percentage of each
+   request in `docs/benchmark-scores.json` and rewrites the feature table
+   in the README (`scripts/update-feature-scores.py`). A request counts
+   only when the run asked at least 10 questions of it.
+2. It opens one GitHub issue for each `P0` or `P1` request whose answers
+   differ, labeled `benchmark`, the priority and the language. If an open
+   issue with the same title exists, the run replaces its text. A closed
+   issue stays closed until a later run finds the request different again.
+3. It keeps the recordings and the report as the `benchmark` artifact.
+
+To run it by hand, use the `benchmark` workflow's "Run workflow" button. It
+takes the project names (`repos`) and a seed to replay.

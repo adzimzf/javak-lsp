@@ -2,20 +2,20 @@ name: benchmark
 
 # javak-lsp vs the server it replaces, on real projects: jdtls for the Java
 # projects, the JetBrains Kotlin LSP for the Kotlin ones (jdtls does not read
-# Kotlin). The two jobs run side by side, each commenting on the pull request
-# with a comment of its own. The work is the Rust test
-# `integrationtest::benchmark` (src/integrationtest/benchmark); this only sets up the
-# tools it needs and keeps what it writes.
+# Kotlin). It runs every hour, not on pull requests. The two jobs run side
+# by side. Each one writes the agreement score of every request
+# (scores.json) and opens or updates a GitHub issue for each P0 or P1
+# request that disagrees. The `publish` job then keeps the best score of
+# each request and shows it in the README's feature table. The work is the
+# Rust test `integrationtest::benchmark` (src/integrationtest/benchmark);
+# this only sets up the tools it needs and keeps what it writes.
 on:
-  pull_request:
+  schedule:
+    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       repos:
         description: "Projects to compare, comma separated (empty: all). A job skips the names of the other language"
-        required: false
-        default: ""
-      pr:
-        description: "Pull request to comment on (empty: the branch's open one)"
         required: false
         default: ""
       seed:
@@ -25,12 +25,13 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
   issues: write
 
+# One run at a time: a run that is still going when the next hour comes
+# is not cancelled, and the next one waits.
 concurrency:
-  group: benchmark-${{ github.ref }}
-  cancel-in-progress: true
+  group: benchmark
+  cancel-in-progress: false
 
 jobs:
   compare:
@@ -69,10 +70,9 @@ jobs:
       - name: Compare with jdtls
         env:
           JDTLS_COMPAT: "1"
-          JDTLS_COMPAT_COMMENT: "1"
+          JDTLS_COMPAT_ISSUES: "1"
           JDTLS_COMPAT_LANGUAGE: java
           JDTLS_COMPAT_REPOS: ${{ inputs.repos }}
-          JDTLS_COMPAT_PR: ${{ inputs.pr || github.event.pull_request.number }}
           # A new random seed each run, printed and shown in the report so
           # the run can be replayed; the `seed` input replays one.
           JDTLS_COMPAT_SEED: ${{ inputs.seed || 'random' }}
@@ -126,10 +126,9 @@ jobs:
       - name: Compare with the Kotlin LSP
         env:
           JDTLS_COMPAT: "1"
-          JDTLS_COMPAT_COMMENT: "1"
+          JDTLS_COMPAT_ISSUES: "1"
           JDTLS_COMPAT_LANGUAGE: kotlin
           JDTLS_COMPAT_REPOS: ${{ inputs.repos }}
-          JDTLS_COMPAT_PR: ${{ inputs.pr || github.event.pull_request.number }}
           JDTLS_COMPAT_SEED: ${{ inputs.seed || 'random' }}
           GH_TOKEN: ${{ github.token }}
         run: >
@@ -144,3 +143,52 @@ jobs:
           name: benchmark-kotlin
           path: target/jdtls-compat
           if-no-files-found: ignore
+
+  publish:
+    name: publish the scores
+    needs: [compare, compare-kotlin]
+    # Also when one language failed: the other one's scores still count.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Get the scores of the Java run
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: benchmark
+          path: scores/java
+
+      - name: Get the scores of the Kotlin run
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: benchmark-kotlin
+          path: scores/kotlin
+
+      - name: Keep the best scores and update the README
+        run: |
+          files=$(ls scores/*/scores.json 2>/dev/null || true)
+          if [ -z "$files" ]; then
+            echo "no scores to publish"
+            exit 0
+          fi
+          python3 scripts/update-feature-scores.py $files
+
+      - name: Commit
+        run: |
+          if git diff --quiet -- README.md docs/benchmark-scores.json; then
+            echo "no score went up"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/benchmark-scores.json
+          git commit -m "Benchmark: update the best scores"
+          git pull --rebase origin "${{ github.event.repository.default_branch }}"
+          git push origin "HEAD:${{ github.event.repository.default_branch }}"

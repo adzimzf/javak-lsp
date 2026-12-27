@@ -68,15 +68,9 @@ Any LSP client can run `javak-lsp` over standard input and output. Give it the l
 
 ## Features
 
-| Feature | Java | Kotlin |
-| --- | --- | --- |
-| Go to definition, references, rename | yes | yes |
-| Across Java and Kotlin | yes | yes |
-| Hover, completion, outline, folds, semantic tokens | yes | yes |
-| Library sources and decompiled classes | yes | yes |
-| Diagnostics | syntax, plus the Eclipse checks that the sources settle | yes |
-| Formatting | yes, as JDTLS formats | no |
-| Debugging (JDTLS debug commands) | yes | yes |
+<!-- benchmark:start -->
+The first scheduled benchmark run fills this table.
+<!-- benchmark:end -->
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).
 
