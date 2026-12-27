@@ -243,6 +243,16 @@ impl Fixture {
         }
     }
 
+    /// Writes every file below `directory`, as a project on disk.
+    pub(super) fn write_to(&self, directory: &std::path::Path) {
+        for file in &self.files {
+            let path = directory.join(&file.path);
+            let parent = path.parent().expect("a fixture path has a directory");
+            std::fs::create_dir_all(parent).expect("the fixture directory is writable");
+            std::fs::write(&path, &file.text).expect("the fixture file is writable");
+        }
+    }
+
     /// Line `index` (zero-based) of the file at `/path`.
     pub(super) fn line(&self, path: &str, index: usize) -> Option<&str> {
         let file = self
