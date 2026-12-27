@@ -80,7 +80,7 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
     }
     let mut result = String::new();
     let mut word = String::new();
-    let flush = |word: &mut String, result: &mut String, receiver: bool| {
+    let flush = |word: &mut String, result: &mut String, receiver: bool, question: bool| {
         match written.get(word.as_str()) {
             // A member read through an `out` projection (`Array<out E>`)
             // has the type captured for it, as the Kotlin LSP writes it.
@@ -89,7 +89,9 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
             }
             // The receiver of a function type (`T.() -> R`) that is a
             // function type itself is written in parentheses.
-            Some(bound) if receiver && is_function_type_text(bound) => {
+            // `?` binds to the last type of a function type, so a function
+            // type made nullable by `T?` is written `((A) -> B)?`.
+            Some(bound) if receiver && is_function_type_text(bound) && !(bound.ends_with('?') && question) => {
                 result.push_str(&format!("({bound})"));
             }
             Some(bound) => result.push_str(bound),
@@ -102,12 +104,13 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
         if character.is_alphanumeric() || character == '_' {
             word.push(character);
         } else {
-            let receiver = character == '.' && characters.get(at + 1) == Some(&'(');
-            flush(&mut word, &mut result, receiver);
+            let question = character == '?';
+            let receiver = (character == '.' && characters.get(at + 1) == Some(&'(')) || question;
+            flush(&mut word, &mut result, receiver, question);
             result.push(character);
         }
     }
-    flush(&mut word, &mut result, false);
+    flush(&mut word, &mut result, false, false);
     // The Kotlin LSP does not write `?` after a captured type
     // (`copyOf()` of `Array<out E>` is `Array<Captured(out E)>`).
     while let Some(at) = result.find("Captured(out ") {
