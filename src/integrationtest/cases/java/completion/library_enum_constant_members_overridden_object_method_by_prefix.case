@@ -9,5 +9,5 @@ class Main {
         int code = JsonProperty.Access.AUTO.hash$0();
     }
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":48,"line":6},"start":{"character":44,"line":6}},"replace":{"end":{"character":48,"line":6},"start":{"character":44,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["10","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Enum.hashCode() : int","documentation":{"kind":"markdown","value":"Returns a hash code for this enum constant.  \n**Overrides:** hashCode() in Object\n\n* **Returns:**\n  * a hash code for this enum constant."},"filterText":"hashCode() : int","insertText":"hashCode","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"hashCode","labelDetails":{"description":"int","detail":"()"},"sortText":"999998555","textEdit":{"insert":{"end":{"character":48,"line":6},"start":{"character":44,"line":6}},"newText":"hashCode","replace":{"end":{"character":48,"line":6},"start":{"character":44,"line":6}}},"textEditText":"hashCode"}]}
