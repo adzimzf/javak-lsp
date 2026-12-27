@@ -887,6 +887,11 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
         .or(assignment.as_deref())
         .or(written_expression.as_deref())
         .unwrap_or(receiver.text.trim());
+    // Without any of those, parentheses around the value may be left out.
+    let (from, expression) = (from == receiver.start && expression == receiver.text.trim())
+        .then(|| super::parentheses::inside_parentheses(receiver))
+        .flatten()
+        .unwrap_or((from, expression));
     // A type's own name (`Suit.|`) is offered only what holds for any
     // expression, and is named as a variable of it would be.
     let name = if let Some((_, name)) = around {
