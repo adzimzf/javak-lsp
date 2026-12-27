@@ -9,6 +9,7 @@
 //! every other offer.
 
 use super::java::{Context, starts_with};
+use super::text::JAVA_KEYWORDS;
 use super::{ItemKind, Offer, OfferKind, Shown};
 use crate::feature::semantic::{Type, is_type_declaration, types_of};
 use crate::parser::{Position, Syn};
@@ -1088,38 +1089,58 @@ fn in_condition(context: &Context<'_>) -> bool {
 }
 
 /// The name a variable taking `expression` is given: a call's method
-/// name, a variable's name with `2` after it.
+/// name, a variable's or a field's own name (`Codes.NOT_FOUND` is
+/// `notFound`). `in_argument`: jdtls keeps a name that is taken.
 fn suggested_name(context: &Context<'_>, expression: &Syn, in_argument: bool) -> String {
-    match expression.kind.as_str() {
-        // A keyword is no name: JDT adds a number.
-        "super" => "super1".to_owned(),
-        "method_invocation" => expression.child("name").map_or_else(
-            || "value".to_owned(),
-            |name| name_from_method(&name.text),
-        ),
-        // A local's name is taken, a field's is not: JDT writes `dog2`
-        // for a parameter `dog`, `pet` for a field `pet`.
-        _ if expression
-            .text
-            .chars()
-            .all(|character| character.is_alphanumeric() || character == '_') =>
-        {
-            // jdtls keeps the receiver's name in a call's argument.
-            let local = !in_argument
-                && context
-                    .snapshot
-                    .names_in_scope(context.file, expression.start)
-                    .contains(&expression.text);
-            if local {
-                format!("{}2", expression.text)
-            } else {
-                expression.text.clone()
-            }
-        }
+    let named = match expression.kind.as_str() {
+        "method_invocation" => expression
+            .child("name")
+            .map(|name| name_from_method(&name.text)),
         "field_access" => expression
             .child("field")
-            .map_or_else(|| "value".to_owned(), |field| format!("{}2", field.text)),
-        _ => "value".to_owned(),
+            .map(|field| name_of_variable(&field.text)),
+        "identifier" => Some(name_of_variable(&expression.text)),
+        _ => Some(expression.text.clone()).filter(|text| {
+            text.chars()
+                .all(|character| character.is_alphanumeric() || character == '_')
+        }),
+    };
+    let taken = if in_argument {
+        Vec::new()
+    } else {
+        context
+            .snapshot
+            .names_in_scope(context.file, expression.start)
+    };
+    unused_name(&named.unwrap_or_else(|| "value".to_owned()), &taken)
+}
+
+/// `base`, or it with the first number from 2 that no local or parameter
+/// in scope has: JLS 6.4 forbids to declare such a name again. A field's
+/// name is free (JLS 6.4.1). A keyword is no name (JLS 3.9): JDT starts
+/// its numbers at 1.
+fn unused_name(base: &str, taken: &[String]) -> String {
+    let keyword = base == "super" || JAVA_KEYWORDS.contains(&base);
+    let mut number = 1;
+    let mut name = if keyword {
+        format!("{base}{number}")
+    } else {
+        base.to_owned()
+    };
+    while taken.contains(&name) {
+        number += 1;
+        name = format!("{base}{number}");
+    }
+    name
+}
+
+/// A variable or field's name as a new local's: a constant's loses its
+/// underscores for camel case, any other stays.
+fn name_of_variable(name: &str) -> String {
+    if name.contains(char::is_lowercase) || !name.contains(char::is_uppercase) {
+        name.to_owned()
+    } else {
+        camel_case_of_constant(name)
     }
 }
 
@@ -1286,8 +1307,13 @@ fn variable_name_of_field(field: &str) -> String {
     if field.contains(char::is_lowercase) {
         return field.to_lowercase();
     }
-    let mut name = String::with_capacity(field.len());
-    for word in field.split('_').filter(|word| !word.is_empty()) {
+    camel_case_of_constant(field)
+}
+
+/// `NTH_AB` is `nthAb`.
+fn camel_case_of_constant(constant: &str) -> String {
+    let mut name = String::with_capacity(constant.len());
+    for word in constant.split('_').filter(|word| !word.is_empty()) {
         let mut characters = word.chars();
         if let Some(first) = characters.next() {
             if name.is_empty() {
@@ -1334,4 +1360,28 @@ fn in_an_initializer(path: &[&Syn]) -> bool {
 pub(super) fn in_a_block(path: &[&Syn]) -> bool {
     path.iter()
         .any(|node| matches!(node.kind.as_str(), "block" | "constructor_body"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{name_of_variable, unused_name};
+
+    #[test]
+    fn a_variable_is_named_as_jdtls_names_it() {
+        assert_eq!(name_of_variable("auth"), "auth");
+        assert_eq!(name_of_variable("myField"), "myField");
+        assert_eq!(name_of_variable("UNAUTHORIZED"), "unauthorized");
+        assert_eq!(name_of_variable("NOT_FOUND"), "notFound");
+        assert_eq!(name_of_variable("_"), "_");
+    }
+
+    #[test]
+    fn a_local_or_a_parameter_takes_a_name() {
+        let taken = ["auth".to_owned(), "auth2".to_owned()];
+        assert_eq!(unused_name("auth", &[]), "auth");
+        assert_eq!(unused_name("auth", &taken[..1]), "auth2");
+        assert_eq!(unused_name("auth", &taken), "auth3");
+        assert_eq!(unused_name("super", &[]), "super1");
+        assert_eq!(unused_name("default", &[]), "default1");
+    }
 }
