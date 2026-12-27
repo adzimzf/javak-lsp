@@ -198,6 +198,17 @@ impl Libraries {
             .as_ref()
             .is_none_or(|hidden| !hidden.contains(&file.jar))
     }
+
+    /// The visible files of `files`, in one allocation of the size of the
+    /// answer (a filtered `collect` would grow its vector step by step).
+    fn seen(&self, files: &[LibraryFile]) -> Vec<LibraryFile> {
+        let Some(hidden) = &self.hidden else {
+            return files.to_vec();
+        };
+        let mut seen = Vec::with_capacity(files.len());
+        seen.extend(files.iter().filter(|file| !hidden.contains(&file.jar)).cloned());
+        seen
+    }
 }
 
 impl Store {
@@ -870,12 +881,7 @@ impl Libraries {
             .iter()
             .filter(|(key, _)| key.starts_with(prefix))
             .map(|(key, files)| {
-                let seen: Vec<LibraryFile> = files
-                    .iter()
-                    .filter(|file| self.visible(file))
-                    .cloned()
-                    .collect();
-                (key.clone(), seen)
+                (key.clone(), self.seen(files))
             })
             .filter(|(_, files)| !files.is_empty())
             .collect();
