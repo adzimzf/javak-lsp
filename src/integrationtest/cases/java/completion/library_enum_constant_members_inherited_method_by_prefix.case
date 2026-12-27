@@ -1,0 +1,13 @@
+//- library: jackson-annotations
+//- /com/demo/Main.java
+package com.demo;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+class Main {
+    void run() {
+        int code = JsonProperty.Access.AUTO.ord$0();
+    }
+}
+//= expected (pending)
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":47,"line":6},"start":{"character":44,"line":6}},"replace":{"end":{"character":47,"line":6},"start":{"character":44,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["8","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Enum.ordinal() : int","documentation":{"kind":"markdown","value":"Returns the ordinal of this enumeration constant (its position in its enum declaration, where the initial constant is assigned an ordinal of zero). Most programmers will have no use for this method. It is designed for use by sophisticated enum-based data structures, such as [java.util.EnumSet](<library>/java.base/java/util/EnumSet.java) and [java.util.EnumMap](<library>/java.base/java/util/EnumMap.java).\n\n* **Returns:**\n  * the ordinal of this enumeration constant"},"filterText":"ordinal() : int","insertText":"ordinal","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"ordinal","labelDetails":{"description":"int","detail":"()"},"sortText":"999998555","textEdit":{"insert":{"end":{"character":47,"line":6},"start":{"character":44,"line":6}},"newText":"ordinal","replace":{"end":{"character":47,"line":6},"start":{"character":44,"line":6}}},"textEditText":"ordinal"}]}

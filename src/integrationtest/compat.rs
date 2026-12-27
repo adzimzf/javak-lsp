@@ -458,13 +458,31 @@ fn write_project_marks(root: &Path, language: &str, project: &Project, repositor
         // multi-module layout would need a real build file; add one when a
         // case needs a dependency, which none does — a case declares every
         // type it uses.
-        "java" => java_pom(level.unwrap_or(DEFAULT_SOURCE_LEVEL)),
+        "java" => java_project_pom(
+            level.unwrap_or(DEFAULT_SOURCE_LEVEL),
+            &project.libraries,
+            repository,
+        ),
         // The Kotlin server reads the source root and the standard library
         // from the build file, as it would in any Maven project.
         "kotlin" => kotlin_pom(&project.libraries, repository),
         other => panic!("no project is described for {other} yet"),
     };
     std::fs::write(root.join("pom.xml"), pom).expect("the build file is writable");
+}
+
+/// The Java project's `pom.xml`: the one every case is read in, and the
+/// pinned libraries a case names, as [`kotlin_pom`] has them.
+fn java_project_pom(level: &str, libraries: &[String], repository: Option<&Path>) -> String {
+    let (repositories, dependencies) = super::library::pom_parts(libraries, repository);
+    let pom = java_pom(level);
+    if dependencies.is_empty() {
+        return pom;
+    }
+    pom.replace(
+        "</project>",
+        &format!("{repositories}  <dependencies>\n{dependencies}  </dependencies>\n</project>"),
+    )
 }
 
 /// The Kotlin project's `pom.xml`: the stdlib, and the pinned libraries a
@@ -582,6 +600,19 @@ fn the_kotlin_pom_names_the_libraries_a_case_asks_for() {
     assert_eq!(
         kotlin_pom(&[], None),
         KOTLIN_POM,
+        "no library, the pom every case shares"
+    );
+}
+
+#[test]
+fn the_java_pom_names_the_libraries_a_case_asks_for() {
+    let names = vec!["jackson-databind".to_owned()];
+    let pom = java_project_pom("21", &names, Some(Path::new("/tmp/repo")));
+    assert!(pom.contains("<artifactId>jackson-databind</artifactId>"));
+    assert!(pom.contains("<url>file:///tmp/repo</url>"));
+    assert_eq!(
+        java_project_pom("21", &[], None),
+        java_pom("21"),
         "no library, the pom every case shares"
     );
 }
