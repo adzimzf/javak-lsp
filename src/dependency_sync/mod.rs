@@ -22,6 +22,7 @@ pub(crate) mod binary_jars;
 pub(crate) mod class_view;
 pub(crate) mod decompile;
 pub(crate) mod gradle;
+pub(crate) mod kotlin_stubs;
 pub(crate) mod maven;
 pub(crate) mod platform;
 pub(crate) mod problems;
