@@ -200,6 +200,7 @@ pub(crate) fn recover_from_local_repository(
             jar: Some(jar),
             sources: sources.is_file().then_some(sources),
             decompiled: None,
+            test_only_in: Vec::new(),
         });
     }
     recovered
@@ -553,6 +554,7 @@ pub(crate) fn parse_output(text: &str) -> Vec<ResolvedDependency> {
                 jar: None,
                 sources: None,
                 decompiled: None,
+                test_only_in: Vec::new(),
             });
         if file_name.ends_with("-sources.jar") {
             entry.sources = Some(path);

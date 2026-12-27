@@ -7,7 +7,10 @@
 // "Download Sources". One JSON object per dependency is written to the file
 // named by the `javakLsp.output` system property:
 //
-//   {"coordinate":"group:name:version","jar":"/abs/x.jar","sources":"/abs/x-sources.jar"|null}
+//   {"coordinate":"group:name:version","jar":"/abs/x.jar","sources":"/abs/x-sources.jar"|null,"testOnlyIn":["/abs/module"]}
+//
+// `testOnlyIn` lists the projects whose test classpaths have the library and
+// whose main classpath does not: their main sources do not see it.
 //
 // followed by one {"incompleteSources":true} line when some sources jar
 // failed to download for a reason other than "not published" (network,
@@ -78,6 +81,19 @@ def javakLspModule = { project ->
     ]
 }
 
+// Whether the classpath `name` of `project` is the one the main sources are
+// compiled and run with: the `main` source set's where the project has Java
+// source sets, else (Android, multiplatform) any that does not name tests.
+def javakLspIsMain = { project, String name ->
+    def sets = null
+    try { sets = project.extensions.findByName("sourceSets") } catch (Exception ignored) {}
+    if (sets != null) {
+        def main = sets.findByName("main")
+        return main != null && (name == main.compileClasspathConfigurationName || name == main.runtimeClasspathConfigurationName)
+    }
+    return !name.toLowerCase().contains("test")
+}
+
 def javakLspIsClasspath = { String name ->
     def lower = name.toLowerCase()
     lower.endsWith("compileclasspath") || lower.endsWith("runtimeclasspath")
@@ -119,7 +135,7 @@ allprojects { project ->
                 javakLspArtifacts(configuration).each { artifact ->
                     def id = artifact.id.componentIdentifier
                     if (id instanceof ModuleComponentIdentifier) {
-                        found << [id: id, jar: artifact.file.absolutePath]
+                        found << [id: id, jar: artifact.file.absolutePath, main: javakLspIsMain(project, configuration.name), project: project.projectDir.absolutePath]
                     }
                 }
                 try {
@@ -147,6 +163,8 @@ rootProject {
                 throw new GradleException("javakLsp.output system property is required")
             }
             def byCoordinate = new LinkedHashMap<String, Map>()
+            def mainIn = new HashMap<String, Set>()
+            def testIn = new HashMap<String, Set>()
             def unresolved = new LinkedHashMap<String, Map>()
             rootProject.allprojects.each { project ->
                 javakLspResolved.get(project.path)?.unresolved?.each { entry ->
@@ -155,6 +173,7 @@ rootProject {
                 (javakLspResolved.get(project.path)?.found ?: []).each { entry ->
                     def id = entry.id
                     def coordinate = "${id.group}:${id.module}:${id.version}".toString()
+                    (entry.main ? mainIn : testIn).computeIfAbsent(coordinate, { new LinkedHashSet() }).add(entry.project)
                     if (!byCoordinate.containsKey(coordinate)) {
                         byCoordinate[coordinate] = entry
                     }
@@ -210,6 +229,7 @@ rootProject {
                         coordinate: coordinate,
                         jar       : entry.jar,
                         sources   : sourcesByCoordinate[coordinate],
+                        testOnlyIn: (testIn.get(coordinate) ?: []).findAll { !(mainIn.get(coordinate) ?: []).contains(it) },
                     ]))
                 }
                 unresolved.values().each { entry ->
