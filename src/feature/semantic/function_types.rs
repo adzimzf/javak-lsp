@@ -1,0 +1,240 @@
+//! Function types (`T.() -> R`, `(T) -> R`, `suspend () -> R`) as the
+//! receiver of an extension. A [`Type`] of one is named by its whole text.
+//!
+//! Kotlin specification, type system, function types: `T.() -> R` and
+//! `(T) -> R` are one type; a function type is a subtype of another by the
+//! variance of `FunctionN<in P, out R>`, and of `kotlin.Function<R>`; a
+//! suspending function type is unrelated to a non-suspending one.
+
+use super::{FileView, Snapshot, Type};
+
+/// A function type read from its text.
+struct Shape<'t> {
+    suspends: bool,
+    /// The receiver, where one is written, and then the parameters.
+    parameters: Vec<&'t str>,
+    result: &'t str,
+}
+
+/// Whether `name` is the name of a function type.
+pub(super) fn is_function_type(name: &str) -> bool {
+    name.contains("->")
+}
+
+/// The places in `text` outside every bracket: each byte offset and the
+/// text from it on. An arrow's `>` closes nothing.
+fn outside_brackets(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut depth = 0usize;
+    let mut previous = ' ';
+    text.char_indices().filter_map(move |(at, character)| {
+        let outside = depth == 0;
+        match character {
+            '(' | '<' => depth += 1,
+            '>' if previous == '-' => {}
+            ')' | '>' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        previous = character;
+        outside.then(|| (at, &text[at..]))
+    })
+}
+
+/// `text` without the parentheses around the whole of it.
+fn unwrapped(text: &str) -> &str {
+    let mut text = text.trim();
+    while text.starts_with('(')
+        && text.ends_with(')')
+        && outside_brackets(text).nth(1).is_none()
+    {
+        text = text[1..text.len() - 1].trim();
+    }
+    text
+}
+
+fn shape(written: &str) -> Option<Shape<'_>> {
+    let mut written = unwrapped(written);
+    let suspends = match written.strip_prefix("suspend ") {
+        Some(rest) => {
+            written = unwrapped(rest);
+            true
+        }
+        None => false,
+    };
+    let (arrow, _) = outside_brackets(written).find(|(_, rest)| rest.starts_with("->"))?;
+    let (head, result) = (written[..arrow].trim(), written[arrow + 2..].trim());
+    let (open, _) = outside_brackets(head)
+        .filter(|(_, rest)| rest.starts_with('('))
+        .last()?;
+    let receiver = head[..open].trim().strip_suffix('.');
+    let list = head[open + 1..].strip_suffix(')')?;
+    let mut parameters: Vec<&str> = receiver.into_iter().collect();
+    let commas: Vec<usize> = outside_brackets(list)
+        .filter(|(_, rest)| rest.starts_with(','))
+        .map(|(at, _)| at)
+        .collect();
+    let starts = std::iter::once(0).chain(commas.iter().map(|at| at + 1));
+    let ends = commas.iter().copied().chain([list.len()]);
+    for (start, end) in starts.zip(ends) {
+        let mut parameter = list[start..end].trim();
+        // `(name: A) -> B`
+        if let Some((colon, _)) =
+            outside_brackets(parameter).find(|(_, rest)| rest.starts_with(':'))
+        {
+            parameter = parameter[colon + 1..].trim();
+        }
+        if !parameter.is_empty() {
+            parameters.push(parameter);
+        }
+    }
+    Some(Shape {
+        suspends,
+        parameters,
+        result,
+    })
+}
+
+/// `List` of `kotlin.collections.List<T>`.
+fn simple_name(written: &str) -> &str {
+    let bare = written.split('<').next().unwrap_or(written).trim();
+    bare.rsplit('.').next().unwrap_or(bare)
+}
+
+impl Snapshot {
+    /// How near an extension on `declared` is to a value of the function
+    /// type `value`, or `None` where the extension does not apply or
+    /// `declared` is neither a function type nor `Function`. `generics` are
+    /// the type parameters `declared` may name.
+    pub(super) fn function_receiver_rank(
+        &self,
+        value: &Type,
+        declared: &Type,
+        generics: &[String],
+        from: &FileView,
+    ) -> Option<usize> {
+        if declared.name == "Function" {
+            return Some(2);
+        }
+        if !is_function_type(&declared.name)
+            || !self.written_subtype(&value.name, &declared.name, generics, from)
+        {
+            return None;
+        }
+        // One that names no type parameter is the more specific.
+        let generic = declared
+            .name
+            .split(|character: char| !character.is_alphanumeric() && character != '_')
+            .any(|word| generics.iter().any(|generic| generic == word));
+        Some(usize::from(generic))
+    }
+
+    /// Whether a value of the written type `sub` is one of `sup`. Yes where
+    /// nothing tells: a type that is not known may be any.
+    fn written_subtype(&self, sub: &str, sup: &str, generics: &[String], from: &FileView) -> bool {
+        let (sub, sup) = (sub.trim(), sup.trim());
+        if sub == sup || sup == "Any?" || sup == "*" || sub == "Nothing" {
+            return true;
+        }
+        if sub.ends_with('?') && !sup.ends_with('?') {
+            return generics.iter().any(|generic| generic == sup);
+        }
+        let (sub, sup) = (
+            unwrapped(sub.trim_end_matches('?')),
+            unwrapped(sup.trim_end_matches('?')),
+        );
+        if sub == sup || generics.iter().any(|generic| generic == sup) {
+            return true;
+        }
+        match (shape(sub), shape(sup)) {
+            (Some(sub), Some(sup)) => {
+                sub.suspends == sup.suspends
+                    && sub.parameters.len() == sup.parameters.len()
+                    && sub
+                        .parameters
+                        .iter()
+                        .zip(&sup.parameters)
+                        .all(|(taken, given)| self.written_subtype(given, taken, generics, from))
+                    && self.written_subtype(sub.result, sup.result, generics, from)
+            }
+            (Some(_), None) => matches!(simple_name(sup), "Any" | "Function"),
+            (None, Some(_)) => false,
+            (None, None) => {
+                let (sub, sup) = (simple_name(sub), simple_name(sup));
+                if sub == sup || sup == "Any" {
+                    return true;
+                }
+                if sub == "Any" {
+                    return false;
+                }
+                let family = self.builtin_family(&Type::named(sub), from);
+                family.is_empty() || family.iter().any(|member| member.name.text == sup)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The line of the declaration that `describe` of `use_site` means.
+    fn described(declarations: &str, use_site: &str) -> Option<u32> {
+        let source = format!("{declarations}{use_site}\n");
+        let line = declarations.lines().count() as u32;
+        let column = use_site.rfind("describe").expect("name in the use") as u32;
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/A.kt").unwrap();
+        indexer.open(uri.clone(), source, Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        snapshot
+            .definition_at(&uri, Position { line, column })
+            .map(|found| found.name.start.line)
+    }
+
+    const USE: &str = "fun <T, R> run(function: T.() -> R) = function.describe()";
+
+    #[test]
+    fn the_receiver_and_the_parameters_are_one_list() {
+        let declared = "fun <A, B> ((A) -> B).describe() = 0\n";
+        assert_eq!(described(declared, USE), Some(0));
+        let declared = "fun <A, B> (A.() -> B).describe() = 0\n";
+        let used = "fun <T, R> run(function: (T) -> R) = function.describe()";
+        assert_eq!(described(declared, used), Some(0));
+    }
+
+    #[test]
+    fn another_arity_or_a_suspending_type_does_not_apply() {
+        let declared = "fun <A, B, C> ((A, B) -> C).describe() = 0
+fun <A, B> (suspend A.() -> B).describe() = 0
+fun <A, B> (A.() -> B).describe() = 0
+";
+        assert_eq!(described(declared, USE), Some(2));
+    }
+
+    #[test]
+    fn a_function_type_is_a_function() {
+        let declared = "fun Function<*>.describe() = 0\n";
+        assert_eq!(described(declared, USE), Some(0));
+    }
+
+    #[test]
+    fn a_result_is_covariant_and_a_parameter_contravariant() {
+        let used = "fun run(function: (String) -> Int) = function.describe()";
+        let declared = "fun ((String) -> Any).describe() = 0\n";
+        assert_eq!(described(declared, used), Some(0));
+        let declared = "fun ((Any) -> Int).describe() = 0
+fun ((String) -> Int).describe() = 0
+";
+        assert_eq!(described(declared, used), Some(1));
+    }
+
+    #[test]
+    fn a_property_extends_a_function_type() {
+        let declared = "val <A, B> ((A) -> B).describe: Int get() = 0\n";
+        let used = "fun <T, R> run(function: T.() -> R) = function.describe";
+        assert_eq!(described(declared, used), Some(0));
+    }
+}

@@ -405,3 +405,34 @@ mod overridden_java_getter {
         assert_eq!(declared("Unrelated"), (String::new(), 0));
     }
 }
+
+#[cfg(test)]
+mod inapplicable_extensions {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// An extension that the file cannot see is no answer: a `private` one
+    /// of another file, and one of a package that is not imported.
+    #[test]
+    fn a_hidden_extension_is_not_a_candidate() {
+        let indexer = Indexer::new();
+        let open = |name: &str, source: &str| {
+            let uri = Url::parse(&format!("file:///demo/{name}")).unwrap();
+            indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+            uri
+        };
+        open(
+            "Other.kt",
+            "package demo\n\nprivate val Int.size: Int get() = 1\ninternal val Long.size: Int get() = 2\n",
+        );
+        open("Far.kt", "package far\n\nval Byte.size: Int get() = 3\n");
+        let uri = open("Main.kt", "package demo\n\nclass Task\n\nfun run(t: Task) = t.size\n");
+        let snapshot = indexer.snapshot();
+        let found = snapshot.inapplicable_extensions_at(&uri, Position { line: 4, column: 21 });
+        let lines: Vec<u32> = found.iter().map(|found| found.name.start.line).collect();
+        assert_eq!(lines, [3]);
+    }
+}

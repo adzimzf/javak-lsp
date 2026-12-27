@@ -1,0 +1,12 @@
+//- /com/demo1/Assertion.kt
+package com.demo1
+
+interface Builder<T> {
+    fun <R> get(function: T.() -> R): String = function.desc$0ribe()
+}
+
+private fun <Receiver, Result> (Receiver.() -> Result).describe(): String = ""
+//= expected
+[{"range":{"end":{"character":63,"line":6},"start":{"character":55,"line":6}},"uri":"file:///com/demo1/Assertion.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":63,"line":6},"start":{"character":55,"line":6}},"uri":"file:///com/demo1/Assertion.kt"}]

@@ -1,0 +1,38 @@
+//- /settings.gradle.kts (not open)
+rootProject.name = "compat"
+include("core")
+//- /core/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+//- /core/src/main/kotlin/com/demo/core/Assertion.kt
+package com.demo.core
+
+class Assertion {
+    class Builder<T> {
+        fun assert(description: String, expected: Any?, block: (T) -> Unit): Builder<T> = this
+    }
+}
+//- /extra/src/main/kotlin/com/demo/extra/BuildTasks.kt
+package com.demo.extra
+
+import com.demo.core.Assertion
+import org.gradle.testkit.runner.BuildTask
+
+infix fun <T : BuildTask> Assertion.Builder<T>.hasOutcome(outcome: String) =
+    assert("outcome is %s", outcome) {
+        if (it.outc$0ome == outcome) {
+            println(it)
+        }
+    }
+
+val <T : BuildTask> Assertion.Builder<T>.outcome: String
+    get() = "done"
+//= expected
+[{"range":{"end":{"character":48,"line":12},"start":{"character":41,"line":12}},"uri":"file:///extra/src/main/kotlin/com/demo/extra/BuildTasks.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":48,"line":12},"start":{"character":41,"line":12}},"uri":"file:///extra/src/main/kotlin/com/demo/extra/BuildTasks.kt"}]

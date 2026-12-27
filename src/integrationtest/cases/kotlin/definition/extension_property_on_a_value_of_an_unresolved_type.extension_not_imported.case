@@ -1,0 +1,17 @@
+//- /com/demo/other/Builder.kt
+package com.demo.other
+
+class Builder<T>
+
+val Builder<Int>.outcome: Int
+    get() = 1
+//- /com/demo/Main.kt
+package com.demo
+
+class Task
+
+fun has(task: Task) = task.outc$0ome
+//= expected
+null
+//= kotlinlsp
+[]
