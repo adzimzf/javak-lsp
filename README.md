@@ -62,6 +62,65 @@ name = "kotlin"
 language-servers = ["javak-lsp"]
 ```
 
+### VS Code
+
+VS Code runs a language server only through an extension. javak-lsp has no extension of its own yet. Use the Generic LSP Client (v2) extension (`zsol.vscode-glspc`). It starts one server and takes the language ids as a list. In `settings.json`:
+
+```json
+{
+  "glspc.server.command": "javak-lsp",
+  "glspc.server.languageId": ["java", "kotlin"],
+  "glspc.server.initializationOptions": {
+    "dependencySync": "auto"
+  }
+}
+```
+
+The extension's last commit is from February 2025. Turn off other Java and Kotlin language extensions for the workspace, so that only one server answers. Set `glspc.trace.server` to `"verbose"` to see the messages.
+
+### Zed
+
+Zed adds a new language server only through an extension. javak-lsp has no Zed extension yet. An extension declares the server in `extension.toml`:
+
+```toml
+[language_servers.javak-lsp]
+name = "javak-lsp"
+languages = ["Java", "Kotlin"]
+```
+
+Its `language_server_command` method returns the command `javak-lsp`. The names in `languages` must match the `name` of the language in its `config.toml`. When an extension provides the server, you set it in Zed's `settings.json`:
+
+```json
+{
+  "lsp": {
+    "javak-lsp": {
+      "binary": { "path": "/home/you/.local/bin/javak-lsp" },
+      "initialization_options": { "dependencySync": "auto" }
+    }
+  },
+  "languages": {
+    "Java": { "language_servers": ["javak-lsp", "!jdtls", "..."] },
+    "Kotlin": { "language_servers": ["javak-lsp", "!kotlin-language-server", "..."] }
+  }
+}
+```
+
+`path` must be an absolute path. `!name` removes a server from the list, and `"..."` keeps the other servers. Change the names after `!` to the servers that your Java and Kotlin extensions register.
+
+### IntelliJ IDEA
+
+IntelliJ IDEA 2026.3 connects to any language server in its own settings. The LSP Connection Manager plugin does this. It is bundled and on by default.
+
+1. Press `Ctrl+Alt+S`. Open **Languages & Frameworks | Language Servers**.
+2. Click **Add LSP Server**.
+3. Set **Name** to `javak-lsp`. Set **Executable path** to the path of `javak-lsp`.
+4. Clear **Arguments**. The default is `--stdio`, and javak-lsp takes no arguments.
+5. Under **File name patterns**, add `*.java` and `*.kt`.
+6. Under **Initialization options (JSON)**, add `{ "dependencySync": "auto" }` if you want to set it.
+7. Apply. The server starts when you open a file that matches a pattern.
+
+The IDE saves this configuration in `.idea/workspace.xml` for the current project, and does not share it through version control. The server works only on a trusted project, and only on files in the project. JetBrains does not say whether `*.java` and `*.kt` can be mapped when the IDE already supports those languages itself. IntelliJ IDEA formats code with a language server only in files that have no other formatter.
+
 ### Other editors
 
 Any LSP client can run `javak-lsp` over standard input and output. Give it the language ids `java` and `kotlin`, and send the [settings](docs/configuration.md) as `initializationOptions`. For debugging, an editor that is set up for the debugger of JDTLS works unchanged. See [Debugging](docs/debugging.md).
@@ -91,6 +150,17 @@ Any LSP client can run `javak-lsp` over standard input and output. Give it the l
 
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
 <!-- benchmark:end -->
+
+## Tested projects
+
+The benchmark asks javak-lsp and the other server the same questions about these open source projects, every hour. The list is `src/integrationtest/benchmark/catalog.rs`.
+
+| Project | Language | Compared with | Version |
+| --- | --- | --- | --- |
+| [jsoup](https://github.com/jhy/jsoup) | Java | JDTLS | `jsoup-1.17.2` |
+| [eladmin](https://github.com/elunez/eladmin) | Java | JDTLS | `master` |
+| [Konsist](https://github.com/LemonAppDev/konsist) | Kotlin | Kotlin LSP | `v0.18.1` |
+| [Strikt](https://github.com/robfletcher/strikt) | Kotlin | Kotlin LSP | `v0.35.1` |
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).
 
