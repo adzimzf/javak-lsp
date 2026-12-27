@@ -33,11 +33,6 @@ The command above installs the newest release, release candidates included, as `
 
 It supports Linux and macOS, on x86_64 and arm64. If `~/.local/bin` is not on your `PATH`, add it.
 
-## Requirements
-
-- A JDK, to read the JDK's own sources. The JDK must include `src.zip`. A JRE does not.
-- Maven or Gradle, to fetch the sources of your libraries. A project without a build file still works. It is one project at its root.
-
 ## Editor setup
 
 javak-lsp talks over standard input and output. Start `javak-lsp` with no arguments for `java` and `kotlin` files. These examples use the usual settings of each editor.
@@ -94,25 +89,6 @@ Any LSP client can run `javak-lsp` over standard input and output. Give it the l
 | Debugging (JDTLS debug commands) | yes | yes |
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).
-
-## Compared with JDTLS and the Kotlin LSP
-
-javak-lsp does not replace every feature of the two servers. It does not do hot code replace in the debugger. It does not format Kotlin. A diagnostic rule speaks only when the sources settle the answer, and leaves the rest to JDTLS.
-
-The repository has a benchmark that asks JDTLS questions on real projects, asks javak-lsp the same, and shows the answers that differ. Run `just benchmark`. See [Development](docs/development.md). Every pull request runs it in CI.
-
-## Documentation
-
-- [Configuration](docs/configuration.md): every setting and variable.
-- [How javak-lsp works](docs/how-it-works.md): workspace, libraries, JDK and formatting.
-- [Debugging](docs/debugging.md): the debug commands and how to start a session.
-- [Troubleshooting](docs/troubleshooting.md): the usual problems and their causes.
-- [Development](docs/development.md): code layout, tests and the benchmark.
-- [Architecture rules](ARCHITECTURE.md)
-
-## Contributing
-
-Read [AGENT.md](AGENT.md) for the roles and rules of this repository. Run `just lint` and `cargo test` before you open a pull request. Report a bug on [GitHub issues](https://github.com/adzimzf/javak-lsp/issues). Include your editor, your OS, your Java version and the server log.
 
 ## License
 
