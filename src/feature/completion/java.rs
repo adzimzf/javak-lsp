@@ -666,13 +666,15 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             })
             .flatten();
         // `value.|(arguments)` in a body jdtls recovers its parse of: a call.
+        let arguments_follow = text_after(context)
+            .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_')
+            .starts_with('(');
+        let later_operand =
+            arguments_follow && access.is_some_and(|access| is_a_later_operand(path, access));
         let methods_only = (super::in_recovered_body(path)
             && !access.is_some_and(|access| whole_condition(path, access, receiver))
-            && text_after(context)
-                .trim_start_matches(|character: char| {
-                    character.is_alphanumeric() || character == '_'
-                })
-                .starts_with('('))
+            && arguments_follow)
+            || later_operand
             || call.as_ref().is_some_and(|call| call.methods_only);
         let mut offers = members(
             snapshot,
@@ -695,6 +697,10 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             },
             methods_only,
         );
+        // A type's name lists no field, `class` or member type there.
+        if later_operand {
+            offers.retain(|offer| offer.kind == super::OfferKind::Method);
+        }
         // A value that is no name (`make().|`, `new T().|`, `(t).|`, `this.|`)
         // read as a member access: jdtls offers the keyword `new` (a
         // qualified instance creation) beside the members. Not for a call
@@ -1286,9 +1292,50 @@ fn whole_condition(path: &[&Syn], access: &Syn, receiver: &Syn) -> bool {
     false
 }
 
+/// JLS 15.17 to 15.26, 15.12: whether `access` follows an operator or a
+/// comma in its expression (the right operand of a binary operator or an
+/// assignment, a branch of `?:`, a later argument or element). Where
+/// arguments follow the name, jdtls lists only methods there. Parentheses
+/// written inside the expression (`!(ok && t.|())`) end what stands before
+/// them in it; those of an `if` or a `while` do not.
+fn is_a_later_operand(path: &[&Syn], access: &Syn) -> bool {
+    let Some(mut at) = path.iter().rposition(|node| {
+        node.start == access.start && node.end == access.end && node.kind == access.kind
+    }) else {
+        return false;
+    };
+    let mut later = false;
+    while at > 0 {
+        let node = path[at];
+        let parent = path[at - 1];
+        let field = node.field.as_deref();
+        match parent.kind.as_str() {
+            "binary_expression" | "assignment_expression" => later |= field == Some("right"),
+            "ternary_expression" => later |= field != Some("condition"),
+            "argument_list" | "array_initializer" => {
+                later |= parent
+                    .children
+                    .iter()
+                    .take_while(|child| child.start != node.start)
+                    .any(|child| child.kind == ",");
+            }
+            "parenthesized_expression" => {
+                let of_a_statement = at > 1 && path[at - 2].kind.ends_with("_statement");
+                if parent.field.as_deref() != Some("condition") || !of_a_statement {
+                    later = false;
+                }
+            }
+            "block" | "lambda_expression" | "class_body" => break,
+            _ => {}
+        }
+        at -= 1;
+    }
+    later
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{holds_one_argument, inside_a_loop};
+    use super::{holds_one_argument, inside_a_loop, is_a_later_operand};
     use crate::language::Language;
     use crate::parser::{Position, Syn, syntax};
 
@@ -1318,5 +1365,43 @@ mod tests {
         assert!(!holds_one_argument("( ));"));
         assert!(!holds_one_argument("(1, 2));"));
         assert!(!holds_one_argument(";"));
+    }
+
+    #[test]
+    fn a_later_operand_follows_an_operator_or_a_comma() {
+        let later = |expression: &str| {
+            let text = format!("class A {{\n void a() {{\n  {expression};\n }}\n}}\n");
+            let tree = syntax(Language::Java).tree(&text);
+            let path = path_at(&tree, "m()", &text);
+            let call = path.iter().rev().find(|node| node.kind == "method_invocation");
+            is_a_later_operand(&path, call.unwrap())
+        };
+        for expression in [
+            "boolean f = ok || T.m()",
+            "boolean f = ok || !T.m()",
+            "boolean f = ok || (T.m())",
+            "boolean f = ok && T.m() || ok",
+            "boolean f = ok || T.m().equals(ok)",
+            "boolean f = ok ? ok : T.m()",
+            "ok = T.m()",
+            "take(ok, T.m())",
+            "Object[] o = {ok, T.m()}",
+            "if (ok || T.m()) {}",
+            "while (ok && T.m()) {}",
+        ] {
+            assert!(later(expression), "{expression}");
+        }
+        for expression in [
+            "T.m()",
+            "boolean f = T.m()",
+            "boolean f = T.m() || ok",
+            "boolean f = (ok && T.m())",
+            "boolean f = !(ok && T.m())",
+            "boolean f = take(T.m())",
+            "if (T.m()) {}",
+            "if (!(ok && T.m())) {}",
+        ] {
+            assert!(!later(expression), "{expression}");
+        }
     }
 }

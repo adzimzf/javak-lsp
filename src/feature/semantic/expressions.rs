@@ -1198,6 +1198,22 @@ impl Snapshot {
                 {
                     return Some(Type::named("Boolean"));
                 }
+                // JLS 15.23, 15.24: an operand of `&&` or `||` is a
+                // `boolean`, also in parentheses, as jdtls ranks it.
+                "binary_expression"
+                    if features(file.language).offers_jdt_completion_extras()
+                        && ancestor
+                            .child("operator")
+                            .is_some_and(|operator| matches!(operator.text.as_str(), "&&" | "||"))
+                        && path[index + 1..]
+                            .iter()
+                            .take_while(|node| {
+                                node.start != expression.start || node.end != expression.end
+                            })
+                            .all(|node| node.kind == "parenthesized_expression") =>
+                {
+                    return Some(Type::named("boolean"));
+                }
                 // A Kotlin operand of a comparison is wanted as the type of
                 // the other operand (`Collections.i| != -1` wants an `Int`).
                 "binary_expression"

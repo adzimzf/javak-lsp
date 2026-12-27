@@ -432,3 +432,41 @@ mod overridden_java_getter {
         assert_eq!(declared("Unrelated"), (String::new(), 0));
     }
 }
+
+mod expected_type_tests {
+    use crate::feature::semantic::{FileView, Snapshot, path_to};
+    use crate::language::Language;
+
+    fn wanted(statement: &str) -> Option<String> {
+        let text = format!("class A {{\n void a(boolean ok) {{\n  {statement};\n }}\n}}\n");
+        let file = FileView {
+            uri: tower_lsp::lsp_types::Url::parse("file:///demo/A.java").expect("a url"),
+            language: Language::Java,
+            text: std::sync::Arc::new(text.clone()),
+            tree: std::sync::Arc::new(crate::parser::syntax(Language::Java).tree(&text)),
+            library: false,
+        };
+        let snapshot = Snapshot::new(vec![file.clone()]);
+        let offset = text.find("m()").expect("the call");
+        let line = text[..offset].matches('\n').count() as u32;
+        let column = (offset - text[..offset].rfind('\n').map_or(0, |at| at + 1)) as u32;
+        let path = path_to(&file.tree, crate::parser::Position { line, column });
+        let call = path.iter().rev().find(|node| node.kind == "method_invocation")?;
+        snapshot
+            .expected_type_of(call, &file)
+            .map(|wanted| wanted.written())
+    }
+
+    #[test]
+    fn an_operand_of_a_conditional_and_or_is_a_boolean() {
+        for statement in [
+            "Object o = ok && T.m()",
+            "int n = ok || (T.m())",
+            "if (ok && (ok || T.m())) {}",
+            "while ((ok || T.m()) && ok) {}",
+        ] {
+            assert_eq!(wanted(statement).as_deref(), Some("boolean"), "{statement}");
+        }
+        assert_ne!(wanted("int n = 1 + T.m()").as_deref(), Some("boolean"));
+    }
+}
