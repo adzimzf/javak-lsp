@@ -133,6 +133,67 @@ fn readable(text: &str, keep_annotation: bool) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// The text as the grammar reads it before the other rewrites:
+/// [`square_destructuring`], then [`catch_blocks`].
+fn catch_lines(text: &str) -> std::borrow::Cow<'_, str> {
+    match square_destructuring(text) {
+        std::borrow::Cow::Borrowed(text) => catch_blocks(text),
+        std::borrow::Cow::Owned(text) => {
+            std::borrow::Cow::Owned(catch_blocks(&text).into_owned())
+        }
+    }
+}
+
+/// The text with a destructuring written in square brackets (`for ([a, b]
+/// in pairs)`, `val [a, b] = pair`, Kotlin 2.4) written in parentheses. The
+/// grammar does not know the brackets: it reads the rest of the file as a
+/// string and loses every declaration below. Each bracket becomes one
+/// parenthesis, so every token stays in its line and column.
+fn square_destructuring(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('[') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let bytes = text.as_bytes();
+    let word_before = |end: usize, word: &str| {
+        let head = text[..end].trim_end_matches([' ', '\t']);
+        head.ends_with(word)
+            && !head[..head.len() - word.len()]
+                .ends_with(|c: char| c.is_alphanumeric() || c == '_')
+    };
+    let mut swaps: Vec<(usize, usize)> = Vec::new();
+    for (open, byte) in bytes.iter().enumerate() {
+        if *byte != b'[' {
+            continue;
+        }
+        let declaration = word_before(open, "val")
+            || word_before(open, "var")
+            || text[..open]
+                .trim_end_matches([' ', '\t'])
+                .strip_suffix('(')
+                .is_some_and(|before| word_before(before.len(), "for"));
+        if !declaration {
+            continue;
+        }
+        let Some(length) = text[open + 1..].find(|c: char| {
+            !(c.is_alphanumeric() || matches!(c, '_' | ',' | ' ' | '\t' | ':' | '<' | '>' | '?' | '.'))
+        }) else {
+            continue;
+        };
+        if bytes[open + 1 + length] == b']' {
+            swaps.push((open, open + 1 + length));
+        }
+    }
+    if swaps.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut written = text.as_bytes().to_vec();
+    for (open, close) in swaps {
+        written[open] = b'(';
+        written[close] = b')';
+    }
+    std::borrow::Cow::Owned(String::from_utf8(written).unwrap_or_else(|_| text.to_owned()))
+}
+
 /// The text with a `catch` that starts a line, below the `}` that closes
 /// the block before it, joined to that brace by a block comment. The grammar
 /// reads `}` newline `catch` after a `catch` block as an error that takes the
@@ -141,7 +202,7 @@ fn readable(text: &str, keep_annotation: bool) -> std::borrow::Cow<'_, str> {
 /// block, are fine. The comment runs from the end of the brace's line over
 /// the indentation of the `catch` line, so every token stays on its line and
 /// in its column.
-fn catch_lines(text: &str) -> std::borrow::Cow<'_, str> {
+fn catch_blocks(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.contains("catch") {
         return std::borrow::Cow::Borrowed(text);
     }
@@ -405,6 +466,28 @@ fn constructor_lines(text: &str, keep_annotation: bool) -> std::borrow::Cow<'_, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `IncrementalJvmCache.kt` of `kotlin-compiler-embeddable` 2.4.21: a
+    /// `for ([facade, parts] in map)` in the middle of the file.
+    const SQUARE: &str = "class Cache {\n    fun clear() {\n        for ([facade, parts] in map.entries) {\n            use(facade)\n        }\n        val [a, b] = pair\n    }\n}\n\n@TestOnly\nfun <T : Comparable<T>> Collection<T>.dumpCollection(): String =\n    \"[${sorted()}]\"\n";
+
+    #[test]
+    fn a_destructuring_in_square_brackets_does_not_hide_the_declarations_below() {
+        let tree = Kotlin.tree(SQUARE);
+        let mut names = Vec::new();
+        for child in &tree.children {
+            if child.kind == "method_declaration" {
+                names.push(child.child("name").map(|name| name.text.clone()));
+            }
+        }
+        assert!(names.contains(&Some("dumpCollection".to_owned())), "{names:?}");
+        assert!(Kotlin.syntax_errors(SQUARE).is_empty());
+        assert_eq!(square_destructuring(SQUARE).len(), SQUARE.len());
+        assert!(matches!(
+            square_destructuring("val x = a[0]\nfor (i in list[1]) {}\n"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
 
     fn kinds(node: &Syn, kind: &str, found: &mut Vec<String>) {
         if node.kind == kind {
