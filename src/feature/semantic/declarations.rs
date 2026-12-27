@@ -953,6 +953,26 @@ pub fn path_to(tree: &Syn, at: Position) -> Vec<&Syn> {
     path
 }
 
+/// The `annotated_expression` siblings above `node` in `parent`, nearest
+/// last: the annotations the grammar leaves outside a declaration (`@Target(…)`
+/// or `@JvmName(…)` on a line of its own).
+pub fn leading_annotations<'t>(parent: &'t Syn, node: &Syn) -> Vec<&'t Syn> {
+    let Some(at) = parent
+        .children
+        .iter()
+        .position(|child| std::ptr::eq(child, node))
+    else {
+        return Vec::new();
+    };
+    let mut leading: Vec<&Syn> = parent.children[..at]
+        .iter()
+        .rev()
+        .take_while(|sibling| sibling.kind == "annotated_expression")
+        .collect();
+    leading.reverse();
+    leading
+}
+
 /// The child to follow towards `at`: the one that holds it outright, and
 /// only failing that the one that ends there — a position at the start of
 /// a name is in the name, not in the `.` in front of it.

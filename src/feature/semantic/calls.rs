@@ -164,6 +164,13 @@ impl Snapshot {
     /// (`println(…)`), else — where the language calls a class to create
     /// one — that class's constructor.
     pub fn invoked<'a>(&'a self, call: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
+        let found = self.picked(call, file)?;
+        Some(self.by_lambda_result(call, found, file))
+    }
+
+    /// The declaration a call picks by its name and arguments, before a
+    /// lambda's return type tells same-name overloads apart.
+    pub(super) fn picked<'a>(&'a self, call: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
         let name = call.child("name")?;
         let arguments = call.child("arguments");
         let passed = arguments.map(|at| (at, file));

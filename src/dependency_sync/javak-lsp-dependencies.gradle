@@ -15,8 +15,8 @@
 // followed by one {"incompleteSources":true} line when some sources jar
 // failed to download for a reason other than "not published" (network,
 // rate limiting, auth), so the caller knows to retry later, and — when the
-// `javakLsp.decompiler` property names a coordinate and some dependency has no
-// sources jar — one {"decompiler":"/abs/decompiler.jar"} line: the
+// `javakLsp.decompiler` property names a coordinate — one
+// {"decompiler":"/abs/decompiler.jar"} line: the
 // decompiler resolved through the project's own repositories (mirrors,
 // credentials and all). A decompiler that can't be resolved is only logged.
 //
@@ -209,10 +209,12 @@ rootProject {
                 }
             }
 
+            // javak asks for the decompiler only when none is cached. A sources
+            // jar that lacks some packages needs it too (not only a dependency
+            // with no sources jar), so it is resolved whenever it is asked for.
             def decompilerCoordinate = System.getProperty("javakLsp.decompiler")
-            def anyWithoutSources = byCoordinate.keySet().any { !sourcesByCoordinate.containsKey(it) }
             def decompilerPath = null
-            if (decompilerCoordinate != null && anyWithoutSources) {
+            if (decompilerCoordinate != null) {
                 try {
                     def detached = rootProject.configurations.detachedConfiguration(
                         rootProject.dependencies.create(decompilerCoordinate))
