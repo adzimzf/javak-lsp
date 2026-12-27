@@ -32,7 +32,7 @@ infix fun <T : BuildTask> Assertion.Builder<T>.hasOutcome(outcome: String) =
 
 val <T : BuildTask> Assertion.Builder<T>.outcome: String
     get() = "done"
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":48,"line":12},"start":{"character":41,"line":12}},"uri":"file:///extra/src/main/kotlin/com/demo/extra/BuildTasks.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":48,"line":12},"start":{"character":41,"line":12}},"uri":"file:///extra/src/main/kotlin/com/demo/extra/BuildTasks.kt"}]
