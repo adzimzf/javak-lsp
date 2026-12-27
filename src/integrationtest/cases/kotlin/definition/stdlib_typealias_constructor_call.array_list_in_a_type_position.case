@@ -2,7 +2,7 @@
 package com.demo
 
 fun run(names: Array$0List<String>) {}
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":53,"line":15},"start":{"character":44,"line":15}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/collections/TypeAliases.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":53,"line":15},"start":{"character":44,"line":15}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/collections/TypeAliases.kt"}]

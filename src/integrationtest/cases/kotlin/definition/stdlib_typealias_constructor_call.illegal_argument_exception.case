@@ -4,7 +4,7 @@ package com.demo
 fun run() {
     throw Illegal$0ArgumentException("x")
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":68,"line":13},"start":{"character":44,"line":13}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/TypeAliases.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":68,"line":13},"start":{"character":44,"line":13}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/jvmMain/kotlin/TypeAliases.kt"}]
