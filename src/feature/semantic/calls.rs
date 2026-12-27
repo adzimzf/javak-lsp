@@ -1,6 +1,7 @@
 //! What a call, a creation or a name in scope means: the scopes around it, imports, extension functions and properties.
 
 use super::*;
+use super::function_types::is_function_type;
 use super::lookup::passed_arguments;
 
 impl Snapshot {
@@ -926,6 +927,7 @@ impl Snapshot {
             .iter()
             .map(|member| member.name.text.clone())
             .chain([receiver.name.clone(), "Any".to_owned(), "*".to_owned()])
+            .chain(is_function_type(&receiver.name).then(|| "Function".to_owned()))
             .collect();
         let mut candidates = self.functions_named(name, from, Some(&receivers));
         candidates.retain(keep);
@@ -938,7 +940,9 @@ impl Snapshot {
         let receiver = &features(from.language).receiver_type(receiver);
         let family = self.builtin_family(receiver, from);
         let mut simple = receiver.clone();
-        if let Some((_, last)) = receiver.name.rsplit_once('.') {
+        if !is_function_type(&receiver.name)
+            && let Some((_, last)) = receiver.name.rsplit_once('.')
+        {
             simple.name = last.to_owned();
         }
         (simple, family)
@@ -958,14 +962,18 @@ impl Snapshot {
         given: Option<usize>,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
-        let anywhere = family.len() + 1;
+        let function = is_function_type(&receiver.name);
+        // Behind `Function` for a value of a function type.
+        let anywhere = family.len() + if function { 3 } else { 1 };
         let mut ranked: Vec<(usize, Found<'a>)> = Vec::new();
         for candidate in candidates {
             let Some(mut written) = candidate.node.child("receiver").map(type_of_node) else {
                 continue;
             };
             // `Assertion.Builder<T>` is the nested type `Builder`.
-            if let Some((_, simple)) = written.name.clone().rsplit_once('.') {
+            if !is_function_type(&written.name)
+                && let Some((_, simple)) = written.name.clone().rsplit_once('.')
+            {
                 written.name = simple.to_owned();
             }
             // `fun T.check()` of a `class Builder<T>`.
@@ -981,6 +989,14 @@ impl Snapshot {
                 bound_distance(candidate.node, &written.name, family).unwrap_or(anywhere)
             } else if written.name == "Any" || generics.contains(&written.name) {
                 anywhere
+            } else if function {
+                let mut named = introduced.clone();
+                named.extend(generics.iter().chain(candidate.bindings.keys()).cloned());
+                let Some(rank) = self.function_receiver_rank(receiver, &written, &named, from)
+                else {
+                    continue;
+                };
+                rank
             } else if let Some(at) = family
                 .iter()
                 .position(|member| member.name.text == written.name)
@@ -1108,14 +1124,19 @@ impl Snapshot {
                     });
                 // `val <T : Any> T.javaClass` extends any type, after the
                 // types it names.
-                let rank = receivers
-                    .iter()
-                    .position(|known| *known == written.name)
-                    .or_else(|| {
-                        type_parameter_names(declaration)
-                            .contains(&written.name)
-                            .then_some(receivers.len())
-                    });
+                let introduced = type_parameter_names(declaration);
+                let generic = introduced.contains(&written.name);
+                let rank = if is_function_type(&receiver.name) && !generic && written.name != "Any"
+                {
+                    self.function_receiver_rank(receiver, &written, &introduced, from)
+                } else {
+                    receivers
+                        .iter()
+                        .position(|known| *known == written.name)
+                        // Behind `Function` for a value of a function type.
+                        .map(|at| at + if is_function_type(&receiver.name) { 3 } else { 0 })
+                        .or_else(|| generic.then_some(receivers.len() + 3))
+                };
                 let (Some(named), Some(rank)) = (named, rank) else {
                     continue;
                 };
