@@ -337,3 +337,21 @@ fn the_names_a_settings_file_includes_are_read_in_both_dialects() {
     assert_eq!(included(&settings, "includeFlat"), ["f"]);
     assert_eq!(included(&settings, "includeBuild"), ["../g"]);
 }
+
+#[test]
+fn a_source_directory_the_settings_file_does_not_include_is_outside_the_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle.kts", "include(\"core\")");
+    write(root, "nested/settings.gradle", "");
+    let projects = Projects::discover(root);
+    let outside = |file: &str| projects.outside_build(&root.join(file));
+    assert!(outside("extra/src/main/kotlin/a/A.kt"));
+    assert!(outside("libs/extra/src/test/java/a/A.kt"));
+    assert!(!outside("core/src/main/kotlin/a/A.kt"));
+    assert!(!outside("src/main/kotlin/a/A.kt"));
+    assert!(!outside("src/custom/src/main/kotlin/A.kt"));
+    assert!(!outside("buildSrc/src/main/kotlin/A.kt"));
+    assert!(!outside("nested/src/main/kotlin/A.kt"));
+    assert!(!outside("extra/A.kt"));
+}

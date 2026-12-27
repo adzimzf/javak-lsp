@@ -510,11 +510,45 @@ impl Snapshot {
         {
             self.members_named(&twin, &getter, &mut found, &mut 0);
         }
-        found.into_iter().find(|candidate| {
+        self.property_getter(found, from)
+    }
+
+    /// Of the methods named as a getter, the one the property read calls.
+    /// The property is there only where a Java method declares the getter. A
+    /// Kotlin `override` of it is that property too, and the override in the
+    /// most derived class wins (Kotlin specification, "Inheritance:
+    /// overriding").
+    fn property_getter<'a>(
+        &'a self,
+        mut found: Vec<Found<'a>>,
+        from: &FileView,
+    ) -> Option<Found<'a>> {
+        let java = |candidate: &Found<'_>| {
             interop::reads_getter_as_property(from.language, candidate.file.language)
-                && candidate.node.kind == "method_declaration"
+        };
+        found.retain(|candidate| {
+            candidate.node.kind == "method_declaration"
                 && parameters_of(candidate.node).is_empty()
-        })
+                && (java(candidate)
+                    || is_override(candidate.node) && self.receiver_parameter(candidate).is_none())
+        });
+        if !found.iter().any(java) {
+            return None;
+        }
+        let mut most_derived = 0;
+        for (index, candidate) in found.iter().enumerate().skip(1) {
+            let best = self.owning_type(&found[most_derived])?;
+            let place = (&best.file.uri, best.name.start);
+            let owner = self.owning_type(candidate)?;
+            if self
+                .ancestors(&owner)
+                .iter()
+                .any(|(uri, at)| (uri, *at) == place)
+            {
+                most_derived = index;
+            }
+        }
+        Some(found.swap_remove(most_derived))
     }
 
     /// The member `name` of the Kotlin collection type that a Java collection

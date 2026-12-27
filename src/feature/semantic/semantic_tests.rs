@@ -354,3 +354,54 @@ mod vararg_overloads {
         assert_eq!(pick("  void two() { pick(\"a\", \"b\"); } }"), 1);
     }
 }
+
+#[cfg(test)]
+mod overridden_java_getter {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The file and line of the definition of `body` in `value.body`, where
+    /// `value` is of type `written`.
+    fn declared(written: &str) -> (String, u32) {
+        let indexer = Indexer::new();
+        let open = |name: &str, source: String| {
+            let uri = Url::parse(&format!("file:///work/demo/{name}")).unwrap();
+            indexer.open(uri.clone(), source, Language::of_path(name).unwrap());
+            uri
+        };
+        let base = "package demo;\npublic interface Base {\n    String getBody();\n}\n";
+        open("Base.java", base.to_owned());
+        let middle = "package demo\ninterface Plain : Base\nopen class Own : Base {\n    override fun getBody(): String = \"\"\n}\n";
+        open("Own.kt", middle.to_owned());
+        let child = "package demo;\npublic class Child extends Own {\n    public String getBody() { return \"\"; }\n}\n";
+        open("Child.java", child.to_owned());
+        let lower = "package demo\nclass Below : Own()\nclass Diamond : Own(), Plain\nclass Unrelated { fun getBody(): String = \"\" }\n";
+        open("Below.kt", lower.to_owned());
+        let line = format!("fun read(value: {written}) = value.body");
+        let column = line.len() as u32 - 2;
+        let uri = open("Main.kt", format!("package demo\n{line}\n"));
+        let snapshot = indexer.snapshot();
+        snapshot
+            .definition_at(&uri, Position { line: 1, column })
+            .map(|found| {
+                let file = found.file.uri.path().rsplit('/').next().unwrap();
+                (file.to_owned(), found.name.start.line)
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_property_read_goes_to_the_most_derived_override() {
+        assert_eq!(declared("Base"), ("Base.java".to_owned(), 2));
+        assert_eq!(declared("Plain"), ("Base.java".to_owned(), 2));
+        assert_eq!(declared("Own"), ("Own.kt".to_owned(), 3));
+        assert_eq!(declared("Below"), ("Own.kt".to_owned(), 3));
+        assert_eq!(declared("Diamond"), ("Own.kt".to_owned(), 3));
+        assert_eq!(declared("Child"), ("Child.java".to_owned(), 2));
+        // No Java getter, so no property.
+        assert_eq!(declared("Unrelated"), (String::new(), 0));
+    }
+}

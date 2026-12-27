@@ -33,6 +33,12 @@ pub trait SourceLayout: Send + Sync {
     /// The directories a source tree is rooted at: a file's package is the
     /// path below one of these.
     fn source_roots(&self) -> &'static [&'static str];
+
+    /// Whether a file in a directory that its Gradle build does not include
+    /// ([`project::Projects::outside_build`]) sees no other module.
+    fn loses_modules_outside_build(&self) -> bool {
+        false
+    }
     /// The types a source file of a library declares, by its file name and,
     /// where [`Self::reads_library_text`], its text.
     fn library_types(&self, file_stem: &str, text: &str) -> Vec<String>;
@@ -476,6 +482,46 @@ impl Indexer {
         );
         files.extend(libraries);
         Snapshot::new(files).reading(Some(Arc::clone(&self.libraries)))
+    }
+
+    /// Whether the file at `uri` sees no source and no library of a module:
+    /// the Kotlin LSP gives a directory that the build does not include no
+    /// dependencies, only the standard library.
+    pub fn sees_no_module(&self, uri: &Url) -> bool {
+        self.language(uri)
+            .is_some_and(|language| layout(language).loses_modules_outside_build())
+            && self.outside_build(uri)
+    }
+
+    /// [`Self::snapshot`] with the workspace files that `uri` can see.
+    pub fn snapshot_for(&self, uri: &Url) -> Snapshot {
+        let mut snapshot = self.snapshot();
+        if self.sees_no_module(uri) {
+            snapshot
+                .files
+                .retain(|file| file.library || file.uri == *uri || self.outside_build(&file.uri));
+        }
+        snapshot
+    }
+
+    /// Whether `target` is in a library that a file which sees no module
+    /// does not have: any but the JDK and the Kotlin standard library.
+    pub fn is_module_library(&self, target: &Url) -> bool {
+        self.libraries.file_at(target).is_some_and(|file| {
+            file.jar.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                name != "src.zip" && !name.starts_with("kotlin-stdlib")
+            })
+        })
+    }
+
+    fn outside_build(&self, uri: &Url) -> bool {
+        let Ok(path) = uri.to_file_path() else {
+            return false;
+        };
+        self.projects
+            .read()
+            .is_ok_and(|projects| projects.outside_build(&path))
     }
 
     /// The library files that declare a type the workspace files name, and
