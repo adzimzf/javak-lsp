@@ -6,7 +6,7 @@ interface Builder<T> {
 }
 
 private fun <Argument, Result> ((Argument) -> Result).describe(): String = ""
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":62,"line":6},"start":{"character":54,"line":6}},"uri":"file:///com/demo3/Assertion.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":62,"line":6},"start":{"character":54,"line":6}},"uri":"file:///com/demo3/Assertion.kt"}]
