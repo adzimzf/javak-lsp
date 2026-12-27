@@ -1,0 +1,17 @@
+//- /com/demo/Builder.kt
+package com.demo
+
+class Builder<T>
+
+val Builder<Int>.outcome: Int
+    get() = 1
+//- /com/demo/Main.kt
+package com.demo
+
+class Task
+
+fun has(task: Task) = task.outc$0ome
+//= expected (pending)
+[{"range":{"end":{"character":24,"line":4},"start":{"character":17,"line":4}},"uri":"file:///com/demo/Builder.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":24,"line":4},"start":{"character":17,"line":4}},"uri":"file:///com/demo/Builder.kt"}]

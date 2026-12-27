@@ -1,0 +1,14 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Task
+
+class Other {
+    val outcome = 1
+}
+
+fun has(task: Task) = task.outc$0ome
+//= expected
+null
+//= kotlinlsp
+[]
