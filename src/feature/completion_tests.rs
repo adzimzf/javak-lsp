@@ -636,3 +636,48 @@ fn new_is_offered_after_a_value_receiver_that_reads_members() {
         assert_eq!(new_keyword_after_dot(body), None, "no new in {body}");
     }
 }
+
+/// JLS 8.9, 8.9.3 and 15.11: a value of an enum type has the members of
+/// `Enum<E>`, and reaches the enum's static constants and methods.
+#[test]
+fn a_value_of_an_enum_has_the_members_of_enum_and_the_static_ones() {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let indexer = Indexer::new();
+    let files = [
+        (
+            "file:///work/java/lang/Enum.java",
+            "package java.lang;\npublic abstract class Enum<E> {\n  public final int ordinal() { return 0; }\n  public final int compareTo(E o) { return 0; }\n  public static <T> T valueOf(Class<T> type, String name) { return null; }\n}\n",
+        ),
+        (
+            "file:///work/q/Suit.java",
+            "package q;\npublic enum Suit { HEARTS, SPADES }\n",
+        ),
+        (
+            "file:///work/p/Use.java",
+            "package p;\nimport q.Suit;\nclass Use {\n  void m(Suit s) {\n    s.\n  }\n}\n",
+        ),
+    ];
+    for (uri, text) in files {
+        indexer.open(Url::parse(uri).unwrap(), text.to_owned(), Language::Java);
+    }
+    let snapshot = indexer.snapshot();
+    let file = snapshot
+        .file(&Url::parse("file:///work/p/Use.java").unwrap())
+        .unwrap();
+    let offers = offers(&snapshot, file, Position { line: 4, column: 6 }, None);
+    let written = |name: &str| -> Vec<String> {
+        offers
+            .iter()
+            .filter(|offer| offer.name == name)
+            .flat_map(|offer| &offer.declarations)
+            .filter_map(|declared| declared.parameters.as_ref())
+            .map(|parameters| parameters.join(", "))
+            .collect()
+    };
+    for name in ["HEARTS", "SPADES", "ordinal", "values"] {
+        assert!(offers.iter().any(|offer| offer.name == name), "{name}");
+    }
+    assert_eq!(written("compareTo"), ["Suit o"]);
+    assert_eq!(written("valueOf"), ["String name", "Class<T> type, String name"]);
+}

@@ -745,8 +745,10 @@ pub(super) fn inline_html_to_markdown(text: &str) -> Vec<String> {
     out = with_lines_kept_in(&out, "<em>", "</em>");
     // jdtls's converter trims the text of a bold: no space or line break
     // comes before its closing tag.
-    for close in ["</b>", "</strong>"] {
+    // The line breaks inside it stay.
+    for (open, close) in [("<b>", "</b>"), ("<strong>", "</strong>")] {
         out = without_space_before(&out, close);
+        out = with_lines_kept_in(&out, open, close);
     }
     for (tag, replacement) in [
         ("<p>", BLOCK),
