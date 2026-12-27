@@ -603,4 +603,23 @@ mod tests {
         assert!(text.contains("fun ByteArray.md5(): Long")
                 && text.contains("fun <K : Comparable<K>, V> Map<K, V>.dumpMap(dumpValue: (V) -> String): String"), "{text}");
     }
+
+    #[test]
+    fn the_facades_of_a_kotlin_library_are_written_from_the_metadata() {
+        let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/integrationtest/libraries/kotlin-compiler-embeddable")
+            .join("kotlin-compiler-embeddable-2.4.21.jar");
+        if !jar.is_file() {
+            return;
+        }
+        let out = tempfile::tempdir().unwrap();
+        let missing = super::super::decompile::Missing::Everything;
+        super::super::decompile::write_facades(&jar, &missing, out.path()).unwrap();
+        let text = std::fs::read_to_string(
+            out.path()
+                .join("org/jetbrains/kotlin/incremental/IncrementalJvmCacheKt.kt"),
+        )
+        .unwrap();
+        assert!(text.contains("Collection<T>.dumpCollection()"), "{text}");
+    }
 }

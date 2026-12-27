@@ -254,6 +254,30 @@ fn tag_name(line: &str) -> Option<(String, &str)> {
     Some((name.clone(), rest[name.len()..].trim_start()))
 }
 
+/// Whether `a` and `b` are files of the same library: the folder of a
+/// library file is `<artifact>-<version>…-<fingerprint>`, and its sources,
+/// its decompiled classes and its stubs share the artifact.
+fn same_library(a: &crate::feature::semantic::FileView, b: &crate::feature::semantic::FileView) -> bool {
+    fn artifact(file: &crate::feature::semantic::FileView) -> Option<&str> {
+        if !file.library {
+            return None;
+        }
+        let path = file.uri.path();
+        path.split('/').find_map(|folder| {
+            let (_, fingerprint) = folder.rsplit_once('-')?;
+            if fingerprint.len() != 16 || !fingerprint.chars().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let bytes = folder.as_bytes();
+            let version = (0..bytes.len().saturating_sub(1))
+                .find(|&at| bytes[at] == b'-' && bytes[at + 1].is_ascii_digit())
+                .unwrap_or(folder.len());
+            Some(&folder[..version])
+        })
+    }
+    matches!((artifact(a), artifact(b)), (Some(x), Some(y)) if x == y)
+}
+
 struct Resolver<'a, 'b> {
     snapshot: &'a Snapshot,
     found: &'a Found<'b>,
@@ -406,11 +430,13 @@ impl Resolver<'_, '_> {
         let file = self.found.file;
         // A Java declaration is named, not linked to; so is any library
         // declaration in the KDoc of the workspace's own code (the Kotlin
-        // LSP leaves `[Either]`, `[Comparable.compareTo]` plain there). A
-        // library declaration's own KDoc links as usual.
+        // LSP leaves `[Either]`, `[Comparable.compareTo]` plain there) and
+        // in the KDoc of another library (`[Iterable.filter]` in the KDoc
+        // of `kotlin-compiler-embeddable`). A library declaration's own
+        // KDoc links as usual.
         let place = |found: &Found<'_>| {
             if found.file.language == crate::language::Language::Java
-                || (!file.library && found.file.library)
+                || (found.file.library && !same_library(file, found.file))
             {
                 return None;
             }
