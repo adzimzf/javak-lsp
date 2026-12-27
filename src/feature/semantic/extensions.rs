@@ -34,7 +34,17 @@ impl Snapshot {
         if declaring.is_empty() {
             return None;
         }
-        let packages = self.packages_seen(from, Some(name));
+        let mut packages = self.packages_seen(from, Some(name));
+        // An import of the name (`import java.util.Comparator`) hides the
+        // alias of a default package (`kotlin.Comparator`).
+        let explicit: Vec<String> = imports(from)
+            .into_iter()
+            .filter(|import| !import.wildcard && import.visible_name() == name)
+            .map(|import| import.qualifier().to_owned())
+            .collect();
+        if !explicit.is_empty() {
+            packages = explicit;
+        }
         declaring
             .into_iter()
             .filter(|candidate| packages.contains(&candidate.package))
