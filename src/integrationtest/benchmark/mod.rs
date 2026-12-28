@@ -82,6 +82,16 @@
 //! left out of the count. A refusal (`size()
 //! is read-only`) is an answer, "nothing", and is compared.
 //!
+//! A reference answer is a hint, not the truth. The Maintainer can list a
+//! question whose reference answer is wrong by the language rule in
+//! `known_differences.toml` ([`known`]). Each entry gives the reason and the
+//! evidence, and pins both answers by hash. While both hashes match, the
+//! report shows the question as `known` with its reason, and it is in no
+//! count: not agreed, not different, not in `scores.json`'s `agree` and
+//! `total` (the file has a `known` count of its own), and no issue is opened
+//! for it. If an answer changes, the entry is stale: the question differs
+//! again and the report says so. This is not a strip.
+//!
 //! It takes minutes and the network, so it runs only when asked:
 //!
 //! ```text
@@ -109,6 +119,7 @@
 
 mod catalog;
 mod jdk;
+mod known;
 mod latency;
 pub(super) mod prepare;
 mod probe;
