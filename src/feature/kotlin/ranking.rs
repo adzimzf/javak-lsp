@@ -258,6 +258,18 @@ pub(super) fn enclosing_scope_function<'a>(path: &[&'a Syn]) -> Option<&'a str> 
     matches!(name, "let" | "run").then_some(name)
 }
 
+/// Whether `at` is in a condition of a `when` without a subject. The
+/// condition is a `Boolean`, but the Kotlin LSP does not order by that
+/// type there, as it does in an `if` condition. `path` leads to `at`.
+pub(super) fn in_subjectless_when_condition(path: &[&Syn], at: Position) -> bool {
+    path.windows(2).any(|pair| {
+        pair[0].kind == "when_expression"
+            && pair[0].first("when_subject").is_none()
+            && pair[1].kind == "when_entry"
+            && pair[1].child("condition").is_some_and(|condition| condition.covers(at))
+    })
+}
+
 /// The place of an extension's receiver: the value's own class, then any
 /// supertype of it (all alike: `Collection` and `Iterable` for a
 /// `MutableCollection`), then a type parameter or `Any` (`family_size`).
@@ -371,6 +383,19 @@ mod tests {
             sorted("fi", &["forEachIndexed", "flatMapIndexed", "foldIndexed"]),
             ["foldIndexed", "flatMapIndexed", "forEachIndexed"]
         );
+    }
+
+    #[test]
+    fn only_a_when_without_subject_leaves_its_condition_unordered_by_type() {
+        let condition = |code: &str| {
+            let tree = crate::parser::syntax(crate::language::Language::Kotlin).tree(code);
+            let at = Position { line: 0, column: code.find("it.a").expect("a member") as u32 + 3 };
+            in_subjectless_when_condition(&crate::feature::semantic::path_to(&tree, at), at)
+        };
+        assert!(condition("fun f() { when { it.a -> 1 } }"));
+        assert!(!condition("fun f() { when (x) { it.a -> 1 } }"));
+        assert!(!condition("fun f() { when { x -> it.a } }"));
+        assert!(!condition("fun f() { if (it.a) 1 }"));
     }
 
     #[test]
