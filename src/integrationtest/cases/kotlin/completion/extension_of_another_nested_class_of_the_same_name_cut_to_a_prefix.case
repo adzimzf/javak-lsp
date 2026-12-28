@@ -23,7 +23,7 @@ import com.demo.hint.*
 fun run(builder: Assertion.Builder<String>) {
     builder.zz$0
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[]}
 //= kotlinlsp
 {"isIncomplete":true,"items":[]}
