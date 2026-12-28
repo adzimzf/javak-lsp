@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Prod$0ucer<out T : Any?>
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nclass Producer<out T>\n````\n"},"range":{"end":{"character":14,"line":2},"start":{"character":6,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nclass Producer<out T>\n````\n"},"range":{"end":{"character":14,"line":2},"start":{"character":6,"line":2}}}

@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Bo$0x<T : Any>
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nclass Box<T : Any>\n````\n"},"range":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nclass Box<T : Any>\n````\n"},"range":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}

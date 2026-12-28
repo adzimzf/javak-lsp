@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+val <T : Any?> List<T>.fi$0rst2: T get() = this[0]
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"````kotlin\nval <T> List<T>.first2: T\n    get()\n````\n"},"range":{"end":{"character":29,"line":2},"start":{"character":23,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nval <T> List<T>.first2: T\n    get()\n````\n"},"range":{"end":{"character":29,"line":2},"start":{"character":23,"line":2}}}
