@@ -1,0 +1,32 @@
+//- /com/demo/Failure.java
+package com.demo;
+
+public class Failure extends RuntimeException {
+    private final int statusCode;
+    private final String body;
+
+    public Failure(int statusCode, String body) {
+        super(body);
+        this.statusCode = statusCode;
+        this.body = body;
+    }
+
+    public int getStatusCode() { return statusCode; }
+    public String getBody() { return body; }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Wrapped(msg: String, cause: Throwable): RuntimeException(msg, cause)
+
+fun call(work: () -> Unit) {
+    try {
+        work()
+    } catch (ex: Failure) {
+        throw Wrapped("HTTP ${ex.status$0Code}: ${ex.body}", ex)
+    }
+}
+//= expected
+[{"range":{"end":{"character":28,"line":12},"start":{"character":15,"line":12}},"uri":"file:///com/demo/Failure.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":28,"line":12},"start":{"character":15,"line":12}},"uri":"file:///com/demo/Failure.java"}]

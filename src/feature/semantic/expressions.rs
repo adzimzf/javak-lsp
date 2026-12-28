@@ -522,7 +522,8 @@ impl Snapshot {
                 Some(written) => Some(type_of_node(written)),
                 None => return self.type_of_expression_body(declaration),
             },
-            "catch_formal_parameter" => node
+            // A Kotlin `catch` block declares its name with the type it is written with.
+            "catch_formal_parameter" | "catch_block" => node
                 .child("type")
                 .or_else(|| {
                     node.first("catch_type")
