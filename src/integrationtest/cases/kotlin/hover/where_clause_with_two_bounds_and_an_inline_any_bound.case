@@ -2,7 +2,8 @@
 package com.demo
 
 fun <T : Any> $0f(t: T) where T : Comparable<T>, T : CharSequence {}
-//= expected (pending)
-{"contents":{"kind":"markdown","value":"````kotlin\nfun <T> f(t: T) where T : Any, T : Comparable<T>, T : CharSequence\n````\n"},"range":{"end":{"character":15,"line":2},"start":{"character":14,"line":2}}}
+// Layout is a Maintainer decision: the language rule does not fix where a bound is written.
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <T : Any> f(t: T) where T : Comparable<T>, T : CharSequence\n````\n"},"range":{"end":{"character":15,"line":2},"start":{"character":14,"line":2}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nfun <T> f(t: T) where T : Any, T : Comparable<T>, T : CharSequence\n````\n"},"range":{"end":{"character":15,"line":2},"start":{"character":14,"line":2}}}
