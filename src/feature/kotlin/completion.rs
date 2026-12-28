@@ -471,6 +471,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         })
     });
     let in_lambda = lambda_at.is_some();
+    let untyped_condition = ranking::in_subjectless_when_condition(&path, at);
     // A `val x = …` inside the lambda is not its result: nothing wants the
     // lambda's type there.
     let in_initializer = lambda_at.is_some_and(|lambda| {
@@ -548,7 +549,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         // An extension of the nullable own class (`List<T>?`) is ranked with
         // those of the supertypes.
-        let base = ranking::receiver_rank(rank, family_size);
+        // The bound of a type parameter receiver is a supertype of the
+        // value, not its own class (`Comparable` ranks with `File`).
+        let base = ranking::receiver_rank(rank, family_size).max(usize::from(by_bound_name));
         let rank = base * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
@@ -556,6 +559,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         // Kotlin LSP lists the extensions by name then.
         let weighed = wanted.as_deref().filter(|wanted| {
             !in_condition
+                && !untyped_condition
                 && *wanted != "Unit"
                 && rank < 4
                 && (!mid_chain || *wanted == "Boolean")
@@ -631,13 +635,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // A Java method of the wanted platform type (`LocalDate!`) is
             // wanted too, and comes before one of the plain type.
             let java = entry.item.kind.is_none() && entry.item.detail.starts_with('(');
-            entry.key.exact_java = java && entry.item.description == *wanted;
-            // A property read from a Java getter, and an extension property,
-            // is split by its type too.
-            entry.key.split.1 = entry.key.group == 0
-                && (entry.item.detail.starts_with(" (from ") || entry.item.detail.starts_with(" for "))
+            entry.key.exact_java = !untyped_condition && java && entry.item.description == *wanted;
+            // A property is split by its type too.
+            entry.key.split.1 = !untyped_condition
+                && entry.key.group == 0
+                && (entry.item.detail.starts_with(" (from ") || matches!(entry.item.kind, Some(Kind::Property | Kind::Variable)))
                 && entry.item.description.trim_end_matches('!') != wanted;
             entry.key.unwanted = entry.key.group == 1
+                && !untyped_condition
                 && !matches!(entry.item.label.as_str(), "[]" | "()")
                 && aliases::without_expansion(&entry.item.description) != *wanted
                 && !(java && entry.item.description.strip_suffix('!') == Some(wanted.as_str()));
@@ -645,10 +650,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.unwanted_operator = entry.key.unwanted
                 && entry.key.rank == 2
                 && entry.item.kind == Some(Kind::Operator);
-            // In a `when` condition the Kotlin LSP files the members of `Any`
-            // (`equals`) and the operators the class only inherits
-            // (`iterator`) as unwanted, in one alphabetical group.
-            if (in_condition || in_lambda) && entry.key.group == 1 {
+            // In a condition of a `when` with a subject the Kotlin LSP files
+            // the members of `Any` (`equals`) and the operators the class only
+            // inherits (`iterator`) as unwanted, in one alphabetical group.
+            if (in_condition || in_lambda) && !untyped_condition && entry.key.group == 1 {
                 let any_tier = any_index as u8 * 2;
                 if entry.key.tier == any_tier {
                     entry.key.unwanted = true;
