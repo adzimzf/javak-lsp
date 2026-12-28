@@ -25,12 +25,18 @@ fn body_lines(comment: &str) -> Vec<String> {
         .unwrap_or(comment);
     let mut previous_blank = true;
     let mut code = false;
+    // Inside a ``` fence a line loses up to as many spaces as the opening
+    // fence line has (as CommonMark does), so a fence in a list item drops
+    // its indent.
+    let mut fenced = false;
+    let mut fence_indent = 0;
     inner
         .lines()
         .map(|line| {
             let trimmed = line.trim_start();
             let without = trimmed.strip_prefix('*').unwrap_or(trimmed);
             let indent = without.len() - without.trim_start().len();
+            let fence = without.trim_start().starts_with("```");
             // A line that goes on from the one above loses a small indent
             // and keeps a large one whole; after a blank line the space
             // after the star is all that goes.
@@ -39,7 +45,9 @@ fn body_lines(comment: &str) -> Vec<String> {
             } else if previous_blank {
                 code = indent >= 4;
             }
-            let text = if previous_blank
+            let text = if fenced && !fence {
+                without.get(indent.min(fence_indent)..).unwrap_or(without)
+            } else if previous_blank
                 || code
                 || (trimmed.starts_with('*') && without.trim().is_empty())
             {
@@ -49,6 +57,12 @@ fn body_lines(comment: &str) -> Vec<String> {
             } else {
                 without
             };
+            if fence {
+                if !fenced {
+                    fence_indent = indent;
+                }
+                fenced = !fenced;
+            }
             previous_blank = without.trim().is_empty();
             text.to_owned()
         })
@@ -701,6 +715,15 @@ mod tests {
             name: node.child("name").expect("a name"),
             bindings: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_fenced_code_line_loses_up_to_the_indent_of_its_fence() {
+        let comment = "/**\n * ```kotlin\n * one\n *   three\n *     five\n * ```\n *     after\n */";
+        assert_eq!(
+            super::body_lines(comment),
+            vec!["", "```kotlin", "one", "  three", "    five", "```", "     after", ""]
+        );
     }
 
     #[test]
