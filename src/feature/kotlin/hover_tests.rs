@@ -355,3 +355,17 @@ fn hover_on_a_parameter_without_a_default_shows_no_default() {
     let header = parameter_usage_hover(None, "Int?");
     assert_eq!(header, "predicate: Int?", "{header}");
 }
+
+#[test]
+fn a_java_constructor_call_in_a_lambda_with_receiver_takes_the_receiver_as_this() {
+    // Kotlin spec, `this` expressions: the receiver of a lambda with receiver is `this`.
+    // `File(this, name)` is the `File(File, String)` overload.
+    let java = "package java.io;\n\npublic class File {\n    public File(String parent, String child) {}\n    public File(File parent, String child) {}\n}\n";
+    let builder = "package demo\n\ninterface Builder<T> {\n    fun <R> get(function: T.() -> R): Builder<R>\n    fun <R> get(description: String, function: T.() -> R): Builder<R>\n}\n";
+    let kotlin = "package demo\n\nimport java.io.File\n\nfun <T : File> Builder<T>.childFile(name: String): Builder<File> = get(\"child $name\") { File(this, name) }\n";
+    let types = parameter_types_called_by_file(
+        &[("java/io/File.java", java, Language::Java), ("Builder.kt", builder, Language::Kotlin), ("Main.kt", kotlin, Language::Kotlin)],
+        "Main.kt",
+    );
+    assert_eq!(types, vec!["File".to_owned(), "String".to_owned()]);
+}
