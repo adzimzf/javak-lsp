@@ -4,7 +4,7 @@ package com.demo
 class Holder {
     val $0c: Int get() = 1
 }
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\nval c: Int\n    get()\n````\n"},"range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nval c: Int\n    get()\n````\n"},"range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}}

@@ -2,7 +2,7 @@
 package com.demo
 
 val String.$0b: Int get() = 1
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\nval String.b: Int\n    get()\n````\n"},"range":{"end":{"character":12,"line":2},"start":{"character":11,"line":2}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nval String.b: Int\n    get()\n````\n"},"range":{"end":{"character":12,"line":2},"start":{"character":11,"line":2}}}

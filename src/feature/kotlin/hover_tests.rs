@@ -369,3 +369,36 @@ fn a_java_constructor_call_in_a_lambda_with_receiver_takes_the_receiver_as_this(
     );
     assert_eq!(types, vec!["File".to_owned(), "String".to_owned()]);
 }
+
+/// The header that hover shows for the name that follows `before` in `source`.
+fn property_header_before(source: &str, before: &str) -> String {
+    let (line, column) = source
+        .lines()
+        .enumerate()
+        .find_map(|(line, text)| text.find(before).map(|column| (line, column + before.len())))
+        .expect("the name after the text");
+    let snapshot = Snapshot::new(vec![project_file("Main.kt", source)]);
+    let uri = Url::parse("file:///demo/Main.kt").expect("a url");
+    let found = snapshot
+        .declaration_at(&uri, Position { line: line as u32, column: column as u32 })
+        .expect("the declaration of the property");
+    hover_parts(&snapshot, &found).expect("the hover").0
+}
+
+#[test]
+fn a_property_with_an_explicit_getter_shows_the_getter_wherever_it_is() {
+    // The Kotlin LSP lists the getter of a top level or class property
+    // that is not `override`, as it does for an interface member.
+    let top = property_header_before("package demo\n\nval a: Int\n    get() = 1\n", "val ");
+    assert!(top.contains("\n    get()"), "{top}");
+    let member = property_header_before(
+        "package demo\n\nclass C {\n    val c: Int\n        get() = 1\n}\n",
+        "val ",
+    );
+    assert!(member.contains("\n    get()"), "{member}");
+    let extension = property_header_before(
+        "package demo\n\nval String.b: Int\n    get() = 1\n",
+        "val String.",
+    );
+    assert!(extension.contains("\n    get()"), "{extension}");
+}
