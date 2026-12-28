@@ -252,7 +252,7 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
             &parameter(node, &[]),
         )),
         "variable_declaration" => loop_variable(snapshot, found, node),
-        "type_parameter" => Some(type_parameter(node)),
+        "type_parameter" => Some(type_parameter(node, kotlin_any(snapshot, found))),
         "enum_entry" => Some(name_of(node)?.text.clone()),
         "type_alias" => Some(type_alias(declaration, library)),
         _ => None,
@@ -682,13 +682,13 @@ fn with_outer_types(
     result
 }
 
-fn type_parameters(node: &Syn) -> String {
+fn type_parameters(node: &Syn, any_is_kotlin: bool) -> String {
     let Some(parameters) = node.first("type_parameters") else {
         return String::new();
     };
     let listed: Vec<String> = parameters
         .all("type_parameter")
-        .map(type_parameter)
+        .map(|parameter| type_parameter(parameter, any_is_kotlin))
         .collect();
     if listed.is_empty() {
         String::new()
@@ -697,7 +697,7 @@ fn type_parameters(node: &Syn) -> String {
     }
 }
 
-fn type_parameter(node: &Syn) -> String {
+fn type_parameter(node: &Syn, any_is_kotlin: bool) -> String {
     let mut variance = String::new();
     if let Some(modifiers) = node.first("type_parameter_modifiers") {
         let mut words = Vec::new();
@@ -712,6 +712,7 @@ fn type_parameter(node: &Syn) -> String {
         .children
         .iter()
         .find(|child| is_type_node(child))
+        .filter(|bound| !is_default_bound(bound, any_is_kotlin))
         .map(type_text);
     let head = words_then(variance, name);
     match bound {
@@ -732,9 +733,29 @@ pub(super) fn is_type_node(node: &Syn) -> bool {
     )
 }
 
+/// Whether `Any` names `kotlin.Any` in the file: no other type in scope has that name.
+fn kotlin_any(snapshot: &Snapshot, found: &Found<'_>) -> bool {
+    !snapshot.type_is_in_scope("Any", found.file)
+        || snapshot.type_named("Any", found.file).is_none_or(|any| {
+            snapshot.qualified_type_name(any.file, any.node) == "kotlin.Any"
+        })
+}
+
+/// Kotlin spec, Type system, Type parameters: a type parameter without a
+/// bound is `F <: kotlin.Any?`, the same as `F : Any?`. So that bound can be
+/// left out. A project class named `Any` is not `kotlin.Any`, so its `Any?`
+/// stays.
+fn is_default_bound(bound: &Syn, any_is_kotlin: bool) -> bool {
+    match type_text(bound).as_str() {
+        "kotlin.Any?" => true,
+        "Any?" => any_is_kotlin,
+        _ => false,
+    }
+}
+
 /// The `where T : A` clauses are folded into the bounds only where the
 /// parameter has none; the Kotlin LSP writes them after the signature.
-fn where_clause(node: &Syn) -> String {
+fn where_clause(node: &Syn, any_is_kotlin: bool) -> String {
     let Some(constraints) = node.first("type_constraints") else {
         return String::new();
     };
@@ -746,6 +767,9 @@ fn where_clause(node: &Syn) -> String {
                 .children
                 .iter()
                 .find(|child| is_type_node(child))?;
+            if is_default_bound(bound, any_is_kotlin) {
+                return None;
+            }
             Some(format!("{} : {}", name.text, type_text(bound)))
         })
         .collect();
@@ -829,7 +853,7 @@ fn function(
         .filter(|written| written != "Unit")
         .map(|written| format!(": {written}"))
         .unwrap_or_default();
-    let introduced = type_parameters(node);
+    let introduced = type_parameters(node, kotlin_any(snapshot, found));
     let generic = if introduced.is_empty() {
         String::new()
     } else {
@@ -840,7 +864,7 @@ fn function(
         .unwrap_or_default();
     let rest = format!(
         "fun {generic}{owner}{name_text}({parameters}){returns}{}",
-        where_clause(node)
+        where_clause(node, kotlin_any(snapshot, found))
     );
     with_lines(&modifiers.annotations, words_then(words, rest))
 }
@@ -1062,7 +1086,7 @@ fn property(
         .take_while(|child| child.kind != "variable_declaration")
         .find(|child| is_type_node(child))
         .map(|receiver| nested(type_text(receiver)));
-    let introduced = type_parameters(node);
+    let introduced = type_parameters(node, kotlin_any(snapshot, found));
     let generic = if introduced.is_empty() {
         String::new()
     } else {
@@ -1238,7 +1262,7 @@ fn class(
     }
     head = words_then(head, keyword.to_owned());
     let mut text = words_then(head, name);
-    text.push_str(&type_parameters(node));
+    text.push_str(&type_parameters(node, kotlin_any(snapshot, found)));
     if let Some(constructor) = node.first("primary_constructor") {
         let bare = library && !modifiers.words.iter().any(|word| word == "annotation");
         let own = modifiers_of(constructor, library);
@@ -1421,77 +1445,5 @@ pub(super) fn anonymous_function_types(parameter: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parameters(library: bool) -> Vec<String> {
-        let tree = raw_tree("data class Left<out A>(val value: A, private var n: Int = 1)\n").unwrap();
-        tree.walk()
-            .into_iter()
-            .filter(|node| node.kind == "class_parameter")
-            .map(|node| class_parameter(node, library))
-            .collect()
-    }
-
-    fn cast_of(source: &str) -> Option<String> {
-        let tree = raw_tree(source).unwrap();
-        let function = tree.walk().into_iter().find(|node| node.kind == "function_declaration")?;
-        body_cast_type(function).map(type_text)
-    }
-
-    #[test]
-    fn a_function_written_as_a_cast_returns_the_type_written_after_the_as() {
-        let source = "fun <L, R> B<E<L, R>>.isRight() =\n  assert { } as A.B<E.Right<R>>\n";
-        assert_eq!(cast_of(source).as_deref(), Some("A.B<E.Right<R>>"));
-        assert_eq!(cast_of("fun f() = g() as? Int\n"), None);
-        assert_eq!(cast_of("fun f() = g()\n"), None);
-    }
-
-    #[test]
-    fn a_constructor_property_of_a_library_is_written_as_a_parameter() {
-        assert_eq!(parameters(true), vec!["value: A", "n: Int = ..."]);
-    }
-
-    #[test]
-    fn a_constructor_property_of_a_project_keeps_its_binding() {
-        assert_eq!(
-            parameters(false),
-            vec!["val value: A", "private var n: Int = ..."]
-        );
-    }
-
-    #[test]
-    fn a_library_member_is_written_without_override() {
-        let mut modifiers = Modifiers {
-            annotations: Vec::new(),
-            words: vec!["override".to_owned(), "inline".to_owned()],
-        };
-        forget_override_of_library(&mut modifiers, false);
-        assert_eq!(modifiers.words.len(), 2);
-        forget_override_of_library(&mut modifiers, true);
-        assert_eq!(modifiers.words, vec!["inline"]);
-    }
-    #[test]
-    fn a_fully_qualified_type_loses_every_package_word() {
-        assert_eq!(
-            without_packages("(T) -> java.math.BigDecimal"),
-            "(T) -> BigDecimal"
-        );
-        assert_eq!(without_packages("Map<java.util.regex.Pattern, kotlin.Int>"), "Map<Pattern, Int>");
-    }
-
-    #[test]
-    fn a_comment_with_a_blank_line_inside_belongs_to_its_declaration() {
-        let text = "/**\n * Returns it.\n\n * @param other the other.\n */\npublic fun CharSequence.common(other: CharSequence): String {\n    return \"\"\n}";
-        let lines: Vec<&str> = text.lines().collect();
-        let tree = raw_tree(text).unwrap();
-        let function = tree
-            .walk()
-            .into_iter()
-            .find(|node| node.kind == "function_declaration")
-            .unwrap();
-        let snippet = Snippet::of(&lines, function).unwrap();
-        assert_eq!(snippet.first_line, 0);
-        assert!(snippet.declaration(function.child("name").unwrap().start).is_some());
-    }
-}
+#[path = "hover_tests.rs"]
+mod tests;
