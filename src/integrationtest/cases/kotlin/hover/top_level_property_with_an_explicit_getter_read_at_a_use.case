@@ -5,7 +5,7 @@ val a: Int
     get() = 1
 
 fun run(): Int = $0a
-//= expected (pending)
+//= expected
 {"contents":{"kind":"markdown","value":"````kotlin\nval a: Int\n    get()\n````\n"},"range":{"end":{"character":18,"line":5},"start":{"character":17,"line":5}}}
 //= kotlinlsp
 {"contents":{"kind":"markdown","value":"````kotlin\nval a: Int\n    get()\n````\n"},"range":{"end":{"character":18,"line":5},"start":{"character":17,"line":5}}}
