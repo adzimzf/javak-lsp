@@ -53,6 +53,14 @@ impl Snapshot {
                 file.text.lines().find_map(|line| alias_on(line, name))
             })
     }
+    /// What the workspace alias written at `at` of the file `uri` stands for,
+    /// where its declaration is on one line.
+    pub fn project_alias_target(&self, uri: &Url, at: Position) -> Option<TypeAlias> {
+        let found = self.project_alias_at(uri, at)?;
+        let line = found.file.text.lines().nth(found.name.start.line as usize)?;
+        alias_on(line, &found.name.text)
+    }
+
     /// The `typealias` of a workspace Kotlin file that the identifier at `at`
     /// names: one the file declares, or one of its package or its imports.
     pub fn project_alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {

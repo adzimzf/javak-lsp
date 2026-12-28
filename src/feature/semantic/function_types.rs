@@ -16,6 +16,28 @@ struct Shape<'t> {
     /// The name written for each of `parameters`, where there is one.
     names: Vec<Option<&'t str>>,
     result: &'t str,
+    /// Whether a receiver is written: the first of `parameters`.
+    received: bool,
+}
+
+/// The parts of a function type with a receiver.
+pub struct ReceiverFunction {
+    pub receiver: String,
+    pub parameters: Vec<String>,
+    pub result: String,
+}
+
+/// The parts of the function type written `name`, suspending or not, where
+/// it has a receiver (`A.(B) -> C`), its parameters without their names.
+pub fn receiver_function(name: &str) -> Option<ReceiverFunction> {
+    let name = without_parameter_names(name);
+    let shape = shape(&name).filter(|shape| shape.received)?;
+    let mut parameters = shape.parameters.iter().map(|parameter| (*parameter).to_owned());
+    Some(ReceiverFunction {
+        receiver: parameters.next()?,
+        parameters: parameters.collect(),
+        result: shape.result.to_owned(),
+    })
 }
 
 /// Whether `name` is the name of a function type.
@@ -68,6 +90,7 @@ fn shape(written: &str) -> Option<Shape<'_>> {
         .filter(|(_, rest)| rest.starts_with('('))
         .last()?;
     let receiver = head[..open].trim().strip_suffix('.');
+    let received = receiver.is_some();
     let list = head[open + 1..].strip_suffix(')')?;
     let mut parameters: Vec<&str> = receiver.into_iter().collect();
     let mut names: Vec<Option<&str>> = parameters.iter().map(|_| None).collect();
@@ -97,6 +120,7 @@ fn shape(written: &str) -> Option<Shape<'_>> {
         parameters,
         names,
         result,
+        received,
     })
 }
 
@@ -249,6 +273,16 @@ impl Snapshot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_type_with_a_receiver_has_one() {
+        let function = super::receiver_function("suspend Holder<T>.(value: T) -> Unit").unwrap();
+        assert_eq!(function.receiver, "Holder<T>");
+        assert_eq!(function.parameters, ["T"]);
+        assert_eq!(function.result, "Unit");
+        assert!(super::receiver_function("(Holder) -> Unit").is_none());
+        assert!(super::receiver_function("Holder").is_none());
+    }
+
     #[test]
     fn a_function_type_loses_the_names_of_its_parameters() {
         use super::without_parameter_names as bare;
