@@ -45,7 +45,7 @@ package com.demo.core
 fun use(builder: Assertion.Builder<String>) {
     builder.probe$0
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"probeZone","labelDetails":{"description":"Unit","detail":"(other: String) for Assertion.Builder<T> in com.demo.core"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":17,"line":3},"start":{"character":17,"line":3}},"newText":"","replace":{"end":{"character":17,"line":3},"start":{"character":17,"line":3}}}}]}
 //= kotlinlsp
 {"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"probeZone","labelDetails":{"description":"Unit","detail":"(other: String) for Assertion.Builder<T> in com.demo.core"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":17,"line":3},"start":{"character":17,"line":3}},"newText":"","replace":{"end":{"character":17,"line":3},"start":{"character":17,"line":3}}}}]}
