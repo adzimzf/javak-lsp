@@ -377,3 +377,25 @@ fn a_module_sees_the_sources_of_the_modules_its_build_file_names() {
     // A directory the settings file does not include.
     assert!(!sees(app, "extra/src/main/kotlin/E.kt"));
 }
+
+#[test]
+fn a_main_source_set_does_not_see_what_only_the_tests_depend_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle.kts", "include(\"app\", \"core\", \"fixtures\")");
+    write(
+        root,
+        "app/build.gradle.kts",
+        "dependencies {\n    implementation(testFixtures(project(\":core\")))\n    testImplementation(project(\":fixtures\"))\n}\n",
+    );
+    write(root, "core/build.gradle.kts", "");
+    write(root, "fixtures/build.gradle.kts", "");
+    let projects = Projects::discover(root);
+    let sees = |from: &str, declaring: &str| projects.sees(&root.join(from), &root.join(declaring));
+    let fixture = "fixtures/src/main/kotlin/F.kt";
+    assert!(!sees("app/src/main/kotlin/A.kt", fixture));
+    assert!(!sees("app/src/jvmMain/kotlin/A.kt", fixture));
+    assert!(sees("app/src/test/kotlin/B.kt", fixture));
+    assert!(sees("app/src/integrationTest/kotlin/B.kt", fixture));
+    assert!(sees("app/src/main/kotlin/A.kt", "core/src/main/kotlin/C.kt"));
+}

@@ -32,11 +32,14 @@ fn qualify_one(snapshot: &Snapshot, from: &FileView, parameters: &[String], writ
     {
         return;
     }
-    let outers = if argument {
+    // `Assertion.Builder` names its class itself: another `Builder` that the
+    // file sees is not it.
+    let qualified = written.qualifier.as_ref().map(|qualifier| format!("{qualifier}.{}", written.name));
+    let outers = if argument && qualified.is_none() {
         outers_in_scope(snapshot, &written.name, from)
     } else {
         snapshot
-            .type_named(&written.name, from)
+            .type_named(qualified.as_deref().unwrap_or(&written.name), from)
             .filter(|class| is_type_declaration(&class.node.kind))
             .map(|class| outer_names(&class))
             .unwrap_or_default()

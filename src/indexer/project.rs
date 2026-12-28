@@ -171,7 +171,9 @@ impl Projects {
     /// Whether the file at `from` compiles with the file at `declaring`:
     /// both are in one module, or the module of `from` names the other as a
     /// project dependency (`project(":lib")`, `projects.lib`; `api`
-    /// dependencies of that module count too). Files of two Gradle builds
+    /// dependencies of that module count too). A main source set does not
+    /// see what a module names for its tests only (`testImplementation`).
+    /// Files of two Gradle builds
     /// never see each other, nor does a build see a directory it does not
     /// include. Where no Gradle build is known, or the module of `from` has
     /// no build file to read, every file is seen.
@@ -197,10 +199,17 @@ impl Projects {
         else {
             return true;
         };
-        let mut wanted = vec![project_dependencies(&text)];
+        let main = from
+            .strip_prefix(here.dir.join("src"))
+            .ok()
+            .and_then(|below| below.iter().next()?.to_str())
+            .is_some_and(|set| set == "main" || set.ends_with("Main"));
+        let mut own = project_dependencies(&text);
+        own.retain(|dependency| !(main && dependency.tests_only));
+        let mut wanted = vec![own];
         let mut checked = vec![here.dir.clone()];
         while let Some(dependencies) = wanted.pop() {
-            for (name, _) in dependencies {
+            for Dependency { name, .. } in dependencies {
                 let Some(module) = self.project_named(root, &name) else {
                     continue;
                 };
@@ -216,7 +225,7 @@ impl Projects {
                         wanted.push(
                             project_dependencies(&text)
                                 .into_iter()
-                                .filter(|(_, api)| *api)
+                                .filter(|dependency| dependency.api)
                                 .collect(),
                         );
                     }
@@ -709,22 +718,37 @@ fn moved_projects(settings: &str) -> Vec<(String, String)> {
     moved
 }
 
-/// The projects a Gradle build file depends on, each with whether it is an
-/// `api` dependency: `implementation(project(":lib"))`,
-/// `api(projects.lib)`.
-fn project_dependencies(build: &str) -> Vec<(String, bool)> {
+/// One project a Gradle build file depends on.
+struct Dependency {
+    name: String,
+    api: bool,
+    /// Its configuration is one of a test source set (`testImplementation`,
+    /// `integrationTestApi`, `testFixturesImplementation`).
+    tests_only: bool,
+}
+
+/// The projects a Gradle build file depends on:
+/// `implementation(project(":lib"))`, `api(projects.lib)`.
+fn project_dependencies(build: &str) -> Vec<Dependency> {
     let build = settings_without_comments(build);
     let mut found = Vec::new();
     for line in build.lines() {
         // `api(project(":lib"))`: the words before the project, without
         // the parentheses, end in `api`.
         let is_api = |before: &str| before.trim_end_matches(['(', ' ']).ends_with("api");
+        // The configuration is the first word of the line, or the one
+        // after `dependencies {`.
+        let tests_only = line
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|word| !word.is_empty() && *word != "dependencies")
+            .is_some_and(|word| word.starts_with("test") || word.contains("Test"));
+        let dependency = |name: String, api: bool| Dependency { name, api, tests_only };
         let mut rest = line;
         while let Some(at) = rest.find("project(") {
             let api = is_api(&line[..line.len() - rest.len() + at]);
             let after = &rest[at + "project(".len()..];
             if let Some(name) = string_literals(after).into_iter().next() {
-                found.push((name, api));
+                found.push(dependency(name, api));
             }
             rest = after;
         }
@@ -742,7 +766,7 @@ fn project_dependencies(build: &str) -> Vec<(String, bool)> {
                 .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
                 .collect();
             if !name.is_empty() {
-                found.push((name, api));
+                found.push(dependency(name, api));
             }
         }
     }
