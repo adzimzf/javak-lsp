@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Holder {
+    val String.$0c: Int get() = 1
+}
+//= expected (pending)
+{"contents":{"kind":"markdown","value":"````kotlin\nval String.c: Int\n    get()\n````\n"},"range":{"end":{"character":16,"line":3},"start":{"character":15,"line":3}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nval String.c: Int\n    get()\n````\n"},"range":{"end":{"character":16,"line":3},"start":{"character":15,"line":3}}}

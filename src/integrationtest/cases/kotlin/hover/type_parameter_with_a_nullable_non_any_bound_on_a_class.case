@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Foo
+
+class Hol$0der<T : Foo?>
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nclass Holder<T : Foo?>\n````\n"},"range":{"end":{"character":12,"line":4},"start":{"character":6,"line":4}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nclass Holder<T : Foo?>\n````\n"},"range":{"end":{"character":12,"line":4},"start":{"character":6,"line":4}}}

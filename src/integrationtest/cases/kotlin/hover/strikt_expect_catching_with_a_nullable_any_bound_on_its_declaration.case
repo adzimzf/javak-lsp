@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class DescribeableBuilder<T>
+
+fun <T : Any?> expect$0Catching(action: suspend () -> T): DescribeableBuilder<Result<T>> = TODO()
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <T> expectCatching(action: suspend () -> T): DescribeableBuilder<Result<T>>\n````\n"},"range":{"end":{"character":29,"line":4},"start":{"character":15,"line":4}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <T> expectCatching(action: suspend () -> T): DescribeableBuilder<Result<T>>\n````\n"},"range":{"end":{"character":29,"line":4},"start":{"character":15,"line":4}}}
