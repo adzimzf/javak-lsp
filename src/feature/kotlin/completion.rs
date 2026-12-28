@@ -22,6 +22,7 @@ use super::java_members::{JavaMembers, java_arity, java_class_members, add_kotli
 use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
+use super::receiver_values;
 pub(super) use super::ranking::match_tier;
 pub use super::completion_docs::documentation;
 use crate::feature::completion::member_site;
@@ -425,6 +426,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         push(&mut entries, 1, family.len() * 2, &site.prefix, item, (0, 0), 0);
     }
+    let values = receiver_values::Site { world, file: probe_file, at, receiver: &receiver, family: &family, prefix: &site.prefix };
+    receiver_values::add(&mut entries, &member_names, &values);
     let scope_parameters = type_parameters_at(probe_file, at);
     let unbounded = unbounded_type_parameters(probe_file, at);
     let candidates = world.extension_candidates(&receiver, probe_file, at);
@@ -1447,7 +1450,7 @@ fn static_items(
 /// method, called as any function is.
 pub fn insert_text(item: &Item) -> String {
     match item.kind {
-        None if item.detail.starts_with('(') => format!("{}()", item.label),
+        None | Some(Kind::Variable) if item.detail.starts_with('(') => format!("{}()", item.label),
         Some(Kind::Property | Kind::Variable | Kind::Constant | Kind::Operator | Kind::Struct) | None => item.label.clone(),
         Some(Kind::Method | Kind::Function) if item.detail.starts_with(" {") => {
             format!("{} {{  }}", item.label)

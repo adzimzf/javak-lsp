@@ -25,6 +25,7 @@ mod kdoc;
 mod nested_names;
 mod overloads;
 mod ranking;
+mod receiver_values;
 mod redeclared;
 pub mod scope;
 mod text;

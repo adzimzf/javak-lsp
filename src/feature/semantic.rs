@@ -48,7 +48,7 @@ pub use self::compound_assign::{INT_PLUS, NoApplicable};
 pub use self::declarations::*;
 pub use self::definition::*;
 pub use self::extensions::{ExtensionCandidate, TypeAlias, mark_platform, mark_platform_arguments, same_module};
-pub use self::function_types::{function_signature, without_parameter_names};
+pub use self::function_types::{function_signature, receiver_function, without_parameter_names};
 pub use self::hover::*;
 use self::linker::*;
 pub use self::overrides::ComponentRename;
