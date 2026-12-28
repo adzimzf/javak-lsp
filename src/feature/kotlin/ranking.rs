@@ -203,6 +203,9 @@ pub(super) struct Key {
     /// Of one rank, the property a Java getter gives comes after a Kotlin
     /// one (`localizedMessage` after `message`).
     pub(super) from_getter: bool,
+    /// The extension [`enclosing_scope_function`] names comes before the
+    /// others of its rank.
+    pub(super) enclosing: Reverse<bool>,
     pub(super) label: String,
     /// Of one name, the extension of the nearer receiver first.
     pub(super) distance: usize,
@@ -233,6 +236,26 @@ impl Key {
             _ => 0,
         };
     }
+}
+
+/// `let` or `run`, where the member typed is the last statement of that
+/// call's lambda, so it is the call's result: the Kotlin LSP then lists the
+/// extension of the same name before the other scope functions. The
+/// specification gives completion no order. `path` leads to the cursor.
+pub(super) fn enclosing_scope_function<'a>(path: &[&'a Syn]) -> Option<&'a str> {
+    let at = path.iter().rposition(|node| node.kind == "lambda_literal")?;
+    let (lambda, statement) = (path[at], *path.get(at + 1)?);
+    let last = lambda.children.iter().rev().find(|child| child.kind != "}")?;
+    if statement.kind != "field_access" || !std::ptr::eq(last, statement) {
+        return None;
+    }
+    let held = path[..at].last()?;
+    let call = path[..at].iter().rev().nth(1)?;
+    if held.kind != "annotated_lambda" || call.kind != "method_invocation" {
+        return None;
+    }
+    let name = call.child("name")?.text.as_str();
+    matches!(name, "let" | "run").then_some(name)
 }
 
 /// The place of an extension's receiver: the value's own class, then any

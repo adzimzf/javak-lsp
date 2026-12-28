@@ -693,7 +693,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
         }
     }
+    let enclosing = ranking::enclosing_scope_function(&path);
     for entry in &mut entries {
+        entry.key.enclosing = Reverse(enclosing == Some(entry.item.label.as_str())
+            && entry.item.detail.ends_with(" in kotlin"));
         entry.key.weigh_name(&site.prefix);
     }
     entries.sort_by(|left, right| left.key.cmp(&right.key));
@@ -1436,6 +1439,31 @@ mod tests {
         let items = super::member_items(&snapshot, file, at).unwrap();
         let keep = items.iter().find(|item| item.label == "keep").unwrap();
         assert_eq!(keep.description, "(Item) -> String");
+    }
+
+    #[test]
+    fn the_scope_function_of_the_lambda_comes_first_where_it_is_the_result() {
+        let names = |body: &str| {
+            let source = format!(
+                "package kotlin\nclass Item\nfun <T> T.also(): T = this\nfun <T> T.let(): T = this\n\
+                 fun <T> T.run(): T = this\nfun use(item: Item) {{\n{body}\n}}\n"
+            );
+            let indexer = Indexer::new();
+            let uri = Url::parse("file:///work/Main.kt").unwrap();
+            indexer.open(uri.clone(), source.clone(), Language::Kotlin);
+            let snapshot = indexer.snapshot();
+            let file = snapshot.file(&uri).unwrap();
+            let line = source.lines().position(|line| line.contains("item.")).unwrap();
+            let column = source.lines().nth(line).unwrap().rfind("item.").unwrap() + 5;
+            let at = Position { line: line as u32, column: column as u32 };
+            let items = super::member_items(&snapshot, file, at).unwrap();
+            let labels = items.iter().map(|item| item.label.clone());
+            labels.filter(|label| ["also", "let", "run"].contains(&label.as_str())).collect::<Vec<_>>()
+        };
+        assert_eq!(names("item.let { n -> item. }"), ["let", "also", "run"]);
+        assert_eq!(names("item.run { item. }"), ["run", "also", "let"]);
+        assert_eq!(names("item.also { item. }"), ["also", "let", "run"]);
+        assert_eq!(names("item.run {\nitem.\nitem\n}"), ["also", "let", "run"]);
     }
 
     #[test]
