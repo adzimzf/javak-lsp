@@ -200,3 +200,23 @@ fn the_bound_is_kept_when_a_project_any_of_another_package_is_imported() {
     );
     assert!(header.contains("<T : Any?>"), "{header}");
 }
+
+#[test]
+fn hover_on_any_of_a_suspend_function_type_shows_kotlin_any() {
+    // `suspend () -> Any?` is a suspending function type; the `Any` in it
+    // names kotlin.Any, so hover shows that class.
+    let source = "inline fun <reified E : Throwable> expectThrows(noinline action: suspend () -> Any?): Builder<E> = TODO()\n";
+    let files = vec![
+        project_file("Expect.kt", source),
+        project_file("Any.kt", "package kotlin\n\npublic open class Any\n"),
+    ];
+    let snapshot = Snapshot::new(files);
+    let uri = Url::parse("file:///demo/Expect.kt").expect("a url");
+    let column = source.find("-> Any?").expect("the return type") + 3;
+    let at = Position { line: 0, column: column as u32 };
+    let hover = snapshot.hover_at(&uri, at).expect("the hover of Any");
+    assert_eq!(hover.signature, "open class Any");
+    assert_eq!(hover.found.name.text, "Any");
+    let word = snapshot.identifier_in(&uri, at).expect("the word Any");
+    assert_eq!((word.start, word.end), (at, Position { line: 0, column: column as u32 + 3 }));
+}
