@@ -39,7 +39,7 @@
     "documentHighlight": {
       "date": "2026-12-28",
       "lsp": "textDocument/documentHighlight",
-      "percent": 98.6,
+      "percent": 98.7,
       "priority": "P2"
     },
     "hover": {
@@ -49,9 +49,9 @@
       "priority": "P0"
     },
     "implementation": {
-      "date": "2026-12-27",
+      "date": "2026-12-28",
       "lsp": "textDocument/implementation",
-      "percent": 92.3,
+      "percent": 94.6,
       "priority": "P2"
     },
     "prepareRename": {
@@ -131,7 +131,7 @@
     "definition": {
       "date": "2026-12-28",
       "lsp": "textDocument/definition",
-      "percent": 90.7,
+      "percent": 90.9,
       "priority": "P0"
     },
     "diagnostics": {
@@ -195,9 +195,9 @@
       "priority": "P2"
     },
     "typeHierarchy": {
-      "date": "2026-12-27",
+      "date": "2026-12-28",
       "lsp": "textDocument/prepareTypeHierarchy",
-      "percent": 8.3,
+      "percent": 33.3,
       "priority": "P2"
     },
     "workspaceSymbol": {
@@ -219,10 +219,6 @@
       }
     ],
     "kotlin": [
-      {
-        "name": "konsist",
-        "url": "https://github.com/LemonAppDev/konsist"
-      },
       {
         "name": "strikt",
         "url": "https://github.com/robfletcher/strikt"
