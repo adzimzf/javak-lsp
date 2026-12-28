@@ -7,7 +7,7 @@ use crate::parser::kotlin::raw_tree;
 
 /// The parameter types of a function as written, `vararg String` for a
 /// vararg: what an override and the function it overrides agree on.
-fn parameter_types(function: &Syn) -> Vec<String> {
+pub(super) fn parameter_types(function: &Syn) -> Vec<String> {
     let Some(parameters) = function.first("function_value_parameters") else {
         return Vec::new();
     };
