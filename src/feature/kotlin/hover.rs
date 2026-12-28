@@ -252,7 +252,7 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
             &parameter(node, &[]),
         )),
         "variable_declaration" => loop_variable(snapshot, found, node),
-        "type_parameter" => Some(type_parameter(node)),
+        "type_parameter" => Some(type_parameter(node, kotlin_any(snapshot, found))),
         "enum_entry" => Some(name_of(node)?.text.clone()),
         "type_alias" => Some(type_alias(declaration, library)),
         _ => None,
@@ -682,13 +682,13 @@ fn with_outer_types(
     result
 }
 
-fn type_parameters(node: &Syn) -> String {
+fn type_parameters(node: &Syn, any_is_kotlin: bool) -> String {
     let Some(parameters) = node.first("type_parameters") else {
         return String::new();
     };
     let listed: Vec<String> = parameters
         .all("type_parameter")
-        .map(type_parameter)
+        .map(|parameter| type_parameter(parameter, any_is_kotlin))
         .collect();
     if listed.is_empty() {
         String::new()
@@ -697,7 +697,7 @@ fn type_parameters(node: &Syn) -> String {
     }
 }
 
-fn type_parameter(node: &Syn) -> String {
+fn type_parameter(node: &Syn, any_is_kotlin: bool) -> String {
     let mut variance = String::new();
     if let Some(modifiers) = node.first("type_parameter_modifiers") {
         let mut words = Vec::new();
@@ -712,6 +712,7 @@ fn type_parameter(node: &Syn) -> String {
         .children
         .iter()
         .find(|child| is_type_node(child))
+        .filter(|bound| !is_default_bound(bound, any_is_kotlin))
         .map(type_text);
     let head = words_then(variance, name);
     match bound {
@@ -732,9 +733,26 @@ pub(super) fn is_type_node(node: &Syn) -> bool {
     )
 }
 
+/// Whether `Any` names `kotlin.Any`: no project type has that name.
+fn kotlin_any(snapshot: &Snapshot, found: &Found<'_>) -> bool {
+    snapshot.type_named("Any", found.file).is_none()
+}
+
+/// Kotlin spec, Type system, Type parameters: a type parameter without a
+/// bound is `F <: kotlin.Any?`, the same as `F : Any?`. So that bound can be
+/// left out. A project class named `Any` is not `kotlin.Any`, so its `Any?`
+/// stays.
+fn is_default_bound(bound: &Syn, any_is_kotlin: bool) -> bool {
+    match type_text(bound).as_str() {
+        "kotlin.Any?" => true,
+        "Any?" => any_is_kotlin,
+        _ => false,
+    }
+}
+
 /// The `where T : A` clauses are folded into the bounds only where the
 /// parameter has none; the Kotlin LSP writes them after the signature.
-fn where_clause(node: &Syn) -> String {
+fn where_clause(node: &Syn, any_is_kotlin: bool) -> String {
     let Some(constraints) = node.first("type_constraints") else {
         return String::new();
     };
@@ -746,6 +764,9 @@ fn where_clause(node: &Syn) -> String {
                 .children
                 .iter()
                 .find(|child| is_type_node(child))?;
+            if is_default_bound(bound, any_is_kotlin) {
+                return None;
+            }
             Some(format!("{} : {}", name.text, type_text(bound)))
         })
         .collect();
@@ -829,7 +850,7 @@ fn function(
         .filter(|written| written != "Unit")
         .map(|written| format!(": {written}"))
         .unwrap_or_default();
-    let introduced = type_parameters(node);
+    let introduced = type_parameters(node, kotlin_any(snapshot, found));
     let generic = if introduced.is_empty() {
         String::new()
     } else {
@@ -840,7 +861,7 @@ fn function(
         .unwrap_or_default();
     let rest = format!(
         "fun {generic}{owner}{name_text}({parameters}){returns}{}",
-        where_clause(node)
+        where_clause(node, kotlin_any(snapshot, found))
     );
     with_lines(&modifiers.annotations, words_then(words, rest))
 }
@@ -1062,7 +1083,7 @@ fn property(
         .take_while(|child| child.kind != "variable_declaration")
         .find(|child| is_type_node(child))
         .map(|receiver| nested(type_text(receiver)));
-    let introduced = type_parameters(node);
+    let introduced = type_parameters(node, kotlin_any(snapshot, found));
     let generic = if introduced.is_empty() {
         String::new()
     } else {
@@ -1238,7 +1259,7 @@ fn class(
     }
     head = words_then(head, keyword.to_owned());
     let mut text = words_then(head, name);
-    text.push_str(&type_parameters(node));
+    text.push_str(&type_parameters(node, kotlin_any(snapshot, found)));
     if let Some(constructor) = node.first("primary_constructor") {
         let bare = library && !modifiers.words.iter().any(|word| word == "annotation");
         let own = modifiers_of(constructor, library);
@@ -1458,6 +1479,62 @@ mod tests {
             parameters(false),
             vec!["val value: A", "private var n: Int = ..."]
         );
+    }
+
+    fn type_parameters_of(source: &str) -> String {
+        let tree = raw_tree(source).unwrap();
+        let function = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "function_declaration")
+            .unwrap();
+        type_parameters(function, true)
+    }
+
+    #[test]
+    fn a_type_parameter_with_the_default_bound_is_written_without_it() {
+        // Kotlin spec, Type system, Type parameters: `F` is `F <: kotlin.Any?`.
+        assert_eq!(type_parameters_of("fun <T : Any?> expectCatching() {}\n"), "<T>");
+        assert_eq!(type_parameters_of("fun <T> expectCatching() {}\n"), "<T>");
+    }
+
+    #[test]
+    fn a_project_class_named_any_keeps_the_written_bound() {
+        // A project `Any` is not kotlin.Any, so `Any?` is not the default there.
+        let tree = raw_tree("fun <T : Any?> f() {}\n").unwrap();
+        let function = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "function_declaration")
+            .unwrap();
+        assert_eq!(type_parameters(function, false), "<T : Any?>");
+    }
+
+    #[test]
+    fn a_where_clause_with_the_default_bound_is_left_out() {
+        let where_of = |source: &str| {
+            let tree = raw_tree(source).unwrap();
+            let function = tree
+                .walk()
+                .into_iter()
+                .find(|node| node.kind == "function_declaration")
+                .unwrap();
+            where_clause(function, true)
+        };
+        assert_eq!(where_of("fun <T> f() where T : Any?\n"), "");
+        assert_eq!(where_of("fun <T> f() where T : Any?, T : Foo\n"), " where T : Foo");
+        assert_eq!(where_of("fun <T> f() where T : Foo\n"), " where T : Foo");
+    }
+
+    #[test]
+    fn a_type_parameter_with_another_bound_keeps_it() {
+        // Kotlin spec, Declarations: `T : U` is a restriction. Only `Any?` is the default.
+        assert_eq!(type_parameters_of("fun <T : Any> f() {}\n"), "<T : Any>");
+        assert_eq!(
+            type_parameters_of("fun <T : Comparable<T>> f() {}\n"),
+            "<T : Comparable<T>>"
+        );
+        assert_eq!(type_parameters_of("fun <T : Foo?> f() {}\n"), "<T : Foo?>");
     }
 
     #[test]
