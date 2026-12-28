@@ -5,6 +5,7 @@
 //! [`super::hover`]), the types they mention with what the receiver's type
 //! arguments stand for written in.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use tower_lsp::lsp_types::Url;
@@ -268,6 +269,16 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let Some(mut item) = render(world, &found, &declaration, &written, false) else {
                 continue;
             };
+            let overrides = modifiers_with(declaration.node, &[], class.file.library)
+                .words
+                .iter()
+                .any(|word| word == "override");
+            // Of the project's own classes, the Kotlin LSP lists what the
+            // receiver's class introduces, then what it overrides and what it
+            // inherits from any depth, each in one run by name.
+            let declared = !class.file.library && class.name.text != "Any";
+            let introduced = Reverse(declared && class_index == 0 && !overrides);
+            let first = entries.len();
             if property {
                 if member.kind == "formal_parameter" && !class.file.library {
                     item.kind = Some(Kind::Variable);
@@ -279,7 +290,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                     continue;
                 }
                 properties.push((item.label.clone(), class_index));
-                push(&mut entries, 0, member_rank(world, class, class_index), &site.prefix, item, (0, 0), 0);
+                let rank = if declared { 0 } else { member_rank(world, class, class_index) };
+                push(&mut entries, 0, rank, &site.prefix, item, (0, 0), 0);
+                for entry in &mut entries[first..] {
+                    entry.key.introduced = introduced;
+                }
                 continue;
             }
             let arity = parameter_count(&declaration);
@@ -295,10 +310,6 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             signatures.push((item.label.clone(), item.detail.clone()));
             member_names.push((item.label.clone(), arity));
-            let overrides = modifiers_with(declaration.node, &[], class.file.library)
-                .words
-                .iter()
-                .any(|word| word == "override");
             // An override of an operator is one, written so or not
             // (`override fun iterator()` of `Collection`).
             if item.kind == Some(Kind::Method) && overrides && operators.contains(&(item.label.clone(), arity)) {
@@ -313,6 +324,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 (1, 0)
             } else if java_twin && class.name.text == "Any" {
                 (1, (any_index * 2).saturating_sub(1))
+            } else if declared {
+                (1, 0)
             } else if class.name.text == "Any" || !class.file.library {
                 (1, (class_index + function_tiers) * 2)
             } else if overrides {
@@ -357,6 +370,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 item,
                 &declaration,
             );
+            for entry in &mut entries[first..] {
+                entry.key.introduced = introduced;
+            }
         }
     }
     if let Some((parameters, result)) = function {
@@ -1420,5 +1436,22 @@ mod tests {
         let items = super::member_items(&snapshot, file, at).unwrap();
         let keep = items.iter().find(|item| item.label == "keep").unwrap();
         assert_eq!(keep.description, "(Item) -> String");
+    }
+
+    #[test]
+    fn own_members_come_before_inherited_and_overridden_ones() {
+        let source = "interface Base {\n    fun aRun() {}\n    fun dRun()\n}\n\
+            class Impl : Base {\n    val zeta = 1\n    override fun dRun() {}\n    fun zRun() {}\n}\n\
+            fun use(impl: Impl) {\n    impl.run\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 10, column: 12 };
+        let items = super::member_items(&snapshot, file, at).unwrap();
+        let names: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
+        let place = |name: &str| names.iter().position(|label| *label == name).unwrap();
+        assert!(place("zRun") < place("aRun") && place("aRun") < place("dRun"), "{names:?}");
     }
 }
