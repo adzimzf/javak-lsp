@@ -1,0 +1,29 @@
+//- /com/demo/api/Api.kt
+package com.demo.api
+
+interface Assertion {
+    interface Builder<T>
+}
+//- /com/demo/hint/TypeHint.kt
+package com.demo.hint
+
+class TypeHint {
+    class Builder
+}
+
+fun TypeHint.Builder.zzOfAnotherClass() {}
+
+val TypeHint.Builder.zzPropertyOfAnotherClass: Int get() = 0
+//- /com/demo/Main.kt
+package com.demo
+
+import com.demo.api.Assertion
+import com.demo.hint.*
+
+fun run(builder: Assertion.Builder<String>) {
+    builder.zz$0
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[]}

@@ -1,0 +1,35 @@
+//- /com/demo/api/Api.kt
+package com.demo.api
+
+interface Assertion {
+    interface Builder<T>
+}
+
+class AssertionBuilder<T> : Assertion.Builder<T>
+//- /com/demo/web/Exchange.kt
+package com.demo.web
+
+interface Exchange {
+    interface Builder
+}
+//- /com/demo/web/Extensions.kt
+package com.demo.web
+
+import com.demo.web.Exchange.Builder
+
+fun Builder.zzOfAnotherClass(name: String) {}
+//- /com/demo/Main.kt
+package com.demo
+
+import com.demo.api.AssertionBuilder
+import com.demo.web.*
+
+fun run(builder: AssertionBuilder<String>) {
+    builder.apply {
+        zz$0
+    }
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[]}
