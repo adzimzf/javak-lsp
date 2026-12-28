@@ -64,7 +64,7 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
                     method_kotlin(found.node, &owner, false)?,
                 )
             } else {
-                super::java_method::annotated(snapshot, found, &owner)?
+                super::java_method::annotated(snapshot, found, &owner, is_decompiled(snapshot, found.file))?
             };
             (header, kotlin, owner_origin(snapshot, &owner)?)
         }
@@ -99,7 +99,8 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
         _ => return None,
     };
     let mut text = format!("{origin}\n```java\n{java}\n```\n");
-    if jar && found.node.kind == "method_declaration" {
+    let method = found.node.kind == "method_declaration";
+    if jar && method {
         text.push_str(&super::java_method::specified_section(snapshot, &home, found));
         text.push_str(&super::java_method::thrown_section(snapshot, &home, found));
     }
@@ -107,11 +108,17 @@ fn markup_of(snapshot: &Snapshot, found: &Found, with_kotlin: bool) -> Option<St
     // to show.
     let documented = !jar || is_type_declaration(&found.node.kind);
     // A method with no Javadoc of its own shows the one it inherits.
-    let inherits = documented && found.node.kind == "method_declaration" && snapshot.javadoc_comment(found).is_none();
+    let inherits = documented && method && snapshot.javadoc_comment(found).is_none();
     let (at, lead) = match inherits.then(|| super::java_method::inherited_documentation(snapshot, &home, found)).flatten() {
         Some((up, lead)) => (up, lead),
         None => (found.clone(), "---".to_owned()),
     };
+    // A decompiled method with no Javadoc to carry them has these two blocks
+    // as the Kotlin LSP writes them for a class file.
+    if method && snapshot.javadoc_comment(&at).is_none() && is_decompiled(snapshot, found.file) {
+        text.push_str(&super::java_method::specified_section(snapshot, &home, found));
+        text.push_str(&super::java_method::thrown_section(snapshot, &home, found));
+    }
     if documented && let Some(comment) = snapshot.javadoc_comment(&at) {
         let scope = if at.node.kind.ends_with("_declaration")
             && !matches!(
@@ -418,6 +425,17 @@ pub(super) fn is_class_stub(snapshot: &Snapshot, file: &crate::feature::semantic
             .is_none_or(|entry| crate::dependency_sync::decompile::is_stubs_jar(&entry.jar))
 }
 
+/// Whether `file` is a decompiled class of a library with no sources
+/// (`-missing-sources.jar`, `-decompiled-sources.jar`): a class file read back
+/// as Java, so the Kotlin LSP writes it as it writes a class file.
+fn is_decompiled(snapshot: &Snapshot, file: &crate::feature::semantic::FileView) -> bool {
+    is_jar_source(file)
+        && snapshot
+            .libraries()
+            .and_then(|libraries| libraries.file_at(&file.uri))
+            .is_some_and(|entry| crate::dependency_sync::decompile::is_decompiled_jar(&entry.jar))
+}
+
 /// Whether `file` is a source of a library jar, not of the JDK.
 pub(super) fn is_jar_source(file: &crate::feature::semantic::FileView) -> bool {
     file.library && crate::feature::inlay::jdk_module(&file.uri).is_none()
@@ -668,7 +686,7 @@ fn class_header_in(node: &Syn, name: &str, written: &dyn Fn(&str) -> String) -> 
 /// writes them: each by its full name, except a top-level type of `java.lang`
 /// and `class` itself (the type `declaration` is a member of), which keep
 /// their simple names.
-fn qualified_types(snapshot: &Snapshot, declaration: &Found, class: &Found, text: &str) -> String {
+pub(super) fn qualified_types(snapshot: &Snapshot, declaration: &Found, class: &Found, text: &str) -> String {
     let text = collapsed(text);
     let mut parameters = crate::feature::semantic::type_parameter_names(declaration.node);
     let mut outer = outer_of(declaration);
