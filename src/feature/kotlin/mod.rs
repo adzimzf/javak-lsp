@@ -22,6 +22,7 @@ mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+mod extension_bounds;
 mod nested_names;
 mod overloads;
 mod ranking;

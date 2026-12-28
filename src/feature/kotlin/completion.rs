@@ -14,6 +14,7 @@ use super::hover::{
     parameter_list_with, type_text,
 };
 use super::aliases;
+use super::extension_bounds::{argument_bounds_hold, receiver_bound_holds, receiver_text};
 use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
@@ -119,6 +120,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     site.expected = site.expected.take().filter(|_| !site.names_type);
     let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
+    nested_names::qualify(world, probe_file, &type_parameters_at(probe_file, at), &mut receiver);
     let mut platform: Vec<(String, String)> = Vec::new();
     let mut family: Vec<Found<'_>> = world.family_at(&receiver, probe_file, at);
     // A Java collection Kotlin maps (`java.util.Iterator<String>`) is the
@@ -342,7 +344,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // A member whose last parameter is a function is listed as the
             // `{ … }` call too, before the one with parentheses.
             if let Some(variant) =
-                lambda_variant(world, class.file, &declaration, &item, &written, &[], "")
+                lambda_variant(world, &found, &declaration, &item, &written, &[], "")
             {
                 let length = (parameter_count(&declaration), item.detail.len());
                 push(&mut entries, group, rank, &site.prefix, variant, length, 0);
@@ -434,6 +436,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     // The place of a type parameter or `Any` receiver in a candidate's rank.
     let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
     // An untyped `val x = …` (`var` in the tree) wants no type.
+    if let Some(expected) = &mut site.expected {
+        nested_names::qualify(world, probe_file, &scope_parameters, expected);
+    }
     let wanted = site.expected.as_ref().map(kotlin_written).filter(|wanted| wanted != "var");
     let path = crate::feature::semantic::path_to(&probe_file.tree, at);
     let lambda_at = path
@@ -572,7 +577,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") {
             continue;
         }
-        let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
+        let variant = lambda_variant(world, &found, &declaration, &item, &written, &unfixed, suffix.as_str());
         let length = (count, item.detail.len());
         let first = entries.len();
         // The `{ … }` call of an extension that a Java member already lists
@@ -1005,111 +1010,11 @@ fn unbounded_type_parameters(file: &FileView, at: Position) -> Vec<String> {
     unbounded
 }
 
-/// The type an extension is declared on, as written.
-fn receiver_text(declaration: &Declaration<'_>) -> Option<String> {
-    let node = declaration.node;
-    let end = match node.kind.as_str() {
-        "function_declaration" => node.child("name")?.start,
-        _ => node.first("variable_declaration")?.start,
-    };
-    node.children
-        .iter()
-        .take_while(|child| child.start < end)
-        .find(|child| is_type_node(child))
-        .map(type_text)
-}
-
-/// Whether the bound of an extension's own type parameter, where the
-/// receiver is that parameter, holds for the value's type
-/// (`T : Annotation` of `annotationClass`).
-fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> bool {
-    let Some(receiver) = receiver_text(declaration) else {
-        return true;
-    };
-    let receiver = receiver.trim_end_matches('?');
-    let Some(parameters) = declaration.node.first("type_parameters") else {
-        return true;
-    };
-    let declared: Vec<&str> = parameters
-        .all("type_parameter")
-        .filter_map(|parameter| parameter.first("identifier").map(|name| name.text.as_str()))
-        .collect();
-    if !declared.contains(&receiver) {
-        return true;
-    }
-    // The inline bound (`<T : A>`) and every `where T : B` clause must hold.
-    let mut bounds: Vec<String> = Vec::new();
-    for parameter in parameters.all("type_parameter") {
-        let named = parameter
-            .first("identifier")
-            .is_some_and(|name| name.text == receiver);
-        if named && let Some(bound) = parameter.children.iter().find(|child| is_type_node(child)) {
-            bounds.push(type_text(bound));
-        }
-    }
-    if let Some(constraints) = declaration.node.first("type_constraints") {
-        for constraint in constraints.all("type_constraint") {
-            let named = constraint
-                .first("identifier")
-                .is_some_and(|name| name.text == receiver);
-            if named && let Some(bound) = constraint.children.iter().find(|child| is_type_node(child)) {
-                bounds.push(type_text(bound));
-            }
-        }
-    }
-    bounds.iter().all(|bound| {
-        let bound = bound.trim_end_matches('?');
-        let bound = bound.split('<').next().unwrap_or(bound);
-        // A bound on another type parameter (`C : R`) is inferred.
-        bound == "Any"
-            || declared.contains(&bound)
-            || family.iter().any(|class| class.name.text == bound)
-    })
-}
-
-/// Whether the types the receiver's arguments fix for the extension's own
-/// type parameters meet the bounds written for them (`T : Comparable<T>` of
-/// `Iterable<T>.max()` is not met by a `List<Node>`). A type whose supertypes
-/// are not known (an unresolved name) meets every bound; a type parameter of
-/// the code calling, written without a bound, meets `Any` only. The parameter
-/// that is the receiver itself is checked by [`receiver_bound_holds`].
-fn argument_bounds_hold(
-    world: &Snapshot,
-    probe_file: &FileView,
-    at: Position,
-    declaration: &Declaration<'_>,
-    bindings: &crate::feature::semantic::Bindings,
-    unbounded: &[String],
-) -> bool {
-    let receiver = receiver_text(declaration).unwrap_or_default();
-    let receiver = receiver.trim_end_matches('?');
-    let declared = inference::bounds(declaration);
-    declared.iter().all(|(name, bounds)| {
-        if name == receiver {
-            return true;
-        }
-        let Some(actual) = bindings.get(name) else {
-            return true;
-        };
-        let family = world.family_at(actual, probe_file, at);
-        if family.is_empty() && !unbounded.contains(&actual.name) {
-            return true;
-        }
-        bounds.iter().all(|bound| {
-            let bound = bound.trim_end_matches('?');
-            let bound = bound.split('<').next().unwrap_or(bound);
-            bound == "Any"
-                || declared.iter().any(|(other, _)| other == bound)
-                || family.iter().any(|class| class.name.text == bound)
-        })
-    })
-}
-
 /// `{ block: (T) -> Unit }` of a function whose last parameter is a
 /// function and the others have defaults.
 fn lambda_variant(
     snapshot: &Snapshot,
-    from: &FileView,
+    found: &Found<'_>,
     declaration: &Declaration<'_>,
     item: &Item,
     written: &Written,
@@ -1151,10 +1056,10 @@ fn lambda_variant(
     if !is_function {
         // A Java functional interface, by the alias it is written as.
         let written_type = substitute(&type_text(parameter_type), written);
-        let function = aliases::sam_function_type(snapshot, from, &written_type)?;
+        let function = aliases::sam_function_type(snapshot, found.file, &written_type)?;
         let detail = format!(" {{ {name}: {function} }}{suffix}");
         return Some(Item {
-            detail,
+            detail: nested_names::with_outer_types(snapshot, found, &detail),
             ..item.clone()
         });
     }
@@ -1162,7 +1067,7 @@ fn lambda_variant(
     let listed = inference::unfixed_results(&substitute(&listed, written), unfixed);
     let detail = format!(" {{ {listed} }}{suffix}");
     Some(Item {
-        detail,
+        detail: nested_names::with_outer_types(snapshot, found, &detail),
         ..item.clone()
     })
 }
@@ -1179,6 +1084,22 @@ fn ends_in_safe_call(node: &Syn) -> bool {
 /// The item of a function or property declaration, `None` where it is
 /// neither.
 pub(super) fn render(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+    written: &Written,
+    extension: bool,
+) -> Option<Item> {
+    let item = as_declared(snapshot, found, declaration, written, extension)?;
+    Some(Item {
+        detail: nested_names::with_outer_types(snapshot, found, &item.detail),
+        description: nested_names::with_outer_types(snapshot, found, &item.description),
+        ..item
+    })
+}
+
+/// [`render`], with each type named as the declaration writes it.
+fn as_declared(
     snapshot: &Snapshot,
     found: &Found<'_>,
     declaration: &Declaration<'_>,
