@@ -33,7 +33,7 @@ package lombok;
 
 public @interface Getter {
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":33,"line":10},"start":{"character":26,"line":10}},"uri":"file:///example/EntityType.java"}]
 //= jdtls
 [{"range":{"end":{"character":33,"line":10},"start":{"character":26,"line":10}},"uri":"file:///example/EntityType.java"}]

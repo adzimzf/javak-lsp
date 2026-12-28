@@ -33,7 +33,7 @@ package lombok;
 
 public @interface Getter {
 }
-//= expected (pending)
+//= expected
 []
 //= jdtls
 []
