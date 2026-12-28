@@ -1,0 +1,49 @@
+//- /settings.gradle.kts (not open)
+rootProject.name = "compat"
+include("core", "extra")
+//- /core/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation(project(":extra"))
+}
+//- /extra/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation(project(":core"))
+}
+//- /core/src/main/kotlin/com/demo/core/Api.kt
+package com.demo.core
+
+interface Assertion {
+    interface Builder<T>
+}
+//- /extra/src/main/kotlin/com/demo/fixture/Fixture.kt
+package com.demo.fixture
+
+import com.demo.core.Assertion
+
+fun <T> Assertion.Builder<T>.probeOutside(other: T) {}
+//- /core/src/main/kotlin/com/demo/core/Main.kt
+package com.demo.core
+
+fun use(builder: Assertion.Builder<String>) {
+    builder.probe$0
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[]}
