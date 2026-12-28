@@ -267,3 +267,44 @@ fn a_call_of_a_java_constructor_picks_the_visible_overload_that_takes_the_argume
     );
     assert_eq!(types, vec!["File".to_owned(), "String".to_owned()]);
 }
+
+/// What hover shows of the `predicate` used in the body of `Core.f`.
+fn parameter_usage_hover(provider: Option<&str>, parameter: &str) -> String {
+    let mut files = Vec::new();
+    let core = format!(
+        "package demo\n\nclass Core : Provider {{\n    override fun f(predicate: {parameter}): Boolean = predicate != null\n}}\n"
+    );
+    let core = match provider {
+        Some(_) => core,
+        None => core.replacen("class Core : Provider", "class Core", 1).replacen("override fun", "fun", 1),
+    };
+    if let Some(text) = provider {
+        files.push(project_file("Provider.kt", text));
+    }
+    files.push(project_file("Core.kt", &core));
+    let snapshot = Snapshot::new(files);
+    let uri = Url::parse("file:///demo/Core.kt").expect("a url");
+    let line = core.lines().position(|text| text.contains("= predicate")).expect("the body");
+    let column = core.lines().nth(line).and_then(|text| text.find("predicate !=")).expect("the use");
+    let at = Position { line: line as u32, column: column as u32 };
+    snapshot.hover_at(&uri, at).expect("the hover of the parameter").signature
+}
+
+#[test]
+fn hover_on_a_nullable_function_type_parameter_shows_the_inherited_default() {
+    let provider = "package demo\n\ninterface Provider {\n    fun f(predicate: ((Decl) -> Boolean)? = null): Boolean\n}\n";
+    let header = parameter_usage_hover(Some(provider), "((Decl) -> Boolean)?");
+    assert_eq!(header, "predicate: ((Decl) -> Boolean)? = ...", "{header}");
+}
+
+#[test]
+fn hover_on_a_parameter_with_a_written_default_shows_the_default() {
+    let header = parameter_usage_hover(None, "Int? = null");
+    assert_eq!(header, "predicate: Int? = ...", "{header}");
+}
+
+#[test]
+fn hover_on_a_parameter_without_a_default_shows_no_default() {
+    let header = parameter_usage_hover(None, "Int?");
+    assert_eq!(header, "predicate: Int?", "{header}");
+}

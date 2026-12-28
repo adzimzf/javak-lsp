@@ -6,6 +6,7 @@
 //! (not the Java-shaped tree the semantic layer reads), so a nullable type,
 //! a modifier or an annotation is written as the source has it.
 
+use super::hover_defaults;
 use super::kdoc;
 use crate::feature::semantic::{Bindings, Found, Snapshot, imports, leading_annotations, path_to};
 use crate::language::Language;
@@ -245,12 +246,7 @@ fn header(snapshot: &Snapshot, found: &Found<'_>, declaration: &Declaration<'_>)
             Some(class(snapshot, found, declaration, library))
         }
         "class_parameter" => Some(class_parameter(node, false)),
-        "parameter" => Some(with_outer_types(
-            snapshot,
-            found,
-            declaration,
-            &parameter(node, &[]),
-        )),
+        "parameter" => Some(hover_defaults::parameter_header(snapshot, found, declaration)),
         "variable_declaration" => loop_variable(snapshot, found, node),
         "type_parameter" => Some(type_parameter(node, kotlin_any(snapshot, found))),
         "enum_entry" => Some(name_of(node)?.text.clone()),
@@ -287,7 +283,7 @@ pub(super) struct Modifiers {
     pub words: Vec<String>,
 }
 
-fn modifiers_of(node: &Syn, library: bool) -> Modifiers {
+pub(super) fn modifiers_of(node: &Syn, library: bool) -> Modifiers {
     modifiers_with(node, &[], library)
 }
 
@@ -610,7 +606,7 @@ fn without_packages(text: &str) -> String {
 /// `Builder<T>` as the Kotlin LSP writes it where `Builder` is nested:
 /// `Assertion.Builder<T>`, with the types it is nested in, however the
 /// source imports it.
-fn with_outer_types(
+pub(super) fn with_outer_types(
     snapshot: &Snapshot,
     found: &Found<'_>,
     declaration: &Declaration<'_>,
@@ -872,7 +868,7 @@ fn function(
 /// The defaults of the function an `override` overrides: the first function
 /// of that name in the supertypes with as many parameters and a default (an
 /// override in between that has none passes the original's through).
-fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<bool> {
+pub(super) fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<bool> {
     let counted = |node: &Syn| node.first("function_value_parameters").map(defaults_of);
     let own = counted(own).map_or(0, |list| list.len());
     let Some(owner) = snapshot.enclosing(found.file, found.node.start) else {
@@ -903,7 +899,7 @@ fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<
 /// The defaults of the `expect` function an `actual` matches. An `actual`
 /// may not declare defaults; they belong to the `expect` (the compiler rule
 /// ACTUAL_FUNCTION_WITH_DEFAULT_ARGUMENTS, see `spec/expect-actual-defaults.md`).
-fn expect_defaults(snapshot: &Snapshot, found: &Found<'_>) -> Vec<bool> {
+pub(super) fn expect_defaults(snapshot: &Snapshot, found: &Found<'_>) -> Vec<bool> {
     kdoc::expect_declaration(snapshot, found)
         .map(|(_, raw, _)| raw.first("function_value_parameters").map(defaults_of).unwrap_or_default())
         .unwrap_or_default()
@@ -969,7 +965,7 @@ fn parameter_list_inheriting(parameters: &Syn, anonymous: bool, inherited: &[boo
     listed.join(", ")
 }
 
-fn parameter(node: &Syn, modifiers: &[String]) -> String {
+pub(super) fn parameter(node: &Syn, modifiers: &[String]) -> String {
     let mut words: Vec<String> = modifiers.to_vec();
     if let Some(inside) = node.first("parameter_modifiers") {
         leaf_words(inside, &mut words);
