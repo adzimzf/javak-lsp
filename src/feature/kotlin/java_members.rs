@@ -1,6 +1,8 @@
 //! The members of the Java classes a Kotlin completion lists: the Java
 //! class itself and the Java classes Kotlin collections stand for.
 
+use std::cmp::Reverse;
+
 use super::completion::{Item, Entry, annotated_detail, sam_variant, paired_setters, push, match_tier};
 use super::inference::{Written, kotlin_written, substitute};
 use super::{inference, java_hover, java_method};
@@ -200,10 +202,12 @@ pub(super) fn java_class_members(
     };
     let paired = paired_setters(class, class_file, &written, &shown);
     let class_rank = if listed.by_name { 0 } else { member_rank(world, class, class_index) };
+    // Only the receiver's own class introduces methods.
+    let inherited = (class_index == 0 && !listed.by_name).then(|| inherited_methods(world, class));
     // The Kotlin LSP sorts the Java members of every class of the family
     // together (`write(char[])` of `Writer` among those of `StringWriter`).
     let tier_rank = 0;
-    for (order, (member, named)) in members_of(class.node).into_iter().enumerate() {
+    for (member, named) in members_of(class.node) {
         // A public field is a property of its name and type (`x: Int`).
         if member.kind == "field_declaration" {
             let Some(description) = java_hover::kotlin_fields(member).and_then(|fields| {
@@ -229,7 +233,6 @@ pub(super) fn java_class_members(
                     group: 0,
                     rank: class_rank,
                     tier,
-                    order: if listed.by_name { 0 } else { order },
                     label: named.text.clone(),
                     ..Key::default()
                 },
@@ -371,8 +374,9 @@ pub(super) fn java_class_members(
                 key: Key {
                     group: 0,
                     rank: class_rank,
+                    from_getter: true,
+                    split: (match_tier(&property, prefix).is_none(), false),
                     tier,
-                    order: if listed.by_name { 0 } else { order },
                     label: property.clone(),
                     ..Key::default()
                 },
@@ -426,6 +430,12 @@ pub(super) fn java_class_members(
             push(listed.entries, group, tier_rank, prefix, variant, (arity, width), 0);
         }
         push(listed.entries, group, tier_rank, prefix, item, (arity, width), 1);
+        let overrides = |methods: &Vec<(String, usize)>| methods.iter().any(|(known, count)| *known == name.text && *count == arity);
+        if inherited.as_ref().is_some_and(|methods| !overrides(methods)) {
+            for entry in &mut listed.entries[first..] {
+                entry.key.introduced = Reverse(true);
+            }
+        }
         // A `@Deprecated` method comes after the others of its class, as an
         // extension does.
         if is_deprecated_method(member) {
@@ -434,6 +444,20 @@ pub(super) fn java_class_members(
             }
         }
     }
+}
+
+/// The name and arity of the methods a class can override: `Object`'s, and
+/// those its supertypes declare.
+fn inherited_methods(world: &Snapshot, class: &Found<'_>) -> Vec<(String, usize)> {
+    let mut methods = vec![("equals".to_owned(), 1), ("hashCode".to_owned(), 0), ("toString".to_owned(), 0)];
+    for supertype in world.with_supertypes(class).iter().skip(1) {
+        for (member, named) in members_of(supertype.node) {
+            if member.kind == "method_declaration" {
+                methods.push((named.text.clone(), java_arity(member)));
+            }
+        }
+    }
+    methods
 }
 
 /// Whether `hashCode()` or `equals(Object)` that class `class` declares is

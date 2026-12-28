@@ -616,6 +616,11 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // wanted too, and comes before one of the plain type.
             let java = entry.item.kind.is_none() && entry.item.detail.starts_with('(');
             entry.key.exact_java = java && entry.item.description == *wanted;
+            // A property read from a Java getter, and an extension property,
+            // is split by its type too.
+            entry.key.split.1 = entry.key.group == 0
+                && (entry.item.detail.starts_with(" (from ") || entry.item.detail.starts_with(" for "))
+                && entry.item.description.trim_end_matches('!') != wanted;
             entry.key.unwanted = entry.key.group == 1
                 && !matches!(entry.item.label.as_str(), "[]" | "()")
                 && aliases::without_expansion(&entry.item.description) != *wanted
