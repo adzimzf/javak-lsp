@@ -1,5 +1,6 @@
 //! Finding things by name: the library files read for a name, the types a name means from a file, the members of a type and the overload a call picks.
 
+use super::rules::modifiers_say;
 use super::*;
 
 impl Snapshot {
@@ -871,12 +872,66 @@ impl Snapshot {
     /// call has arguments, and whose parameter types the arguments are —
     /// else the one whose parameter types the arguments' types extend
     /// (`println(Any?)` for a `String`).
+    ///
+    /// A candidate that `from` cannot call is chosen only where no candidate
+    /// it can call takes the arguments.
     pub(super) fn overload<'a>(
         &'a self,
         candidates: &[Found<'a>],
         arguments: Option<&Syn>,
         from: &FileView,
     ) -> Option<Found<'a>> {
+        let callable: Vec<Found<'a>> = candidates
+            .iter()
+            .filter(|candidate| self.callable_from(candidate, from))
+            .cloned()
+            .collect();
+        if callable.is_empty() || callable.len() == candidates.len() {
+            return self
+                .overload_among(candidates, arguments, from)
+                .map(|(chosen, _)| chosen);
+        }
+        let visible = self.overload_among(&callable, arguments, from);
+        if let Some((chosen, true)) = visible {
+            return Some(chosen);
+        }
+        match self.overload_among(candidates, arguments, from) {
+            Some((chosen, true)) => Some(chosen),
+            any => visible.or(any).map(|(chosen, _)| chosen),
+        }
+    }
+
+    /// Whether the visibility of a member lets `from` call it: a private one
+    /// only in its file, a package-private one only in its package.
+    /// Kotlin spec, Declaration visibility: "private ... can only be accessed
+    /// from the same scope"; compilers skip an inaccessible constructor when a
+    /// visible applicable one exists (spec/overload-resolution.md, part 2).
+    fn callable_from(&self, candidate: &Found<'_>, from: &FileView) -> bool {
+        if candidate.file.uri == from.uri {
+            return true;
+        }
+        if modifiers_say(candidate.node, "private") {
+            return false;
+        }
+        if modifiers_say(candidate.node, "public") || modifiers_say(candidate.node, "protected") {
+            return true;
+        }
+        let public = path_to(&candidate.file.tree, candidate.node.start)
+            .into_iter()
+            .rev()
+            .find(|node| is_type_declaration(node) && !std::ptr::eq(*node, candidate.node))
+            .is_none_or(|owner| features(candidate.file.language).public_by_default(owner));
+        public || self.package(candidate.file) == self.package(from)
+    }
+
+    /// The overload of `candidates` a call picks, and whether its parameters
+    /// take the arguments.
+    fn overload_among<'a>(
+        &'a self,
+        candidates: &[Found<'a>],
+        arguments: Option<&Syn>,
+        from: &FileView,
+    ) -> Option<(Found<'a>, bool)> {
         let passed = passed_arguments(arguments?, &from.tree);
         // `pass(actual = it)` is only an overload with a parameter `actual`.
         let named: Vec<&str> = passed
@@ -950,11 +1005,14 @@ impl Snapshot {
         };
         let accepted: Vec<std::cell::OnceCell<Vec<String>>> =
             passed.iter().map(|_| std::cell::OnceCell::new()).collect();
+        // Kotlin spec, Subtyping: a type parameter is a subtype of its upper
+        // bounds, so its family comes from the bound (spec/overload-resolution.md, part 3).
         let accepted_at = |index: usize| {
             accepted[index].get_or_init(|| {
                 let mut names = vec!["Any".to_owned(), "Object".to_owned()];
                 let family = given_at(index)
-                    .and_then(|given| self.of_type(given, from))
+                    .filter(|given| !is_primitive(&given.name))
+                    .and_then(|given| self.members_holder(given, from, passed[index].start))
                     .map(|declaration| self.with_supertypes(&declaration))
                     .unwrap_or_default();
                 names.extend(family.iter().map(|member| member.name.text.clone()));
@@ -1119,12 +1177,7 @@ impl Snapshot {
         // Short of a fit, an overload taking as many arguments as are
         // passed, before one that cannot take them.
         let chosen = fits.or_else(|| same_count.first())?;
-        Some(Found {
-            file: chosen.file,
-            node: chosen.node,
-            name: chosen.name,
-            bindings: chosen.bindings.clone(),
-        })
+        Some(((*chosen).clone(), fits.is_some()))
     }
 }
 
