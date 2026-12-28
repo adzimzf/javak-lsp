@@ -1,0 +1,24 @@
+//- /com/demo/Failure.java
+package com.demo;
+
+class Failure extends RuntimeException {
+    public String getBody() {
+        return "";
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run() {}
+
+fun f() {
+    try {
+        run()
+    } catch (ex: Failure) {
+        val s = ex.bo$0dy
+    }
+}
+//= expected
+[{"range":{"end":{"character":25,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Failure.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":25,"line":3},"start":{"character":18,"line":3}},"uri":"file:///com/demo/Failure.java"}]
