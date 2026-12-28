@@ -39,9 +39,21 @@ fn qualify_one(snapshot: &Snapshot, from: &FileView, parameters: &[String], writ
             .map(|class| outer_names(&class))
             .unwrap_or_default()
     };
-    if !outers.is_empty() {
-        written.name = format!("{}.{}", outers.join("."), written.name);
+    if outers.is_empty() {
+        return;
     }
+    let outers = outers.join(".");
+    // An import writes the outer types in the qualifier: the name has them
+    // now, so only the package stays.
+    if let Some(package) = written
+        .qualifier
+        .as_deref()
+        .and_then(|qualifier| qualifier.strip_suffix(&outers))
+        .filter(|package| package.is_empty() || package.ends_with('.'))
+    {
+        written.qualifier = package.strip_suffix('.').map(str::to_owned);
+    }
+    written.name = format!("{outers}.{}", written.name);
 }
 
 /// The names of the types that the type `name` of the file `from` is nested
@@ -119,6 +131,27 @@ mod tests {
     use crate::indexer::Indexer;
     use crate::language::Language;
     use crate::parser::Position;
+
+    #[test]
+    fn an_extension_of_a_type_two_classes_deep_names_its_outer_types() {
+        let api = "package api\n\nclass Outer {\n    class Middle {\n        class Inner\n    }\n}\n";
+        let main = "import api.Outer.Middle.Inner\n\nfun Inner.reset() {}\n\nfun go(inner: Inner, block: Inner.() -> Unit) {\n    inner.\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(Url::parse("file:///work/api/Api.kt").unwrap(), api.to_owned(), Language::Kotlin);
+        indexer.open(uri.clone(), main.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 5, column: 10 };
+        let items = crate::feature::kotlin::completion::member_items(&snapshot, file, at).unwrap();
+        for (label, detail) in [("reset", "() for Outer.Middle.Inner in "), ("block", "() for Outer.Middle.Inner")] {
+            assert!(
+                items.iter().any(|item| item.label == label && item.detail == detail),
+                "{label}: {:?}",
+                items.iter().map(|item| (&item.label, &item.detail)).collect::<Vec<_>>()
+            );
+        }
+    }
 
     #[test]
     fn a_nested_type_is_written_after_its_outer_types() {

@@ -558,7 +558,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let package = crate::feature::semantic::package_of(world, found.file).unwrap_or_default();
         // A receiver that is a type alias is followed by what it stands for
         // (`for Appendable /* = Appendable */`), as a parameter is.
-        let receiver = aliases::with_expansion(world, found.file, &receiver_text(&declaration).unwrap_or_default());
+        let receiver = aliases::with_expansion(world, found.file, &nested_names::with_outer_types(world, &found, &receiver_text(&declaration).unwrap_or_default()));
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
