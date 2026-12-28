@@ -17,57 +17,122 @@ struct Tag {
 }
 
 /// The lines of a comment without its markers: `/**`, `*/` and the `*`
-/// (and one space) each line starts with.
+/// (and one space) each line starts with. The code lines of a ``` or ~~~
+/// fence lose their common indent (see [`fenced_code`]).
 fn body_lines(comment: &str) -> Vec<String> {
     let inner = comment
         .strip_prefix("/**")
         .unwrap_or(comment)
         .strip_suffix("*/")
         .unwrap_or(comment);
+    let mut lines: Vec<String> = Vec::new();
     let mut previous_blank = true;
     let mut code = false;
-    // Inside a ``` fence a line loses up to as many spaces as the opening
-    // fence line has (as CommonMark does), so a fence in a list item drops
-    // its indent.
-    let mut fenced = false;
-    let mut fence_indent = 0;
-    inner
-        .lines()
-        .map(|line| {
-            let trimmed = line.trim_start();
-            let without = trimmed.strip_prefix('*').unwrap_or(trimmed);
-            let indent = without.len() - without.trim_start().len();
-            let fence = without.trim_start().starts_with("```");
-            // A line that goes on from the one above loses a small indent
-            // and keeps a large one whole; after a blank line the space
-            // after the star is all that goes.
-            if without.trim().is_empty() {
-                code = false;
-            } else if previous_blank {
-                code = indent >= 4;
-            }
-            let text = if fenced && !fence {
-                without.get(indent.min(fence_indent)..).unwrap_or(without)
-            } else if previous_blank
-                || code
-                || (trimmed.starts_with('*') && without.trim().is_empty())
-            {
-                without.strip_prefix(' ').unwrap_or(without)
-            } else if indent <= 3 {
-                without.trim_start()
-            } else {
-                without
-            };
-            if fence {
-                if !fenced {
-                    fence_indent = indent;
+    // The open fence: its character, its length and the index in `lines` of
+    // its first code line. Its code lines are stored as written until it
+    // closes.
+    let mut fence: Option<(char, usize, usize)> = None;
+    for line in inner.lines() {
+        let trimmed = line.trim_start();
+        let without = trimmed.strip_prefix('*').unwrap_or(trimmed);
+        let indent = without.len() - without.trim_start().len();
+        // A line that goes on from the one above loses a small indent
+        // and keeps a large one whole; after a blank line the space
+        // after the star is all that goes.
+        if without.trim().is_empty() {
+            code = false;
+        } else if previous_blank {
+            code = indent >= 4;
+        }
+        match fence {
+            Some((character, length, start)) => {
+                if closes_fence(without, character, length) {
+                    fenced_code(&mut lines[start..]);
+                    lines.push(fence_line(without, indent));
+                    fence = None;
+                } else {
+                    lines.push(without.to_owned());
                 }
-                fenced = !fenced;
             }
-            previous_blank = without.trim().is_empty();
-            text.to_owned()
-        })
-        .collect()
+            None => match fence_opening(without).filter(|_| !code) {
+                Some((character, length)) => {
+                    lines.push(fence_line(without, indent));
+                    fence = Some((character, length, lines.len()));
+                }
+                None => {
+                    let text = if previous_blank
+                        || code
+                        || (trimmed.starts_with('*') && without.trim().is_empty())
+                    {
+                        without.strip_prefix(' ').unwrap_or(without)
+                    } else if indent <= 3 {
+                        without.trim_start()
+                    } else {
+                        without
+                    };
+                    lines.push(text.to_owned());
+                }
+            },
+        }
+        previous_blank = without.trim().is_empty();
+    }
+    if let Some((_, _, start)) = fence {
+        fenced_code(&mut lines[start..]);
+    }
+    lines
+}
+
+/// The character and length of the ``` or ~~~ fence that opens on `text`
+/// (at least 3 of them; a backtick fence has no other backtick on its line).
+fn fence_opening(text: &str) -> Option<(char, usize)> {
+    let text = text.trim_start();
+    let character = text.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let length = text.chars().take_while(|c| *c == character).count();
+    let backtick_after = character == '`' && text[length..].contains('`');
+    (length >= 3 && !backtick_after).then_some((character, length))
+}
+
+/// Whether `text` closes a fence of `length` `character`s: that run and
+/// nothing else, with spaces around it allowed.
+fn closes_fence(text: &str, character: char, length: usize) -> bool {
+    let text = text.trim();
+    text.len() == length && text.chars().all(|c| c == character)
+}
+
+/// A fence line as it is kept: an indent of 3 spaces or less goes, a deeper
+/// indent stays whole.
+fn fence_line(without: &str, indent: usize) -> String {
+    if indent <= 3 {
+        without.trim_start().to_owned()
+    } else {
+        without.to_owned()
+    }
+}
+
+/// The code lines of one fence, trimmed in place. The smallest indent of the
+/// non-blank lines goes from each non-blank line. When every line that is
+/// not empty starts with 4 spaces or a tab, 4 spaces are added back to each
+/// non-blank line. A blank line becomes empty.
+fn fenced_code(block: &mut [String]) {
+    let common = block
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.chars().take_while(|c| *c == ' ' || *c == '\t').count())
+        .min()
+        .unwrap_or(0);
+    let deeper = block
+        .iter()
+        .filter(|line| !line.is_empty())
+        .all(|line| line.starts_with("    ") || line.starts_with('\t'));
+    for line in block.iter_mut() {
+        *line = if line.trim().is_empty() {
+            String::new()
+        } else if deeper {
+            format!("    {}", &line[common..])
+        } else {
+            line[common..].to_owned()
+        };
+    }
 }
 
 /// The types around a declaration, outermost first: two classes of a file
@@ -736,12 +801,64 @@ mod tests {
         }
     }
 
+    /// The body lines of a comment whose lines are `lines`, each written
+    /// after the star (`" one"` has one space after the star).
+    fn kdoc_body(lines: &[&str]) -> Vec<String> {
+        let comment: String = lines.iter().map(|line| format!(" *{line}\n")).collect();
+        super::body_lines(&format!("/**{comment}*/"))
+    }
+
     #[test]
-    fn a_fenced_code_line_loses_up_to_the_indent_of_its_fence() {
-        let comment = "/**\n * ```kotlin\n * one\n *   three\n *     five\n * ```\n *     after\n */";
+    fn a_fenced_code_block_loses_its_common_indent() {
+        // Spaces after the star: 1, 3, 5 -> 0, 2, 4.
         assert_eq!(
-            super::body_lines(comment),
-            vec!["", "```kotlin", "one", "  three", "    five", "```", "     after", ""]
+            kdoc_body(&["```", " one", "   three", "     five", "```"]),
+            vec!["```", "one", "  three", "    five", "```"]
+        );
+        // 3, 5 -> 0, 2.
+        assert_eq!(
+            kdoc_body(&["```", "   three", "     five", "```"]),
+            vec!["```", "three", "  five", "```"]
+        );
+        // 5, blank, 9 -> 4, blank, 8.
+        assert_eq!(
+            kdoc_body(&["```", "     five", "", "         nine", "```"]),
+            vec!["```", "    five", "", "        nine", "```"]
+        );
+        // 7, 7 -> 4, 4.
+        assert_eq!(
+            kdoc_body(&["```", "       seven", "       seven", "```"]),
+            vec!["```", "    seven", "    seven", "```"]
+        );
+        // 6, 5, 4 -> 6, 5, 4.
+        assert_eq!(
+            kdoc_body(&["```", "      six", "     five", "    four", "```"]),
+            vec!["```", "      six", "     five", "    four", "```"]
+        );
+        // Tab, tab tab -> 4 spaces, 4 spaces and a tab.
+        assert_eq!(
+            kdoc_body(&["```", "\tone", "\t\ttwo", "```"]),
+            vec!["```", "    one", "    \ttwo", "```"]
+        );
+        // A fence at 3 spaces in a list item, code at 3 and 5 -> 0 and 2.
+        assert_eq!(
+            kdoc_body(&["   ```kotlin", "   three", "     five", "   ```"]),
+            vec!["```kotlin", "three", "  five", "```"]
+        );
+        // A tilde fence; a ``` line inside it is code.
+        assert_eq!(
+            kdoc_body(&["~~~", "   ```", "     five", "~~~"]),
+            vec!["~~~", "```", "  five", "~~~"]
+        );
+        // A 4-backtick fence with a ``` line and a 5-backtick line inside.
+        assert_eq!(
+            kdoc_body(&["````", "   ```", "     five", "   `````", "````"]),
+            vec!["````", "```", "  five", "`````", "````"]
+        );
+        // An unclosed fence: 3, 5 -> 0, 2.
+        assert_eq!(
+            kdoc_body(&["```", "   three", "     five"]),
+            vec!["```", "three", "  five"]
         );
     }
 
