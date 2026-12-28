@@ -459,9 +459,50 @@ impl Snapshot {
             if spread && given.dimensions > written.dimensions {
                 written.dimensions += 1;
             }
+            let given = self.seen_as(given, &written, introduced, from);
             unify(&written, &given, introduced, &mut bindings);
         }
         Some(bindings)
+    }
+
+    /// `given` as the supertype of it that the parameter type `written`
+    /// names (Kotlin spec "Subtyping", JLS 4.10.2): a `Leaf<Int>` passed as a
+    /// `Group<T>` is a `Group<Int>`. `given` itself where it names that type,
+    /// or has no such supertype.
+    fn seen_as(
+        &self,
+        given: Type,
+        written: &Type,
+        introduced: &[String],
+        from: &FileView,
+    ) -> Type {
+        if written.arguments.is_empty()
+            || written.name == given.name
+            || introduced.contains(&written.name)
+            || given.dimensions > 0
+        {
+            return given;
+        }
+        let Some(declaration) = self.of_type(&given, from) else {
+            return given;
+        };
+        let arguments = self
+            .with_supertypes(&declaration)
+            .into_iter()
+            .find(|supertype| supertype.name.text == written.name)
+            .and_then(|supertype| {
+                type_parameter_names(supertype.node)
+                    .iter()
+                    .map(|name| supertype.bindings.get(name).cloned())
+                    .collect::<Option<Vec<Type>>>()
+            });
+        match arguments {
+            Some(arguments) => Type {
+                arguments,
+                ..Type::named(&written.name)
+            },
+            None => given,
+        }
     }
 
     /// What the single abstract method of the functional interface
@@ -1353,11 +1394,36 @@ mod tests {
             "class Box<E>(item: E)\nclass Two<A, B>(a: A, b: B)\n\
              class Holder<T>(held: T) {{\n    fun run(item: T) {{\n{written}\n    }}\n}}\n"
         );
+        hover_of_made(source, 4)
+    }
+
+    fn hover_of_made(source: String, line: u32) -> String {
+        let column = source.lines().nth(line as usize).and_then(|text| text.find("made"));
+        let at = Position { line, column: column.unwrap() as u32 };
         let indexer = Indexer::new();
         let uri = Url::parse("file:///work/A.kt").unwrap();
         indexer.open(uri.clone(), source, Language::Kotlin);
-        let at = Position { line: 4, column: written.find("made").unwrap() as u32 };
         indexer.snapshot().hover_at(&uri, at).expect("a hover").signature
+    }
+
+    #[test]
+    fn a_type_argument_comes_from_a_supertype_of_the_argument() {
+        let source = "interface Group<G>\ninterface Middle<M> : Group<M>\n\
+             class Leaf<L>(item: L) : Middle<L>\nclass Names : Group<String>\n\
+             class Items<E> : Group<List<E>>\nclass Holder<T>(group: Group<T>)\n\
+             fun <T> hold(group: Group<T>): Holder<T> = Holder(group)\n\
+             fun run(leaf: Leaf<Int>, names: Names, items: Items<String>) {\n\
+             val made = VALUE\n}\n";
+        for (value, expected) in [
+            ("Holder(leaf)", "Holder<Int>"),
+            ("Holder(names)", "Holder<String>"),
+            ("Holder(items)", "Holder<List<String>>"),
+            ("Holder(Leaf(1))", "Holder<Int>"),
+            ("hold(leaf)", "Holder<Int>"),
+        ] {
+            let shown = hover_of_made(source.replace("VALUE", value), 8);
+            assert!(shown.contains(expected), "{value}: {shown}");
+        }
     }
 
     #[test]
