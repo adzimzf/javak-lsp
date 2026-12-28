@@ -405,6 +405,22 @@ impl Snapshot {
             })
     }
 
+    /// Whether the file at `from` can write the nested type `class` by its
+    /// own name `name`: it declares it or imports it.
+    pub fn nested_type_is_in_scope(&self, name: &str, class: &Found, from: &FileView) -> bool {
+        if std::ptr::eq(class.file, from) {
+            return true;
+        }
+        let qualified = self.qualified_type_name(class.file, class.node);
+        imports(from).into_iter().any(|import| {
+            if import.wildcard {
+                qualified == format!("{}.{name}", import.name)
+            } else {
+                import.visible_name() == name && import.name == qualified
+            }
+        })
+    }
+
     pub(super) fn type_named_uncached<'a>(
         &'a self,
         name: &str,
