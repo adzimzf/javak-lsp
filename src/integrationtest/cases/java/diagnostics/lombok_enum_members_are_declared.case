@@ -1,0 +1,39 @@
+//- /src/main/java/example/EntityType.java
+package example;
+
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+@AllArgsConstructor
+@Getter
+public enum EntityType {
+    MARKET(0);
+
+    private final Integer dbValue;
+}
+//- /src/main/java/example/Example.java
+package example;
+
+import java.util.Objects;
+
+class $0Example {
+    Integer typeCode;
+
+    boolean matches(EntityType type) {
+        return Objects.equals(typeCode, type.getDbValue());
+    }
+}
+//- /src/main/java/lombok/AllArgsConstructor.java (not open)
+package lombok;
+
+public @interface AllArgsConstructor {
+}
+//- /src/main/java/lombok/Getter.java (not open)
+package lombok;
+
+public @interface Getter {
+}
+//= expected (pending)
+[]
+//= jdtls
+[]
