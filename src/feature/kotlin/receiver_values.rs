@@ -8,6 +8,7 @@
 
 use super::completion::{Entry, Item, Kind, push};
 use super::inference::split_type;
+use super::nested_names;
 use super::ranking;
 use crate::feature::semantic::{
     FileView, Found, Snapshot, Type, receiver_function, type_of_node,
@@ -47,9 +48,10 @@ pub(super) fn add(entries: &mut Vec<Entry>, member_names: &[(String, usize)], si
             continue;
         }
         let distance = distance(site, &function.receiver);
+        let taken = nested_names::with_outer_types(site.world, &found, &function.receiver);
         let item = Item {
             label: name,
-            detail: format!("({}) for {}", function.parameters.join(", "), function.receiver),
+            detail: format!("({}) for {taken}", function.parameters.join(", ")),
             description: function.result,
             kind: Some(Kind::Variable),
             declaration: None,
