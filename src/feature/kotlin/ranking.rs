@@ -1,5 +1,7 @@
 //! The order of the items after a `.`, as the Kotlin LSP has it.
 
+use std::cmp::Reverse;
+
 use crate::feature::semantic::{Bindings, FileView, Snapshot, Type};
 use crate::parser::{Position, Syn};
 
@@ -152,11 +154,19 @@ pub(super) struct Key {
     /// `.to`, before any member.
     pub(super) inexact: bool,
     pub(super) group: u8,
+    /// A method the receiver's Java class introduces comes before the ones
+    /// it overrides or inherits (`setWritable()` before `File.equals()`).
+    pub(super) introduced: Reverse<bool>,
     /// A member whose type is not the one the place wants comes after
     /// those whose type is (`isEmpty()` before `iterator()` in a function
     /// returning `Boolean`).
     pub(super) unwanted: bool,
     pub(super) rank: usize,
+    /// How the properties of one rank are split: those found by their
+    /// getter's name only (`path` for `getPath` typed `e`) last, and before
+    /// that those not of the type the place wants (`isRooted` before
+    /// `extension` for a `Boolean`).
+    pub(super) split: (bool, bool),
     /// Of extensions of one rank, how well the written receiver fits the
     /// value ([`looseness`]).
     pub(super) looseness: u8,
@@ -190,9 +200,9 @@ pub(super) struct Key {
     /// (`LocalDate` where `LocalDate` is wanted), comes after the Java
     /// methods of a platform type (`plusDays` before `plus`).
     pub(super) exact_java: bool,
-    /// Of members of one tier that are not told apart by name: where the
-    /// class writes them (the synthetic properties of its getters).
-    pub(super) order: usize,
+    /// Of one rank, the property a Java getter gives comes after a Kotlin
+    /// one (`localizedMessage` after `message`).
+    pub(super) from_getter: bool,
     pub(super) label: String,
     /// Of one name, the extension of the nearer receiver first.
     pub(super) distance: usize,
@@ -343,6 +353,13 @@ mod tests {
     #[test]
     fn the_name_typed_comes_first() {
         assert_eq!(sorted("to", &["toList", "to"]), ["to", "toList"]);
+    }
+
+    #[test]
+    fn a_method_the_class_introduces_comes_before_one_it_overrides() {
+        let overriding = Key { label: "equals".to_owned(), ..Key::default() };
+        let introduced = Key { label: "setWritable".to_owned(), introduced: Reverse(true), rank: 2, ..Key::default() };
+        assert!(introduced < overriding);
     }
 
     #[test]
