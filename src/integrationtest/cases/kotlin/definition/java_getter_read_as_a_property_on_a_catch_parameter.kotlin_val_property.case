@@ -1,0 +1,18 @@
+//- /com/demo/Main.kt
+package com.demo
+
+class Failure(val body: String) : RuntimeException()
+
+fun run() {}
+
+fun f() {
+    try {
+        run()
+    } catch (ex: Failure) {
+        val s = ex.bo$0dy
+    }
+}
+//= expected
+[{"range":{"end":{"character":22,"line":2},"start":{"character":18,"line":2}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":22,"line":2},"start":{"character":18,"line":2}},"uri":"file:///com/demo/Main.kt"}]
