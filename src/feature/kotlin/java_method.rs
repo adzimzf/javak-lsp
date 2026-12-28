@@ -417,7 +417,23 @@ fn jdk_return_annotated(
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
     };
-    (not_null_arguments(&returned, &found.not_null_arguments), on_type)
+    let returned = not_null_arguments(&returned, &found.not_null_arguments);
+    let returned = if found.nullness.is_some() { flexible_array(&returned) } else { returned };
+    (returned, on_type)
+}
+
+/// `Array<File!>?` of an annotated JDK method as the Kotlin LSP writes it:
+/// a Java array stays of either variance,
+/// `(Array<File!>?..Array<out File!>?)`. Another type is left as it is.
+fn flexible_array(returned: &str) -> String {
+    let (array, mark) = match returned.strip_suffix('?') {
+        Some(array) => (array, "?"),
+        None => (returned, ""),
+    };
+    match array.strip_prefix("Array<") {
+        Some(elements) => format!("({array}{mark}..Array<out {elements}{mark})"),
+        None => returned.to_owned(),
+    }
 }
 
 /// `Comparator<T!>` as `Comparator<T & Any>` where the external annotations
@@ -647,6 +663,13 @@ pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_annotated_array_is_of_either_variance() {
+        assert_eq!(flexible_array("Array<File!>?"), "(Array<File!>?..Array<out File!>?)");
+        assert_eq!(flexible_array("Array<String!>"), "(Array<String!>..Array<out String!>)");
+        assert_eq!(flexible_array("ByteArray?"), "ByteArray?");
+    }
 
     #[test]
     fn a_not_null_type_argument_is_not_nullable() {

@@ -832,8 +832,9 @@ pub(super) fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity:
     let (name, written) = parameter.split_once(": ")?;
     let function = aliases::function_type_of(world, from, written.trim_end_matches('?').trim_end_matches('!'))?;
     // A parameter written without a platform `!` (`@NotNull`) has none in
-    // the function type either.
-    let function = if written.contains('!') {
+    // the function type either. A `@Nullable` one (`FileFilter?`) says
+    // nothing of what its method takes.
+    let function = if written.contains('!') || written.ends_with('?') {
         function.replace("!!", "!")
     } else {
         function.replace('!', "")

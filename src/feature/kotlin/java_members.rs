@@ -263,7 +263,9 @@ pub(super) fn java_class_members(
             continue;
         }
         let arity = java_arity(member);
-        // `Any` lists what it declares of these once.
+        // `Any` lists what it declares of these once: `Object` and a class
+        // that does not override them add nothing. A class that does is
+        // listed as the Java class's (`File.hashCode()`).
         // Of a class file read for a type parameter's bound, the Kotlin LSP
         // lists the `toString()` the class declares; `hashCode()` and what
         // the class does not declare are `Any`'s.
@@ -274,7 +276,8 @@ pub(super) fn java_class_members(
         let any_member = !declared_any_member
             && !declared_equals
             && (matches!((name.text.as_str(), arity), ("toString" | "hashCode", 0))
-                || (name.text == "equals" && arity == 1 && !class_file));
+                || (name.text == "equals" && arity == 1 && !class_file))
+            && !overrides_any_member(&package, &class.name.text, &name.text, class_file);
         if any_member
             || mapped && !interop::lists_mapped_java_member(&package, &class.name.text, &name.text)
         {
@@ -318,7 +321,7 @@ pub(super) fn java_class_members(
             None => platform_or_known(substituted.clone(), class.file.library && !class_file),
         };
         // What overrides `Any` is written as `Any` writes it.
-        let detail = if (class_file || declared_equals) && name.text == "equals" && arity == 1 {
+        let detail = if name.text == "equals" && arity == 1 {
             detail.replacen(": Any!", ": Any?", 1)
         } else {
             detail
@@ -431,6 +434,13 @@ pub(super) fn java_class_members(
             }
         }
     }
+}
+
+/// Whether `hashCode()` or `equals(Object)` that class `class` declares is
+/// an override the Kotlin LSP lists as the class's own. Of `Object`, and of
+/// a class file, it lists `Any`'s.
+fn overrides_any_member(package: &str, class: &str, name: &str, class_file: bool) -> bool {
+    !class_file && matches!(name, "hashCode" | "equals") && !(package == "java.lang" && class == "Object")
 }
 
 /// Whether a Java method is marked `@Deprecated` among its modifiers.
@@ -606,4 +616,16 @@ pub(super) fn member_rank(world: &Snapshot, class: &Found<'_>, class_index: usiz
             Some("java.lang" | "kotlin")
         );
     if throwable { BEFORE_SUPERTYPE_EXTENSIONS } else { class_index * 2 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_override_of_an_any_member_is_the_class_s_own() {
+        assert!(overrides_any_member("java.io", "File", "hashCode", false));
+        assert!(!overrides_any_member("java.lang", "Object", "hashCode", false));
+        assert!(!overrides_any_member("java.io", "File", "hashCode", true));
+    }
 }
