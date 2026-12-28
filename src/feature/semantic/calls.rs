@@ -977,6 +977,7 @@ impl Snapshot {
             let Some(mut written) = candidate.node.child("receiver").map(type_of_node) else {
                 continue;
             };
+            let full = written.clone();
             // `Assertion.Builder<T>` is the nested type `Builder`.
             if !is_function_type(&written.name)
                 && let Some((_, simple)) = written.name.clone().rsplit_once('.')
@@ -984,7 +985,9 @@ impl Snapshot {
                 written.name = simple.to_owned();
             }
             // `fun T.check()` of a `class Builder<T>`.
-            if let Some(bound) = candidate.bindings.get(&written.name) {
+            let bound = candidate.bindings.get(&written.name);
+            let substituted = bound.is_some();
+            if let Some(bound) = bound {
                 written = bound.clone();
             }
             let introduced = type_parameter_names(candidate.node);
@@ -1004,10 +1007,10 @@ impl Snapshot {
                     continue;
                 };
                 rank
-            } else if let Some(at) = family
-                .iter()
-                .position(|member| member.name.text == written.name)
-            {
+            } else if let Some(at) = family.iter().position(|member| {
+                member.name.text == written.name
+                    && (substituted || self.names_class(&full, candidate.file, member))
+            }) {
                 let declared = type_parameter_names(family[at].node);
                 for (index, argument) in written.arguments.iter().enumerate() {
                     let bound = declared
@@ -1307,75 +1310,21 @@ impl Snapshot {
         packages
     }
 
-    /// The names of the extensions starting with `prefix` a value of type
-    /// `receiver` has, where the file at `from` sees them: `first`, `map`
-    /// of a `List`.
-    pub fn extension_names(&self, receiver: &Type, prefix: &str, from: &FileView) -> Vec<String> {
-        if !features(from.language).has_top_level_functions() {
-            return Vec::new();
-        }
-        let receiver = &features(from.language).receiver_type(receiver);
-        let mut receivers: Vec<String> = self
-            .of_type(receiver, from)
-            .map(|owner| {
-                self.with_supertypes(&owner)
-                    .iter()
-                    .map(|member| member.name.text.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
-        let packages = self.packages_seen(from, None);
-        let mut names: Vec<String> = Vec::new();
-        for file in self.every_file() {
-            let seen =
-                file.uri == from.uri || packages.contains(&self.package(file).unwrap_or_default());
-            if !seen || file.library {
-                continue;
-            }
-            for function in top_level_functions(file) {
-                let (Some(written), Some(named)) =
-                    (function.child("receiver"), function.child("name"))
-                else {
-                    continue;
-                };
-                let written = type_of_node(written);
-                let key = if type_parameter_names(function).contains(&written.name) {
-                    "*".to_owned()
-                } else {
-                    written.name
-                };
-                if receivers.contains(&key)
-                    && named.text.starts_with(prefix)
-                    && !names.contains(&named.text)
-                {
-                    names.push(named.text.clone());
-                }
-            }
-        }
-        if let Some(libraries) = &self.libraries {
-            for receiver in &receivers {
-                for (key, files) in libraries.functions_starting(&extension_key(receiver, prefix)) {
-                    let name = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
-                    let seen = files.iter().any(|file| packages.contains(&file.package));
-                    if seen && !names.iter().any(|known| known == name) {
-                        names.push(name.to_owned());
-                    }
-                }
-            }
-        }
-        names
-    }
-
     /// The names of the top-level functions starting with `prefix` the
     /// file at `from` sees in its libraries: `println` of `prin`. Nothing
-    /// is offered before a name is begun.
-    pub fn function_names(&self, prefix: &str, from: &FileView) -> Vec<String> {
+    /// is offered before a name is begun. `at` is where the name is written:
+    /// an extension of a namesake of an implicit receiver there is left out.
+    pub fn function_names(&self, prefix: &str, from: &FileView, at: Position) -> Vec<String> {
         let libraries = self.libraries.as_ref();
         if prefix.is_empty() || !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
         let packages = self.packages_seen(from, None);
+        let implicit = self
+            .implicit_receiver(from, at)
+            .and_then(|receiver| self.of_type(&receiver, from))
+            .map(|owner| self.with_supertypes(&owner))
+            .unwrap_or_default();
         let mut names: Vec<String> = Vec::new();
         for file in self.every_file().filter(|file| !file.library) {
             if !packages.contains(&self.package(file).unwrap_or_default()) {
@@ -1387,6 +1336,9 @@ impl Snapshot {
                     .child("name")
                     .filter(|named| named.text.starts_with(prefix))
                     && !names.contains(&named.text)
+                    && function
+                        .child("receiver")
+                        .is_none_or(|written| self.fits_family(&type_of_node(written), file, &implicit))
                 {
                     names.push(named.text.clone());
                 }
