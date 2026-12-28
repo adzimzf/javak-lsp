@@ -1,0 +1,24 @@
+//- /com/demo/Outer.java
+package com.demo;
+public class Outer extends RuntimeException {
+    public String getBody() { return ""; }
+    public static class NotFound extends Outer {}
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun run() {}
+
+fun fetch() {
+    try {
+        run()
+    } catch (ex: Outer.NotFound) {
+        null
+    } catch (ex: Outer) {
+        ex.bo$0dy
+    }
+}
+//= expected
+[{"range":{"end":{"character":25,"line":2},"start":{"character":18,"line":2}},"uri":"file:///com/demo/Outer.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":25,"line":2},"start":{"character":18,"line":2}},"uri":"file:///com/demo/Outer.java"}]
