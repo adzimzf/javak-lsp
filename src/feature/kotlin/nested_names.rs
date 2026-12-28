@@ -1,6 +1,8 @@
 //! A nested type written the way the Kotlin LSP writes it: with the types
 //! it is nested in (`Outer.Inner`, not `Inner`), even where it is imported.
 
+use std::cell::OnceCell;
+
 use crate::feature::semantic::{FileView, Found, Snapshot, Type, type_parameter_names};
 use crate::language::Language;
 
@@ -60,6 +62,11 @@ fn qualify_one(snapshot: &Snapshot, from: &FileView, parameters: &[String], writ
 /// in. A Kotlin file sees a nested type by its own name only where it
 /// declares or imports it.
 fn outers_in_scope(snapshot: &Snapshot, name: &str, from: &FileView) -> Vec<String> {
+    // Most names (`String`) are not nested: find that out before the search
+    // for the type, which reads every file and library for a new name.
+    if from.language == Language::Kotlin && !snapshot.may_see_nested_type(name, from) {
+        return Vec::new();
+    }
     snapshot
         .type_named(name, from)
         .filter(|class| is_type_declaration(&class.node.kind))
@@ -75,12 +82,19 @@ fn outers_in_scope(snapshot: &Snapshot, name: &str, from: &FileView) -> Vec<Stri
 /// A name that has a dot before or after it is already qualified. A type
 /// parameter keeps its name.
 pub(super) fn with_outer_types(snapshot: &Snapshot, declaration: &Found, text: &str) -> String {
-    let mut parameters = type_parameter_names(declaration.node);
-    let mut outer = outer_of(declaration);
-    while let Some(owner) = outer {
-        parameters.extend(type_parameter_names(owner.node));
-        outer = outer_of(&owner);
-    }
+    let parameters = OnceCell::new();
+    let is_parameter = |token: &str| {
+        let parameters = parameters.get_or_init(|| {
+            let mut names = type_parameter_names(declaration.node);
+            let mut outer = outer_of(declaration);
+            while let Some(owner) = outer {
+                names.extend(type_parameter_names(owner.node));
+                outer = outer_of(&owner);
+            }
+            names
+        });
+        parameters.iter().any(|name| name == token)
+    };
     let mut written = String::with_capacity(text.len() + 16);
     let mut rest = text;
     while let Some(start) = rest.find(|c: char| c.is_alphabetic() || c == '_') {
@@ -94,14 +108,14 @@ pub(super) fn with_outer_types(snapshot: &Snapshot, declaration: &Found, text: &
         let after = &tail[end..];
         let qualified = rest[..start].ends_with('.')
             || after.starts_with('.') && !after.starts_with(".(");
-        let named = !qualified
-            && token.starts_with(char::is_uppercase)
-            && !parameters.iter().any(|name| name == token);
-        let outers = if named {
+        let mut outers = if !qualified && token.starts_with(char::is_uppercase) {
             outers_in_scope(snapshot, token, declaration.file)
         } else {
             Vec::new()
         };
+        if !outers.is_empty() && is_parameter(token) {
+            outers.clear();
+        }
         for outer in outers {
             written.push_str(&outer);
             written.push('.');
@@ -174,5 +188,25 @@ mod tests {
             take.contains(&("(a: Outer.Inner, b: Outer.Inner.() -> Unit)", "Outer.Inner")),
             "{take:?}"
         );
+    }
+
+    #[test]
+    fn a_nested_type_that_a_wildcard_import_brings_is_written_after_its_outer_type() {
+        let api = "package api\n\nclass Outer {\n    class Inner\n}\n";
+        let main = "import api.Outer.*\n\nclass Report {\n    fun take(a: Inner): String = \"\"\n}\n\nfun go(report: Report) {\n    report.\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(Url::parse("file:///work/api/Api.kt").unwrap(), api.to_owned(), Language::Kotlin);
+        indexer.open(uri.clone(), main.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 7, column: 11 };
+        let items = crate::feature::kotlin::completion::member_items(&snapshot, file, at).unwrap();
+        let take: Vec<_> = items
+            .iter()
+            .filter(|item| item.label == "take")
+            .map(|item| item.detail.as_str())
+            .collect();
+        assert!(take.contains(&"(a: Outer.Inner)"), "{take:?}");
     }
 }

@@ -99,6 +99,9 @@ pub struct Snapshot {
     /// every use of it. The answer is the address of the declaring file
     /// and the child indices leading to the declaration.
     types_named: elsa::sync::FrozenMap<(usize, String), Box<Option<TypeAt>>>,
+    /// Whether a name is a package of the libraries, asked of every
+    /// wildcard import of a file a type is written from.
+    library_packages: elsa::sync::FrozenMap<String, Box<bool>>,
     /// Every type above a type declaration, by the address of its node:
     /// finding the subtypes of one type asks it of every type there is.
     ancestors: elsa::sync::FrozenMap<usize, Vec<(Url, Position)>>,
