@@ -268,6 +268,53 @@ fn a_call_of_a_java_constructor_picks_the_visible_overload_that_takes_the_argume
     assert_eq!(types, vec!["File".to_owned(), "String".to_owned()]);
 }
 
+/// The parameter types that hover finds for `File(this, name)` in a
+/// `fun <T : bound> T.child` of a file that is in package `demo`.
+fn parameter_types_of_call_for_bound(java: &str, bound: &str) -> Vec<String> {
+    let kotlin = format!(
+        "package demo\n\nimport java.io.File\n\nfun <T : {bound}> T.child(name: String): File = File(this, name)\n"
+    );
+    parameter_types_called_by_file(
+        &[
+            ("java/io/File.java", java, Language::Java),
+            ("Main.kt", kotlin.as_str(), Language::Kotlin),
+        ],
+        "Main.kt",
+    )
+}
+
+#[test]
+fn a_call_of_public_java_constructors_picks_the_one_that_takes_the_bounded_argument() {
+    // Kotlin spec, Overload resolution: `T : File` is a subtype of `File`, so only
+    // `File(File, String)` is applicable to `File(this, name)`.
+    let java = "package java.io;\n\npublic class File {\n    public File(String pathname, int prefixLength) {}\n    public File(File parent, String child) {}\n}\n";
+    assert_eq!(parameter_types_of_call_for_bound(java, "File"), vec!["File".to_owned(), "String".to_owned()]);
+}
+
+#[test]
+fn a_call_of_public_java_constructors_picks_the_one_that_takes_the_argument_for_a_nullable_bound() {
+    // Kotlin spec, Subtyping for nullable types: a bound `File?` still fits a Java
+    // parameter of type `File!`, so `File(File, String)` is the applicable one.
+    let java = "package java.io;\n\npublic class File {\n    public File(String pathname, int prefixLength) {}\n    public File(File parent, String child) {}\n}\n";
+    assert_eq!(parameter_types_of_call_for_bound(java, "File?"), vec!["File".to_owned(), "String".to_owned()]);
+}
+
+#[test]
+fn a_private_constructor_that_fits_is_skipped_for_a_visible_one() {
+    // Kotlin spec, Declaration visibility: a private constructor is not accessible
+    // here. The compilers skip it when a visible applicable constructor exists.
+    let java = "package java.io;\n\npublic class File {\n    private File(File parent, String child) {}\n    public File(File parent, Object child) {}\n}\n";
+    assert_eq!(parameter_types_of_call_for_bound(java, "File"), vec!["File".to_owned(), "Object".to_owned()]);
+}
+
+#[test]
+fn a_package_private_constructor_that_fits_is_skipped_for_a_visible_one() {
+    // Kotlin spec, Declaration visibility: `demo` is not `java.io`, so the
+    // package-private constructor is not accessible here.
+    let java = "package java.io;\n\npublic class File {\n    File(File parent, String child) {}\n    public File(File parent, Object child) {}\n}\n";
+    assert_eq!(parameter_types_of_call_for_bound(java, "File"), vec!["File".to_owned(), "Object".to_owned()]);
+}
+
 /// What hover shows of the `predicate` used in the body of `Core.f`.
 fn parameter_usage_hover(provider: Option<&str>, parameter: &str) -> String {
     let mut files = Vec::new();
