@@ -4,9 +4,11 @@
 //!
 //! The header is rendered from the declaration as the grammar parses it
 //! (not the Java-shaped tree the semantic layer reads), so a nullable type,
-//! a modifier or an annotation is written as the source has it.
+//! a modifier or an annotation of a declaration is written as the source has
+//! it. An annotation on a type is not written.
 
 use super::hover_defaults;
+use super::inference::without_annotations;
 use super::kdoc;
 use crate::feature::semantic::{Bindings, Found, Snapshot, imports, leading_annotations, path_to};
 use crate::language::Language;
@@ -498,9 +500,11 @@ fn words_then(words: String, rest: String) -> String {
 }
 
 /// A type as written, in the Kotlin LSP's spacing and with the packages it
-/// names it by dropped.
+/// names it by dropped. No annotation on a type is written: the Kotlin LSP
+/// writes `List<R>` for `List<@kotlin.internal.NoInfer R>` (the compiler's
+/// `kotlin.internal` annotations are private to it), as `substitute` does.
 pub(super) fn type_text(node: &Syn) -> String {
-    normalized(&node.text)
+    without_annotations(&normalized(&node.text))
 }
 
 fn normalized(written: &str) -> String {

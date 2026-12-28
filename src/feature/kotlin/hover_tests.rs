@@ -402,3 +402,20 @@ fn a_property_with_an_explicit_getter_shows_the_getter_wherever_it_is() {
     );
     assert!(extension.contains("\n    get()"), "{extension}");
 }
+
+#[test]
+fn an_annotation_on_a_type_is_not_written_in_a_signature() {
+    // The Kotlin LSP writes `List<R>` for the stdlib's
+    // `List<@kotlin.internal.NoInfer R>` (benchmark, konsist, filterIsInstance),
+    // so no annotation on a type is written (`inference::substitute`).
+    let internal = property_header_before(
+        "package demo\n\nfun <R> Array<*>.filterIsInstance(): List<@kotlin.internal.NoInfer R> = TODO()\n",
+        "Array<*>.",
+    );
+    assert_eq!(internal, "fun <R> Array<*>.filterIsInstance(): List<R>");
+    let user = property_header_before(
+        "package demo\n\nannotation class Tag\n\nfun <R> Array<*>.pick(x: List<@Tag\n    R>): List<@Tag R> = TODO()\n",
+        "Array<*>.",
+    );
+    assert_eq!(user, "fun <R> Array<*>.pick(x: List<R>): List<R>");
+}

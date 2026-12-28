@@ -156,7 +156,7 @@ fn is_function_type_text(text: &str) -> bool {
 }
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
-fn without_annotations(text: &str) -> String {
+pub(super) fn without_annotations(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut characters = text.chars().peekable();
     while let Some(character) = characters.next() {
