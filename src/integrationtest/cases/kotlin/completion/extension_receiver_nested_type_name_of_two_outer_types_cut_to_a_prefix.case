@@ -1,0 +1,27 @@
+//- /com/demo/api/Api.kt
+package com.demo.api
+
+class Outer {
+    class Middle {
+        class Inner
+    }
+}
+//- /com/demo/assertions/Assertions.kt
+package com.demo.assertions
+
+import com.demo.api.Outer.Middle.Inner
+
+fun Inner.zzReset() {}
+
+val Inner.zzName: String get() = ""
+//- /com/demo/Main.kt
+package com.demo
+
+import com.demo.api.Outer.Middle.Inner
+import com.demo.assertions.*
+
+fun run(inner: Inner) {
+    inner.zz$0
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[3],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":3,"configurationEntryId":"KotlinCompletionProvider"},"kind":10,"label":"zzName","labelDetails":{"description":"String","detail":" for Outer.Middle.Inner in com.demo.assertions"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":12,"line":6},"start":{"character":12,"line":6}},"newText":"","replace":{"end":{"character":12,"line":6},"start":{"character":12,"line":6}}}},{"command":{"arguments":[4],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":4,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"zzReset","labelDetails":{"description":"Unit","detail":"() for Outer.Middle.Inner in com.demo.assertions"},"sortText":"0000000001","textEdit":{"insert":{"end":{"character":12,"line":6},"start":{"character":12,"line":6}},"newText":"","replace":{"end":{"character":12,"line":6},"start":{"character":12,"line":6}}}}]}
