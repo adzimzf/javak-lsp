@@ -867,6 +867,12 @@ pub(super) fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
                 }
             }
         }
+        // `catch (ex: T) { … }` of Kotlin: the caught name is in scope in its block.
+        "catch_block" => {
+            if let Some(name) = node.child("name") {
+                declarations.push((node, name));
+            }
+        }
         "catch_clause" => {
             for parameter in node.walk() {
                 if parameter.kind == "catch_formal_parameter"

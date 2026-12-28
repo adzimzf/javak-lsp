@@ -780,6 +780,7 @@ pub(super) fn declared_name(node: &Syn) -> Option<&Syn> {
             | "variable_declarator"
             | "formal_parameter"
             | "catch_formal_parameter"
+            | "catch_block"
             | "resource"
             | "type_pattern"
             | "enhanced_for_statement"
