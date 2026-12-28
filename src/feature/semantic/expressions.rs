@@ -33,9 +33,15 @@ impl Snapshot {
                         "method_declaration" | "field_declaration" => {
                             ancestor.child("receiver").map(type_of_node)
                         }
-                        _ if is_type_declaration(ancestor) => Some(Type::named(
-                            &ancestor.child("name")?.text,
-                        )),
+                        // JLS 15.8.3, Kotlin spec "this expressions": in a
+                        // generic class its own parameters are its arguments.
+                        _ if is_type_declaration(ancestor) => Some(Type {
+                            arguments: type_parameter_names(ancestor)
+                                .iter()
+                                .map(|name| Type::named(name))
+                                .collect(),
+                            ..Type::named(&ancestor.child("name")?.text)
+                        }),
                         _ => None,
                     });
                 match extended {
@@ -136,13 +142,14 @@ impl Snapshot {
                     // `Cache<Item>()` is a `Cache<Item>`: the type arguments
                     // the call writes stay.
                     let mut built = Type::named(&method.name.text);
-                    if let Some(written) = expression.first("type_arguments") {
-                        built.arguments = written
+                    built.arguments = match expression.first("type_arguments") {
+                        Some(written) => written
                             .all("type_projection")
                             .filter_map(|projection| projection.children.first())
                             .map(type_of_node)
-                            .collect();
-                    }
+                            .collect(),
+                        None => self.constructed_arguments(&method, expression, from),
+                    };
                     return Some(built);
                 }
                 let mut returned = self.type_of_declaration(&method)?;
@@ -356,6 +363,33 @@ impl Snapshot {
         unify(&result, &given, &introduced, bindings);
     }
 
+    /// The type arguments of a generic class built by a constructor call
+    /// that writes none, as the arguments bind them (Kotlin spec, "Type
+    /// inference"): `Box("a")` is a `Box<String>`. None unless every
+    /// parameter is bound.
+    fn constructed_arguments(&self, built: &Found<'_>, call: &Syn, from: &FileView) -> Vec<Type> {
+        let class = if is_type_declaration(built.node) {
+            Some(built.node)
+        } else {
+            path_to(&built.file.tree, built.name.start)
+                .into_iter()
+                .rev()
+                .find(|ancestor| is_type_declaration(ancestor))
+        };
+        let parameters = class.map(type_parameter_names).unwrap_or_default();
+        if parameters.is_empty() {
+            return Vec::new();
+        }
+        let bindings = self
+            .bound_among(&parameters, built, call, from)
+            .unwrap_or_default();
+        parameters
+            .iter()
+            .map(|name| bindings.get(name).cloned())
+            .collect::<Option<Vec<Type>>>()
+            .unwrap_or_default()
+    }
+
     /// The type parameters of a generic method that the arguments of a
     /// call to it bind: `<T> T unwrap(T value)` called with a `Dog` binds
     /// `T` to `Dog`.
@@ -365,7 +399,18 @@ impl Snapshot {
         call: &Syn,
         from: &FileView,
     ) -> Option<Bindings> {
-        let introduced = type_parameter_names(method.node);
+        self.bound_among(&type_parameter_names(method.node), method, call, from)
+    }
+
+    /// [`Self::bound_by_arguments`] for the type parameters `introduced`,
+    /// which a constructor takes from its class.
+    fn bound_among(
+        &self,
+        introduced: &[String],
+        method: &Found<'_>,
+        call: &Syn,
+        from: &FileView,
+    ) -> Option<Bindings> {
         let passed: Vec<&Syn> = call
             .child("arguments")?
             .children
@@ -392,7 +437,7 @@ impl Snapshot {
             let Some(mut written) = written else {
                 continue;
             };
-            if !mentions(&written, &introduced) {
+            if !mentions(&written, introduced) {
                 continue;
             }
             // A lambda gives the type its body returns to what its
@@ -402,7 +447,7 @@ impl Snapshot {
                 if let Some(returned) = self.lambda_returns(&written, argument, method.file, from) {
                     let wanted = self.functional_return(&written, method.file);
                     if let Some(wanted) = wanted {
-                        unify(&wanted, &returned, &introduced, &mut bindings);
+                        unify(&wanted, &returned, introduced, &mut bindings);
                     }
                 }
                 continue;
@@ -414,7 +459,7 @@ impl Snapshot {
             if spread && given.dimensions > written.dimensions {
                 written.dimensions += 1;
             }
-            unify(&written, &given, &introduced, &mut bindings);
+            unify(&written, &given, introduced, &mut bindings);
         }
         Some(bindings)
     }
@@ -1290,5 +1335,37 @@ fn branch_value(branch: &Syn) -> Option<&Syn> {
         last.children.first()
     } else {
         Some(last)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The hover of the local `made` that `value` initializes.
+    fn made(value: &str) -> String {
+        let written = format!("    val made = {value}");
+        let source = format!(
+            "class Box<E>(item: E)\nclass Two<A, B>(a: A, b: B)\n\
+             class Holder<T>(held: T) {{\n    fun run(item: T) {{\n{written}\n    }}\n}}\n"
+        );
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/A.kt").unwrap();
+        indexer.open(uri.clone(), source, Language::Kotlin);
+        let at = Position { line: 4, column: written.find("made").unwrap() as u32 };
+        indexer.snapshot().hover_at(&uri, at).expect("a hover").signature
+    }
+
+    #[test]
+    fn a_constructor_call_takes_its_type_arguments_from_its_arguments() {
+        assert!(made("Box(\"a\")").contains("Box<String>"), "{}", made("Box(\"a\")"));
+        assert!(made("Box(item)").contains("Box<T>"), "{}", made("Box(item)"));
+        assert!(made("Two(1, \"a\")").contains("Two<Int, String>"), "{}", made("Two(1, \"a\")"));
+        assert!(made("Box<Any>()").contains("Box<Any>"), "{}", made("Box<Any>()"));
+        assert!(made("this").contains("Holder<T>"), "{}", made("this"));
     }
 }
