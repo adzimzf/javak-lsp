@@ -909,3 +909,151 @@ mod implicit_package_types_stay_bare {
         assert_eq!(box_type.qualifier.as_deref(), Some("demo.api"));
     }
 }
+
+/// The type of `this` in Kotlin. Kotlin spec, `this` expressions and labels.
+mod this_type_tests {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::feature::semantic::{Type, path_to};
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The type of the `this` that the `$` before it marks, as written.
+    /// None when the `this` has no type.
+    fn this_type(source: &str) -> Option<String> {
+        let at = source.find('$').expect("a `$` before the `this`");
+        let before = &source[..at];
+        let line = before.matches('\n').count() as u32;
+        let column = (before.len() - before.rfind('\n').map_or(0, |n| n + 1)) as u32;
+        let text = source.replacen('$', "", 1);
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), text, Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri)?;
+        let node = path_to(&file.tree, Position { line, column })
+            .into_iter()
+            .rev()
+            .find(|node| node.kind == "this")?;
+        snapshot
+            .type_of_expression(node, file)
+            .map(|found| written(&found))
+    }
+
+    fn written(found: &Type) -> String {
+        if found.arguments.is_empty() {
+            return found.name.clone();
+        }
+        let arguments: Vec<String> = found.arguments.iter().map(written).collect();
+        format!("{}<{}>", found.name, arguments.join(", "))
+    }
+
+    #[test]
+    fn this_of_a_lambda_with_receiver_is_its_receiver() {
+        let source = "package demo\n\nclass File\n\nfun get(function: File.() -> Unit) {}\n\nfun f() {\n    get { $this }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_of_a_lambda_takes_the_class_type_argument_of_its_receiver() {
+        let source = "package demo\n\nclass File\n\nclass Holder<T> {\n    fun get(function: T.() -> Unit) {}\n}\n\nfun f(holder: Holder<File>) {\n    holder.get { $this }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_of_a_lambda_takes_a_receiver_bound_by_an_argument() {
+        let source = "package demo\n\nclass File\n\nfun <T> with(receiver: T, block: T.() -> Unit) {}\n\nfun f(file: File) {\n    with(file) { $this }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_of_an_extension_lambda_takes_the_receiver_of_the_extension() {
+        let source = "package demo\n\nclass File\n\nfun <T> T.apply(block: T.() -> Unit): T = this\n\nfun f(file: File) {\n    file.apply { $this }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_of_a_nested_receiver_lambda_is_the_inner_receiver() {
+        let source = "package demo\n\nclass File\n\nclass Line\n\nfun get(function: File.() -> Unit) {}\n\nfun each(function: Line.() -> Unit) {}\n\nfun f() {\n    get { each { $this } }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("Line"));
+    }
+
+    #[test]
+    fn this_at_the_label_of_the_outer_lambda_is_the_outer_receiver() {
+        let source = "package demo\n\nclass File\n\nclass Line\n\nfun get(function: File.() -> Unit) {}\n\nfun each(function: Line.() -> Unit) {}\n\nfun f() {\n    get { each { $this@get } }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_in_a_lambda_without_receiver_inside_one_with_receiver_is_the_outer_receiver() {
+        let source = "package demo\n\nclass File\n\nfun get(function: File.() -> Unit) {}\n\nfun plain(function: () -> Unit) {}\n\nfun f() {\n    get { plain { $this } }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_in_a_lambda_in_parentheses_is_its_receiver() {
+        let source = "package demo\n\nclass File\n\nfun get(function: File.() -> Unit) {}\n\nfun f() {\n    get({ $this })\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_in_a_local_function_inside_a_lambda_is_the_lambda_receiver() {
+        let source = "package demo\n\nclass File\n\nfun get(function: File.() -> Unit) {}\n\nfun f() {\n    get { fun local() = $this }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_in_a_class_inside_a_lambda_is_that_class() {
+        let source = "package demo\n\nclass File\n\nfun get(function: File.() -> Unit) {}\n\nfun f() {\n    get { class Local { fun f() = $this } }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("Local"));
+    }
+
+    #[test]
+    fn this_in_an_extension_property_getter_is_its_receiver() {
+        let source = "package demo\n\nclass File\n\nval File.twice: File get() = $this\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn this_in_a_class_without_receivers_is_the_class() {
+        let source = "package demo\n\nclass Box {\n    fun f() = $this\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("Box"));
+    }
+
+    #[test]
+    fn a_label_of_an_extension_function_names_its_receiver() {
+        let source = "package demo\n\nclass File\n\nfun plain(function: () -> Unit) {}\n\nfun File.ext() {\n    plain { $this@ext }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn a_label_of_an_outer_class_names_that_class() {
+        let source = "package demo\n\nclass Outer {\n    inner class Inner {\n        fun f() = $this@Outer\n    }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("Outer"));
+    }
+
+    #[test]
+    fn an_explicit_lambda_label_names_its_receiver() {
+        let source = "package demo\n\nclass File\n\nfun get(function: File.() -> Unit) {}\n\nfun f() {\n    get foo@{ $this@foo }\n}\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn an_explicit_lambda_label_replaces_the_function_name() {
+        let source = "package demo\n\nclass File\n\nfun get(function: File.() -> Unit) {}\n\nfun f() {\n    get foo@{ $this@get }\n}\n";
+        assert_eq!(this_type(source), None);
+    }
+
+    #[test]
+    fn a_label_of_a_property_names_its_receiver() {
+        let source = "package demo\n\nclass File\n\nval File.twice: File get() = $this@twice\n";
+        assert_eq!(this_type(source).as_deref(), Some("File"));
+    }
+
+    #[test]
+    fn a_label_that_names_no_scope_has_no_type() {
+        let source = "package demo\n\nclass Box {\n    fun f() = $this@Nope\n}\n";
+        assert_eq!(this_type(source), None);
+    }
+}

@@ -208,6 +208,47 @@ impl Snapshot {
         None
     }
 
+    /// The type of `this`, or of `this@label`, in Kotlin. Kotlin spec,
+    /// `this` expressions: `this` is the receiver of the innermost scope
+    /// that has one (a lambda `T.() -> R`, an extension function or
+    /// property, a classifier). A label picks the closest scope it names,
+    /// and an explicit lambda label replaces the function name of the lambda.
+    pub(super) fn type_of_this(&self, expression: &Syn, from: &FileView) -> Option<Type> {
+        let label = expression.text.split_once('@').map(|(_, label)| label.trim());
+        let path = path_to(&from.tree, expression.start);
+        for (index, ancestor) in path.iter().enumerate().rev() {
+            let wanted = |name: Option<&str>| label.is_none_or(|label| name == Some(label));
+            match ancestor.kind.as_str() {
+                "lambda_literal" => {
+                    if wanted(lambda_name(&path, index))
+                        && let Some((Some(receiver), _)) = self.lambda_function(ancestor, from)
+                    {
+                        return Some(receiver);
+                    }
+                }
+                "method_declaration" | "field_declaration" => {
+                    if wanted(declared_name(ancestor))
+                        && let Some(receiver) = ancestor.child("receiver")
+                    {
+                        return Some(type_of_node(receiver));
+                    }
+                }
+                _ if is_type_declaration(ancestor) => {
+                    if wanted(ancestor.child("name").map(|name| name.text.as_str()))
+                        && let Some(name) = ancestor.child("name")
+                    {
+                        return Some(Type::named(&name.text));
+                    }
+                }
+                _ => {}
+            }
+        }
+        match label {
+            Some(_) => None,
+            None => Some(Type::named(&enclosing_type(&from.tree, expression.start)?.0)),
+        }
+    }
+
     /// `it` of a Kotlin lambda passed to a standard library function no
     /// source declares: the element of the collection it is called on
     /// (`filter` of a `List<T>`), or the value itself (`let`, `also`).
@@ -250,4 +291,22 @@ impl Snapshot {
             _ => None,
         }
     }
+}
+
+/// The name a Kotlin lambda is called by in `this@name`: its own label
+/// (`name@ { }`), else the name of the function it is an argument of.
+fn lambda_name<'a>(path: &[&'a Syn], index: usize) -> Option<&'a str> {
+    let parent = *path.get(index.checked_sub(1)?)?;
+    if let Some(label) = parent.first("label") {
+        return Some(label.text.trim_end_matches('@'));
+    }
+    let call = *path.get(index.checked_sub(2)?)?;
+    call.child("name").map(|name| name.text.as_str())
+}
+
+/// The name a method or a property is declared with.
+fn declared_name(node: &Syn) -> Option<&str> {
+    node.child("name")
+        .or_else(|| node.first("variable_declarator")?.child("name"))
+        .map(|name| name.text.as_str())
 }
