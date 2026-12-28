@@ -200,3 +200,64 @@ fn the_bound_is_kept_when_a_project_any_of_another_package_is_imported() {
     );
     assert!(header.contains("<T : Any?>"), "{header}");
 }
+
+#[test]
+fn hover_on_any_of_a_suspend_function_type_shows_kotlin_any() {
+    // `suspend () -> Any?` is a suspending function type; the `Any` in it
+    // names kotlin.Any, so hover shows that class.
+    let source = "inline fun <reified E : Throwable> expectThrows(noinline action: suspend () -> Any?): Builder<E> = TODO()\n";
+    let files = vec![
+        project_file("Expect.kt", source),
+        project_file("Any.kt", "package kotlin\n\npublic open class Any\n"),
+    ];
+    let snapshot = Snapshot::new(files);
+    let uri = Url::parse("file:///demo/Expect.kt").expect("a url");
+    let column = source.find("-> Any?").expect("the return type") + 3;
+    let at = Position { line: 0, column: column as u32 };
+    let hover = snapshot.hover_at(&uri, at).expect("the hover of Any");
+    assert_eq!(hover.signature, "open class Any");
+    assert_eq!(hover.found.name.text, "Any");
+    let word = snapshot.identifier_in(&uri, at).expect("the word Any");
+    assert_eq!((word.start, word.end), (at, Position { line: 0, column: column as u32 + 3 }));
+}
+
+/// What hover shows of the `predicate` used in the body of `Core.f`.
+fn parameter_usage_hover(provider: Option<&str>, parameter: &str) -> String {
+    let mut files = Vec::new();
+    let core = format!(
+        "package demo\n\nclass Core : Provider {{\n    override fun f(predicate: {parameter}): Boolean = predicate != null\n}}\n"
+    );
+    let core = match provider {
+        Some(_) => core,
+        None => core.replacen("class Core : Provider", "class Core", 1).replacen("override fun", "fun", 1),
+    };
+    if let Some(text) = provider {
+        files.push(project_file("Provider.kt", text));
+    }
+    files.push(project_file("Core.kt", &core));
+    let snapshot = Snapshot::new(files);
+    let uri = Url::parse("file:///demo/Core.kt").expect("a url");
+    let line = core.lines().position(|text| text.contains("= predicate")).expect("the body");
+    let column = core.lines().nth(line).and_then(|text| text.find("predicate !=")).expect("the use");
+    let at = Position { line: line as u32, column: column as u32 };
+    snapshot.hover_at(&uri, at).expect("the hover of the parameter").signature
+}
+
+#[test]
+fn hover_on_a_nullable_function_type_parameter_shows_the_inherited_default() {
+    let provider = "package demo\n\ninterface Provider {\n    fun f(predicate: ((Decl) -> Boolean)? = null): Boolean\n}\n";
+    let header = parameter_usage_hover(Some(provider), "((Decl) -> Boolean)?");
+    assert_eq!(header, "predicate: ((Decl) -> Boolean)? = ...", "{header}");
+}
+
+#[test]
+fn hover_on_a_parameter_with_a_written_default_shows_the_default() {
+    let header = parameter_usage_hover(None, "Int? = null");
+    assert_eq!(header, "predicate: Int? = ...", "{header}");
+}
+
+#[test]
+fn hover_on_a_parameter_without_a_default_shows_no_default() {
+    let header = parameter_usage_hover(None, "Int?");
+    assert_eq!(header, "predicate: Int?", "{header}");
+}
