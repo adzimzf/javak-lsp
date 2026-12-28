@@ -75,3 +75,13 @@ url = "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embed
 sha256 = "ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02"
 sources_url = "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21-sources.jar"
 sources_sha256 = "c7d2fe069589de7cefdc9aaea962b12ee0b61022749dee15e64ff809f2cd6c0e"
+
+# kotlinx-coroutines: the `runBlocking` expect declaration holds the default
+# of `context`, its JVM actual does not (hover case in cases/kotlin/hover).
+[library.kotlinx-coroutines-core-jvm]
+group = "org.jetbrains.kotlinx"
+version = "1.8.1"
+url = "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.1/kotlinx-coroutines-core-jvm-1.8.1.jar"
+sha256 = "f3d4f5de1c391bbcc20f3b3435ccbac013521e76b6902d7d59635ec15c1f797e"
+sources_url = "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.1/kotlinx-coroutines-core-jvm-1.8.1-sources.jar"
+sources_sha256 = "737e71610738eb308ae4caa9d352c963df7c25efed7ca176de3a35a2141bed92"
