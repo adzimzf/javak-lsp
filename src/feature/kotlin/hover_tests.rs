@@ -444,6 +444,31 @@ fn a_method_of_a_decompiled_class_writes_a_type_of_another_package_in_full() {
 }
 
 #[test]
+fn a_java_library_constructor_header_shows_the_external_annotations_of_its_signature() {
+    // IntelliJ's external annotations for `java.io.File File(File, String)`:
+    // `@Contract(pure = true)` on the constructor, and `@NotNull` on `child`.
+    let annotations = super::super::jdk_annotations::of_method(
+        "java.io.File",
+        "File",
+        &["File".to_owned(), "String".to_owned()],
+    )
+    .expect("the annotations of the constructor");
+    let header = super::super::java_constructor_hover::header(
+        vec!["public".to_owned()],
+        "File",
+        &[
+            ("File parent".to_owned(), annotations.parameters[0]),
+            ("String child".to_owned(), annotations.parameters[1]),
+        ],
+        &annotations.declaration,
+    );
+    assert_eq!(
+        header,
+        "@Contract(pure = true) \npublic File(\n    File parent,\n    @NotNull String child\n)"
+    );
+}
+
+#[test]
 fn a_method_of_a_class_with_sources_keeps_the_types_as_written() {
     let own = "package a;\n\nimport other.Element;\n\npublic class Base {\n    public Element[] children(String s) { return null; }\n}\n";
     let (header, _) = library_method(&[("a/Base.java", own), ("other/Element.java", OTHER)], "children", false);
@@ -486,4 +511,22 @@ fn a_method_of_a_decompiled_class_has_the_specified_by_of_its_interface() {
         .expect("the method");
     let section = crate::feature::kotlin::java_method::specified_section(&snapshot, "", &found);
     assert!(section.contains("Specified by"), "{section:?}");
+}
+
+#[test]
+fn a_java_constructor_header_without_annotations_keeps_one_parameter_to_a_line() {
+    let parameters = [("int x".to_owned(), None), ("int y".to_owned(), None)];
+    assert_eq!(
+        super::super::java_constructor_hover::header(
+            vec!["public".to_owned()],
+            "Point",
+            &parameters,
+            &["@Contract(pure = true)".to_owned()],
+        ),
+        "@Contract(pure = true) \npublic Point(\n    int x,\n    int y\n)"
+    );
+    assert_eq!(
+        super::super::java_constructor_hover::header(vec!["public".to_owned()], "Point", &[], &[]),
+        "public Point()"
+    );
 }
