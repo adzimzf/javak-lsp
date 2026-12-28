@@ -2,8 +2,10 @@
 //! as sections (`**Params:**`), and every `[reference]` a link to the place
 //! it names, as `file:///…#line,column` (both counted from 1).
 
-use super::hover::Declaration;
-use crate::feature::semantic::{Found, Snapshot, is_type_declaration, path_to, type_of_node};
+use super::hover::{Declaration, modifiers_with};
+use super::overloads::parameter_types;
+use crate::feature::semantic::{FileView, Found, Snapshot, is_type_declaration, path_to, type_of_node};
+use crate::indexer::kotlin::extension_key;
 use crate::parser::{Position, Syn};
 
 /// One block tag: `@param name text`.
@@ -51,6 +53,79 @@ fn body_lines(comment: &str) -> Vec<String> {
             text.to_owned()
         })
         .collect()
+}
+
+/// The types around a declaration, outermost first: two classes of a file
+/// may each declare a `MAX_VALUE`.
+fn owners(file: &FileView, at: Position) -> Vec<String> {
+    path_to(&file.tree, at)
+        .into_iter()
+        .filter(|node| is_type_declaration(node))
+        .filter_map(|node| node.child("name").map(|name| name.text.clone()))
+        .collect()
+}
+
+/// Whether a declaration is written with the `expect` modifier.
+fn is_expect(declaration: &Syn) -> bool {
+    modifiers_with(declaration, &[], true)
+        .words
+        .iter()
+        .any(|word| word == "expect")
+}
+
+/// The `expect` declaration that the `actual` `found` matches, as its
+/// file's URI and the place of its name. The same package, kind, name,
+/// owners, receiver and value parameter types must match (see
+/// `spec/expect-actual-matching.md`). The file and its name do not matter:
+/// the search covers every library file that declares the name (a top-level
+/// declaration) or its outermost type (a member), in any source set.
+fn expect_declaration(snapshot: &Snapshot, found: &Found<'_>) -> Option<(String, Position)> {
+    let libraries = snapshot.libraries()?;
+    let package = snapshot.package(found.file)?;
+    let name = found.name.text.as_str();
+    let kind = found.node.kind.as_str();
+    let own_owners = owners(found.file, found.name.start);
+    let receiver = found
+        .node
+        .child("receiver")
+        .map(|receiver| type_of_node(receiver).name);
+    let candidates = match own_owners.first() {
+        Some(outermost) => libraries.declaring(outermost),
+        None if is_type_declaration(found.node) => libraries.declaring(name),
+        None if kind == "method_declaration" => match &receiver {
+            Some(written) => {
+                let mut files = libraries.declaring_function(&extension_key(written, name));
+                files.extend(libraries.declaring_function(&extension_key("*", name)));
+                files
+            }
+            None => libraries.declaring_function(name),
+        },
+        None => return None,
+    };
+    let wanted = parameter_types(found.node);
+    candidates
+        .into_iter()
+        .filter(|candidate| candidate.package == package)
+        .find_map(|candidate| {
+            let file = snapshot.library_file(&candidate)?;
+            file.tree
+                .walk()
+                .into_iter()
+                .filter(|node| node.kind == kind)
+                .find_map(|node| {
+                    let declared = node.child("name").or_else(|| {
+                        node.all("variable_declarator")
+                            .find_map(|declarator| declarator.child("name"))
+                    })?;
+                    (declared.text == name
+                        && is_expect(node)
+                        && owners(file, declared.start) == own_owners
+                        && node.child("receiver").map(|receiver| type_of_node(receiver).name)
+                            == receiver
+                        && parameter_types(node) == wanted)
+                        .then(|| (file.uri.to_string(), declared.start))
+                })
+        })
 }
 
 /// The markdown of `comment`, the KDoc of `declaration`.
@@ -324,6 +399,10 @@ impl Resolver<'_, '_> {
         if !found.file.library || !uri.contains("/jvmMain/") {
             return own;
         }
+        // The `expect` of the `actual`, in any source set and file name.
+        if let Some((expect, at)) = expect_declaration(self.snapshot, found) {
+            return self.href(&expect, at);
+        }
         // The platform file may carry a `JVM` suffix (`CharJVM.kt` holds
         // the actuals of `Char.kt`).
         let common_uri = uri.replace("/jvmMain/", "/commonMain/");
@@ -342,15 +421,6 @@ impl Resolver<'_, '_> {
         };
         let wanted = &found.name.text;
         let kind = &found.node.kind;
-        // The types around a declaration, outermost first: two classes of
-        // a file may each declare a `MAX_VALUE`.
-        let owners = |file: &crate::feature::semantic::FileView, at: Position| -> Vec<String> {
-            path_to(&file.tree, at)
-                .into_iter()
-                .filter(|node| is_type_declaration(node))
-                .filter_map(|node| node.child("name").map(|name| name.text.clone()))
-                .collect()
-        };
         let own_owners = owners(found.file, found.name.start);
         file.tree
             .walk()
@@ -583,5 +653,99 @@ impl Resolver<'_, '_> {
             index += 1;
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Found, Snapshot, expect_declaration};
+    use crate::indexer::library::{Libraries, tests::jar_named};
+    use crate::parser::{Position, Syn};
+    use std::sync::Arc;
+
+    /// A snapshot reading the library sources `files`, in one jar.
+    fn snapshot_over(files: &[(&str, &str)]) -> (tempfile::TempDir, Snapshot) {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let jar = jar_named(
+            directory.path(),
+            "kotlinx-coroutines-core-1.8.1-sources.jar",
+            files,
+        );
+        let libraries = Libraries::extracting_into(directory.path().join("sources"));
+        libraries.replace(&[jar]);
+        let snapshot = Snapshot::new(Vec::new()).reading(Some(Arc::new(libraries)));
+        (directory, snapshot)
+    }
+
+    /// The `actual` top-level function `name` of the library file at `entry`.
+    fn actual<'a>(snapshot: &'a Snapshot, entry: &str, name: &str, receiver: bool) -> Found<'a> {
+        let libraries = snapshot.libraries().expect("the libraries");
+        let file = libraries
+            .declaring_function(name)
+            .into_iter()
+            .chain(libraries.declaring_function(&format!("CoroutineContext.{name}")))
+            .find(|file| file.entry == entry)
+            .expect("the jvm file declares the function");
+        let view = snapshot.library_file(&file).expect("read");
+        let node: &Syn = view
+            .tree
+            .children
+            .iter()
+            .filter(|node| node.kind == "method_declaration")
+            .filter(|node| node.child("receiver").is_some() == receiver)
+            .find(|node| node.child("name").is_some_and(|named| named.text == name))
+            .expect("the function");
+        Found {
+            file: view,
+            node,
+            name: node.child("name").expect("a name"),
+            bindings: Default::default(),
+        }
+    }
+
+    #[test]
+    fn an_actual_in_a_jvm_file_goes_to_its_expect_in_an_intermediate_set() {
+        let (_directory, snapshot) = snapshot_over(&[
+            (
+                "jvmMain/kotlinx/coroutines/Builders.kt",
+                "package kotlinx.coroutines\n\npublic actual fun <T> runBlocking(context: CoroutineContext, block: suspend CoroutineScope.() -> T): T = TODO()\n",
+            ),
+            (
+                "concurrentMain/kotlinx/coroutines/Builders.concurrent.kt",
+                "package kotlinx.coroutines\n\npublic expect fun <T> runBlocking(context: CoroutineContext, block: suspend CoroutineScope.() -> T): T\n",
+            ),
+        ]);
+        let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Builders.kt", "runBlocking", false);
+        let (uri, at) = expect_declaration(&snapshot, &found).expect("the expect");
+        assert!(uri.ends_with("concurrentMain/kotlinx/coroutines/Builders.concurrent.kt"));
+        assert_eq!(at, Position { line: 2, column: 22 });
+    }
+
+    #[test]
+    fn an_actual_goes_to_the_expect_with_the_same_receiver() {
+        let (_directory, snapshot) = snapshot_over(&[
+            (
+                "commonMain/kotlinx/coroutines/CoroutineContext.common.kt",
+                "package kotlinx.coroutines\n\npublic expect fun CoroutineScope.newCoroutineContext(addedContext: CoroutineContext): CoroutineContext\npublic expect fun CoroutineContext.newCoroutineContext(addedContext: CoroutineContext): CoroutineContext\n",
+            ),
+            (
+                "jvmMain/kotlinx/coroutines/CoroutineContext.kt",
+                "package kotlinx.coroutines\n\npublic actual fun CoroutineContext.newCoroutineContext(addedContext: CoroutineContext): CoroutineContext = TODO()\n",
+            ),
+        ]);
+        let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/CoroutineContext.kt", "newCoroutineContext", true);
+        let (uri, at) = expect_declaration(&snapshot, &found).expect("the expect");
+        assert!(uri.ends_with("commonMain/kotlinx/coroutines/CoroutineContext.common.kt"));
+        assert_eq!(at, Position { line: 3, column: 35 });
+    }
+
+    #[test]
+    fn an_actual_without_an_expect_has_no_expect_place() {
+        let (_directory, snapshot) = snapshot_over(&[(
+            "jvmMain/kotlinx/coroutines/Builders.kt",
+            "package kotlinx.coroutines\n\npublic actual fun <T> runBlocking(context: CoroutineContext): T = TODO()\n",
+        )]);
+        let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Builders.kt", "runBlocking", false);
+        assert!(expect_declaration(&snapshot, &found).is_none());
     }
 }

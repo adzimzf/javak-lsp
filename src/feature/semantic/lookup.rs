@@ -279,7 +279,7 @@ impl Snapshot {
     }
 
     /// A library file, read now unless it already is.
-    pub(super) fn library_file(&self, file: &LibraryFile) -> Option<&FileView> {
+    pub fn library_file(&self, file: &LibraryFile) -> Option<&FileView> {
         let loaded = self.libraries.as_ref()?.load(file)?;
         if let Some(known) = self.every_file().find(|known| known.uri == loaded.uri) {
             return Some(known);
