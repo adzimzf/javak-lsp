@@ -149,7 +149,7 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
         final_var_of_val(node, imports);
         return;
     }
-    if node.kind != "class_declaration" {
+    if !matches!(node.kind.as_str(), "class_declaration" | "enum_declaration") {
         return;
     }
     let plan = plan_with(node, imports);
@@ -157,13 +157,13 @@ fn expand_in(node: &mut Syn, imports: &[String]) {
         return;
     }
     let generated = build(&plan.members);
-    let Some(body) = node
-        .children
-        .iter_mut()
-        .find(|child| child.kind == "class_body")
-    else {
+    let Some(path) = body_path(node) else {
         return;
     };
+    let mut body = &mut node.children[path.0];
+    if let Some(inner) = path.1 {
+        body = &mut body.children[inner];
+    }
     let closing = body.children.iter().rposition(|child| child.kind == "}");
     let at = closing.unwrap_or(body.children.len());
     body.children.splice(at..at, generated);
@@ -285,8 +285,33 @@ fn classes(tree: &Syn) -> Vec<&Syn> {
     }
     tree.walk()
         .into_iter()
-        .filter(|node| node.kind == "class_declaration")
+        .filter(|node| matches!(node.kind.as_str(), "class_declaration" | "enum_declaration"))
         .collect()
+}
+
+/// Where the members of a class or an enum are: the index of its body
+/// among its children and, for an enum, the index of its
+/// `enum_body_declarations` in that body. An enum without a `;` has no
+/// such node, so its members go in the `enum_body` itself.
+fn body_path(class: &Syn) -> Option<(usize, Option<usize>)> {
+    let kind = if class.kind == "enum_declaration" {
+        "enum_body"
+    } else {
+        "class_body"
+    };
+    let at = class.children.iter().position(|child| child.kind == kind)?;
+    let inner = class.children[at]
+        .children
+        .iter()
+        .position(|child| child.kind == "enum_body_declarations");
+    Some((at, inner))
+}
+
+/// The node [`body_path`] points to.
+fn body_of(class: &Syn) -> Option<&Syn> {
+    let (at, inner) = body_path(class)?;
+    let body = &class.children[at];
+    Some(inner.map_or(body, |inner| &body.children[inner]))
 }
 
 fn plan(tree: &Syn, class: &Syn) -> Plan {
@@ -487,10 +512,25 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         members: Vec::new(),
         uses: Vec::new(),
     };
-    let Some(body) = class.first("class_body") else {
+    let Some(body) = body_of(class) else {
         return plan;
     };
-    let annotations = annotations_of(class, imports);
+    let mut annotations = annotations_of(class, imports);
+    // Lombok 1.18.36 generates nothing for these on an enum.
+    let is_enum = class.kind == "enum_declaration";
+    if is_enum {
+        annotations.retain(|annotation| {
+            !matches!(
+                annotation.name.as_str(),
+                "Data"
+                    | "Value"
+                    | "Setter"
+                    | "Builder"
+                    | "experimental.SuperBuilder"
+                    | "EqualsAndHashCode"
+            )
+        });
+    }
     let fields = fields_of(body, imports);
     if annotations.is_empty() && fields.iter().all(|field| field.annotations.is_empty()) {
         return plan;
@@ -706,6 +746,8 @@ fn plan_with(class: &Syn, imports: &[String]) -> Plan {
         let Some(modifier) = modifier.or_else(|| access(&annotation.arguments)) else {
             continue;
         };
+        // The constructor of an enum is always private.
+        let modifier = if is_enum { "private " } else { modifier };
         let written: Vec<String> = parameters
             .iter()
             .map(|field| {
@@ -1240,6 +1282,9 @@ fn place(node: &mut Syn, at: (Position, Position)) {
         place(child, at);
     }
 }
+
+#[cfg(test)]
+mod enum_tests;
 
 #[cfg(test)]
 mod tests {

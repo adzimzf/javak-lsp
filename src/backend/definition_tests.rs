@@ -160,3 +160,59 @@ async fn an_opened_class_view_is_not_indexed() {
     let snapshot = backend.indexer.snapshot();
     assert!(snapshot.file(&view).is_none());
 }
+
+const LOMBOK_ENUM: &str = "package example;\n\nimport lombok.AllArgsConstructor;\nimport lombok.Getter;\n\n@AllArgsConstructor\n@Getter\npublic enum EntityType {\n    MARKET(0);\n\n    private final Integer dbValue;\n}\n";
+
+const LOMBOK_USER: &str = "package example;\n\nimport java.util.Objects;\n\nclass Example {\n    Integer typeCode;\n\n    boolean matches(EntityType type) {\n        return Objects.equals(typeCode, type.getDbValue());\n    }\n}\n";
+
+/// The server over a source jar with a Lombok enum and the file that calls
+/// its getter. The jar beside it holds the compiled class, as in a Maven
+/// repository; the Lombok jar is not on the classpath (scope `provided`).
+async fn lombok_enum_definition() -> (String, u32, u32) {
+    let directory = tempfile::tempdir().unwrap();
+    jar_named(
+        directory.path(),
+        "lib-1.0.jar",
+        &[("example/EntityType.class", "x")],
+    );
+    let sources = jar_named(
+        directory.path(),
+        "lib-1.0-sources.jar",
+        &[("example/EntityType.java", LOMBOK_ENUM)],
+    );
+    let mut indexer = Indexer::new();
+    indexer.libraries = Arc::new(Libraries::extracting_into(directory.path().join("sources")));
+    indexer.libraries.replace(std::slice::from_ref(&sources));
+    let user = uri("Example.java");
+    indexer.open(user.clone(), LOMBOK_USER.to_owned(), Language::Java);
+    let (service, _socket) = LspService::new(|client| backend_over(Arc::new(indexer), client));
+    let at = LOMBOK_USER.find("getDbValue").unwrap() + 3;
+    let line = LOMBOK_USER[..at].matches('\n').count() as u32;
+    let column = (at - LOMBOK_USER[..at].rfind('\n').unwrap() - 1) as u32;
+    let params = GotoDefinitionParams {
+        text_document_position_params: TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier { uri: user },
+            position: tower_lsp::lsp_types::Position::new(line, column),
+        },
+        work_done_progress_params: Default::default(),
+        partial_result_params: Default::default(),
+    };
+    let answer = service.inner().goto_definition(params).await.unwrap();
+    let Some(GotoDefinitionResponse::Array(places)) = answer else {
+        panic!("no definition of getDbValue");
+    };
+    let start = places[0].range.start;
+    let text = std::fs::read_to_string(places[0].uri.to_file_path().unwrap()).unwrap();
+    (text, start.line, start.character)
+}
+
+#[tokio::test]
+async fn a_lombok_getter_of_an_enum_in_a_library_is_found_at_its_field() {
+    let found = lombok_enum_definition().await;
+    assert_eq!(found.0, LOMBOK_ENUM);
+    assert!(
+        there(&found).starts_with("dbValue;"),
+        "{}",
+        there(&found)
+    );
+}
