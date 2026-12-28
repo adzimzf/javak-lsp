@@ -65,6 +65,7 @@ fn lower_node(node: &Syn, context: Context) -> Syn {
         "property_declaration" => property(node, context),
         "function_declaration" => function(node),
         "block" => block(node),
+        "catch_block" => catch_block(node),
         "call_expression" => call(node),
         "infix_expression" => infix_call(node, context),
         "object_literal" => object_literal(node),
@@ -339,6 +340,28 @@ fn parameter(node: &Syn) -> Syn {
             child.field = Some("type".to_owned());
         }
         lowered.children.push(child);
+    }
+    lowered
+}
+
+/// `catch (name: Type) { … }` stays a `catch_block`, which the layer above
+/// reads for its block, and gets the `name` and `type` fields a Java
+/// `catch_formal_parameter` has: the caught name and the type it is read as.
+/// Kotlin specification, Try-expressions: the catch parameter has the type
+/// written in its clause (no smart cast), so a Java getter of that type is a
+/// property of it.
+fn catch_block(node: &Syn) -> Syn {
+    let mut lowered = renamed(node, "catch_block", Context::Block);
+    let mut named = false;
+    let mut typed = false;
+    for child in &mut lowered.children {
+        if !named && child.kind == "identifier" {
+            child.field = Some("name".to_owned());
+            named = true;
+        } else if !typed && is_type(child) {
+            child.field = Some("type".to_owned());
+            typed = true;
+        }
     }
     lowered
 }

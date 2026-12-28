@@ -433,6 +433,85 @@ mod overridden_java_getter {
     }
 }
 
+#[cfg(test)]
+mod java_getter_on_a_catch_parameter {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The file of the definition of the name at `$` in `kotlin`, with the
+    /// Java files `java` (name, source) opened first. `None` when none is found.
+    fn definition(java: &[(&str, &str)], kotlin: &str) -> Option<String> {
+        let indexer = Indexer::new();
+        let open = |name: &str, source: String| {
+            let uri = Url::parse(&format!("file:///work/demo/{name}")).unwrap();
+            indexer.open(uri.clone(), source, Language::of_path(name).unwrap());
+            uri
+        };
+        for (name, source) in java {
+            open(name, (*source).to_owned());
+        }
+        let at = kotlin.find('$').unwrap();
+        let before = &kotlin[..at];
+        let line = before.matches('\n').count() as u32;
+        let column = (before.len() - before.rfind('\n').map_or(0, |n| n + 1)) as u32;
+        let uri = open("Main.kt", kotlin.replacen('$', "", 1));
+        indexer
+            .snapshot()
+            .definition_at(&uri, Position { line, column })
+            .map(|found| found.file.uri.path().rsplit('/').next().unwrap().to_owned())
+    }
+
+    const FAILURE: &str = "package demo;\nclass Failure extends RuntimeException {\n    public String getBody() {\n        return \"\";\n    }\n}\n";
+
+    #[test]
+    fn a_getter_is_read_as_a_property_of_a_catch_parameter() {
+        let kotlin = "package demo\n\nfun run() {}\n\nfun f() {\n    try {\n        run()\n    } catch (ex: Failure) {\n        val s = ex.bo$dy\n    }\n}\n";
+        assert_eq!(definition(&[("Failure.java", FAILURE)], kotlin).as_deref(), Some("Failure.java"));
+    }
+
+    #[test]
+    fn a_boolean_is_getter_is_read_as_a_property_of_a_catch_parameter() {
+        let java = "package demo;\nclass Failure extends RuntimeException {\n    public boolean isOpen() { return true; }\n}\n";
+        let kotlin = "package demo\n\nfun run() {}\n\nfun f() {\n    try {\n        run()\n    } catch (ex: Failure) {\n        val s = ex.isOp$en\n    }\n}\n";
+        assert_eq!(definition(&[("Failure.java", java)], kotlin).as_deref(), Some("Failure.java"));
+    }
+
+    #[test]
+    fn an_inherited_getter_is_read_as_a_property_of_a_catch_parameter() {
+        let base = "package demo;\npublic class Base extends RuntimeException {\n    public String getBody() { return \"\"; }\n}\n";
+        let java = "package demo;\nclass Failure extends Base {\n}\n";
+        let kotlin = "package demo\n\nfun run() {}\n\nfun f() {\n    try {\n        run()\n    } catch (ex: Failure) {\n        val s = ex.bo$dy\n    }\n}\n";
+        assert_eq!(definition(&[("Base.java", base), ("Failure.java", java)], kotlin).as_deref(), Some("Base.java"));
+    }
+
+    #[test]
+    fn a_getter_of_a_nested_class_catch_is_read_in_each_catch_block() {
+        let outer = "package demo;\npublic class Outer extends RuntimeException {\n    public String getBody() { return \"\"; }\n    public static class NotFound extends Outer {}\n}\n";
+        let kotlin = "package demo\n\nfun run() {}\n\nfun fetch() {\n    try {\n        run()\n    } catch (ex: Outer.NotFound) {\n        val s = ex.bo$dy\n    } catch (ex: Outer) {\n        val t = ex.body\n    }\n}\n";
+        assert_eq!(definition(&[("Outer.java", outer)], kotlin).as_deref(), Some("Outer.java"));
+        let kotlin = "package demo\n\nfun run() {}\n\nfun fetch() {\n    try {\n        run()\n    } catch (ex: Outer.NotFound) {\n        val s = ex.body\n    } catch (ex: Outer) {\n        val t = ex.bo$dy\n    }\n}\n";
+        assert_eq!(definition(&[("Outer.java", outer)], kotlin).as_deref(), Some("Outer.java"));
+    }
+
+    #[test]
+    fn a_getter_with_parameters_is_not_a_property_of_a_catch_parameter() {
+        let java = "package demo;\nclass Failure extends RuntimeException {\n    public String getBody(int n) { return \"\"; }\n}\n";
+        let kotlin = "package demo\n\nfun run() {}\n\nfun f() {\n    try {\n        run()\n    } catch (ex: Failure) {\n        val s = ex.bo$dy\n    }\n}\n";
+        assert_eq!(definition(&[("Failure.java", java)], kotlin), None);
+    }
+
+    #[test]
+    fn a_getter_is_read_in_a_try_expression_and_with_a_finally() {
+        let kotlin = "package demo\n\nfun run() {}\n\nfun f() {\n    val s = try {\n        run()\n        \"\"\n    } catch (ex: Failure) {\n        ex.bo$dy\n    }\n}\n";
+        assert_eq!(definition(&[("Failure.java", FAILURE)], kotlin).as_deref(), Some("Failure.java"));
+        let kotlin = "package demo\n\nfun run() {}\n\nfun f() {\n    try {\n        run()\n    } catch (ex: Failure) {\n        val s = ex.bo$dy\n    } finally {\n        run()\n    }\n}\n";
+        assert_eq!(definition(&[("Failure.java", FAILURE)], kotlin).as_deref(), Some("Failure.java"));
+    }
+}
+
 mod expected_type_tests {
     use crate::feature::semantic::{FileView, Snapshot, path_to};
     use crate::language::Language;
