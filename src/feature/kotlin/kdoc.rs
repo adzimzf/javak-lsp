@@ -2,10 +2,11 @@
 //! as sections (`**Params:**`), and every `[reference]` a link to the place
 //! it names, as `file:///…#line,column` (both counted from 1).
 
-use super::hover::{Declaration, modifiers_with};
+use super::hover::{Declaration, declaration_at, modifiers_with};
 use super::overloads::parameter_types;
 use crate::feature::semantic::{FileView, Found, Snapshot, is_type_declaration, path_to, type_of_node};
 use crate::indexer::kotlin::extension_key;
+use crate::parser::kotlin::raw_tree;
 use crate::parser::{Position, Syn};
 
 /// One block tag: `@param name text`.
@@ -88,12 +89,18 @@ fn is_expect(declaration: &Syn) -> bool {
 }
 
 /// The `expect` declaration that the `actual` `found` matches, as its
-/// file's URI and the place of its name. The same package, kind, name,
+/// file, its node and the place of its name. The same package, kind, name,
 /// owners, receiver and value parameter types must match (see
 /// `spec/expect-actual-matching.md`). The file and its name do not matter:
 /// the search covers every library file that declares the name (a top-level
 /// declaration) or its outermost type (a member), in any source set.
-fn expect_declaration(snapshot: &Snapshot, found: &Found<'_>) -> Option<(String, Position)> {
+/// The parameter types are compared on the raw tree (`raw_tree`): the indexed
+/// tree lowers `function_value_parameters` to `formal_parameters`, where
+/// [`parameter_types`] finds nothing. The result is the raw declaration.
+pub(super) fn expect_declaration<'a>(
+    snapshot: &'a Snapshot,
+    found: &Found<'_>,
+) -> Option<(&'a FileView, Syn, Position)> {
     let libraries = snapshot.libraries()?;
     let package = snapshot.package(found.file)?;
     let name = found.name.text.as_str();
@@ -116,7 +123,9 @@ fn expect_declaration(snapshot: &Snapshot, found: &Found<'_>) -> Option<(String,
         },
         None => return None,
     };
-    let wanted = parameter_types(found.node);
+    let wanted = raw_declaration(&found.file.text, found.name.start)
+        .map(|raw| parameter_types(&raw))
+        .unwrap_or_default();
     candidates
         .into_iter()
         .filter(|candidate| candidate.package == package)
@@ -131,15 +140,25 @@ fn expect_declaration(snapshot: &Snapshot, found: &Found<'_>) -> Option<(String,
                         node.all("variable_declarator")
                             .find_map(|declarator| declarator.child("name"))
                     })?;
-                    (declared.text == name
+                    let same = declared.text == name
                         && is_expect(node)
                         && owners(file, declared.start) == own_owners
                         && node.child("receiver").map(|receiver| type_of_node(receiver).name)
-                            == receiver
-                        && parameter_types(node) == wanted)
-                        .then(|| (file.uri.to_string(), declared.start))
+                            == receiver;
+                    if !same {
+                        return None;
+                    }
+                    let raw = raw_declaration(&file.text, declared.start)?;
+                    (parameter_types(&raw) == wanted).then_some((file, raw, declared.start))
                 })
         })
+}
+
+/// The declaration at `at` of `text`, read with the raw grammar (see
+/// [`expect_declaration`]).
+fn raw_declaration(text: &str, at: Position) -> Option<Syn> {
+    let raw = raw_tree(text)?;
+    declaration_at(&raw, at).map(|declaration| declaration.node.clone())
 }
 
 /// The markdown of `comment`, the KDoc of `declaration`.
@@ -414,8 +433,8 @@ impl Resolver<'_, '_> {
             return own;
         }
         // The `expect` of the `actual`, in any source set and file name.
-        if let Some((expect, at)) = expect_declaration(self.snapshot, found) {
-            return self.href(&expect, at);
+        if let Some((expect, _, at)) = expect_declaration(self.snapshot, found) {
+            return self.href(expect.uri.as_str(), at);
         }
         // The platform file may carry a `JVM` suffix (`CharJVM.kt` holds
         // the actuals of `Char.kt`).
@@ -739,8 +758,8 @@ mod tests {
             ),
         ]);
         let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Builders.kt", "runBlocking", false);
-        let (uri, at) = expect_declaration(&snapshot, &found).expect("the expect");
-        assert!(uri.ends_with("concurrentMain/kotlinx/coroutines/Builders.concurrent.kt"));
+        let (file, _, at) = expect_declaration(&snapshot, &found).expect("the expect");
+        assert!(file.uri.as_str().ends_with("concurrentMain/kotlinx/coroutines/Builders.concurrent.kt"));
         assert_eq!(at, Position { line: 2, column: 22 });
     }
 
@@ -757,8 +776,8 @@ mod tests {
             ),
         ]);
         let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/CoroutineContext.kt", "newCoroutineContext", true);
-        let (uri, at) = expect_declaration(&snapshot, &found).expect("the expect");
-        assert!(uri.ends_with("commonMain/kotlinx/coroutines/CoroutineContext.common.kt"));
+        let (file, _, at) = expect_declaration(&snapshot, &found).expect("the expect");
+        assert!(file.uri.as_str().ends_with("commonMain/kotlinx/coroutines/CoroutineContext.common.kt"));
         assert_eq!(at, Position { line: 3, column: 35 });
     }
 
@@ -770,5 +789,39 @@ mod tests {
         )]);
         let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Builders.kt", "runBlocking", false);
         assert!(expect_declaration(&snapshot, &found).is_none());
+    }
+
+    #[test]
+    fn an_actual_without_defaults_shows_the_defaults_of_its_expect() {
+        let (_directory, snapshot) = snapshot_over(&[
+            (
+                "commonMain/kotlinx/coroutines/Delay.common.kt",
+                "package kotlinx.coroutines\n\npublic expect fun delay(millis: Long = 1L, tag: String): Unit\n",
+            ),
+            (
+                "jvmMain/kotlinx/coroutines/Delay.kt",
+                "package kotlinx.coroutines\n\npublic actual fun delay(millis: Long, tag: String): Unit = TODO()\n",
+            ),
+        ]);
+        let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Delay.kt", "delay", false);
+        let (header, _) = super::super::hover::hover_parts(&snapshot, &found).expect("the hover");
+        assert!(header.contains("millis: Long = ..., tag: String)"), "{header}");
+    }
+
+    #[test]
+    fn an_actual_takes_the_defaults_of_the_expect_overload_it_matches() {
+        let (_directory, snapshot) = snapshot_over(&[
+            (
+                "commonMain/kotlinx/coroutines/Delay.common.kt",
+                "package kotlinx.coroutines\n\npublic expect fun delay(millis: Long = 1L): Unit\npublic expect fun delay(tag: String): Unit\n",
+            ),
+            (
+                "jvmMain/kotlinx/coroutines/Delay.kt",
+                "package kotlinx.coroutines\n\npublic actual fun delay(tag: String): Unit = TODO()\n",
+            ),
+        ]);
+        let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Delay.kt", "delay", false);
+        let (header, _) = super::super::hover::hover_parts(&snapshot, &found).expect("the hover");
+        assert!(header.contains("(tag: String)"), "{header}");
     }
 }
