@@ -1,0 +1,16 @@
+//- /com/demo/api/Api.kt
+package com.demo.api
+
+interface Assertion {
+    interface Builder<T>
+}
+//- /com/demo/Main.kt
+package com.demo
+
+import com.demo.api.Assertion.Builder
+
+fun <T> run(builder: Builder<T>, assertions: Builder<T>.() -> Unit) {
+    builder.ass$0
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[3],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":3,"configurationEntryId":"KotlinCompletionProvider"},"kind":6,"label":"assertions","labelDetails":{"description":"Unit","detail":"() for Assertion.Builder<T>"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":15,"line":5},"start":{"character":15,"line":5}},"newText":"","replace":{"end":{"character":15,"line":5},"start":{"character":15,"line":5}}}},{"command":{"arguments":[4],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":4,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"Returns the runtime Java class of this object."},"kind":10,"label":"javaClass","labelDetails":{"description":"Class<Assertion.Builder<T>>","detail":" for T in kotlin.jvm"},"sortText":"0000000001","textEdit":{"insert":{"end":{"character":15,"line":5},"start":{"character":15,"line":5}},"newText":"","replace":{"end":{"character":15,"line":5},"start":{"character":15,"line":5}}}}]}

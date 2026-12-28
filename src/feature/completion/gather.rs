@@ -354,7 +354,7 @@ pub(super) fn contextual(
     let mut offers = scope(snapshot, file, name.start);
     offers.extend(
         snapshot
-            .function_names(prefix, file)
+            .function_names(prefix, file, name.start)
             .into_iter()
             .map(|name| Offer {
                 rank: format!("2{name}"),
