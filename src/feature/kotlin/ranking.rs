@@ -157,6 +157,9 @@ pub(super) struct Key {
     /// A method the receiver's Java class introduces comes before the ones
     /// it overrides or inherits (`setWritable()` before `File.equals()`).
     pub(super) introduced: Reverse<bool>,
+    /// A Kotlin member marked `@Deprecated` comes at the end of its run,
+    /// however its name matches.
+    pub(super) retired: bool,
     /// A member whose type is not the one the place wants comes after
     /// those whose type is (`isEmpty()` before `iterator()` in a function
     /// returning `Boolean`).
@@ -188,6 +191,9 @@ pub(super) struct Key {
     /// those of a non-null one.
     pub(super) nullable: bool,
     pub(super) tier: u8,
+    /// Of one tier, a member declared in another package than the call
+    /// comes after those declared in its package.
+    pub(super) away: bool,
     /// Of names that hold what is typed inside a word: one that ends with it
     /// (`count` for `t`) comes before one that goes on after it (`contains`).
     pub(super) goes_on: bool,
@@ -408,6 +414,14 @@ mod tests {
         let overriding = Key { label: "equals".to_owned(), ..Key::default() };
         let introduced = Key { label: "setWritable".to_owned(), introduced: Reverse(true), rank: 2, ..Key::default() };
         assert!(introduced < overriding);
+    }
+
+    #[test]
+    fn a_member_of_the_package_of_the_call_comes_before_another_and_a_deprecated_one_last() {
+        let member = |label: &str, rank, away, retired| Key { label: label.to_owned(), rank, away, retired, ..Key::default() };
+        let mut keys = [member("aaa", 0, false, true), member("and", 0, true, false), member("assert", 0, false, false), member("zeta", 2, false, false)];
+        keys.sort();
+        assert_eq!(keys.map(|key| key.label), ["assert", "and", "zeta", "aaa"]);
     }
 
     #[test]

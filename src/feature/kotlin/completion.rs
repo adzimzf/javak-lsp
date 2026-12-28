@@ -278,6 +278,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // inherits from any depth, each in one run by name.
             let declared = !class.file.library && class.name.text != "Any";
             let introduced = Reverse(declared && class_index == 0 && !overrides);
+            // Of those, it lists the ones declared in the package of the
+            // call first, and a deprecated member at the end of its run.
+            let away = declared && world.package(class.file) != world.package(probe_file);
+            let retired = is_deprecated(&declaration);
+            let standing = |entry: &mut Entry| {
+                (entry.key.introduced, entry.key.away, entry.key.retired) = (introduced, away, retired);
+            };
             let first = entries.len();
             if property {
                 if member.kind == "formal_parameter" && !class.file.library {
@@ -292,9 +299,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 properties.push((item.label.clone(), class_index));
                 let rank = if declared { 0 } else { member_rank(world, class, class_index) };
                 push(&mut entries, 0, rank, &site.prefix, item, (0, 0), 0);
-                for entry in &mut entries[first..] {
-                    entry.key.introduced = introduced;
-                }
+                entries[first..].iter_mut().for_each(standing);
                 continue;
             }
             let arity = parameter_count(&declaration);
@@ -370,9 +375,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 item,
                 &declaration,
             );
-            for entry in &mut entries[first..] {
-                entry.key.introduced = introduced;
-            }
+            entries[first..].iter_mut().for_each(standing);
         }
     }
     if let Some((parameters, result)) = function {
