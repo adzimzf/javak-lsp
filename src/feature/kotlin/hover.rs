@@ -733,9 +733,12 @@ pub(super) fn is_type_node(node: &Syn) -> bool {
     )
 }
 
-/// Whether `Any` names `kotlin.Any`: no project type has that name.
+/// Whether `Any` names `kotlin.Any` in the file: no other type in scope has that name.
 fn kotlin_any(snapshot: &Snapshot, found: &Found<'_>) -> bool {
-    snapshot.type_named("Any", found.file).is_none()
+    !snapshot.type_is_in_scope("Any", found.file)
+        || snapshot.type_named("Any", found.file).is_none_or(|any| {
+            snapshot.qualified_type_name(any.file, any.node) == "kotlin.Any"
+        })
 }
 
 /// Kotlin spec, Type system, Type parameters: a type parameter without a

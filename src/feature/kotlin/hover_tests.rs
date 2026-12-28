@@ -1,4 +1,9 @@
 use super::*;
+use crate::feature::semantic::FileView;
+use crate::language::Language;
+use std::sync::Arc;
+use crate::parser::Position;
+use tower_lsp::lsp_types::Url;
 
 fn parameters(library: bool) -> Vec<String> {
     let tree = raw_tree("data class Left<out A>(val value: A, private var n: Int = 1)\n").unwrap();
@@ -125,4 +130,73 @@ fn a_comment_with_a_blank_line_inside_belongs_to_its_declaration() {
     let snippet = Snippet::of(&lines, function).unwrap();
     assert_eq!(snippet.first_line, 0);
     assert!(snippet.declaration(function.child("name").unwrap().start).is_some());
+}
+
+fn project_file(path: &str, text: &str) -> FileView {
+    FileView {
+        uri: Url::parse(&format!("file:///demo/{path}")).expect("a url"),
+        language: Language::Kotlin,
+        text: Arc::new(text.to_owned()),
+        tree: Arc::new(crate::parser::syntax(Language::Kotlin).tree(text)),
+        library: false,
+    }
+}
+
+/// The header that hover shows for the function `f` in the file at `entry`.
+fn header_of_f(files: &[(&str, &str)], entry: &str) -> String {
+    let (_, text) = files.iter().find(|(path, _)| *path == entry).expect("the entry");
+    let (line, column) = text
+        .lines()
+        .enumerate()
+        .find_map(|(line, text)| text.find("f()").map(|column| (line, column)))
+        .expect("the function f");
+    let snapshot = Snapshot::new(files.iter().map(|(path, text)| project_file(path, text)).collect());
+    let uri = Url::parse(&format!("file:///demo/{entry}")).expect("a url");
+    let found = snapshot
+        .declaration_at(&uri, Position { line: line as u32, column: column as u32 })
+        .expect("the declaration of f");
+    hover_parts(&snapshot, &found).expect("the hover").0
+}
+
+#[test]
+fn the_default_bound_is_left_out_when_any_is_kotlin_any() {
+    // `Any` is `kotlin.Any` here, so `Any?` is the default bound.
+    let header = header_of_f(
+        &[("Main.kt", "package kotlin\n\nopen class Any\n\nfun <T : Any?> f() {}\n")],
+        "Main.kt",
+    );
+    assert!(header.contains("<T>") && !header.contains("Any?"), "{header}");
+}
+
+#[test]
+fn the_bound_is_kept_when_a_project_any_is_in_the_same_package() {
+    let header = header_of_f(
+        &[("Main.kt", "package demo\n\nclass Any\n\nfun <T : Any?> f() {}\n")],
+        "Main.kt",
+    );
+    assert!(header.contains("<T : Any?>"), "{header}");
+}
+
+#[test]
+fn the_bound_is_left_out_when_a_project_any_of_another_package_is_not_imported() {
+    let header = header_of_f(
+        &[
+            ("Other.kt", "package other\n\nclass Any\n"),
+            ("Main.kt", "package demo\n\nfun <T : Any?> f() {}\n"),
+        ],
+        "Main.kt",
+    );
+    assert!(header.contains("<T>") && !header.contains("Any?"), "{header}");
+}
+
+#[test]
+fn the_bound_is_kept_when_a_project_any_of_another_package_is_imported() {
+    let header = header_of_f(
+        &[
+            ("Other.kt", "package other\n\nclass Any\n"),
+            ("Main.kt", "package demo\n\nimport other.Any\n\nfun <T : Any?> f() {}\n"),
+        ],
+        "Main.kt",
+    );
+    assert!(header.contains("<T : Any?>"), "{header}");
 }
