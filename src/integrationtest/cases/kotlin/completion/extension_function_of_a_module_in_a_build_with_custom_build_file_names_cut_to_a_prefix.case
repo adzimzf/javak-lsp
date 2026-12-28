@@ -43,7 +43,7 @@ package com.demo.core
 fun use(builder: Assertion.Builder<String>) {
     builder.probe$0
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[]}
 //= kotlinlsp
 null
