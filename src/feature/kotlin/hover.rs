@@ -771,6 +771,8 @@ fn function(
     let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
     let inherited = if modifiers.words.iter().any(|word| word == "override") {
         inherited_defaults(snapshot, found, node)
+    } else if modifiers.words.iter().any(|word| word == "actual") && found.file.library {
+        expect_defaults(snapshot, found)
     } else {
         Vec::new()
     };
@@ -872,6 +874,15 @@ fn inherited_defaults(snapshot: &Snapshot, found: &Found<'_>, own: &Syn) -> Vec<
         }
     }
     Vec::new()
+}
+
+/// The defaults of the `expect` function an `actual` matches. An `actual`
+/// may not declare defaults; they belong to the `expect` (the compiler rule
+/// ACTUAL_FUNCTION_WITH_DEFAULT_ARGUMENTS, see `spec/expect-actual-defaults.md`).
+fn expect_defaults(snapshot: &Snapshot, found: &Found<'_>) -> Vec<bool> {
+    kdoc::expect_declaration(snapshot, found)
+        .map(|(_, raw, _)| raw.first("function_value_parameters").map(defaults_of).unwrap_or_default())
+        .unwrap_or_default()
 }
 
 /// The type of `= value as Type` in a function's body.
