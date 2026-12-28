@@ -402,3 +402,46 @@ fn a_property_with_an_explicit_getter_shows_the_getter_wherever_it_is() {
     );
     assert!(extension.contains("\n    get()"), "{extension}");
 }
+
+#[test]
+fn a_java_library_constructor_header_shows_the_external_annotations_of_its_signature() {
+    // IntelliJ's external annotations for `java.io.File File(File, String)`:
+    // `@Contract(pure = true)` on the constructor, and `@NotNull` on `child`.
+    let annotations = super::super::jdk_annotations::of_method(
+        "java.io.File",
+        "File",
+        &["File".to_owned(), "String".to_owned()],
+    )
+    .expect("the annotations of the constructor");
+    let header = super::super::java_constructor_hover::header(
+        vec!["public".to_owned()],
+        "File",
+        &[
+            ("File parent".to_owned(), annotations.parameters[0]),
+            ("String child".to_owned(), annotations.parameters[1]),
+        ],
+        &annotations.declaration,
+    );
+    assert_eq!(
+        header,
+        "@Contract(pure = true) \npublic File(\n    File parent,\n    @NotNull String child\n)"
+    );
+}
+
+#[test]
+fn a_java_constructor_header_without_annotations_keeps_one_parameter_to_a_line() {
+    let parameters = [("int x".to_owned(), None), ("int y".to_owned(), None)];
+    assert_eq!(
+        super::super::java_constructor_hover::header(
+            vec!["public".to_owned()],
+            "Point",
+            &parameters,
+            &["@Contract(pure = true)".to_owned()],
+        ),
+        "@Contract(pure = true) \npublic Point(\n    int x,\n    int y\n)"
+    );
+    assert_eq!(
+        super::super::java_constructor_hover::header(vec!["public".to_owned()], "Point", &[], &[]),
+        "public Point()"
+    );
+}
