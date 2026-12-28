@@ -45,6 +45,16 @@ fn counts(reports: &[RepoReport], method: Method) -> (usize, usize) {
         })
 }
 
+/// How many questions of `method` the reviewed list of known reference
+/// differences keeps out of the count.
+fn known_in(reports: &[RepoReport], method: Method) -> usize {
+    reports
+        .iter()
+        .flat_map(|report| &report.known)
+        .filter(|entry| entry.request == method.name())
+        .count()
+}
+
 /// Per request: how many answers agree, of how many asked, over all
 /// compared projects. Requests nobody asked are left out.
 pub(super) fn scores(reports: &[RepoReport], asked: &str, seed: Option<u64>) -> Value {
@@ -58,15 +68,17 @@ pub(super) fn scores(reports: &[RepoReport], asked: &str, seed: Option<u64>) -> 
         }
         agree += agreed;
         total += asked;
-        methods.insert(
-            method.name(),
-            json!({
-                "lsp": method.lsp(),
-                "priority": method.priority().label(),
-                "agree": agreed,
-                "total": asked,
-            }),
-        );
+        let known = known_in(reports, method);
+        let mut score = json!({
+            "lsp": method.lsp(),
+            "priority": method.priority().label(),
+            "agree": agreed,
+            "total": asked,
+        });
+        if known > 0 {
+            score["known"] = known.into();
+        }
+        methods.insert(method.name(), score);
     }
     json!({
         "language": language(reference),
@@ -74,6 +86,7 @@ pub(super) fn scores(reports: &[RepoReport], asked: &str, seed: Option<u64>) -> 
         "seed": seed,
         "agree": agree,
         "total": total,
+        "known": reports.iter().map(|report| report.known.len()).sum::<usize>(),
         "projects": projects(reports),
         "methods": methods,
     })
