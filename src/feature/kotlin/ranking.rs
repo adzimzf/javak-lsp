@@ -362,6 +362,18 @@ fn declared_result(node: &Syn) -> Option<String> {
         .map(super::hover::type_text)
 }
 
+/// Whether the extension with receiver `known` (`Collection<T>? in
+/// kotlin.collections`) hides the one with receiver `other` of the same name
+/// and parameters: not where both the receiver and the package differ
+/// (`Collection<*>?.isNullOrEmpty` of a library beside the one of
+/// `kotlin.collections`).
+pub(super) fn hides_receiver(known: &str, other: &str) -> bool {
+    let (Some(known), Some(other)) = (known.rsplit_once(" in "), other.rsplit_once(" in ")) else {
+        return true;
+    };
+    known.0 == other.0 || known.1 == other.1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

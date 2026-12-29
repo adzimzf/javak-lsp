@@ -729,6 +729,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                         .is_some_and(|(known_parameters, receiver)| {
                             known_parameters == parameters
                                 && Some(receiver) != entry.item.detail.split_once(" for ").map(|(_, r)| r)
+                                && ranking::hides_receiver(receiver, entry.item.detail.split_once(" for ").map_or("", |(_, r)| r))
                         })
             });
             if hidden {
@@ -1413,6 +1414,10 @@ pub fn insert_text(item: &Item) -> String {
         Some(Kind::Method | Kind::Function) => format!("{}()", item.label),
     }
 }
+
+#[cfg(test)]
+#[path = "extension_hiding_tests.rs"]
+mod extension_hiding_tests;
 
 #[cfg(test)]
 mod tests {

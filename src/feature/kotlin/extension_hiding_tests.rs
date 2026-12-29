@@ -1,0 +1,21 @@
+use crate::indexer::Indexer;
+use crate::language::Language;
+use crate::parser::Position;
+use tower_lsp::lsp_types::Url;
+
+#[test]
+fn an_extension_of_another_package_is_not_hidden_by_a_nearer_receiver() {
+    let std = "package kotlin.collections\ninterface Iterable<out T>\ninterface Collection<out E> : Iterable<E>\ninterface List<out E> : Collection<E>\n";
+    let near = "package one\nfun <T> Collection<T>?.isEmpty2(): Boolean = true\n";
+    let far = "package two\nfun Collection<*>?.isEmpty2(): Boolean = true\n";
+    let main = "package main\nfun use(items: List<String>) {\n    items.isEm\n}\n";
+    let indexer = Indexer::new();
+    for (name, text) in [("Std", std), ("One", near), ("Two", far), ("Main", main)] {
+        indexer.open(Url::parse(&format!("file:///work/{name}.kt")).unwrap(), text.to_owned(), Language::Kotlin);
+    }
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&Url::parse("file:///work/Main.kt").unwrap()).unwrap();
+    let items = super::member_items(&snapshot, file, Position { line: 2, column: 14 }).unwrap();
+    let details: Vec<&str> = items.iter().filter(|item| item.label == "isEmpty2").map(|item| item.detail.as_str()).collect();
+    assert_eq!(details.len(), 2, "{details:?}");
+}
