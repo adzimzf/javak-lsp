@@ -176,6 +176,14 @@ pub(super) struct Key {
     /// An unwanted operator member matched inside its name comes after the
     /// other such members (`spliterator()` before `iterator()` for `to`).
     pub(super) unwanted_operator: bool,
+    /// Of the extensions of a type parameter or `Any`, those of a nullable
+    /// receiver (`T?`, `Any?`) come before the others, imported or not.
+    pub(super) nullable_generic: Reverse<bool>,
+    /// Of the extensions of a type parameter or `Any`: those of a project
+    /// file of an imported package first (`0`), then the default-imported
+    /// library ones (`1`), then not imported project ones (`2`) and not
+    /// imported library ones (`3`).
+    pub(super) generic_tier: u8,
     /// An extension of a package the file does not import comes after the
     /// imported ones of its receiver, the deprecated ones among them
     /// (`sumBy` before `asStream` of `kotlin.streams`).
@@ -393,6 +401,27 @@ mod tests {
             .collect();
         keys.sort();
         keys.into_iter().map(|key| key.label).collect()
+    }
+
+    #[test]
+    fn extensions_of_a_type_parameter_go_nullable_first_then_by_where_they_come_from() {
+        let key = |label: &str, nullable_generic, generic_tier| Key {
+            label: label.to_owned(),
+            nullable_generic: Reverse(nullable_generic),
+            generic_tier,
+            ..Key::default()
+        };
+        let mut keys = [
+            key("zProject", false, 2),
+            key("applyIf", false, 3),
+            key("also", false, 1),
+            key("samePackage", false, 0),
+            key("zNullable", true, 2),
+            key("alsoIfNull", true, 3),
+        ];
+        keys.sort();
+        let labels: Vec<_> = keys.iter().map(|key| key.label.as_str()).collect();
+        assert_eq!(labels, ["zNullable", "alsoIfNull", "samePackage", "also", "zProject", "applyIf"]);
     }
 
     #[test]

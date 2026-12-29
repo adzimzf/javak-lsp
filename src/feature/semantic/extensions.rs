@@ -453,6 +453,13 @@ impl Snapshot {
         files.extend(unseen);
         for (index, file) in files.into_iter().enumerate() {
             let unimported = index >= seen;
+            // A project file of a package the file does not import: its
+            // extensions of a type parameter or `Any` are listed as the
+            // not imported ones of a library.
+            let foreign = !unimported
+                && index > 0
+                && !file.library
+                && !packages.contains(&self.package(file).unwrap_or_default());
             for declaration in &file.tree.children {
                 let property = match declaration.kind.as_str() {
                     "method_declaration" => false,
@@ -590,7 +597,7 @@ impl Snapshot {
                     },
                     rank,
                     property,
-                    unimported,
+                    unimported: unimported || foreign && rank == generic_rank,
                 });
             }
         }
