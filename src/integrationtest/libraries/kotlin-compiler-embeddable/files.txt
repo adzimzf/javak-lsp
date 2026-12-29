@@ -24,3 +24,4 @@ org/jetbrains/kotlin/psi/KtTypeParameterListOwner.java
 org/jetbrains/kotlin/psi/KtDeclarationContainer.java
 org/jetbrains/kotlin/psi/KtPureClassOrObject.java
 org/jetbrains/kotlin/konan/file/NativeFileType.kt
+org/jetbrains/kotlin/resolve/overridingUtils.kt
