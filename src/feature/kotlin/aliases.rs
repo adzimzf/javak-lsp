@@ -128,6 +128,11 @@ pub(super) fn with_expansions(
         let Some(written) = parameter.children.iter().find(|child| is_type_node(child)) else {
             continue;
         };
+        // A qualified type (`java.util.Comparator<in T>`) names that class,
+        // not the alias of the same simple name (`kotlin.Comparator`).
+        if written_qualified(&written.text) {
+            continue;
+        }
         let written = type_text(written);
         let Some(expanded) = expansion(snapshot, from, &written) else {
             continue;
@@ -141,13 +146,25 @@ pub(super) fn with_expansions(
     listed
 }
 
+/// Whether the type `text` is written with a package (`java.util.List<T>`).
+fn written_qualified(text: &str) -> bool {
+    let (base, _) = split_type(text);
+    let base = base.trim_start();
+    base.contains('.') && !base.contains(['(', ' '])
+}
+
 /// The function type a lambda passed for `written` has, where `written`
 /// (`Comparator<in String>`) is an alias of a Java interface with one
 /// abstract method: that method's parameters and result in Kotlin's
 /// platform types (`(String!, String!) -> Int`).
 pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
-    let expanded = expansion(snapshot, from, written)?;
-    function_type_of(snapshot, from, &expanded)
+    // An alias (`Comparator`) stands for the Java interface; a Java
+    // interface written itself (`java.util.Comparator<in T>`, or imported
+    // from Java) is the interface.
+    match expansion(snapshot, from, written) {
+        Some(expanded) => function_type_of(snapshot, from, &expanded),
+        None => function_type_of(snapshot, from, written),
+    }
 }
 
 /// The abstract methods of a Java interface and of the interfaces above it.
@@ -207,6 +224,13 @@ pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_type_written_with_its_package_names_the_class_not_an_alias() {
+        assert!(written_qualified("java.util.Comparator<in T>"));
+        assert!(!written_qualified("Comparator<in T>"));
+        assert!(!written_qualified("Builder.(String) -> Unit"));
+    }
 
     #[test]
     fn a_qualified_type_is_written_by_its_simple_name() {
