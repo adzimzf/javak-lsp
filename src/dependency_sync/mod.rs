@@ -40,7 +40,7 @@ use sha2::{Digest, Sha256};
 
 /// Bumped whenever the way dependencies are resolved changes, so manifests
 /// written by an older javak-lsp are re-synced instead of trusted.
-pub(crate) const MANIFEST_FORMAT: u32 = 5;
+pub(crate) const MANIFEST_FORMAT: u32 = 6;
 
 /// A build-tool run that takes longer than this is killed; the sync counts
 /// as failed and is retried only after the build files change.
@@ -399,9 +399,10 @@ pub(crate) struct ResolvedDependency {
     /// decompiled into a cached sources jar (see [`decompile`]).
     #[serde(default)]
     pub(crate) decompiled: Option<PathBuf>,
-    /// The directories of the modules whose test classpaths have this
-    /// library and whose main classpath does not: a file of their main
-    /// source set does not see it (Gradle only).
+    /// The directories of the modules whose main compile classpath does not
+    /// have this library (a test classpath, a runtime classpath or another
+    /// module has it): a file of their main source set does not see it
+    /// (Gradle only).
     #[serde(default)]
     pub(crate) test_only_in: Vec<PathBuf>,
 }
