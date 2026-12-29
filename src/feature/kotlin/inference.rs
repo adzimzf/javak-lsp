@@ -397,6 +397,32 @@ pub(super) fn unfixed_results(parameters: &str, unfixed: &[String]) -> String {
     text
 }
 
+/// `detail` with a result type argument `R?` written `R` where `R` is a
+/// parameter nothing fixes, as the Kotlin LSP writes it (`zipWithNulls`:
+/// `List<Pair<T?, R?>>` is `List<Pair<String?, R>>`). Only the part after
+/// the last ` : ` is the result.
+pub(super) fn unfixed_result_arguments(detail: &str, unfixed: &[String]) -> String {
+    let Some(start) = detail.rfind(" : ").map(|at| at + 3) else {
+        return detail.to_owned();
+    };
+    let mut result = detail[start..].to_owned();
+    for name in unfixed {
+        let nullable = format!("{name}?");
+        let mut text = String::with_capacity(result.len());
+        let mut rest = result.as_str();
+        while let Some(at) = rest.find(&nullable) {
+            let end = at + nullable.len();
+            let opens = rest[..at].ends_with('<') || rest[..at].ends_with(", ");
+            let closes = rest[end..].starts_with(',') || rest[end..].starts_with('>');
+            text.push_str(&rest[..end - usize::from(opens && closes)]);
+            rest = &rest[end..];
+        }
+        text.push_str(rest);
+        result = text;
+    }
+    format!("{}{result}", &detail[..start])
+}
+
 /// `Name<A, B<C>>` as `Name` and `[A, B<C>]`.
 pub(super) fn split_type(text: &str) -> (&str, Vec<&str>) {
     let text = text.trim().trim_end_matches('?');
@@ -451,6 +477,17 @@ mod tests {
             unfixed_results("(transform: (String) -> Result?)", &unfixed),
             "(transform: (String) -> Result?)"
         );
+    }
+
+    #[test]
+    fn an_unfixed_nullable_result_argument_is_written_without_its_question_mark() {
+        let unfixed = vec!["R".to_owned()];
+        assert_eq!(
+            unfixed_result_arguments("zipWithNulls(other: Iterable<R?>) for Iterable<T> in a.b : List<Pair<String?, R?>>", &unfixed),
+            "zipWithNulls(other: Iterable<R?>) for Iterable<T> in a.b : List<Pair<String?, R>>"
+        );
+        assert_eq!(unfixed_result_arguments("f() : List<Pair<R?, Rx?>>", &unfixed), "f() : List<Pair<R, Rx?>>");
+        assert_eq!(unfixed_result_arguments("f() : R?", &unfixed), "f() : R?");
     }
 
     #[test]

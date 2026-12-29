@@ -537,6 +537,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         let unfixed = inference::unfixed(&declaration, &written);
         item.detail = inference::unfixed_results(&item.detail, &unfixed);
+        item.detail = inference::unfixed_result_arguments(&item.detail, &unfixed);
         let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
         let distance = rank;
         // Only the value's own class is ranked by how its receiver fits:
