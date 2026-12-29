@@ -4,9 +4,12 @@
 //!
 //! The header is rendered from the declaration as the grammar parses it
 //! (not the Java-shaped tree the semantic layer reads), so a nullable type,
-//! a modifier or an annotation is written as the source has it.
+//! a modifier or an annotation of a declaration is written as the source has
+//! it. An annotation on a type is written as well, except the compiler's
+//! `kotlin.internal` ones written fully qualified.
 
 use super::hover_defaults;
+use super::inference::without_annotations_where;
 use super::kdoc;
 use crate::feature::semantic::{Bindings, Found, Snapshot, imports, leading_annotations, path_to};
 use crate::language::Language;
@@ -498,12 +501,24 @@ fn words_then(words: String, rest: String) -> String {
 }
 
 /// A type as written, in the Kotlin LSP's spacing and with the packages it
-/// names it by dropped.
+/// names it by dropped. An annotation written with the fully qualified name
+/// `kotlin.internal.X` is not written: the Kotlin LSP writes `List<R>` for
+/// `List<@kotlin.internal.NoInfer R>` (the compiler's `kotlin.internal`
+/// annotations are private to it). Every other annotation stays as written.
+/// A bare `@X` that an import resolves to `kotlin.internal` is not dropped
+/// (known gap: this function has no file, so it cannot read the imports).
 pub(super) fn type_text(node: &Syn) -> String {
-    normalized(&node.text)
+    let written = without_annotations_where(&spaced(&node.text), |name| name.starts_with("kotlin.internal."));
+    without_packages(&written)
 }
 
 fn normalized(written: &str) -> String {
+    without_packages(&spaced(written))
+}
+
+/// `written` with its whitespace and the spacing of `->`, `,` as the Kotlin
+/// LSP writes them. Packages are still there (see `without_packages`).
+fn spaced(written: &str) -> String {
     let mut collapsed = String::new();
     let mut pending_space = false;
     for character in written.chars() {
@@ -544,7 +559,7 @@ fn normalized(written: &str) -> String {
         spaced.push(character);
         index += 1;
     }
-    without_packages(&spaced)
+    spaced
 }
 
 /// `kotlin.collections.List<java.io.File>` as `List<File>`: a dotted run of

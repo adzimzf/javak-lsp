@@ -530,3 +530,39 @@ fn a_java_constructor_header_without_annotations_keeps_one_parameter_to_a_line()
         "public Point()"
     );
 }
+
+#[test]
+fn a_fully_qualified_kotlin_internal_annotation_on_a_type_is_not_written_in_a_signature() {
+    // The Kotlin LSP writes `List<R>` for the stdlib's
+    // `List<@kotlin.internal.NoInfer R>` (benchmark, konsist, filterIsInstance).
+    let internal = property_header_before(
+        "package demo\n\nfun <R> Array<*>.filterIsInstance(): List<@kotlin.internal.NoInfer R> = TODO()\n",
+        "Array<*>.",
+    );
+    assert_eq!(internal, "fun <R> Array<*>.filterIsInstance(): List<R>");
+    let exact = property_header_before(
+        "package demo\n\nfun <R> Array<*>.pick(): List<@kotlin.internal.Exact R> = TODO()\n",
+        "Array<*>.",
+    );
+    assert_eq!(exact, "fun <R> Array<*>.pick(): List<R>");
+}
+
+#[test]
+fn a_user_annotation_on_a_type_argument_is_written_in_a_signature() {
+    let user = property_header_before(
+        "package demo\n\nannotation class Tag\n\nfun <R> Array<*>.pick(x: List<@Tag\n    R>): List<@Tag R> = TODO()\n",
+        "Array<*>.",
+    );
+    assert_eq!(user, "fun <R> Array<*>.pick(x: List<@Tag R>): List<@Tag R>");
+}
+
+#[test]
+fn a_bare_internal_looking_annotation_on_a_type_argument_is_written_in_a_signature() {
+    // A bare `@NoInfer` may or may not be `kotlin.internal` (an import decides
+    // it, and `type_text` has no imports), so it stays as written.
+    let bare = property_header_before(
+        "package demo\n\nfun <R> Array<*>.pick(): List<@NoInfer R> = TODO()\n",
+        "Array<*>.",
+    );
+    assert_eq!(bare, "fun <R> Array<*>.pick(): List<@NoInfer R>");
+}
