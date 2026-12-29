@@ -347,6 +347,14 @@ pub(super) fn definitely_non_null(
             *text = bare;
         } else if in_scope.contains(text) {
             *text = format!("{text} & Any");
+        } else if let Some(bare) = text
+            .strip_suffix('?')
+            .filter(|bare| !bare.contains(['(', ' ', '&']))
+            .map(str::to_owned)
+        {
+            // `E?` met by a nullable argument (`List<Item?>`): `E` is what is
+            // left once `null` is taken away.
+            *text = bare;
         } else {
             continue;
         }
@@ -488,6 +496,13 @@ mod tests {
         );
         assert_eq!(unfixed_result_arguments("f() : List<Pair<R?, Rx?>>", &unfixed), "f() : List<Pair<R, Rx?>>");
         assert_eq!(unfixed_result_arguments("f() : R?", &unfixed), "f() : R?");
+    }
+
+    #[test]
+    fn a_nullable_argument_met_by_a_nullable_receiver_parameter_is_written_without_null() {
+        let mut known = Written::from([("E".to_owned(), "Item?".to_owned())]);
+        definitely_non_null(&mut known, &[], "List<E?>", &[]);
+        assert_eq!(known["E"], "Item");
     }
 
     #[test]
