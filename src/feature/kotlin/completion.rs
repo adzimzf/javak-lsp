@@ -594,11 +594,12 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             continue;
         }
-        // A member of the same name and arity hides the extension.
+        // A member of the same name and arity hides the extension, unless the
+        // receiver has a star argument (`Either<*, B>`: not the member's type).
         let count = parameter_count(&declaration);
         let key = (item.label.clone(), count);
         // A `vararg` extension is another call than the member of its arity.
-        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") {
+        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") && !receiver.contains('*') {
             continue;
         }
         let variant = lambda_variant(world, &found, &declaration, &item, &written, &unfixed, suffix.as_str());
