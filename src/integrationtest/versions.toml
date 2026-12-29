@@ -85,3 +85,13 @@ url = "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-c
 sha256 = "f3d4f5de1c391bbcc20f3b3435ccbac013521e76b6902d7d59635ec15c1f797e"
 sources_url = "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.1/kotlinx-coroutines-core-jvm-1.8.1-sources.jar"
 sources_sha256 = "737e71610738eb308ae4caa9d352c963df7c25efed7ca176de3a35a2141bed92"
+
+# Spring's `@NonNullApi` (a package default that makes the types of its
+# methods non-null for Kotlin).
+[library.spring-core]
+group = "org.springframework"
+version = "6.2.0"
+url = "https://repo1.maven.org/maven2/org/springframework/spring-core/6.2.0/spring-core-6.2.0.jar"
+sha256 = "3b82629da38717dd616a70ec1055f9a8e208d58132071a6314a32159f8bce162"
+sources_url = "https://repo1.maven.org/maven2/org/springframework/spring-core/6.2.0/spring-core-6.2.0-sources.jar"
+sources_sha256 = "b05c3fbca93419f1c175cf0f9b3a5a6e3514e460895b2e519a5dbcb787c7414e"
