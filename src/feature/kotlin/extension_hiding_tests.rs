@@ -19,3 +19,24 @@ fn an_extension_of_another_package_is_not_hidden_by_a_nearer_receiver() {
     let details: Vec<&str> = items.iter().filter(|item| item.label == "isEmpty2").map(|item| item.detail.as_str()).collect();
     assert_eq!(details.len(), 2, "{details:?}");
 }
+
+fn labels_of(std: &str, extensions: &str) -> Vec<String> {
+    let main = "package main\nfun use(text: Text) {\n    text.sub\n}\n";
+    let indexer = Indexer::new();
+    for (name, text) in [("Std", std), ("Ext", extensions), ("Main", main)] {
+        indexer.open(Url::parse(&format!("file:///work/{name}.kt")).unwrap(), text.to_owned(), Language::Kotlin);
+    }
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&Url::parse("file:///work/Main.kt").unwrap()).unwrap();
+    let items = super::member_items(&snapshot, file, Position { line: 2, column: 12 }).unwrap();
+    items.iter().filter(|item| item.label == "sub").map(|item| item.detail.clone()).collect()
+}
+
+#[test]
+fn an_extension_with_other_parameter_names_than_the_member_is_listed() {
+    let std = "package main\nclass Text {\n    fun sub(startIndex: Int, endIndex: Int): String = \"\"\n}\n";
+    let other = labels_of(std, "package main\nfun Text.sub(start: Int, end: Int): String = \"\"\n");
+    assert_eq!(other.len(), 2, "{other:?}");
+    let same = labels_of(std, "package main\nfun Text.sub(startIndex: Int, endIndex: Int): String = \"\"\n");
+    assert_eq!(same.len(), 1, "{same:?}");
+}
