@@ -20,6 +20,7 @@
 //!   as the library's own sources jar, so a place in it is named
 //!   `<library>/<jar name>/…` ([`super::places`]).
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -187,8 +188,8 @@ pub(super) fn add_committed_jars(
 /// The entries `libraries/<name>/<list>` names (one per line, `#` starts a
 /// comment), or none when the library has no such file.
 fn wanted_entries(name: &str, cut: &Cut) -> Vec<String> {
-    let list = std::fs::read_to_string(Path::new(COMMITTED).join(name).join(cut.list))
-        .unwrap_or_default();
+    let list =
+        std::fs::read_to_string(Path::new(COMMITTED).join(name).join(cut.list)).unwrap_or_default();
     let mut wanted: Vec<String> = list
         .lines()
         .map(|line| line.split('#').next().unwrap_or_default().trim().to_owned())
@@ -311,4 +312,178 @@ fn a_download_that_is_not_the_pin_is_refused() {
     let pin = pins::library("jackson-core").jar;
     let result = std::panic::catch_unwind(|| pins::check_download(&file, &pin, "jackson-core"));
     assert!(result.is_err(), "another SHA-256 stops the run");
+}
+
+/// The jars (class and sources) that each Gradle module of the fixture does
+/// not have, by module directory below `workspace`. Gradle rule: a module
+/// sees the libraries of its own `implementation`, `api` and
+/// `compileOnly` lines, and the `api` libraries of the modules it uses
+/// (through `api` or `implementation`, to any depth of `api`). An
+/// `implementation` library of a used module is not exported. Only a
+/// library that some build file names can be hidden.
+fn libraries_a_module_lacks(
+    files: &[super::fixture::FixtureFile],
+    names: &[String],
+    workspace: &Path,
+    extracted: &Path,
+) -> HashMap<PathBuf, HashSet<PathBuf>> {
+    struct Module {
+        libraries: HashSet<String>,
+        api_libraries: HashSet<String>,
+        uses: Vec<String>,
+        api_uses: Vec<String>,
+    }
+    let mut modules: HashMap<String, Module> = HashMap::new();
+    for file in files {
+        let Some(directory) = file
+            .path
+            .strip_suffix("build.gradle.kts")
+            .or_else(|| file.path.strip_suffix("build.gradle"))
+        else {
+            continue;
+        };
+        let mut module = Module {
+            libraries: HashSet::new(),
+            api_libraries: HashSet::new(),
+            uses: Vec::new(),
+            api_uses: Vec::new(),
+        };
+        for line in file.text.lines() {
+            let Some((configuration, rest)) = line.trim().split_once('(') else {
+                continue;
+            };
+            if !matches!(configuration, "api" | "implementation" | "compileOnly") {
+                continue;
+            }
+            let exported = configuration == "api";
+            if let Some(project) = rest.strip_prefix("project(\":") {
+                let project = project
+                    .split('"')
+                    .next()
+                    .unwrap_or_default()
+                    .replace(':', "/");
+                module.uses.push(project.clone());
+                if exported {
+                    module.api_uses.push(project);
+                }
+            } else if let Some(artifact) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .and_then(|coordinate| coordinate.split(':').nth(1))
+                .filter(|artifact| names.iter().any(|name| name == artifact))
+            {
+                module.libraries.insert(artifact.to_owned());
+                if exported {
+                    module.api_libraries.insert(artifact.to_owned());
+                }
+            }
+        }
+        modules.insert(directory.trim_end_matches('/').to_owned(), module);
+    }
+    // The `api` libraries a module exports, with those of the modules it
+    // re-exports through `api`.
+    fn exported(
+        modules: &HashMap<String, Module>,
+        name: &str,
+        seen: &mut HashSet<String>,
+    ) -> HashSet<String> {
+        let mut result = HashSet::new();
+        if !seen.insert(name.to_owned()) {
+            return result;
+        }
+        if let Some(module) = modules.get(name) {
+            result.extend(module.api_libraries.iter().cloned());
+            for used in &module.api_uses {
+                result.extend(exported(modules, used, seen));
+            }
+        }
+        result
+    }
+    let named: HashSet<String> = modules
+        .values()
+        .flat_map(|module| module.libraries.iter().cloned())
+        .collect();
+    let mut hidden = HashMap::new();
+    for (directory, module) in &modules {
+        let mut seen: HashSet<String> = module.libraries.clone();
+        for used in &module.uses {
+            seen.extend(exported(&modules, used, &mut HashSet::new()));
+        }
+        let lacking: HashSet<PathBuf> = named
+            .iter()
+            .filter(|name| !seen.contains(*name))
+            .flat_map(|name| {
+                let mut jars: Vec<PathBuf> = [committed(name, &CLASSES), committed(name, &SOURCES)]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                jars.extend(stubs_of(name, extracted));
+                jars
+            })
+            .collect();
+        if !lacking.is_empty() {
+            hidden.insert(workspace.join(directory), lacking);
+        }
+    }
+    hidden
+}
+
+/// The stubs jars that the server wrote below `extracted` for the classes of
+/// library `name` that its sources jar lacks: they hold the library's types
+/// too, so a module that lacks the library lacks them.
+fn stubs_of(name: &str, extracted: &Path) -> Vec<PathBuf> {
+    let prefix = format!("{name}-{}", pins::library(name).jar.version);
+    std::fs::read_dir(extracted.join("stubs"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|file| file.to_str())
+                .is_some_and(|file| file.starts_with(&prefix))
+        })
+        .collect()
+}
+
+/// Hides from each module of the fixture the libraries it lacks
+/// ([`libraries_a_module_lacks`]), as the Gradle sync does.
+pub(super) fn hide_libraries(
+    indexer: &crate::indexer::Indexer,
+    files: &[super::fixture::FixtureFile],
+    names: &[String],
+    workspace: &Path,
+    extracted: &Path,
+) {
+    let hidden = libraries_a_module_lacks(files, names, workspace, extracted);
+    if !hidden.is_empty() {
+        indexer.set_test_only_libraries(hidden);
+    }
+}
+
+/// An indexer whose workspace is pinned at the fixture's: it reads what is
+/// below it (nothing, at [`MEMORY_ROOT`]) and nothing else — no Gradle
+/// cache, not the machine's JDK, only the harness's own ([`super::server::harness_jdk`]).
+/// What the server derives from the root (a file's package from its
+/// directory) and what it reads below it are the fixture's alone, never
+/// the directory the tests run in.
+///
+/// A Gradle module does not see a library its build does not bring.
+pub(super) fn pinned_indexer(
+    workspace: PathBuf,
+    jdk: &str,
+    kotlin: bool,
+    libraries: &[String],
+    files: &[super::fixture::FixtureFile],
+) -> crate::indexer::Indexer {
+    let mut indexer = crate::indexer::Indexer::new();
+    let (mounted, extracted) = super::server::harness_jdk(jdk, kotlin, libraries);
+    indexer.libraries = mounted;
+    hide_libraries(&indexer, files, libraries, &workspace, &extracted);
+    indexer
+        .workspace_pinned
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = indexer.workspace_root.set(workspace);
+    indexer
 }
