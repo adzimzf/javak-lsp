@@ -40,3 +40,27 @@ fn an_extension_with_other_parameter_names_than_the_member_is_listed() {
     let same = labels_of(std, "package main\nfun Text.sub(startIndex: Int, endIndex: Int): String = \"\"\n");
     assert_eq!(same.len(), 1, "{same:?}");
 }
+
+fn star_labels(member: &str) -> Vec<String> {
+    let source = format!(
+        "package main\nclass Either<out A, out B> {{\n{member}}}\nfun <B> Either<*, B>.orNull(): B? = null\n\
+         fun use(value: Either<String, Int>) {{\n    value.orNu\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/Main.kt").unwrap();
+    indexer.open(uri.clone(), source.clone(), Language::Kotlin);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let line = source.lines().position(|line| line.contains("value.orNu")).unwrap();
+    let items = super::member_items(&snapshot, file, Position { line: line as u32, column: 13 }).unwrap();
+    items.iter().map(|item| format!("{}{}", item.label, item.detail)).collect()
+}
+
+#[test]
+fn an_extension_of_a_star_receiver_is_not_hidden_by_a_member_of_its_name() {
+    assert_eq!(star_labels(""), ["orNull() for Either<*, B> in main"]);
+    assert_eq!(
+        star_labels("fun orNull(): B? = null\n"),
+        ["orNull()", "orNull() for Either<*, B> in main"]
+    );
+}

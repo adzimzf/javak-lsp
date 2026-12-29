@@ -347,6 +347,16 @@ fn library_annotation(written: &str, library: bool) -> String {
     format!("@{written}")
 }
 
+/// The words of the `parameter_modifiers` of a parameter. An annotation on
+/// a parameter (`@BuilderInference`) is no part of its text.
+fn modifier_words(modifiers: &Syn, words: &mut Vec<String>) {
+    for child in &modifiers.children {
+        if child.kind != "annotation" {
+            leaf_words(child, words);
+        }
+    }
+}
+
 pub(super) fn leaf_words(node: &Syn, words: &mut Vec<String>) {
     if node.children.is_empty() {
         words.push(node.text.clone());
@@ -955,7 +965,7 @@ fn parameter_list_inheriting(parameters: &Syn, anonymous: bool, inherited: &[boo
     for (index, child) in children.iter().enumerate() {
         match child.kind.as_str() {
             "parameter_modifiers" => {
-                leaf_words(child, &mut pending);
+                modifier_words(child, &mut pending);
             }
             "parameter" => {
                 let mut text = parameter(child, &pending);
@@ -983,7 +993,7 @@ fn parameter_list_inheriting(parameters: &Syn, anonymous: bool, inherited: &[boo
 pub(super) fn parameter(node: &Syn, modifiers: &[String]) -> String {
     let mut words: Vec<String> = modifiers.to_vec();
     if let Some(inside) = node.first("parameter_modifiers") {
-        leaf_words(inside, &mut words);
+        modifier_words(inside, &mut words);
     }
     let name = node
         .first("identifier")
