@@ -263,6 +263,12 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// Whether `values()` of an enum that does not declare it is an
+    /// `Array<Enum>` the compiler adds.
+    fn has_enum_values_array(&self) -> bool {
+        false
+    }
+
     /// Whether a lambda with one parameter and none declared names it `it`.
     fn has_implicit_lambda_parameter(&self) -> bool {
         false

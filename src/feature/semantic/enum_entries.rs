@@ -56,6 +56,31 @@ impl Snapshot {
         }
         reported
     }
+
+    /// `Genre.values()` of a Kotlin enum that declares no `values` itself:
+    /// the compiler adds it, and it gives an `Array<Genre>`.
+    pub(super) fn enum_values_type(&self, call: &Syn, file: &FileView) -> Option<Type> {
+        let object = call.child("object").filter(|object| object.kind == "identifier")?;
+        if call.child("name")?.text != "values"
+            || !features(file.language).has_enum_values_array()
+            || call.child("arguments").is_some_and(|at| {
+                at.children.iter().any(|child| !matches!(child.kind.as_str(), "(" | ")"))
+            })
+            || self
+                .name_in_scope(&object.text, file, object.start)
+                .is_some_and(|found| !is_type_declaration(found.node))
+        {
+            return None;
+        }
+        let owner = self
+            .type_named(&object.text, file)
+            .filter(|found| found.node.kind == "enum_declaration" && found.file.language == file.language)?;
+        Some(Type {
+            name: "Array".to_owned(),
+            arguments: vec![Type::named(&owner.name.text)],
+            ..Type::default()
+        })
+    }
 }
 
 /// Whether `found` is the enum `name`, one of the workspace written in the

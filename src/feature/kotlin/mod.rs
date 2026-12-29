@@ -221,6 +221,10 @@ impl LanguageFeatures for Kotlin {
         true
     }
 
+    fn has_enum_values_array(&self) -> bool {
+        true
+    }
+
     /// Whether a lambda with one parameter and none declared names it `it`.
     fn has_implicit_lambda_parameter(&self) -> bool {
         true

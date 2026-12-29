@@ -115,7 +115,9 @@ impl Snapshot {
                 self.type_of_declaration(&member)
             }
             "method_invocation" => {
-                let method = self.invoked(expression, from)?;
+                let Some(method) = self.invoked(expression, from) else {
+                    return self.enum_values_type(expression, from);
+                };
                 if is_type_declaration(method.node) || is_constructor(method.node) {
                     // `Cache<Item>()` is a `Cache<Item>`: the type arguments
                     // the call writes stay.
