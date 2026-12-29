@@ -157,6 +157,12 @@ fn is_function_type_text(text: &str) -> bool {
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
 pub(super) fn without_annotations(text: &str) -> String {
+    without_annotations_where(text, |_| true)
+}
+
+/// `text` without the annotations written in it whose name (`Name` or
+/// `a.b.Name`, as written) `drop` accepts. Others stay as written.
+pub(super) fn without_annotations_where(text: &str, drop: impl Fn(&str) -> bool) -> String {
     let mut result = String::with_capacity(text.len());
     let mut characters = text.chars().peekable();
     while let Some(character) = characters.next() {
@@ -173,7 +179,7 @@ pub(super) fn without_annotations(text: &str) -> String {
                 break;
             }
         }
-        if characters.peek() == Some(&' ') && !name.is_empty() {
+        if characters.peek() == Some(&' ') && !name.is_empty() && drop(&name) {
             characters.next();
         } else {
             result.push('@');
