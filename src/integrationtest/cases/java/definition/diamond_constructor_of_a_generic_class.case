@@ -13,7 +13,7 @@ class Main {
         return new Bo$0x<>();
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Box.java"}]
 //= jdtls
 [{"range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Box.java"}]
