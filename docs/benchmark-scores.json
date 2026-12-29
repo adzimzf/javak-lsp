@@ -49,9 +49,9 @@
       "priority": "P0"
     },
     "implementation": {
-      "date": "2026-12-28",
+      "date": "2026-12-29",
       "lsp": "textDocument/implementation",
-      "percent": 94.6,
+      "percent": 95.7,
       "priority": "P2"
     },
     "prepareRename": {
@@ -141,9 +141,9 @@
       "priority": "P0"
     },
     "documentHighlight": {
-      "date": "2026-12-28",
+      "date": "2026-12-29",
       "lsp": "textDocument/documentHighlight",
-      "percent": 12.6,
+      "percent": 15.7,
       "priority": "P2"
     },
     "hover": {
@@ -171,9 +171,9 @@
       "priority": "P1"
     },
     "rename": {
-      "date": "2026-12-27",
+      "date": "2026-12-29",
       "lsp": "textDocument/rename",
-      "percent": 31.8,
+      "percent": 34.2,
       "priority": "P1"
     },
     "selectionRange": {

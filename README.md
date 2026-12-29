@@ -138,13 +138,13 @@ language-servers = ["javak-lsp"]
 | Diagnostics | P0 | 100% | 63.6% |
 | Hover | P0 | 95.6% | 88.4% |
 | References | P1 | 70.7% | 46.2% |
-| Rename | P1 | 97.6% | 31.8% |
+| Rename | P1 | 97.6% | 34.2% |
 | Signature help | P1 | 100% | 20% |
 | Call hierarchy | P2 | 5.3% | 9.1% |
 | Code action | P2 | 26.7% | 0% |
 | Declaration | P2 | 100% | 100% |
-| Document highlight | P2 | 98.7% | 12.6% |
-| Implementation | P2 | 94.6% | 57.1% |
+| Document highlight | P2 | 98.7% | 15.7% |
+| Implementation | P2 | 95.7% | 57.1% |
 | Prepare rename | P2 | 100% | 100% |
 | Selection range | P2 | 100% | 100% |
 | Type definition | P2 | 100% | 93.1% |
