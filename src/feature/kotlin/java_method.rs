@@ -593,7 +593,7 @@ pub(super) fn jdk_parameters(
     show: &dyn Fn(&str) -> String,
     inner_platform: bool,
 ) -> String {
-    let shown_detail = show(detail);
+    let shown_detail = non_null_by_package(snapshot, owner, method, show(detail), show);
     if !owner.file.library || is_jar_source(owner.file) {
         return shown_detail;
     }
@@ -649,6 +649,90 @@ pub(super) fn jdk_parameters(
     detail
 }
 
+/// The annotations of a package that make each Java parameter without a
+/// nullness annotation of its own non-null: Spring's, the JSR-305 one and
+/// JSpecify's.
+const NON_NULL_PACKAGE_ANNOTATIONS: &[&str] =
+    &["NonNullApi", "ParametersAreNonnullByDefault", "NullMarked"];
+
+/// Whether the text of a `package-info.java` puts one of
+/// [`NON_NULL_PACKAGE_ANNOTATIONS`] on its package. Comments do not count.
+fn package_is_non_null(text: &str) -> bool {
+    let mut code = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['/', '"']) {
+        code.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if rest.starts_with("/*") {
+            rest = rest.find("*/").map_or("", |end| &rest[end + 2..]);
+        } else if rest.starts_with("//") {
+            rest = rest.find('\n').map_or("", |end| &rest[end..]);
+        } else {
+            code.push_str(&rest[..1]);
+            rest = &rest[1..];
+        }
+    }
+    code.push_str(rest);
+    let Some(at) = code.find("package ") else {
+        return false;
+    };
+    code[..at].split('@').skip(1).any(|annotation| {
+        let name: String = annotation
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+            .collect();
+        let name = name.rsplit('.').next().unwrap_or_default();
+        NON_NULL_PACKAGE_ANNOTATIONS.contains(&name)
+    })
+}
+
+/// `detail` with the `!` off each parameter of `method` that its package
+/// makes non-null (`other: Status`), as the Kotlin LSP lists it. A parameter
+/// with a nullness annotation of its own, and the type arguments, keep theirs.
+fn non_null_by_package(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    detail: String,
+    show: &dyn Fn(&str) -> String,
+) -> String {
+    if !detail.contains('!') {
+        return detail;
+    }
+    let Some(parameters) = method.child("parameters") else {
+        return detail;
+    };
+    let Ok(info) = owner.file.uri.join("package-info.java") else {
+        return detail;
+    };
+    let Some(file) = snapshot.file(&info).or_else(|| snapshot.read_library_at(&info)) else {
+        return detail;
+    };
+    if !package_is_non_null(&file.text) {
+        return detail;
+    }
+    let mut detail = detail;
+    for parameter in parameters.children.iter().filter(|parameter| parameter.kind == "formal_parameter") {
+        let (Some(written), Some(declared)) = (parameter.child("name"), parameter.child("type")) else {
+            continue;
+        };
+        let own = parameter
+            .text
+            .split_whitespace()
+            .any(|word| word.starts_with('@') && word.contains("Null"));
+        if own {
+            continue;
+        }
+        let from = show(&format!("{}: {}", written.text, kotlin_type(&declared.text)));
+        if let Some(bare) = from.strip_suffix('!')
+            && detail.contains(&from)
+        {
+            detail = detail.replacen(&from, bare, 1);
+        }
+    }
+    detail
+}
+
 /// `**Throws:**` and a link to each exception a method of a library
 /// declares, as the Kotlin LSP writes them under the Java header.
 pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found) -> String {
@@ -681,6 +765,15 @@ pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_annotation_makes_parameters_non_null() {
+        assert!(package_is_non_null("@NonNullApi\npackage com.demo;\n"));
+        assert!(package_is_non_null("@org.springframework.lang.NonNullApi\npackage com.demo;"));
+        assert!(package_is_non_null("/** The package. */\n@javax.annotation.ParametersAreNonnullByDefault\npackage a;"));
+        assert!(!package_is_non_null("/** @NonNullApi package */\npackage com.demo;"));
+        assert!(!package_is_non_null("@Deprecated\npackage com.demo;"));
+    }
 
     #[test]
     fn an_annotated_array_is_of_either_variance() {
