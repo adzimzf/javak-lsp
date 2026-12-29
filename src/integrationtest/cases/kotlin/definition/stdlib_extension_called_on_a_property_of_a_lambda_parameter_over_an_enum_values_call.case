@@ -1,0 +1,16 @@
+//- /com/demo/KoKDocTag.kt
+package com.demo
+
+enum class KoKDocTag(val type: String, val isValued: Boolean = false) {
+    AUTHOR("@author"),
+    SINCE("@since"),
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun find(name: String): KoKDocTag? =
+    KoKDocTag.values().firstOrNull { value -> value.type.remove$0Prefix("@") == name }
+//= expected (pending)
+[{"range":{"end":{"character":30,"line":625},"start":{"character":18,"line":625}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":30,"line":625},"start":{"character":18,"line":625}},"uri":"<library>/kotlin-stdlib-2.2.20.jar/commonMain/kotlin/text/Strings.kt"}]
