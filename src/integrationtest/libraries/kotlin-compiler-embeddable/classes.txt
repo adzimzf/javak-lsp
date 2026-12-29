@@ -9,3 +9,4 @@ org/jetbrains/kotlin/com/intellij/psi/PsiElement.class
 org/jetbrains/kotlin/incremental/IncrementalJvmCacheKt.class
 org/jetbrains/kotlin/com/intellij/util/containers/UtilKt.class
 org/jetbrains/kotlin/utils/SetUtilsKt.class
+org/jetbrains/kotlin/types/typeUtil/TypeUtilsKt.class

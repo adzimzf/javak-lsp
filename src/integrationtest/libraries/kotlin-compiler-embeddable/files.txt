@@ -25,3 +25,7 @@ org/jetbrains/kotlin/psi/KtDeclarationContainer.java
 org/jetbrains/kotlin/psi/KtPureClassOrObject.java
 org/jetbrains/kotlin/konan/file/NativeFileType.kt
 org/jetbrains/kotlin/resolve/overridingUtils.kt
+org/jetbrains/kotlin/ir/util/IrUtils.kt
+org/jetbrains/kotlin/util/scopeUtils.kt
+org/jetbrains/kotlin/backend/common/serialization/mangle/mangleUtils.kt
+org/jetbrains/kotlin/fir/resolve/SupertypeUtils.kt
