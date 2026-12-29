@@ -8,7 +8,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -22,7 +21,6 @@ use tower_lsp::lsp_types::Url;
 use super::clock::{Arrived, Clock, Exchange};
 use super::fixture::{Fixture, FixtureFile};
 use super::places::{libraries_named, percent_decoded, percent_encoded};
-use crate::indexer::Indexer;
 use crate::indexer::library::Libraries;
 
 /// The project's name. jdtls names a Maven project by its `artifactId`, and
@@ -181,6 +179,7 @@ impl Session {
             &fixture.jdk,
             fixture.files.iter().any(|file| file.path.ends_with(".kt")),
             &fixture.libraries,
+            &fixture.files,
         );
         let mut session = Self {
             _host: Some(host),
@@ -1158,12 +1157,13 @@ fn in_memory(
     jdk: &str,
     kotlin: bool,
     libraries: &[String],
+    files: &[FixtureFile],
 ) -> (Reader, Writer, Url, Host) {
     let (client_side, server_side) = tokio::io::duplex(PIPE_CAPACITY);
     let (server_reader, server_writer) = tokio::io::split(server_side);
     let root = directory_url(&workspace);
-    let (service, socket) = crate::backend::service::service(Arc::new(pinned_indexer(
-        workspace, jdk, kotlin, libraries,
+    let (service, socket) = crate::backend::service::service(Arc::new(super::library::pinned_indexer(
+        workspace, jdk, kotlin, libraries, files,
     )));
     let server = tokio::spawn(
         Server::new(server_reader, server_writer, socket)
@@ -1172,20 +1172,6 @@ fn in_memory(
     );
     let (reader, writer) = tokio::io::split(client_side);
     (Box::new(reader), Box::new(writer), root, Host(server))
-}
-
-/// An indexer whose workspace is pinned at the fixture's: it reads what is
-/// below it (nothing, at [`MEMORY_ROOT`]) and nothing else — no Gradle
-/// cache, not the machine's JDK, only the harness's own ([`harness_jdk`]).
-/// What the server derives from the root (a file's package from its
-/// directory) and what it reads below it are the fixture's alone, never
-/// the directory the tests run in.
-fn pinned_indexer(workspace: PathBuf, jdk: &str, kotlin: bool, libraries: &[String]) -> Indexer {
-    let mut indexer = Indexer::new();
-    indexer.libraries = harness_jdk(jdk, kotlin, libraries);
-    indexer.workspace_pinned.store(true, Ordering::Relaxed);
-    let _ = indexer.workspace_root.set(workspace);
-    indexer
 }
 
 /// Where the harness's JDKs are: one directory per major version, each
@@ -1280,13 +1266,13 @@ type JdkCache = std::sync::Mutex<
 /// A case with Kotlin files also reads the harness's Kotlin stdlib
 /// sources ([`KOTLIN_STDLIB_JAR`]), as the Kotlin LSP reads the stdlib's
 /// `-sources.jar` next to the stdlib it resolves against.
-fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> {
+pub(super) fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> (Arc<Libraries>, PathBuf) {
     static JDKS: OnceLock<JdkCache> = OnceLock::new();
     let mut jdks = JDKS
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (_, libraries) = jdks
+    let (extracted, libraries) = jdks
         .entry((version.to_owned(), kotlin, named.to_vec()))
         .or_insert_with(|| {
             let zip = jdk_home(version).join("lib/src.zip");
@@ -1313,7 +1299,7 @@ fn harness_jdk(version: &str, kotlin: bool, named: &[String]) -> Arc<Libraries> 
                 .unwrap_or_else(|error| panic!("the harness libraries load: {error}"));
             (Arc::new(extracted), Arc::new(libraries))
         });
-    Arc::clone(libraries)
+    (Arc::clone(libraries), extracted.path().join("sources"))
 }
 
 /// Rebuilds the harness's JDKs from real ones: for each JDK home in
