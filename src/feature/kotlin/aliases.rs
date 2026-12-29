@@ -129,16 +129,42 @@ pub(super) fn with_expansions(
             continue;
         };
         let written = type_text(written);
-        let Some(expanded) = expansion(snapshot, from, &written) else {
+        let declared = format!("{}: {written}", name.text);
+        let Some(at) = listed.find(&declared) else {
             continue;
         };
-        let declared = format!("{}: {written}", name.text);
-        if let Some(at) = listed.find(&declared) {
+        if let Some(expanded) = expansion(snapshot, from, &written) {
             let end = at + declared.len();
+            listed.insert_str(end, &format!(" /* = {} */", unqualified(&expanded)));
+        } else if let Some((receiver, rest)) = split_receiver(&written)
+            && let Some(expanded) = expansion(snapshot, from, receiver)
+        {
+            // The receiver of a function type: `Builder.(String) -> Unit`.
+            let end = at + declared.len() - written.len() + receiver.len();
+            debug_assert!(rest.starts_with(".("));
             listed.insert_str(end, &format!(" /* = {} */", unqualified(&expanded)));
         }
     }
     listed
+}
+
+/// A function type with a receiver (`Builder<T>.(String) -> Unit`) split
+/// into its receiver (`Builder<T>`) and the rest (`.(String) -> Unit`).
+fn split_receiver(written: &str) -> Option<(&str, &str)> {
+    let mut depth = 0usize;
+    for (at, character) in written.char_indices() {
+        match character {
+            '<' | '(' if depth > 0 || character == '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            ')' => depth = depth.saturating_sub(1),
+            '.' if depth == 0 && written[at + 1..].starts_with('(') => {
+                return (at > 0).then(|| written.split_at(at));
+            }
+            '(' | ' ' | '?' if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The function type a lambda passed for `written` has, where `written`
@@ -212,5 +238,20 @@ mod tests {
     fn a_qualified_type_is_written_by_its_simple_name() {
         assert_eq!(unqualified("java.util.Comparator<in R>"), "Comparator<in R>");
         assert_eq!(unqualified("Map<kotlin.String, T>"), "Map<String, T>");
+    }
+
+    #[test]
+    fn the_receiver_of_a_function_type_is_split_off() {
+        assert_eq!(
+            split_receiver("Builder.(String) -> Unit"),
+            Some(("Builder", ".(String) -> Unit"))
+        );
+        assert_eq!(
+            split_receiver("Builder<in T>.(Map<String, T>) -> Unit"),
+            Some(("Builder<in T>", ".(Map<String, T>) -> Unit"))
+        );
+        assert_eq!(split_receiver("(String) -> Unit"), None);
+        assert_eq!(split_receiver("StringBuilder"), None);
+        assert_eq!(split_receiver("kotlin.collections.List<String>"), None);
     }
 }
