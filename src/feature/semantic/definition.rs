@@ -222,17 +222,16 @@ impl Snapshot {
                 .is_some_and(|last| last.start == name.start);
             if ends_there {
                 // `new Document.OutputSettings()` calls a constructor.
-                let creation = path.iter().rev().find(|node| {
-                    node.kind == "object_creation_expression"
-                        && node.child("type").is_some_and(|created| {
-                            created.start == dotted.start && created.end == dotted.end
-                        })
-                });
-                if let Some(creation) = creation {
+                if let Some(creation) = creation_naming(&path, dotted) {
                     return self.created(creation, file);
                 }
                 return self.type_named(&dotted.text, file);
             }
+        }
+        // `new Box<>()` and `new Box<String>()` call a constructor too: the
+        // name is the first child of the generic type the creation names.
+        if let Some(creation) = creation_naming(&path, name) {
+            return self.created(creation, file);
         }
         let parent = parent_of(&path, name);
         self.meaning_of(name, parent, file)
@@ -816,6 +815,25 @@ pub fn is_identifier(node: &Syn) -> bool {
 /// `text` on one line, every run of whitespace a single space.
 pub(super) fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The object creation whose type is the type name `written`, or a generic
+/// type named `written` (`new Box<>()`, `new Box<String>()`, `new a.Box<>()`).
+/// JLS 15.9: a class instance creation expression names the class; the
+/// type arguments of a diamond or a generic type do not change that name.
+pub(super) fn creation_naming<'a>(path: &[&'a Syn], written: &Syn) -> Option<&'a Syn> {
+    path.iter().rev().find_map(|node| {
+        if node.kind != "object_creation_expression" {
+            return None;
+        }
+        let created = node.child("type")?;
+        let named = if created.kind == "generic_type" {
+            created.children.first()?
+        } else {
+            created
+        };
+        (named.start == written.start && named.end == written.end).then_some(*node)
+    })
 }
 
 /// The node whose child `name` is, in a path that ends at it.
