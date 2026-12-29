@@ -13,13 +13,31 @@ use super::java_purity::returns_a_pure_value;
 /// Kotlin return type `String` or `String?` where it is `String!`. A method
 /// that only returns a field is `@Contract(pure = true)`, which IntelliJ
 /// infers from its body. Parameters stand one to a line, each with its own
-/// `@NotNull`/`@Nullable`.
+/// `@NotNull`/`@Nullable`. A `class_file` method is one of a decompiled class:
+/// its types are written in full, and an interface method that has no body
+/// gets the `public abstract` its class file has.
 pub(super) fn annotated(
     snapshot: &crate::feature::semantic::Snapshot,
     found: &Found,
     owner: &Found,
+    class_file: bool,
 ) -> Option<(String, String)> {
-    let mut header = method_header_in(found.node, &|text| collapsed(text), true, true)?;
+    let written = |text: &str| {
+        if class_file { super::java_hover::qualified_types(snapshot, found, owner, text) } else { collapsed(text) }
+    };
+    let mut header = method_header_in(found.node, &written, true, true)?;
+    // JLS 9.4: a method of an interface with no `default`, `static` or
+    // `private` modifier and no body is implicitly `public` and `abstract`.
+    if class_file && owner.node.kind == "interface_declaration" && found.node.child("body").is_none() {
+        let words = super::java_hover::modifier_words(found.node);
+        if !words.iter().any(|word| matches!(word.as_str(), "default" | "static" | "private")) {
+            let missing: Vec<&str> =
+                ["public", "abstract"].into_iter().filter(|word| !words.iter().any(|w| w == word)).collect();
+            if !missing.is_empty() {
+                header.insert_str(0, &format!("{} ", missing.join(" ")));
+            }
+        }
+    }
     let mut kotlin = method_kotlin(found.node, owner, true)?;
     let parameters: Vec<(String, String)> = found
         .node
@@ -66,7 +84,7 @@ pub(super) fn annotated(
     }
     if let Some(nullness) = annotations.nullness.or(own) {
         if own.is_none() {
-            let returned = collapsed(&found.node.child("type")?.text);
+            let returned = written(&found.node.child("type")?.text);
             let at = header.find(&format!("{returned} {}(", found.name.text))?;
             header.insert_str(at, &format!("{nullness} "));
         }
@@ -86,8 +104,8 @@ pub(super) fn annotated(
     for (index, (name, declared)) in parameters.iter().enumerate() {
         let nullness = annotations.parameters.get(index).copied().flatten();
         if let Some(nullness) = nullness {
-            let written = format!("    {} {name}", collapsed(declared));
-            header = header.replacen(&written, &format!("    {nullness} {}", written.trim_start()), 1);
+            let line = format!("    {} {name}", written(declared));
+            header = header.replacen(&line, &format!("    {nullness} {}", line.trim_start()), 1);
         }
         let platform = kotlin_type(declared);
         let mut shown = mutable_collection(&platform);

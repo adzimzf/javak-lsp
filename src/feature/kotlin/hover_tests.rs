@@ -403,6 +403,46 @@ fn a_property_with_an_explicit_getter_shows_the_getter_wherever_it_is() {
     assert!(extension.contains("\n    get()"), "{extension}");
 }
 
+/// A snapshot of Java library files `(path, text)` and the method `name` of
+/// the first one, as hover finds it.
+fn library_method(files: &[(&str, &str)], name: &str, class_file: bool) -> (String, String) {
+    let views = files
+        .iter()
+        .map(|(path, text)| FileView {
+            uri: Url::parse(&format!("file:///lib/{path}")).expect("a url"),
+            language: Language::Java,
+            text: Arc::new(text.to_string()),
+            tree: Arc::new(crate::parser::syntax(Language::Java).tree(text)),
+            library: true,
+        })
+        .collect();
+    let snapshot = Snapshot::new(views);
+    let (path, text) = files[0];
+    let (line, column) = text
+        .lines()
+        .enumerate()
+        .find_map(|(line, text)| text.find(&format!(" {name}(")).map(|column| (line, column + 1)))
+        .expect("the method");
+    let uri = Url::parse(&format!("file:///lib/{path}")).expect("a url");
+    let found = snapshot
+        .declaration_at(&uri, Position { line: line as u32, column: column as u32 })
+        .expect("the method declaration");
+    let owner = snapshot.owner_of(&found).expect("the class");
+    crate::feature::kotlin::java_method::annotated(&snapshot, &found, &owner, class_file).expect("the header")
+}
+
+const OTHER: &str = "package other;\n\npublic interface Element {\n}\n";
+
+#[test]
+fn a_method_of_a_decompiled_class_writes_a_type_of_another_package_in_full() {
+    let own = "package a;\n\nimport other.Element;\n\npublic class Base {\n    public Element[] children(Base from, String s) { return null; }\n}\n";
+    let (header, _) = library_method(&[("a/Base.java", own), ("other/Element.java", OTHER)], "children", true);
+    assert_eq!(
+        header,
+        "public other.Element[] children(\n    Base from,\n    String s\n)"
+    );
+}
+
 #[test]
 fn a_java_library_constructor_header_shows_the_external_annotations_of_its_signature() {
     // IntelliJ's external annotations for `java.io.File File(File, String)`:
@@ -426,6 +466,51 @@ fn a_java_library_constructor_header_shows_the_external_annotations_of_its_signa
         header,
         "@Contract(pure = true) \npublic File(\n    File parent,\n    @NotNull String child\n)"
     );
+}
+
+#[test]
+fn a_method_of_a_class_with_sources_keeps_the_types_as_written() {
+    let own = "package a;\n\nimport other.Element;\n\npublic class Base {\n    public Element[] children(String s) { return null; }\n}\n";
+    let (header, _) = library_method(&[("a/Base.java", own), ("other/Element.java", OTHER)], "children", false);
+    assert_eq!(header, "public Element[] children(\n    String s\n)");
+}
+
+#[test]
+fn an_interface_method_of_a_decompiled_class_is_public_and_abstract() {
+    // JLS 9.4: a method of an interface with no body is implicitly public and abstract.
+    let own = "package a;\n\npublic interface Base {\n    @NotNull\n    String name();\n    default int size() { return 1; }\n}\n";
+    let files = [("a/Base.java", own)];
+    let (header, _) = library_method(&files, "name", true);
+    assert_eq!(header, "@NotNull \npublic abstract String name()");
+    let (header, _) = library_method(&files, "size", true);
+    assert!(!header.contains("abstract"), "{header}");
+    let (header, _) = library_method(&files, "name", false);
+    assert!(!header.contains("abstract"), "{header}");
+}
+
+#[test]
+fn a_method_of_a_decompiled_class_has_the_specified_by_of_its_interface() {
+    let files = [
+        ("a/Base.java", "package a;\n\npublic abstract class Base implements other.Element {\n    public abstract String name();\n}\n"),
+        ("other/Element.java", "package other;\n\npublic interface Element {\n    String name();\n}\n"),
+    ];
+    let views = files
+        .iter()
+        .map(|(path, text)| FileView {
+            uri: Url::parse(&format!("file:///lib/{path}")).expect("a url"),
+            language: Language::Java,
+            text: Arc::new(text.to_string()),
+            tree: Arc::new(crate::parser::syntax(Language::Java).tree(text)),
+            library: true,
+        })
+        .collect();
+    let snapshot = Snapshot::new(views);
+    let uri = Url::parse("file:///lib/a/Base.java").expect("a url");
+    let found = snapshot
+        .declaration_at(&uri, Position { line: 3, column: 28 })
+        .expect("the method");
+    let section = crate::feature::kotlin::java_method::specified_section(&snapshot, "", &found);
+    assert!(section.contains("Specified by"), "{section:?}");
 }
 
 #[test]
