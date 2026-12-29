@@ -1,0 +1,19 @@
+//- /com/demo/Box.java
+package com.demo;
+
+class Box<T> {
+    Box() {
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Box<String> unit() {
+        return new Bo$0x<>();
+    }
+}
+//= expected
+[{"range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Box.java"}]
+//= jdtls
+[{"range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"uri":"file:///com/demo/Box.java"}]

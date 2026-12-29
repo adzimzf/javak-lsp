@@ -1057,3 +1057,60 @@ mod this_type_tests {
         assert_eq!(this_type(source), None);
     }
 }
+
+#[cfg(test)]
+mod diamond_constructor_definition {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    const BOX: &str = "package demo;\n\nclass Box<T> {\n    Box() {}\n    Box(T value) {}\n    static class Inner<U> {\n        Inner() {}\n        Inner(int n) {}\n    }\n}\n";
+
+    /// The line and name of the declaration that the name at `$` in a file
+    /// with `BOX` and a class `Main` means.
+    fn declared_at(body: &str) -> (u32, String) {
+        let java = format!("{BOX}\nclass Main {{\n    Object f() {{\n        return {body};\n    }}\n}}\n");
+        let at = java.find('$').unwrap();
+        let before = &java[..at];
+        let line = before.matches('\n').count() as u32;
+        let column = (before.len() - before.rfind('\n').map_or(0, |n| n + 1)) as u32;
+        let source = java.replacen('$', "", 1);
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.java").unwrap();
+        indexer.open(uri.clone(), source, Language::Java);
+        let snapshot = indexer.snapshot();
+        let found = snapshot
+            .definition_at(&uri, Position { line, column })
+            .expect("the creation resolves");
+        (found.node.start.line, found.name.text.clone())
+    }
+
+    /// JLS 15.9.3: a diamond creation calls the constructor that its
+    /// arguments pick, as a creation with no type arguments does.
+    #[test]
+    fn a_diamond_creation_names_the_constructor_with_no_arguments() {
+        assert_eq!(declared_at("new B$ox<>()"), (3, "Box".to_owned()));
+    }
+
+    #[test]
+    fn explicit_type_arguments_pick_the_constructor_of_the_arguments() {
+        assert_eq!(declared_at("new B$ox<String>(\"x\")"), (4, "Box".to_owned()));
+    }
+
+    #[test]
+    fn a_qualified_diamond_creation_names_the_constructor() {
+        assert_eq!(declared_at("new demo.B$ox<>()"), (3, "Box".to_owned()));
+    }
+
+    #[test]
+    fn a_nested_diamond_creation_names_the_nested_constructor() {
+        assert_eq!(declared_at("new Box.In$ner<>(1)"), (7, "Inner".to_owned()));
+    }
+
+    #[test]
+    fn a_diamond_creation_with_a_body_names_the_constructor() {
+        assert_eq!(declared_at("new B$ox<>() { }"), (3, "Box".to_owned()));
+    }
+}

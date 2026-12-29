@@ -1,0 +1,18 @@
+//- /com/demo/Holder.java
+package com.demo;
+
+class Holder<T> {
+    T value;
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    Holder<String> unit() {
+        return new Hol$0der<>();
+    }
+}
+//= expected
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Holder.java"}]
+//= jdtls
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Holder.java"}]
