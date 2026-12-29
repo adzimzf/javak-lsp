@@ -1,0 +1,18 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+interface Base
+
+class Item : Base
+
+internal fun <E : Base> List<E?>.verifyAll(strict: Boolean, check: (E) -> Boolean?) {
+}
+
+internal fun <E : Base> List<E?>.verifyAll(strict: Boolean, empty: Boolean) {
+}
+
+fun run(items: List<Item?>) {
+    items.verifyA$0
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[3],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":3,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"verifyAll","labelDetails":{"description":"Unit","detail":"(strict: Boolean, empty: Boolean) for List<E?> in com.demo"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":17,"line":13},"start":{"character":17,"line":13}},"newText":"","replace":{"end":{"character":17,"line":13},"start":{"character":17,"line":13}}}},{"command":{"arguments":[4],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":4,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"verifyAll","labelDetails":{"description":"Unit","detail":"(strict: Boolean, check: (Item) -> Boolean?) for List<E?> in com.demo"},"sortText":"0000000001","textEdit":{"insert":{"end":{"character":17,"line":13},"start":{"character":17,"line":13}},"newText":"","replace":{"end":{"character":17,"line":13},"start":{"character":17,"line":13}}}}]}
