@@ -1,0 +1,13 @@
+//- /com/demo/Token.java
+package com.demo;
+
+import java.util.HashMap;
+import java.util.Map;
+
+class Token {
+    Map<String, String> attrRanges = new Hash$0Map<String, String>();
+}
+//= expected (pending)
+[{"range":{"end":{"character":18,"line":476},"start":{"character":11,"line":476}},"uri":"<library>/java.base/java/util/HashMap.java"}]
+//= jdtls
+[{"range":{"end":{"character":18,"line":476},"start":{"character":11,"line":476}},"uri":"<library>/java.base/java/util/HashMap.java"}]
