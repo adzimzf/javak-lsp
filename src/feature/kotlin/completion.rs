@@ -623,6 +623,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.fit = fit;
             entry.key.unfitted = weighed.is_some() && fit != 0;
             entry.key.nullable = nullable && weighed.is_none() && !in_condition && !in_lambda;
+            if base == 2 { entry.key.nullable_generic = Reverse(entry.key.nullable); entry.key.generic_tier = u8::from(found.file.library) + 2 * u8::from(unimported); }
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
