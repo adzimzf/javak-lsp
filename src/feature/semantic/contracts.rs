@@ -40,8 +40,22 @@ impl Snapshot {
                 let declared = self.name_in_scope(&variable.text, from, variable.start)?;
                 let receiver = self.type_of_declaration(&declared)?;
                 let owner = self.members_holder(&receiver, from, variable.start)?;
-                let function = self.member(&owner, &name.text, Some((condition, from)))?;
+                let Some(function) = self.member(&owner, &name.text, Some((condition, from))) else {
+                    // An extension (`isNullOrEmpty` of `CharSequence?`) declares
+                    // its contract the same way.
+                    return self
+                        .extension_candidates(&receiver, from, variable.start)
+                        .into_iter()
+                        .filter(|candidate| candidate.found.name.text == name.text)
+                        .find_map(|candidate| {
+                            let written = contract_type(&candidate.found.node.text, truth)?;
+                            (written == NOT_NULL).then(|| Type { nullable: false, ..receiver.clone() })
+                        });
+                };
                 let written = contract_type(&function.node.text, truth)?;
+                if written == NOT_NULL {
+                    return Some(Type { nullable: false, ..receiver });
+                }
                 let narrowed = written_type(&written, from.language)?;
                 Some(self.with_declared_beside(narrowed, receiver, from, variable.start))
             }
@@ -102,6 +116,9 @@ impl Snapshot {
     }
 }
 
+/// What `contract_type` returns for `this@f != null`.
+const NOT_NULL: &str = "!= null";
+
 /// The type a contract of `function` says its receiver has when the function
 /// returns `truth`: `Left<A>` of `returns(true) implies (this@Either is Left<A>)`.
 fn contract_type(function: &str, truth: bool) -> Option<String> {
@@ -129,6 +146,11 @@ fn contract_type(function: &str, truth: bool) -> Option<String> {
             }
             None => tested,
         };
+        if let Some(after) = tested.trim_start().strip_prefix("!=")
+            && after.trim_start().strip_prefix("null").is_some_and(|rest| rest.trim_start().starts_with(')'))
+        {
+            return Some(NOT_NULL.to_owned());
+        }
         let Some(written) = tested
             .strip_prefix(char::is_whitespace)
             .and_then(|tested| tested.trim_start().strip_prefix("is "))
@@ -163,4 +185,16 @@ fn written_type(written: &str, language: Language) -> Option<Type> {
     }
     let tree = crate::parser::syntax(language).tree(&format!("val x: {written}"));
     find(&tree).map(type_of_node)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_false_contract_that_tests_for_null_says_not_null() {
+        let text = "fun CharSequence?.isNullOrEmpty(): Boolean {\n contract {\n returns(false) implies (this@isNullOrEmpty != null)\n }\n return this == null\n}";
+        assert_eq!(contract_type(text, false).as_deref(), Some(NOT_NULL));
+        assert_eq!(contract_type(text, true), None);
+    }
 }

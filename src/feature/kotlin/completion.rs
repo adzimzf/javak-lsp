@@ -594,13 +594,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             continue;
         }
-        // A member of the same name and arity hides the extension.
+        // A member of the same name and arity hides the extension, unless
+        // a call by name can reach it (`subSequence(start = 1)`).
         let count = parameter_count(&declaration);
         let key = (item.label.clone(), count);
         // A `vararg` extension is another call than the member of its arity.
-        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") {
-            continue;
-        }
+        let apart = || super::named_parameters::named_apart_from_members(&entries, &item, count);
+        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") && !apart() { continue; }
         let variant = lambda_variant(world, &found, &declaration, &item, &written, &unfixed, suffix.as_str());
         let length = (count, item.detail.len());
         let first = entries.len();
@@ -623,6 +623,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.fit = fit;
             entry.key.unfitted = weighed.is_some() && fit != 0;
             entry.key.nullable = nullable && weighed.is_none() && !in_condition && !in_lambda;
+            if base == 2 { entry.key.nullable_generic = Reverse(entry.key.nullable); entry.key.generic_tier = u8::from(found.file.library) + 2 * u8::from(unimported); }
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;

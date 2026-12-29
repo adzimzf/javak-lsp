@@ -1,0 +1,15 @@
+//- library: arrow-core-jvm
+//- /com/demo/Main.kt
+package com.demo
+
+import arrow.core.Either
+
+class Main {
+    fun names(value: Either<String, String>) {
+        value.merg$0
+    }
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"Returns the value from this [Right](<library>/arrow-core-jvm-1.2.4.jar/commonMain/arrow/core/Either.kt#1068,21) or [Left](<library>/arrow-core-jvm-1.2.4.jar/commonMain/arrow/core/Either.kt#1052,21).\n\nExample:\n```kotlin\nimport arrow.core.Either.Left\nimport arrow.core.Either.Right\nimport arrow.core.merge\n\nfun test() {\n  Right(12).merge() // Result: 12\n  Left(12).merge() // Result: 12\n}\n```\n<!--- KNIT example-either-41.kt -->\n<!--- TEST lines.isEmpty() -->"},"kind":3,"label":"merge","labelDetails":{"description":"String","detail":"() for Either<A, A> in arrow.core"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":18,"line":6},"start":{"character":18,"line":6}},"newText":"","replace":{"end":{"character":18,"line":6},"start":{"character":18,"line":6}}}}]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"Returns the value from this [Right](<library>/arrow-core-jvm-1.2.4.jar/commonMain/arrow/core/Either.kt#1068,21) or [Left](<library>/arrow-core-jvm-1.2.4.jar/commonMain/arrow/core/Either.kt#1052,21).\n\nExample:\n```kotlin\nimport arrow.core.Either.Left\nimport arrow.core.Either.Right\nimport arrow.core.merge\n\nfun test() {\n  Right(12).merge() // Result: 12\n  Left(12).merge() // Result: 12\n}\n```\n<!--- KNIT example-either-41.kt -->\n<!--- TEST lines.isEmpty() -->"},"kind":3,"label":"merge","labelDetails":{"description":"String","detail":"() for Either<A, A> in arrow.core"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":18,"line":6},"start":{"character":18,"line":6}},"newText":"","replace":{"end":{"character":18,"line":6},"start":{"character":18,"line":6}}}}]}

@@ -466,7 +466,9 @@ pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String>
     (returns_boolean
         && method
             .strip_prefix("is")
-            .is_some_and(|rest| rest.starts_with(char::is_uppercase)))
+            // The char after `is` must not be a lower case letter, so a digit
+            // qualifies (`is5xxServerError`).
+            .is_some_and(|rest| rest.chars().next().is_some_and(|first| !first.is_lowercase())))
     .then(|| method.to_owned())
 }
 
@@ -739,6 +741,12 @@ mod tests {
             Some("isArray")
         );
         assert_eq!(synthetic_property("isArray", false), None);
+        assert_eq!(
+            synthetic_property("is5xxServerError", true).as_deref(),
+            Some("is5xxServerError")
+        );
+        assert_eq!(synthetic_property("issue", true), None);
+        assert_eq!(synthetic_property("is", true), None);
         assert_eq!(synthetic_property("get", false), None);
         assert_eq!(synthetic_property("getaway", false), None);
     }

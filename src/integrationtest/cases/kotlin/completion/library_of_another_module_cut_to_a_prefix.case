@@ -30,7 +30,7 @@ class Main {
         items.dumpC$0
     }
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":true,"items":[]}
 //= kotlinlsp
 {"isIncomplete":true,"items":[]}
