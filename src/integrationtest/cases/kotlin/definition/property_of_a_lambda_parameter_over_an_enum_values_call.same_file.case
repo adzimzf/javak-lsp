@@ -8,7 +8,7 @@ enum class KoKDocTag(val type: String, val isValued: Boolean = false) {
 
 fun find(name: String): KoKDocTag? =
     KoKDocTag.values().firstOrNull { value -> value.ty$0pe.removePrefix("@") == name }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":29,"line":2},"start":{"character":25,"line":2}},"uri":"file:///com/demo/Main.kt"}]
 //= kotlinlsp
 [{"range":{"end":{"character":29,"line":2},"start":{"character":25,"line":2}},"uri":"file:///com/demo/Main.kt"}]
