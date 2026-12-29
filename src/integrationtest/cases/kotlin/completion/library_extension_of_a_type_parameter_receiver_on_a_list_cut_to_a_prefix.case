@@ -1,0 +1,13 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun names(items: List<String>) {
+        items.traverseDepthFirstW$0
+    }
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"traverseDepthFirstWithoutDuplicates","labelDetails":{"description":"Unit","detail":"(getSubsequent: (List<String>) -> List<K>, toStackElement: (List<String>, K) -> List<String>?, visit: (List<String>) -> Boolean) for T in org.jetbrains.kotlin.fir.resolve"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":33,"line":4},"start":{"character":33,"line":4}},"newText":"","replace":{"end":{"character":33,"line":4},"start":{"character":33,"line":4}}}}]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"traverseDepthFirstWithoutDuplicates","labelDetails":{"description":"Unit","detail":"(getSubsequent: (List<String>) -> List<K>, toStackElement: (List<String>, K) -> List<String>?, visit: (List<String>) -> Boolean) for T in org.jetbrains.kotlin.fir.resolve"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":33,"line":4},"start":{"character":33,"line":4}},"newText":"","replace":{"end":{"character":33,"line":4},"start":{"character":33,"line":4}}}}]}
