@@ -498,6 +498,18 @@ fn gradle_resolves_the_decompiler_whenever_it_is_asked_for() {
 }
 
 #[test]
+fn gradle_hides_a_library_from_every_module_whose_compile_classpath_lacks_it() {
+    // A library that no classpath of a module has (it is only in another
+    // module) and one that only its runtime classpath has are not visible to
+    // its main sources, as in the Kotlin LSP.
+    let script = include_str!("javak-lsp-dependencies.gradle");
+    assert!(script.contains("name == main.compileClasspathConfigurationName\n"));
+    assert!(!script.contains("main.runtimeClasspathConfigurationName"));
+    assert!(script.contains("testOnlyIn: allProjectDirs.findAll"));
+    assert!(!script.contains("testIn"));
+}
+
+#[test]
 fn gradle_module_lines_say_where_each_project_keeps_its_sources() {
     let parsed = gradle::parse_output(concat!(
         "{\"coordinate\":\"a:b:1\",\"jar\":\"/c/b-1.jar\",\"sources\":null}\n",
