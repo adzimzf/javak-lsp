@@ -146,6 +146,13 @@ fn humps_skipped(label: &[char], from: usize, pattern: &[char]) -> Option<usize>
     best
 }
 
+/// Whether a member of a project class is in the run of what the receiver
+/// introduces. Of a class receiver only the class's own members are; through
+/// a type parameter those of the bound's supertypes are too.
+pub(super) fn introduced_run(declared: bool, class_index: usize, by_bound_name: bool, overrides: bool) -> bool {
+    declared && (class_index == 0 || by_bound_name) && !overrides
+}
+
 /// The ordering key of an item: what the Kotlin LSP files it under. The
 /// fields are compared in the order written.
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -422,6 +429,14 @@ mod tests {
         keys.sort();
         let labels: Vec<_> = keys.iter().map(|key| key.label.as_str()).collect();
         assert_eq!(labels, ["zNullable", "alsoIfNull", "samePackage", "also", "zProject", "applyIf"]);
+    }
+
+    #[test]
+    fn through_a_type_parameter_the_members_of_a_supertype_are_introduced_too() {
+        assert!(!introduced_run(true, 1, false, false));
+        assert!(introduced_run(true, 1, true, false));
+        assert!(!introduced_run(true, 1, true, true));
+        assert!(!introduced_run(false, 0, true, false));
     }
 
     #[test]

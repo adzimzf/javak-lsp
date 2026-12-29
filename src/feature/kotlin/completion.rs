@@ -277,7 +277,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // receiver's class introduces, then what it overrides and what it
             // inherits from any depth, each in one run by name.
             let declared = !class.file.library && class.name.text != "Any";
-            let introduced = Reverse(declared && class_index == 0 && !overrides);
+            let introduced = Reverse(ranking::introduced_run(declared, class_index, by_bound_name, overrides));
             // Of those, it lists the ones declared in the package of the
             // call first, and a deprecated member at the end of its run.
             let away = declared && world.package(class.file) != world.package(probe_file);
