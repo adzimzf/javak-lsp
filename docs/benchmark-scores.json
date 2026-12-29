@@ -129,9 +129,9 @@
       "priority": "P2"
     },
     "definition": {
-      "date": "2026-12-28",
+      "date": "2026-12-29",
       "lsp": "textDocument/definition",
-      "percent": 96.8,
+      "percent": 97.0,
       "priority": "P0"
     },
     "diagnostics": {
@@ -153,9 +153,9 @@
       "priority": "P0"
     },
     "implementation": {
-      "date": "2026-12-27",
+      "date": "2026-12-29",
       "lsp": "textDocument/implementation",
-      "percent": 56.1,
+      "percent": 57.1,
       "priority": "P2"
     },
     "prepareRename": {

@@ -134,7 +134,7 @@ language-servers = ["javak-lsp"]
 | Feature | Priority | Java (JDTLS) | Kotlin (Kotlin LSP) |
 | --- | --- | ---: | ---: |
 | Completion | P0 | 77.8% | 6.7% |
-| Definition | P0 | 100% | 96.8% |
+| Definition | P0 | 100% | 97% |
 | Diagnostics | P0 | 100% | 63.6% |
 | Hover | P0 | 95.5% | 88.4% |
 | References | P1 | 70.7% | 46.2% |
@@ -144,7 +144,7 @@ language-servers = ["javak-lsp"]
 | Code action | P2 | 26.7% | 0% |
 | Declaration | P2 | 100% | 100% |
 | Document highlight | P2 | 98.7% | 12.6% |
-| Implementation | P2 | 94.6% | 56.1% |
+| Implementation | P2 | 94.6% | 57.1% |
 | Prepare rename | P2 | 100% | 100% |
 | Selection range | P2 | 100% | 100% |
 | Type definition | P2 | 100% | 87.1% |
