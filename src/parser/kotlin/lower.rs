@@ -391,10 +391,13 @@ fn supertypes(node: &Syn) -> Syn {
 /// `generic_type`, `a.B` a `scoped_type_identifier`. `T?` is `T` with a `?` child.
 fn written_type(node: &Syn) -> Syn {
     if matches!(node.kind.as_str(), "nullable_type" | "non_nullable_type") {
+        // The `suspend` and the annotations written before a type are
+        // `type_modifiers`, not the type: `suspend () -> Any?` keeps its
+        // function type after them.
         let inner = node
             .children
             .iter()
-            .find(|child| !is_punctuation(child))
+            .find(|child| !is_punctuation(child) && child.kind != "type_modifiers")
             .map(written_type);
         let marked = node.kind == "nullable_type";
         return match inner {

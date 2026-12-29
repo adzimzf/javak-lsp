@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <T : Any?> wrap(value: T): T = value
+
+fun main() {
+    val text = wr$0ap("hi")
+}
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <T> wrap(value: T): T\n````\n"},"range":{"end":{"character":19,"line":5},"start":{"character":15,"line":5}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <T> wrap(value: T): T\n````\n"},"range":{"end":{"character":19,"line":5},"start":{"character":15,"line":5}}}

@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/**
+ * Sample:
+ *   ```kotlin
+ *   val a = 1
+ *   val b = 2
+ *   ```
+ */
+fun sa$0mple() {}
+//= expected
+{"contents":{"kind":"markdown","value":"Sample:\n```kotlin\nval a = 1\nval b = 2\n```\n````kotlin\nfun sample()\n````\n"},"range":{"end":{"character":10,"line":9},"start":{"character":4,"line":9}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"Sample:\n```kotlin\nval a = 1\nval b = 2\n```\n````kotlin\nfun sample()\n````\n"},"range":{"end":{"character":10,"line":9},"start":{"character":4,"line":9}}}

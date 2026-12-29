@@ -8,6 +8,7 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::process::Command;
 
+use super::known::{self, Judged, Known};
 use super::latency::{self, Latencies, Started};
 use super::probe::{Method, Priority};
 use super::record::{Answer, Recording};
@@ -88,6 +89,14 @@ pub(super) struct RepoReport {
     /// The questions counted as agreed only through the issue #94 mask
     /// ([`agreed_through_issue_94`]): never a silent pass.
     pub(super) masked: Vec<String>,
+    /// The questions on the reviewed list of known reference differences
+    /// ([`known`]) whose two answers are still the pinned ones. They are in
+    /// no count: not in `total`, not in the agreed ones, not in the
+    /// differences.
+    pub(super) known: Vec<Known>,
+    /// Listed questions whose entry no longer matches (an answer changed,
+    /// or the answers now agree): the question id and what to review.
+    pub(super) stale: Vec<(String, String)>,
     /// The questions jdtls failed on (an internal error, or no answer in
     /// time), with what it said: left out of `total` and of the counts.
     pub(super) jdtls_failed: Vec<(String, String)>,
@@ -121,6 +130,11 @@ impl RepoReport {
 }
 
 pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
+    compare_with(jdtls, javak, &known::list())
+}
+
+/// [`compare`] against a given list of known reference differences.
+pub(super) fn compare_with(jdtls: &Recording, javak: &Recording, list: &[Known]) -> RepoReport {
     let theirs: BTreeMap<&str, &Answer> = javak
         .answers
         .iter()
@@ -129,6 +143,8 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
     let mut by_method: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut differences = Vec::new();
     let mut masked = Vec::new();
+    let mut known = Vec::new();
+    let mut stale = Vec::new();
     let mut jdtls_failed = Vec::new();
     for expected in &jdtls.answers {
         // A question jdtls failed on has no answer to agree with.
@@ -149,17 +165,43 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
             continue;
         };
         match differs(expected, actual) {
-            None => counts.0 += 1,
+            None => {
+                counts.0 += 1;
+                if known::listed(list, &jdtls.repo, &expected.probe.id) {
+                    stale.push((
+                        expected.probe.id.clone(),
+                        "the answers agree now: remove the entry".to_owned(),
+                    ));
+                }
+            }
             Some(_) if agreed_through_issue_94(expected, actual) => {
                 counts.0 += 1;
                 masked.push(expected.probe.id.clone());
             }
-            Some(diff) => differences.push(Difference {
-                id: expected.probe.id.clone(),
-                method: expected.probe.method,
-                priority: expected.probe.method.priority(),
-                diff,
-            }),
+            Some(diff) => {
+                let judged = known::judge(
+                    list,
+                    &jdtls.repo,
+                    &expected.probe.id,
+                    &expected.answer,
+                    &actual.answer,
+                );
+                if let Some(Judged::Known(entry)) = judged {
+                    // Out of the count: neither agreed nor different.
+                    counts.1 -= 1;
+                    known.push(entry.clone());
+                    continue;
+                }
+                if let Some(Judged::Stale(_, why)) = judged {
+                    stale.push((expected.probe.id.clone(), why));
+                }
+                differences.push(Difference {
+                    id: expected.probe.id.clone(),
+                    method: expected.probe.method,
+                    priority: expected.probe.method.priority(),
+                    diff,
+                });
+            }
         }
     }
     RepoReport {
@@ -167,10 +209,12 @@ pub(super) fn compare(jdtls: &Recording, javak: &Recording) -> RepoReport {
         reference: jdtls.server.clone(),
         commit: jdtls.commit.clone(),
         jdk: jdtls.jdk.clone(),
-        total: jdtls.answers.len() - jdtls_failed.len(),
+        total: jdtls.answers.len() - jdtls_failed.len() - known.len(),
         by_method,
         differences,
         masked,
+        known,
+        stale,
         jdtls_failed,
         jdtls: jdtls.into(),
         javak: javak.into(),
@@ -412,12 +456,13 @@ pub(super) fn print(reports: &[RepoReport], asked: &str) {
             paint(
                 "1",
                 &format!(
-                    "━━ {} @ {} — {}/{} agree with {}",
+                    "━━ {} @ {} — {}/{} agree with {}{}",
                     report.repo,
                     short(&report.commit),
                     report.agreed(),
                     report.total,
-                    report.reference
+                    report.reference,
+                    known_note(report)
                 )
             )
         );
@@ -438,6 +483,20 @@ pub(super) fn print(reports: &[RepoReport], asked: &str) {
                  https://github.com/adzimzf/javak-lsp/issues/94)",
                 paint("33", "~"),
                 report.reference
+            );
+        }
+        for entry in &report.known {
+            eprintln!(
+                "\n{} {} — known: {}",
+                paint("36", "≈"),
+                entry.id(),
+                entry.reason
+            );
+        }
+        for (id, why) in &report.stale {
+            eprintln!(
+                "\n{} {id} — stale entry in known_differences.toml: {why}",
+                paint("33", "!")
             );
         }
         for difference in report
@@ -482,6 +541,15 @@ pub(super) fn print(reports: &[RepoReport], asked: &str) {
     eprintln!("{}", summary_table(reports, asked));
 }
 
+/// ` (+ 8 known)` when the project has questions on the reviewed list.
+fn known_note(report: &RepoReport) -> String {
+    if report.known.is_empty() {
+        String::new()
+    } else {
+        format!(" (+ {} known)", report.known.len())
+    }
+}
+
 fn short(commit: &str) -> &str {
     &commit[..commit.len().min(10)]
 }
@@ -510,7 +578,7 @@ fn summary_table(reports: &[RepoReport], asked: &str) -> String {
     for report in reports {
         let _ = writeln!(
             table,
-            "| {}{} | {}/{} | {} | {} | {} | {} | {} | {} |",
+            "| {}{} | {}/{}{} | {} | {} | {} | {} | {} | {} |",
             report.repo,
             if not_ready(report).is_empty() {
                 ""
@@ -519,6 +587,7 @@ fn summary_table(reports: &[RepoReport], asked: &str) -> String {
             },
             report.agreed(),
             report.total,
+            known_note(report),
             report.jdtls.startup(),
             report.javak.startup(),
             report.jdtls.says_ready(),
@@ -622,6 +691,41 @@ pub(super) fn markdown(reports: &[RepoReport], seed: Option<u64>, asked: &str) -
         for report in reports {
             for (id, said) in &report.jdtls_failed {
                 let _ = writeln!(body, "- `{id}`: {said}");
+            }
+        }
+        body.push_str("\n</details>\n");
+    }
+    let known: usize = reports.iter().map(|report| report.known.len()).sum();
+    if known > 0 {
+        body.push_str(&format!(
+            "\n<details><summary>{known} known reference differences (not counted: not in agree, \
+             not in differ)</summary>\n\nThe Maintainer reviewed these questions: the answer of the \
+             reference server is wrong by the language rule, and both answers are pinned by hash \
+             (`known_differences.toml`).\n\n"
+        ));
+        for report in reports {
+            for entry in &report.known {
+                let _ = writeln!(
+                    body,
+                    "- **{}** `{}`: {} Evidence: {}",
+                    report.repo,
+                    entry.id(),
+                    entry.reason,
+                    entry.evidence
+                );
+            }
+        }
+        body.push_str("\n</details>\n");
+    }
+    let stale: usize = reports.iter().map(|report| report.stale.len()).sum();
+    if stale > 0 {
+        body.push_str(&format!(
+            "\n<details><summary>{stale} stale entries in known_differences.toml</summary>\n\n\
+             An answer changed, so the entry no longer applies. Review it.\n\n"
+        ));
+        for report in reports {
+            for (id, why) in &report.stale {
+                let _ = writeln!(body, "- **{}** `{id}`: {why}", report.repo);
             }
         }
         body.push_str("\n</details>\n");
