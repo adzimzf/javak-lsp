@@ -1,0 +1,40 @@
+//- library: kotlin-compiler-embeddable
+//- /settings.gradle.kts (not open)
+rootProject.name = "compat"
+include("core", "extra")
+//- /core/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation(project(":extra"))
+}
+//- /extra/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21")
+}
+//- /core/src/main/kotlin/com/demo/core/Main.kt
+package com.demo.core
+
+class Main {
+    fun names(items: Collection<String>) {
+        items.dumpC$0
+    }
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[]}
