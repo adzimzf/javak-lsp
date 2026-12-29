@@ -43,9 +43,9 @@
       "priority": "P2"
     },
     "hover": {
-      "date": "2026-12-27",
+      "date": "2026-12-29",
       "lsp": "textDocument/hover",
-      "percent": 95.5,
+      "percent": 95.6,
       "priority": "P0"
     },
     "implementation": {
@@ -97,9 +97,9 @@
       "priority": "P2"
     },
     "workspaceSymbol": {
-      "date": "2026-12-27",
+      "date": "2026-12-29",
       "lsp": "workspace/symbol",
-      "percent": 16.7,
+      "percent": 17.4,
       "priority": "P2"
     }
   },
@@ -131,7 +131,7 @@
     "definition": {
       "date": "2026-12-29",
       "lsp": "textDocument/definition",
-      "percent": 97.0,
+      "percent": 100.0,
       "priority": "P0"
     },
     "diagnostics": {
@@ -189,9 +189,9 @@
       "priority": "P1"
     },
     "typeDefinition": {
-      "date": "2026-12-27",
+      "date": "2026-12-29",
       "lsp": "textDocument/typeDefinition",
-      "percent": 87.1,
+      "percent": 93.1,
       "priority": "P2"
     },
     "typeHierarchy": {
