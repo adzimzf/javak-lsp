@@ -377,3 +377,61 @@ fn a_module_sees_the_sources_of_the_modules_its_build_file_names() {
     // A directory the settings file does not include.
     assert!(!sees(app, "extra/src/main/kotlin/E.kt"));
 }
+
+#[test]
+fn a_main_source_set_does_not_see_what_only_the_tests_depend_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle.kts", "include(\"app\", \"core\", \"fixtures\")");
+    write(
+        root,
+        "app/build.gradle.kts",
+        "dependencies {\n    implementation(testFixtures(project(\":core\")))\n    testImplementation(project(\":fixtures\"))\n}\n",
+    );
+    write(root, "core/build.gradle.kts", "");
+    write(root, "fixtures/build.gradle.kts", "");
+    let projects = Projects::discover(root);
+    let sees = |from: &str, declaring: &str| projects.sees(&root.join(from), &root.join(declaring));
+    let fixture = "fixtures/src/main/kotlin/F.kt";
+    assert!(!sees("app/src/main/kotlin/A.kt", fixture));
+    assert!(!sees("app/src/jvmMain/kotlin/A.kt", fixture));
+    assert!(sees("app/src/test/kotlin/B.kt", fixture));
+    assert!(sees("app/src/integrationTest/kotlin/B.kt", fixture));
+    assert!(sees("app/src/main/kotlin/A.kt", "core/src/main/kotlin/C.kt"));
+}
+
+#[test]
+fn a_module_with_a_build_file_of_its_own_name_still_has_its_dependencies() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    // The form of strikt's settings file.
+    write(
+        root,
+        "settings.gradle.kts",
+        "rootProject.name = \"strikt\"\n\
+         include(\n  \"strikt-core\",\n  \"extra\",\n  \"web\",\n  \"cli\"\n)\n\
+         rootProject.children.forEach {\n  it.buildFileName = \"${it.name}.gradle.kts\"\n}\n\
+         project(\":web\").buildFileName = \"page.gradle\"\n\
+         project(\":cli\").buildFileName = \"${it.name.removePrefix(\"c\")}.gradle\"\n",
+    );
+    write(root, "strikt-core/strikt-core.gradle.kts", "");
+    write(
+        root,
+        "extra/extra.gradle.kts",
+        "dependencies { implementation(project(\":strikt-core\")) }",
+    );
+    write(root, "web/page.gradle", "implementation project(':extra')");
+    write(root, "web/other.gradle", "");
+    write(root, "cli/li.gradle", "implementation project(':web')");
+    let projects = Projects::discover(root);
+    let sees = |from: &str, declaring: &str| {
+        let file = |module: &str| root.join(module).join("src/main/kotlin/A.kt");
+        projects.sees(&file(from), &file(declaring))
+    };
+    assert!(sees("extra", "strikt-core"));
+    assert!(!sees("strikt-core", "extra"), "no dependency on it");
+    assert!(sees("web", "extra"), "a name given to one project");
+    assert!(!sees("web", "cli"));
+    assert!(sees("cli", "web"), "the only build script of the directory");
+    assert!(!sees("cli", "extra"));
+}

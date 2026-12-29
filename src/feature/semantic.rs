@@ -48,7 +48,7 @@ pub use self::compound_assign::{INT_PLUS, NoApplicable};
 pub use self::declarations::*;
 pub use self::definition::*;
 pub use self::extensions::{ExtensionCandidate, TypeAlias, mark_platform, mark_platform_arguments, same_module};
-pub use self::function_types::{function_signature, without_parameter_names};
+pub use self::function_types::{function_signature, receiver_function, without_parameter_names};
 pub use self::hover::*;
 use self::linker::*;
 pub use self::overrides::ComponentRename;
@@ -99,6 +99,9 @@ pub struct Snapshot {
     /// every use of it. The answer is the address of the declaring file
     /// and the child indices leading to the declaration.
     types_named: elsa::sync::FrozenMap<(usize, String), Box<Option<TypeAt>>>,
+    /// Whether a name is a package of the libraries, asked of every
+    /// wildcard import of a file a type is written from.
+    library_packages: elsa::sync::FrozenMap<String, Box<bool>>,
     /// Every type above a type declaration, by the address of its node:
     /// finding the subtypes of one type asks it of every type there is.
     ancestors: elsa::sync::FrozenMap<usize, Vec<(Url, Position)>>,

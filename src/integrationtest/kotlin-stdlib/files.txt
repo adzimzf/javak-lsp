@@ -94,3 +94,8 @@ jvmMain/kotlin/text/StringBuilderJVM.kt
 jvmMain/kotlin/util/Exceptions.kt
 commonMain/kotlin/Throwable.kt
 jvmMain/kotlin/Throwable.kt
+commonMain/kotlin/comparisons/compareTo.kt
+jvmMain/kotlin/io/Exceptions.kt
+jvmMain/kotlin/io/files/FilePathComponents.kt
+jvmMain/kotlin/io/files/FileTreeWalk.kt
+jvmMain/kotlin/io/files/Utils.kt

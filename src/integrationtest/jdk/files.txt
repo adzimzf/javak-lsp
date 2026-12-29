@@ -202,6 +202,8 @@ jdk.jfr/jdk/jfr/internal/OldObjectSample.java
 jdk.jfr/jdk/jfr/internal/Options.java
 java.base/java/lang/StackTraceElement.java
 java.base/java/io/File.java
+java.base/java/io/FileFilter.java
+java.base/java/io/FilenameFilter.java
 java.base/java/lang/ClassLoader.java
 java.base/java/util/concurrent/ConcurrentHashMap.java
 java.base/java/util/AbstractMap.java

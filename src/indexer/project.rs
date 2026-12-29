@@ -65,6 +65,9 @@ pub struct Module {
     /// project), the directory's name for a workspace with no build.
     pub name: String,
     pub roots: Vec<SourceRoot>,
+    /// Its build file, where the settings file gives it a name of its own
+    /// (`buildFileName`).
+    pub build_file: Option<PathBuf>,
     /// The Java source level its build names, or the one it inherits.
     pub java_level: Option<u32>,
 }
@@ -107,6 +110,7 @@ impl Projects {
                 name: directory_name(workspace),
                 dir: workspace.to_path_buf(),
                 roots: default_roots(workspace, None, None),
+                build_file: None,
                 java_level: None,
             }],
         }
@@ -171,7 +175,9 @@ impl Projects {
     /// Whether the file at `from` compiles with the file at `declaring`:
     /// both are in one module, or the module of `from` names the other as a
     /// project dependency (`project(":lib")`, `projects.lib`; `api`
-    /// dependencies of that module count too). Files of two Gradle builds
+    /// dependencies of that module count too). A main source set does not
+    /// see what a module names for its tests only (`testImplementation`).
+    /// Files of two Gradle builds
     /// never see each other, nor does a build see a directory it does not
     /// include. Where no Gradle build is known, or the module of `from` has
     /// no build file to read, every file is seen.
@@ -191,16 +197,20 @@ impl Projects {
         if root != other_root {
             return false;
         }
-        let Some(text) = GRADLE_BUILDS
-            .iter()
-            .find_map(|name| std::fs::read_to_string(here.dir.join(name)).ok())
-        else {
+        let Some(text) = build_text(here) else {
             return true;
         };
-        let mut wanted = vec![project_dependencies(&text)];
+        let main = from
+            .strip_prefix(here.dir.join("src"))
+            .ok()
+            .and_then(|below| below.iter().next()?.to_str())
+            .is_some_and(|set| set == "main" || set.ends_with("Main"));
+        let mut own = project_dependencies(&text);
+        own.retain(|dependency| !(main && dependency.tests_only));
+        let mut wanted = vec![own];
         let mut checked = vec![here.dir.clone()];
         while let Some(dependencies) = wanted.pop() {
-            for (name, _) in dependencies {
+            for Dependency { name, .. } in dependencies {
                 let Some(module) = self.project_named(root, &name) else {
                     continue;
                 };
@@ -209,14 +219,11 @@ impl Projects {
                 }
                 if !checked.contains(&module.dir) {
                     checked.push(module.dir.clone());
-                    if let Some(text) = GRADLE_BUILDS
-                        .iter()
-                        .find_map(|name| std::fs::read_to_string(module.dir.join(name)).ok())
-                    {
+                    if let Some(text) = build_text(module) {
                         wanted.push(
                             project_dependencies(&text)
                                 .into_iter()
-                                .filter(|(_, api)| *api)
+                                .filter(|dependency| dependency.api)
                                 .collect(),
                         );
                     }
@@ -319,6 +326,7 @@ impl Projects {
                     name: directory_name(&project.dir),
                     dir: project.dir.clone(),
                     roots,
+                    build_file: None,
                     java_level: level,
                 }),
             }
@@ -344,6 +352,7 @@ impl Projects {
         self.modules.push(Module {
             name,
             roots: default_roots(&dir, main, test),
+            build_file: None,
             dir: dir.clone(),
             java_level,
         });
@@ -376,31 +385,37 @@ impl Projects {
         }
         let settings = settings.unwrap_or_default();
         let settings = settings_without_comments(&settings);
-        let mut dirs = vec![root.clone()];
+        let root_name = root_project_name(&settings).unwrap_or_else(|| directory_name(&root));
+        // Each project's directory and its name in the build.
+        let mut dirs = vec![(root.clone(), root_name.clone())];
+        let project_name =
+            |project: &str| project.rsplit(':').next().unwrap_or_default().to_owned();
         let moved = moved_projects(&settings);
         for project in included(&settings, "include") {
             let dir = moved.iter().find(|(name, _)| *name == project).map_or_else(
                 || root.join(project_path(&project)),
                 |(_, dir)| root.join(dir),
             );
-            dirs.push(dir);
+            dirs.push((dir, project_name(&project)));
         }
         for project in included(&settings, "includeFlat") {
-            dirs.push(root.join("..").join(project_path(&project)));
+            let dir = root.join("..").join(project_path(&project));
+            dirs.push((dir, project_name(&project)));
         }
-        for dir in dirs {
+        for (dir, project) in dirs {
             let dir = normalized(&dir);
             if dir != root && !seen.insert(dir.clone()) {
                 continue;
             }
             let name = if dir == root {
-                root_project_name(&settings).unwrap_or_else(|| directory_name(&dir))
+                root_name.clone()
             } else {
                 directory_name(&dir)
             };
             self.modules.push(Module {
                 name,
                 roots: default_roots(&dir, None, None),
+                build_file: custom_build_file(&settings, &dir, &project, &root_name),
                 java_level: level_of(&dir).or(root_level),
                 dir,
             });
@@ -709,22 +724,119 @@ fn moved_projects(settings: &str) -> Vec<(String, String)> {
     moved
 }
 
-/// The projects a Gradle build file depends on, each with whether it is an
-/// `api` dependency: `implementation(project(":lib"))`,
-/// `api(projects.lib)`.
-fn project_dependencies(build: &str) -> Vec<(String, bool)> {
+/// The text of a Gradle module's build file.
+fn build_text(module: &Module) -> Option<String> {
+    let custom = module.build_file.iter().cloned();
+    custom
+        .chain(GRADLE_BUILDS.iter().map(|name| module.dir.join(name)))
+        .find_map(|file| std::fs::read_to_string(file).ok())
+}
+
+/// The build file of the project `name` at `dir`, where the settings file
+/// renames build files: `project(":lib").buildFileName = "lib.gradle"`, or
+/// `rootProject.children.forEach { it.buildFileName = "${it.name}.gradle.kts" }`.
+/// A name computed in a way not read here (`it.name.removePrefix("x-")`)
+/// still finds the directory's only build script.
+fn custom_build_file(settings: &str, dir: &Path, name: &str, root_name: &str) -> Option<PathBuf> {
+    if !settings.contains("buildFileName") {
+        return None;
+    }
+    for statement in settings.split(['\n', ';']) {
+        let Some((target, value)) = statement.split_once("buildFileName") else {
+            continue;
+        };
+        let only = target
+            .split_once("project(")
+            .and_then(|(_, rest)| string_literals(rest).into_iter().next());
+        if only.is_some_and(|project| project.rsplit(':').next() != Some(name)) {
+            continue;
+        }
+        let file = string_literals(value)
+            .first()
+            .and_then(|written| expanded(written, name, root_name))
+            .map(|file| dir.join(file));
+        if file.as_ref().is_some_and(|file| file.is_file()) {
+            return file;
+        }
+    }
+    if GRADLE_BUILDS.iter().any(|build| dir.join(build).is_file()) {
+        return None;
+    }
+    let mut scripts = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let file = path.file_name().and_then(|file| file.to_str());
+            file.is_some_and(|file| {
+                (file.ends_with(".gradle") || file.ends_with(".gradle.kts"))
+                    && !GRADLE_SETTINGS.contains(&file)
+            })
+        });
+    scripts.next().filter(|_| scripts.next().is_none())
+}
+
+/// A file name as a settings file writes it, with the project's name put
+/// in: `${it.name}.gradle.kts`, `$name.gradle`, `it.name + ".gradle"`.
+fn expanded(written: &str, name: &str, root_name: &str) -> Option<String> {
+    if written.starts_with('.') {
+        return Some(format!("{name}{written}"));
+    }
+    let mut parts = written.split('$');
+    let mut file = parts.next()?.to_owned();
+    for part in parts {
+        let (variable, rest) = match part.strip_prefix('{') {
+            Some(braced) => braced.split_once('}')?,
+            None => part.split_at(
+                part.find(|c: char| !c.is_alphanumeric())
+                    .unwrap_or(part.len()),
+            ),
+        };
+        if !variable.ends_with("name") && !variable.ends_with("Name") {
+            return None;
+        }
+        let value = if variable.starts_with("rootProject") {
+            root_name
+        } else {
+            name
+        };
+        file.push_str(value);
+        file.push_str(rest);
+    }
+    Some(file)
+}
+
+/// One project a Gradle build file depends on.
+struct Dependency {
+    name: String,
+    api: bool,
+    /// Its configuration is one of a test source set (`testImplementation`,
+    /// `integrationTestApi`, `testFixturesImplementation`).
+    tests_only: bool,
+}
+
+/// The projects a Gradle build file depends on:
+/// `implementation(project(":lib"))`, `api(projects.lib)`.
+fn project_dependencies(build: &str) -> Vec<Dependency> {
     let build = settings_without_comments(build);
     let mut found = Vec::new();
     for line in build.lines() {
         // `api(project(":lib"))`: the words before the project, without
         // the parentheses, end in `api`.
         let is_api = |before: &str| before.trim_end_matches(['(', ' ']).ends_with("api");
+        // The configuration is the first word of the line, or the one
+        // after `dependencies {`.
+        let tests_only = line
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|word| !word.is_empty() && *word != "dependencies")
+            .is_some_and(|word| word.starts_with("test") || word.contains("Test"));
+        let dependency = |name: String, api: bool| Dependency { name, api, tests_only };
         let mut rest = line;
         while let Some(at) = rest.find("project(") {
             let api = is_api(&line[..line.len() - rest.len() + at]);
             let after = &rest[at + "project(".len()..];
             if let Some(name) = string_literals(after).into_iter().next() {
-                found.push((name, api));
+                found.push(dependency(name, api));
             }
             rest = after;
         }
@@ -742,7 +854,7 @@ fn project_dependencies(build: &str) -> Vec<(String, bool)> {
                 .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
                 .collect();
             if !name.is_empty() {
-                found.push((name, api));
+                found.push(dependency(name, api));
             }
         }
     }

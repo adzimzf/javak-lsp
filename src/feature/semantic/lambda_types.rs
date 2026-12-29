@@ -237,7 +237,15 @@ impl Snapshot {
                     if wanted(ancestor.child("name").map(|name| name.text.as_str()))
                         && let Some(name) = ancestor.child("name")
                     {
-                        return Some(Type::named(&name.text));
+                        // JLS 15.8.3, Kotlin spec "this expressions": in a
+                        // generic class its own parameters are its arguments.
+                        return Some(Type {
+                            arguments: type_parameter_names(ancestor)
+                                .iter()
+                                .map(|name| Type::named(name))
+                                .collect(),
+                            ..Type::named(&name.text)
+                        });
                     }
                 }
                 _ => {}

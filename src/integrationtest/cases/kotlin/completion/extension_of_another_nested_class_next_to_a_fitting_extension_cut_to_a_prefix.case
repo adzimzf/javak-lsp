@@ -1,0 +1,26 @@
+//- /com/demo/api/Api.kt
+package com.demo.api
+
+interface Assertion {
+    interface Builder<T>
+}
+//- /com/demo/Main.kt
+package com.demo
+
+import com.demo.api.Assertion
+
+class Server {
+    class Builder
+}
+
+fun <T> Assertion.Builder<T>.zzFitting() {}
+
+fun Server.Builder.zzOfAnotherClass() {}
+
+fun run(builder: Assertion.Builder<String>) {
+    builder.zz$0
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[1],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":1,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"zzFitting","labelDetails":{"description":"Unit","detail":"() for Assertion.Builder<T> in com.demo"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":14,"line":13},"start":{"character":14,"line":13}},"newText":"","replace":{"end":{"character":14,"line":13},"start":{"character":14,"line":13}}}}]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[{"command":{"arguments":[1],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":1,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"zzFitting","labelDetails":{"description":"Unit","detail":"() for Assertion.Builder<T> in com.demo"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":14,"line":13},"start":{"character":14,"line":13}},"newText":"","replace":{"end":{"character":14,"line":13},"start":{"character":14,"line":13}}}}]}

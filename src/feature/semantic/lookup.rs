@@ -13,6 +13,7 @@ impl Snapshot {
             declared_types: elsa::sync::FrozenMap::new(),
             members: elsa::sync::FrozenMap::new(),
             types_named: elsa::sync::FrozenMap::new(),
+            library_packages: elsa::sync::FrozenMap::new(),
             ancestors: elsa::sync::FrozenMap::new(),
             extending: std::sync::OnceLock::new(),
             searched: elsa::sync::FrozenMap::new(),
@@ -404,6 +405,45 @@ impl Snapshot {
                     import.visible_name() == name && import.name == qualified
                 }
             })
+    }
+
+    /// Whether the file at `from` can write the nested type `class` by its
+    /// own name `name`: it declares it or imports it.
+    pub fn nested_type_is_in_scope(&self, name: &str, class: &Found, from: &FileView) -> bool {
+        if std::ptr::eq(class.file, from) {
+            return true;
+        }
+        let qualified = self.qualified_type_name(class.file, class.node);
+        imports(from).into_iter().any(|import| {
+            if import.wildcard {
+                qualified == format!("{}.{name}", import.name)
+            } else {
+                import.visible_name() == name && import.name == qualified
+            }
+        })
+    }
+
+    /// Whether [`Self::nested_type_is_in_scope`] can hold for a type that
+    /// [`Self::type_named`] finds as `name` from `from`: only a file that
+    /// declares the name, or has an import that can bring it, sees one.
+    pub fn may_see_nested_type(&self, name: &str, from: &FileView) -> bool {
+        // A wildcard import of a package brings top-level types only.
+        imports(from).iter().any(|import| match import.wildcard {
+            true => !self.is_library_package(&import.name),
+            false => import.visible_name() == name,
+        }) || self.declared_type(from, name).is_some()
+    }
+
+    /// [`Libraries::has_package`], asked once for each name.
+    fn is_library_package(&self, name: &str) -> bool {
+        if let Some(known) = self.library_packages.get(name) {
+            return *known;
+        }
+        let found = self
+            .libraries
+            .as_ref()
+            .is_some_and(|libraries| libraries.has_package(name));
+        *self.library_packages.insert(name.to_owned(), Box::new(found))
     }
 
     pub(super) fn type_named_uncached<'a>(

@@ -5,6 +5,7 @@
 //! [`super::hover`]), the types they mention with what the receiver's type
 //! arguments stand for written in.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use tower_lsp::lsp_types::Url;
@@ -14,6 +15,7 @@ use super::hover::{
     parameter_list_with, type_text,
 };
 use super::aliases;
+use super::extension_bounds::{argument_bounds_hold, receiver_bound_holds, receiver_text};
 use crate::interop;
 use crate::feature::semantic::{same_module, type_parameter_names};
 use super::inference::{self, Written, kotlin_written, substitute};
@@ -22,6 +24,7 @@ use super::java_members::{JavaMembers, java_arity, java_class_members, add_kotli
 use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
+use super::receiver_values;
 pub(super) use super::ranking::match_tier;
 pub use super::completion_docs::documentation;
 use crate::feature::completion::member_site;
@@ -118,6 +121,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
     site.expected = site.expected.take().filter(|_| !site.names_type);
     let mut receiver = crate::feature::features(file.language).receiver_type(&site.receiver);
     let probe_file = world.file(&file.uri)?;
+    nested_names::qualify(world, probe_file, &type_parameters_at(probe_file, at), &mut receiver);
     let mut platform: Vec<(String, String)> = Vec::new();
     let mut family: Vec<Found<'_>> = world.family_at(&receiver, probe_file, at);
     // A Java collection Kotlin maps (`java.util.Iterator<String>`) is the
@@ -265,6 +269,23 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let Some(mut item) = render(world, &found, &declaration, &written, false) else {
                 continue;
             };
+            let overrides = modifiers_with(declaration.node, &[], class.file.library)
+                .words
+                .iter()
+                .any(|word| word == "override");
+            // Of the project's own classes, the Kotlin LSP lists what the
+            // receiver's class introduces, then what it overrides and what it
+            // inherits from any depth, each in one run by name.
+            let declared = !class.file.library && class.name.text != "Any";
+            let introduced = Reverse(declared && class_index == 0 && !overrides);
+            // Of those, it lists the ones declared in the package of the
+            // call first, and a deprecated member at the end of its run.
+            let away = declared && world.package(class.file) != world.package(probe_file);
+            let retired = is_deprecated(&declaration);
+            let standing = |entry: &mut Entry| {
+                (entry.key.introduced, entry.key.away, entry.key.retired) = (introduced, away, retired);
+            };
+            let first = entries.len();
             if property {
                 if member.kind == "formal_parameter" && !class.file.library {
                     item.kind = Some(Kind::Variable);
@@ -276,7 +297,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                     continue;
                 }
                 properties.push((item.label.clone(), class_index));
-                push(&mut entries, 0, member_rank(world, class, class_index), &site.prefix, item, (0, 0), 0);
+                let rank = if declared { 0 } else { member_rank(world, class, class_index) };
+                push(&mut entries, 0, rank, &site.prefix, item, (0, 0), 0);
+                entries[first..].iter_mut().for_each(standing);
                 continue;
             }
             let arity = parameter_count(&declaration);
@@ -292,10 +315,6 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             signatures.push((item.label.clone(), item.detail.clone()));
             member_names.push((item.label.clone(), arity));
-            let overrides = modifiers_with(declaration.node, &[], class.file.library)
-                .words
-                .iter()
-                .any(|word| word == "override");
             // An override of an operator is one, written so or not
             // (`override fun iterator()` of `Collection`).
             if item.kind == Some(Kind::Method) && overrides && operators.contains(&(item.label.clone(), arity)) {
@@ -310,6 +329,8 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 (1, 0)
             } else if java_twin && class.name.text == "Any" {
                 (1, (any_index * 2).saturating_sub(1))
+            } else if declared {
+                (1, 0)
             } else if class.name.text == "Any" || !class.file.library {
                 (1, (class_index + function_tiers) * 2)
             } else if overrides {
@@ -341,7 +362,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // A member whose last parameter is a function is listed as the
             // `{ … }` call too, before the one with parentheses.
             if let Some(variant) =
-                lambda_variant(world, class.file, &declaration, &item, &written, &[], "")
+                lambda_variant(world, &found, &declaration, &item, &written, &[], "")
             {
                 let length = (parameter_count(&declaration), item.detail.len());
                 push(&mut entries, group, rank, &site.prefix, variant, length, 0);
@@ -354,6 +375,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 item,
                 &declaration,
             );
+            entries[first..].iter_mut().for_each(standing);
         }
     }
     if let Some((parameters, result)) = function {
@@ -425,12 +447,17 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         push(&mut entries, 1, family.len() * 2, &site.prefix, item, (0, 0), 0);
     }
+    let values = receiver_values::Site { world, file: probe_file, at, receiver: &receiver, family: &family, prefix: &site.prefix };
+    receiver_values::add(&mut entries, &member_names, &values);
     let scope_parameters = type_parameters_at(probe_file, at);
     let unbounded = unbounded_type_parameters(probe_file, at);
     let candidates = world.extension_candidates(&receiver, probe_file, at);
     // The place of a type parameter or `Any` receiver in a candidate's rank.
     let family_size = world.family_at(&receiver, probe_file, at).len().max(1);
     // An untyped `val x = …` (`var` in the tree) wants no type.
+    if let Some(expected) = &mut site.expected {
+        nested_names::qualify(world, probe_file, &scope_parameters, expected);
+    }
     let wanted = site.expected.as_ref().map(kotlin_written).filter(|wanted| wanted != "var");
     let path = crate::feature::semantic::path_to(&probe_file.tree, at);
     let lambda_at = path
@@ -447,6 +474,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         })
     });
     let in_lambda = lambda_at.is_some();
+    let untyped_condition = ranking::in_subjectless_when_condition(&path, at);
     // A `val x = …` inside the lambda is not its result: nothing wants the
     // lambda's type there.
     let in_initializer = lambda_at.is_some_and(|lambda| {
@@ -524,7 +552,9 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         }
         // An extension of the nullable own class (`List<T>?`) is ranked with
         // those of the supertypes.
-        let base = ranking::receiver_rank(rank, family_size);
+        // The bound of a type parameter receiver is a supertype of the
+        // value, not its own class (`Comparable` ranks with `File`).
+        let base = ranking::receiver_rank(rank, family_size).max(usize::from(by_bound_name));
         let rank = base * 2;
         // The place's type ranks the extensions of a class. `Unit` wants
         // nothing, and an extension of any value (`let`) is not weighed.
@@ -532,6 +562,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         // Kotlin LSP lists the extensions by name then.
         let weighed = wanted.as_deref().filter(|wanted| {
             !in_condition
+                && !untyped_condition
                 && *wanted != "Unit"
                 && rank < 4
                 && (!mid_chain || *wanted == "Boolean")
@@ -550,7 +581,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         let package = crate::feature::semantic::package_of(world, found.file).unwrap_or_default();
         // A receiver that is a type alias is followed by what it stands for
         // (`for Appendable /* = Appendable */`), as a parameter is.
-        let receiver = aliases::with_expansion(world, found.file, &receiver_text(&declaration).unwrap_or_default());
+        let receiver = aliases::with_expansion(world, found.file, &nested_names::with_outer_types(world, &found, &receiver_text(&declaration).unwrap_or_default()));
         let suffix = format!(" for {receiver} in {package}");
         item.detail.push_str(&suffix);
         if property {
@@ -569,7 +600,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") {
             continue;
         }
-        let variant = lambda_variant(world, found.file, &declaration, &item, &written, &unfixed, suffix.as_str());
+        let variant = lambda_variant(world, &found, &declaration, &item, &written, &unfixed, suffix.as_str());
         let length = (count, item.detail.len());
         let first = entries.len();
         // The `{ … }` call of an extension that a Java member already lists
@@ -607,8 +638,14 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // A Java method of the wanted platform type (`LocalDate!`) is
             // wanted too, and comes before one of the plain type.
             let java = entry.item.kind.is_none() && entry.item.detail.starts_with('(');
-            entry.key.exact_java = java && entry.item.description == *wanted;
+            entry.key.exact_java = !untyped_condition && java && entry.item.description == *wanted;
+            // A property is split by its type too.
+            entry.key.split.1 = !untyped_condition
+                && entry.key.group == 0
+                && (entry.item.detail.starts_with(" (from ") || matches!(entry.item.kind, Some(Kind::Property | Kind::Variable)))
+                && entry.item.description.trim_end_matches('!') != wanted;
             entry.key.unwanted = entry.key.group == 1
+                && !untyped_condition
                 && !matches!(entry.item.label.as_str(), "[]" | "()")
                 && aliases::without_expansion(&entry.item.description) != *wanted
                 && !(java && entry.item.description.strip_suffix('!') == Some(wanted.as_str()));
@@ -616,10 +653,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.unwanted_operator = entry.key.unwanted
                 && entry.key.rank == 2
                 && entry.item.kind == Some(Kind::Operator);
-            // In a `when` condition the Kotlin LSP files the members of `Any`
-            // (`equals`) and the operators the class only inherits
-            // (`iterator`) as unwanted, in one alphabetical group.
-            if (in_condition || in_lambda) && entry.key.group == 1 {
+            // In a condition of a `when` with a subject the Kotlin LSP files
+            // the members of `Any` (`equals`) and the operators the class only
+            // inherits (`iterator`) as unwanted, in one alphabetical group.
+            if (in_condition || in_lambda) && !untyped_condition && entry.key.group == 1 {
                 let any_tier = any_index as u8 * 2;
                 if entry.key.tier == any_tier {
                     entry.key.unwanted = true;
@@ -664,7 +701,10 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
         }
     }
+    let enclosing = ranking::enclosing_scope_function(&path);
     for entry in &mut entries {
+        entry.key.enclosing = Reverse(enclosing == Some(entry.item.label.as_str())
+            && entry.item.detail.ends_with(" in kotlin"));
         entry.key.weigh_name(&site.prefix);
     }
     entries.sort_by(|left, right| left.key.cmp(&right.key));
@@ -824,8 +864,9 @@ pub(super) fn sam_variant(world: &Snapshot, from: &FileView, item: &Item, arity:
     let (name, written) = parameter.split_once(": ")?;
     let function = aliases::function_type_of(world, from, written.trim_end_matches('?').trim_end_matches('!'))?;
     // A parameter written without a platform `!` (`@NotNull`) has none in
-    // the function type either.
-    let function = if written.contains('!') {
+    // the function type either. A `@Nullable` one (`FileFilter?`) says
+    // nothing of what its method takes.
+    let function = if written.contains('!') || written.ends_with('?') {
         function.replace("!!", "!")
     } else {
         function.replace('!', "")
@@ -1002,111 +1043,11 @@ fn unbounded_type_parameters(file: &FileView, at: Position) -> Vec<String> {
     unbounded
 }
 
-/// The type an extension is declared on, as written.
-fn receiver_text(declaration: &Declaration<'_>) -> Option<String> {
-    let node = declaration.node;
-    let end = match node.kind.as_str() {
-        "function_declaration" => node.child("name")?.start,
-        _ => node.first("variable_declaration")?.start,
-    };
-    node.children
-        .iter()
-        .take_while(|child| child.start < end)
-        .find(|child| is_type_node(child))
-        .map(type_text)
-}
-
-/// Whether the bound of an extension's own type parameter, where the
-/// receiver is that parameter, holds for the value's type
-/// (`T : Annotation` of `annotationClass`).
-fn receiver_bound_holds(declaration: &Declaration<'_>, family: &[Found<'_>]) -> bool {
-    let Some(receiver) = receiver_text(declaration) else {
-        return true;
-    };
-    let receiver = receiver.trim_end_matches('?');
-    let Some(parameters) = declaration.node.first("type_parameters") else {
-        return true;
-    };
-    let declared: Vec<&str> = parameters
-        .all("type_parameter")
-        .filter_map(|parameter| parameter.first("identifier").map(|name| name.text.as_str()))
-        .collect();
-    if !declared.contains(&receiver) {
-        return true;
-    }
-    // The inline bound (`<T : A>`) and every `where T : B` clause must hold.
-    let mut bounds: Vec<String> = Vec::new();
-    for parameter in parameters.all("type_parameter") {
-        let named = parameter
-            .first("identifier")
-            .is_some_and(|name| name.text == receiver);
-        if named && let Some(bound) = parameter.children.iter().find(|child| is_type_node(child)) {
-            bounds.push(type_text(bound));
-        }
-    }
-    if let Some(constraints) = declaration.node.first("type_constraints") {
-        for constraint in constraints.all("type_constraint") {
-            let named = constraint
-                .first("identifier")
-                .is_some_and(|name| name.text == receiver);
-            if named && let Some(bound) = constraint.children.iter().find(|child| is_type_node(child)) {
-                bounds.push(type_text(bound));
-            }
-        }
-    }
-    bounds.iter().all(|bound| {
-        let bound = bound.trim_end_matches('?');
-        let bound = bound.split('<').next().unwrap_or(bound);
-        // A bound on another type parameter (`C : R`) is inferred.
-        bound == "Any"
-            || declared.contains(&bound)
-            || family.iter().any(|class| class.name.text == bound)
-    })
-}
-
-/// Whether the types the receiver's arguments fix for the extension's own
-/// type parameters meet the bounds written for them (`T : Comparable<T>` of
-/// `Iterable<T>.max()` is not met by a `List<Node>`). A type whose supertypes
-/// are not known (an unresolved name) meets every bound; a type parameter of
-/// the code calling, written without a bound, meets `Any` only. The parameter
-/// that is the receiver itself is checked by [`receiver_bound_holds`].
-fn argument_bounds_hold(
-    world: &Snapshot,
-    probe_file: &FileView,
-    at: Position,
-    declaration: &Declaration<'_>,
-    bindings: &crate::feature::semantic::Bindings,
-    unbounded: &[String],
-) -> bool {
-    let receiver = receiver_text(declaration).unwrap_or_default();
-    let receiver = receiver.trim_end_matches('?');
-    let declared = inference::bounds(declaration);
-    declared.iter().all(|(name, bounds)| {
-        if name == receiver {
-            return true;
-        }
-        let Some(actual) = bindings.get(name) else {
-            return true;
-        };
-        let family = world.family_at(actual, probe_file, at);
-        if family.is_empty() && !unbounded.contains(&actual.name) {
-            return true;
-        }
-        bounds.iter().all(|bound| {
-            let bound = bound.trim_end_matches('?');
-            let bound = bound.split('<').next().unwrap_or(bound);
-            bound == "Any"
-                || declared.iter().any(|(other, _)| other == bound)
-                || family.iter().any(|class| class.name.text == bound)
-        })
-    })
-}
-
 /// `{ block: (T) -> Unit }` of a function whose last parameter is a
 /// function and the others have defaults.
 fn lambda_variant(
     snapshot: &Snapshot,
-    from: &FileView,
+    found: &Found<'_>,
     declaration: &Declaration<'_>,
     item: &Item,
     written: &Written,
@@ -1148,10 +1089,10 @@ fn lambda_variant(
     if !is_function {
         // A Java functional interface, by the alias it is written as.
         let written_type = substitute(&type_text(parameter_type), written);
-        let function = aliases::sam_function_type(snapshot, from, &written_type)?;
+        let function = aliases::sam_function_type(snapshot, found.file, &written_type)?;
         let detail = format!(" {{ {name}: {function} }}{suffix}");
         return Some(Item {
-            detail,
+            detail: nested_names::with_outer_types(snapshot, found, &detail),
             ..item.clone()
         });
     }
@@ -1159,7 +1100,7 @@ fn lambda_variant(
     let listed = inference::unfixed_results(&substitute(&listed, written), unfixed);
     let detail = format!(" {{ {listed} }}{suffix}");
     Some(Item {
-        detail,
+        detail: nested_names::with_outer_types(snapshot, found, &detail),
         ..item.clone()
     })
 }
@@ -1176,6 +1117,22 @@ fn ends_in_safe_call(node: &Syn) -> bool {
 /// The item of a function or property declaration, `None` where it is
 /// neither.
 pub(super) fn render(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+    written: &Written,
+    extension: bool,
+) -> Option<Item> {
+    let item = as_declared(snapshot, found, declaration, written, extension)?;
+    Some(Item {
+        detail: nested_names::with_outer_types(snapshot, found, &item.detail),
+        description: nested_names::with_outer_types(snapshot, found, &item.description),
+        ..item
+    })
+}
+
+/// [`render`], with each type named as the declaration writes it.
+fn as_declared(
     snapshot: &Snapshot,
     found: &Found<'_>,
     declaration: &Declaration<'_>,
@@ -1447,7 +1404,7 @@ fn static_items(
 /// method, called as any function is.
 pub fn insert_text(item: &Item) -> String {
     match item.kind {
-        None if item.detail.starts_with('(') => format!("{}()", item.label),
+        None | Some(Kind::Variable) if item.detail.starts_with('(') => format!("{}()", item.label),
         Some(Kind::Property | Kind::Variable | Kind::Constant | Kind::Operator | Kind::Struct) | None => item.label.clone(),
         Some(Kind::Method | Kind::Function) if item.detail.starts_with(" {") => {
             format!("{} {{  }}", item.label)
@@ -1490,5 +1447,47 @@ mod tests {
         let items = super::member_items(&snapshot, file, at).unwrap();
         let keep = items.iter().find(|item| item.label == "keep").unwrap();
         assert_eq!(keep.description, "(Item) -> String");
+    }
+
+    #[test]
+    fn the_scope_function_of_the_lambda_comes_first_where_it_is_the_result() {
+        let names = |body: &str| {
+            let source = format!(
+                "package kotlin\nclass Item\nfun <T> T.also(): T = this\nfun <T> T.let(): T = this\n\
+                 fun <T> T.run(): T = this\nfun use(item: Item) {{\n{body}\n}}\n"
+            );
+            let indexer = Indexer::new();
+            let uri = Url::parse("file:///work/Main.kt").unwrap();
+            indexer.open(uri.clone(), source.clone(), Language::Kotlin);
+            let snapshot = indexer.snapshot();
+            let file = snapshot.file(&uri).unwrap();
+            let line = source.lines().position(|line| line.contains("item.")).unwrap();
+            let column = source.lines().nth(line).unwrap().rfind("item.").unwrap() + 5;
+            let at = Position { line: line as u32, column: column as u32 };
+            let items = super::member_items(&snapshot, file, at).unwrap();
+            let labels = items.iter().map(|item| item.label.clone());
+            labels.filter(|label| ["also", "let", "run"].contains(&label.as_str())).collect::<Vec<_>>()
+        };
+        assert_eq!(names("item.let { n -> item. }"), ["let", "also", "run"]);
+        assert_eq!(names("item.run { item. }"), ["run", "also", "let"]);
+        assert_eq!(names("item.also { item. }"), ["also", "let", "run"]);
+        assert_eq!(names("item.run {\nitem.\nitem\n}"), ["also", "let", "run"]);
+    }
+
+    #[test]
+    fn own_members_come_before_inherited_and_overridden_ones() {
+        let source = "interface Base {\n    fun aRun() {}\n    fun dRun()\n}\n\
+            class Impl : Base {\n    val zeta = 1\n    override fun dRun() {}\n    fun zRun() {}\n}\n\
+            fun use(impl: Impl) {\n    impl.run\n}\n";
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let at = Position { line: 10, column: 12 };
+        let items = super::member_items(&snapshot, file, at).unwrap();
+        let names: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
+        let place = |name: &str| names.iter().position(|label| *label == name).unwrap();
+        assert!(place("zRun") < place("aRun") && place("aRun") < place("dRun"), "{names:?}");
     }
 }
