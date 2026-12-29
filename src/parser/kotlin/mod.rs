@@ -145,7 +145,7 @@ fn catch_lines(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// The text with a destructuring written in square brackets (`for ([a, b]
-/// in pairs)`, `val [a, b] = pair`, Kotlin 2.4) written in parentheses. The
+/// in pairs)`, `val [a, b] = pair`, `{ [a, b] -> .. }`, Kotlin 2.4) written in parentheses. The
 /// grammar does not know the brackets: it reads the rest of the file as a
 /// string and loses every declaration below. Each bracket becomes one
 /// parenthesis, so every token stays in its line and column.
@@ -171,7 +171,12 @@ fn square_destructuring(text: &str) -> std::borrow::Cow<'_, str> {
                 .trim_end_matches([' ', '\t'])
                 .strip_suffix('(')
                 .is_some_and(|before| word_before(before.len(), "for"));
-        if !declaration {
+        // A lambda's parameter (`{ [a, b] -> .. }`, `act@{ [a, _] -> .. }`):
+        // a `{` or `,` before the bracket, and `->` after it.
+        let lambda_parameter = text[..open]
+            .trim_end_matches([' ', '\t', '\n', '\r'])
+            .ends_with(['{', ',']);
+        if !declaration && !lambda_parameter {
             continue;
         }
         let Some(length) = text[open + 1..].find(|c: char| {
@@ -179,8 +184,12 @@ fn square_destructuring(text: &str) -> std::borrow::Cow<'_, str> {
         }) else {
             continue;
         };
-        if bytes[open + 1 + length] == b']' {
-            swaps.push((open, open + 1 + length));
+        let close = open + 1 + length;
+        let arrow = text[close + 1..].trim_start_matches([' ', '\t']).starts_with("->")
+            || text[close + 1..].trim_start_matches([' ', '\t']).starts_with(',')
+                && text[..open].trim_end_matches([' ', '\t', '\n', '\r']).ends_with('{');
+        if bytes[close] == b']' && (declaration || arrow) {
+            swaps.push((open, close));
         }
     }
     if swaps.is_empty() {
@@ -487,6 +496,24 @@ mod tests {
             square_destructuring("val x = a[0]\nfor (i in list[1]) {}\n"),
             std::borrow::Cow::Borrowed(_)
         ));
+    }
+
+    /// `SupertypeUtils.kt` of `kotlin-compiler-embeddable` 2.4.21: lambda
+    /// parameters in square brackets, in a call and after a label.
+    const SQUARE_LAMBDA: &str = "fun walk(pair: Pair<A, B>) {\n    (pair).each(\n        get = act@{ [next, substitutor] ->\n            return@act next\n        },\n        visit = { [symbol, _] -> visited.add(symbol) },\n    )\n    val list = arr[0]\n    run { [a: Int, b] -> a }\n}\n\ninline fun <T, K> T.traverseDepthFirstWithoutDuplicates(visit: (T) -> Boolean) {}\n";
+
+    #[test]
+    fn a_lambda_parameter_in_square_brackets_does_not_hide_the_declarations_below() {
+        let tree = Kotlin.tree(SQUARE_LAMBDA);
+        let names: Vec<_> = tree
+            .children
+            .iter()
+            .filter(|child| child.kind == "method_declaration")
+            .map(|child| child.child("name").map(|name| name.text.clone()))
+            .collect();
+        assert!(names.contains(&Some("traverseDepthFirstWithoutDuplicates".to_owned())), "{names:?}");
+        assert!(Kotlin.syntax_errors(SQUARE_LAMBDA).is_empty());
+        assert_eq!(square_destructuring(SQUARE_LAMBDA).len(), SQUARE_LAMBDA.len());
     }
 
     fn kinds(node: &Syn, kind: &str, found: &mut Vec<String>) {
