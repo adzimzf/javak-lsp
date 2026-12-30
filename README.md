@@ -147,13 +147,13 @@ language-servers = ["javak-lsp"]
 | Implementation | P2 | 95.7% | 57.4% |
 | Prepare rename | P2 | 100% | 100% |
 | Selection range | P2 | 100% | 100% |
-| Type definition | P2 | 100% | 93.1% |
+| Type definition | P2 | 100% | 93.9% |
 | Type hierarchy | P2 | 88.2% | 33.3% |
 | Workspace symbol | P2 | 20.8% | 0% |
 
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
 
-Tested on [jsoup](https://github.com/jhy/jsoup), [eladmin](https://github.com/elunez/eladmin), [konsist](https://github.com/LemonAppDev/konsist), [strikt](https://github.com/robfletcher/strikt).
+Tested on [jsoup](https://github.com/jhy/jsoup), [eladmin](https://github.com/elunez/eladmin), [strikt](https://github.com/robfletcher/strikt).
 <!-- benchmark:end -->
 
 How each part works: [How javak-lsp works](docs/how-it-works.md).

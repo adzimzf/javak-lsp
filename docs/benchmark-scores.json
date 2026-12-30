@@ -189,9 +189,9 @@
       "priority": "P1"
     },
     "typeDefinition": {
-      "date": "2026-12-29",
+      "date": "2026-12-30",
       "lsp": "textDocument/typeDefinition",
-      "percent": 93.1,
+      "percent": 93.9,
       "priority": "P2"
     },
     "typeHierarchy": {
@@ -219,10 +219,6 @@
       }
     ],
     "kotlin": [
-      {
-        "name": "konsist",
-        "url": "https://github.com/LemonAppDev/konsist"
-      },
       {
         "name": "strikt",
         "url": "https://github.com/robfletcher/strikt"
