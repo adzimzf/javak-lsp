@@ -1,0 +1,41 @@
+//- /com/demo/Ann.java
+package com.demo;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+
+@Target(ElementType.TYPE_USE)
+@interface Ann {
+}
+//- /com/demo/Runner.java
+package com.demo;
+
+import java.util.List;
+
+class Runner<K> {
+    interface Script<T> {
+    }
+
+    interface Serializer<T> {
+    }
+
+    <T> T execute(Script<T> s, List<K> keys, Object... args) {
+        return null;
+    }
+
+    <T> T execute(Script<T> s, Serializer<?> a, Serializer<T> r, List<K> keys, Object... args) {
+        return null;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+import java.util.List;
+
+class Main {
+    void run(Runner<String> runner, Runner.Script<Integer> script, List<String> keys) {
+        runner.exe$0cute(script, keys, 1, 2);
+    }
+}
+//= expected
+[{"range":{"end":{"character":17,"line":11},"start":{"character":10,"line":11}},"uri":"file:///com/demo/Runner.java"}]
