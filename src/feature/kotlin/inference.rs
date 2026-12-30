@@ -405,15 +405,11 @@ pub(super) fn unfixed_results(parameters: &str, unfixed: &[String]) -> String {
     text
 }
 
-/// `detail` with a result type argument `R?` written `R` where `R` is a
-/// parameter nothing fixes, as the Kotlin LSP writes it (`zipWithNulls`:
-/// `List<Pair<T?, R?>>` is `List<Pair<String?, R>>`). Only the part after
-/// the last ` : ` is the result.
-pub(super) fn unfixed_result_arguments(detail: &str, unfixed: &[String]) -> String {
-    let Some(start) = detail.rfind(" : ").map(|at| at + 3) else {
-        return detail.to_owned();
-    };
-    let mut result = detail[start..].to_owned();
+/// The result type `written` with a type argument `R?` written `R` where `R`
+/// is a parameter nothing fixes, as the Kotlin LSP writes it (`zipWithNulls`:
+/// `List<Pair<T?, R?>>` is `List<Pair<String?, R>>`).
+pub(super) fn unfixed_result_arguments(written: &str, unfixed: &[String]) -> String {
+    let mut result = written.to_owned();
     for name in unfixed {
         let nullable = format!("{name}?");
         let mut text = String::with_capacity(result.len());
@@ -428,7 +424,7 @@ pub(super) fn unfixed_result_arguments(detail: &str, unfixed: &[String]) -> Stri
         text.push_str(rest);
         result = text;
     }
-    format!("{}{result}", &detail[..start])
+    result
 }
 
 /// `Name<A, B<C>>` as `Name` and `[A, B<C>]`.
@@ -490,12 +486,9 @@ mod tests {
     #[test]
     fn an_unfixed_nullable_result_argument_is_written_without_its_question_mark() {
         let unfixed = vec!["R".to_owned()];
-        assert_eq!(
-            unfixed_result_arguments("zipWithNulls(other: Iterable<R?>) for Iterable<T> in a.b : List<Pair<String?, R?>>", &unfixed),
-            "zipWithNulls(other: Iterable<R?>) for Iterable<T> in a.b : List<Pair<String?, R>>"
-        );
-        assert_eq!(unfixed_result_arguments("f() : List<Pair<R?, Rx?>>", &unfixed), "f() : List<Pair<R, Rx?>>");
-        assert_eq!(unfixed_result_arguments("f() : R?", &unfixed), "f() : R?");
+        assert_eq!(unfixed_result_arguments("List<Pair<String?, R?>>", &unfixed), "List<Pair<String?, R>>");
+        assert_eq!(unfixed_result_arguments("List<Pair<R?, Rx?>>", &unfixed), "List<Pair<R, Rx?>>");
+        assert_eq!(unfixed_result_arguments("R?", &unfixed), "R?");
     }
 
     #[test]
