@@ -260,7 +260,11 @@ pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &s
 
 #[cfg(test)]
 mod tests {
+    use tower_lsp::lsp_types::Url;
+
     use super::*;
+    use crate::indexer::Indexer;
+    use crate::language::Language;
 
     #[test]
     fn a_type_written_with_its_package_names_the_class_not_an_alias() {
@@ -288,5 +292,36 @@ mod tests {
         assert_eq!(split_receiver("(String) -> Unit"), None);
         assert_eq!(split_receiver("StringBuilder"), None);
         assert_eq!(split_receiver("kotlin.collections.List<String>"), None);
+    }
+
+    #[test]
+    fn a_type_parameter_is_no_functional_interface_but_a_class_of_its_name_is() {
+        let java = "package demo;\ninterface Task {\n    void run(String text);\n}\n";
+        let source = "package demo\nfun <Task> first(value: Task) {}\nfun second(value: Task) {}\n";
+        let indexer = Indexer::new();
+        let java_uri = Url::parse("file:///work/Task.java").unwrap();
+        indexer.open(java_uri, java.to_owned(), Language::Java);
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let function = |name: &str| {
+            file.tree
+                .walk()
+                .into_iter()
+                .find(|node| {
+                    node.kind == "method_declaration"
+                        && node.child("name").is_some_and(|id| id.text == name)
+                })
+                .unwrap()
+        };
+        let found = |name: &str| Found {
+            file,
+            node: function(name),
+            name: function(name).child("name").unwrap(),
+            bindings: Default::default(),
+        };
+        assert_eq!(sam_function_type(&snapshot, &found("first"), "Task"), None);
+        assert!(sam_function_type(&snapshot, &found("second"), "Task").is_some());
     }
 }
