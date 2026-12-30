@@ -1,0 +1,34 @@
+//- /strikt/api/Assertion.kt
+package strikt.api
+
+interface Assertion {
+    fun pass(description: String? = null, actual: Any? = null)
+    fun fail(description: String? = null, actual: Any? = null)
+
+    interface Builder<T> {
+        val subject: T
+        fun <R> get(name: String, extract: T.() -> R): Builder<R>
+        fun assert(description: String, assert: AtomicAssertion.(T) -> Unit): Builder<T> = assert(description, null, assert)
+        fun assert(description: String, expected: Any?, assert: AtomicAssertion.(T) -> Unit): Builder<T>
+    }
+}
+
+interface AtomicAssertion : Assertion
+//- /strikt/gradle/BuildTaskAssertions.kt
+package strikt.gradle
+
+import org.gradle.testkit.runner.BuildTask
+import org.gradle.testkit.runner.TaskOutcome
+import strikt.api.Assertion
+
+infix fun <T : BuildTask> Assertion.Builder<T>.hasOutcome(outcome: TaskOutcome) =
+    ass$0ert("outcome is %s", outcome) { if (it.outcome == outcome) { pass(actual = it.outcome) } else { fail(actual = it.outcome) } }
+
+val <T : BuildTask> Assertion.Builder<T>.outcome: Assertion.Builder<TaskOutcome>
+    get() = get("outcome") { outcome }
+//- /org/gradle/testkit/runner/TaskOutcome.kt
+package org.gradle.testkit.runner
+
+enum class TaskOutcome { SUCCESS, FAILED }
+//= expected
+[{"range":{"end":{"character":18,"line":10},"start":{"character":12,"line":10}},"uri":"file:///strikt/api/Assertion.kt"}]
