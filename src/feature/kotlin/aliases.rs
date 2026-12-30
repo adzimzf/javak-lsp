@@ -7,7 +7,7 @@
 use super::hover::{is_type_node, type_text};
 use super::inference::{Written, split_type, substitute, without_variance};
 use super::java_hover;
-use crate::feature::semantic::{FileView, Found, Snapshot, TypeAlias, members_of, type_parameter_names};
+use crate::feature::semantic::{FileView, Found, Snapshot, TypeAlias, members_of, path_to, type_parameter_names};
 use crate::parser::Syn;
 
 /// What `written` (`Comparator<in R>`) stands for where it names a type
@@ -183,7 +183,18 @@ fn split_receiver(written: &str) -> Option<(&str, &str)> {
 /// (`Comparator<in String>`) is an alias of a Java interface with one
 /// abstract method: that method's parameters and result in Kotlin's
 /// platform types (`(String!, String!) -> Int`).
-pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
+pub(super) fn sam_function_type(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<String> {
+    let from = found.file;
+    // Kotlin spec, "Declaration scopes": a type parameter hides a classifier
+    // of its name, so it names no interface. A search for it would read
+    // every file.
+    let base = written.trim_end_matches('?');
+    if path_to(&from.tree, found.node.start)
+        .into_iter()
+        .any(|scope| type_parameter_names(scope).iter().any(|name| name == base))
+    {
+        return None;
+    }
     // An alias (`Comparator`) stands for the Java interface; a Java
     // interface written itself (`java.util.Comparator<in T>`, or imported
     // from Java) is the interface.
