@@ -1114,3 +1114,91 @@ mod diamond_constructor_definition {
         assert_eq!(declared_at("new B$ox<>() { }"), (3, "Box".to_owned()));
     }
 }
+
+/// Kotlin specification, overload resolution: the members of an implicit
+/// receiver come before a top-level function, also where the receiver's type
+/// is not on the classpath.
+#[cfg(test)]
+mod unresolved_implicit_receiver {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    const STDLIB: &str = "package kotlin\nfun assert(value: Boolean) {}\n\
+        fun assert(value: Boolean, lazyMessage: () -> Any) {}\n";
+    const OTHER: &str = "package other\nclass Builder<T>\n";
+    const ASSERTION: &str = "package p\ninterface Assertion {\n\
+        interface Builder<T> {\n\
+        fun assert(description: String, expected: Any, block: () -> Unit): Builder<T>\n\
+        }\n}\n";
+    const CALL: &str = "import p.Assertion\n\
+        fun <T> Assertion.Builder<T>.succeeded() = assert(\"a\", 1) { }\n";
+
+    /// Where the last `name` of `source` goes to, as file name and line.
+    fn goes_to(others: &[(&str, &str)], source: &str, name: &str) -> Option<(String, u32)> {
+        let indexer = Indexer::new();
+        for (path, text) in others {
+            let uri = Url::parse(&format!("file:///work/{path}")).unwrap();
+            indexer.open(uri, (*text).to_owned(), Language::Kotlin);
+        }
+        let uri = Url::parse("file:///work/Use.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let (line, text) = source
+            .lines()
+            .enumerate()
+            .filter(|(_, text)| text.contains(name))
+            .last()
+            .unwrap();
+        let at = Position {
+            line: line as u32,
+            column: text.rfind(name).unwrap() as u32,
+        };
+        indexer.snapshot().definition_at(&uri, at).map(|found| {
+            let file = found.file.uri.path().rsplit('/').next().unwrap().to_owned();
+            (file, found.name.start.line)
+        })
+    }
+
+    fn at(file: &str, line: u32) -> Option<(String, u32)> {
+        Some((file.to_owned(), line))
+    }
+
+    #[test]
+    fn a_missing_receiver_has_no_top_level_function_of_fewer_parameters() {
+        let others = [("kotlin/A.kt", STDLIB), ("Builder.kt", OTHER)];
+        assert_eq!(goes_to(&others, CALL, "assert"), None);
+    }
+
+    #[test]
+    fn a_present_receiver_has_its_member() {
+        let others = [("kotlin/A.kt", STDLIB), ("Builder.kt", OTHER), ("p/Assertion.kt", ASSERTION)];
+        assert_eq!(goes_to(&others, CALL, "assert"), at("Assertion.kt", 3));
+    }
+
+    #[test]
+    fn a_missing_receiver_keeps_a_function_that_takes_the_arguments() {
+        let source = "import p.Assertion\n\
+            fun <T> Assertion.Builder<T>.succeeded() = assert(true)\n";
+        let others = [("kotlin/A.kt", STDLIB)];
+        assert_eq!(goes_to(&others, source, "assert"), at("A.kt", 1));
+    }
+
+    #[test]
+    fn a_missing_receiver_keeps_a_vararg_function() {
+        let source = "import p.Assertion\n\
+            fun <T> Assertion.Builder<T>.succeeded() = log(1, 2, 3)\n";
+        let others = [("Log.kt", "fun log(vararg values: Any) {}\n")];
+        assert_eq!(goes_to(&others, source, "log"), at("Log.kt", 0));
+    }
+
+    #[test]
+    fn an_inherited_member_type_of_an_import_is_found() {
+        let outer = "package p\nopen class Base {\nclass Inner {\nfun run() {}\n}\n}\n\
+            class Outer : Base()\n";
+        let source = "import p.Outer\nfun f(i: Outer.Inner) = i.run()\n";
+        let others = [("p/Outer.kt", outer)];
+        assert_eq!(goes_to(&others, source, "run"), at("Outer.kt", 3));
+    }
+}

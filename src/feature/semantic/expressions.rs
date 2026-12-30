@@ -1215,6 +1215,20 @@ impl Snapshot {
         }
     }
 
+    /// Whether `written` is qualified by the name of an import that names
+    /// nothing on the classpath (`Assertion.Builder` without `Assertion`):
+    /// it is then no other type of its simple name.
+    fn of_unresolved_import(&self, written: &Type, from: &FileView) -> bool {
+        let Some(qualifier) = written.qualifier.as_deref() else {
+            return false;
+        };
+        let first = qualifier.split('.').next().unwrap_or(qualifier);
+        declarations::imports(from)
+            .iter()
+            .any(|import| !import.wildcard && import.visible_name() == first)
+            && self.type_named(first, from).is_none()
+    }
+
     pub fn of_type<'a>(&'a self, written: &Type, from: &'a FileView) -> Option<Found<'a>> {
         // A platform type (`StackTraceElement!`) is the type it marks.
         if let Some(name) = written.name.strip_suffix('!') {
@@ -1241,6 +1255,7 @@ impl Snapshot {
         let mut declaration = match qualified {
             Some(declaration) => declaration,
             None if by_package => return None,
+            None if self.of_unresolved_import(written, from) => return None,
             None => self.type_named(&written.name, from)?,
         };
         // A library `expect` type is the type its JVM `actual` alias names.
