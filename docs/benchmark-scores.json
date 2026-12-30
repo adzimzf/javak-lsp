@@ -13,9 +13,9 @@
       "priority": "P2"
     },
     "completion": {
-      "date": "2026-12-27",
+      "date": "2026-12-30",
       "lsp": "textDocument/completion",
-      "percent": 77.8,
+      "percent": 78.9,
       "priority": "P0"
     },
     "declaration": {
@@ -97,9 +97,9 @@
       "priority": "P2"
     },
     "workspaceSymbol": {
-      "date": "2026-12-29",
+      "date": "2026-12-30",
       "lsp": "workspace/symbol",
-      "percent": 17.4,
+      "percent": 20.8,
       "priority": "P2"
     }
   },

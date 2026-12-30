@@ -133,7 +133,7 @@ language-servers = ["javak-lsp"]
 <!-- benchmark:start -->
 | Feature | Priority | Java (JDTLS) | Kotlin (Kotlin LSP) |
 | --- | --- | ---: | ---: |
-| Completion | P0 | 77.8% | 14.3% |
+| Completion | P0 | 78.9% | 14.3% |
 | Definition | P0 | 100% | 100% |
 | Diagnostics | P0 | 100% | 72.4% |
 | Hover | P0 | 95.6% | 88.4% |
@@ -149,7 +149,7 @@ language-servers = ["javak-lsp"]
 | Selection range | P2 | 100% | 100% |
 | Type definition | P2 | 100% | 93.1% |
 | Type hierarchy | P2 | 88.2% | 33.3% |
-| Workspace symbol | P2 | 17.4% | 0% |
+| Workspace symbol | P2 | 20.8% | 0% |
 
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
 
