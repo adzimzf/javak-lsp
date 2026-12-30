@@ -299,7 +299,7 @@ async fn record_group(
             );
         }
         write_answer_block(file, suffix, &actual);
-        if let Some(difference) = kind.difference(&case.expected, &actual, &fixture) {
+        if let Some(difference) = case.difference(*kind, &actual, &fixture) {
             disagreements.push(format!(
                 "{}\n  (- the case asks, + {suffix} answers)\n{difference}",
                 file.display()
