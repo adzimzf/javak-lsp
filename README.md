@@ -133,23 +133,23 @@ language-servers = ["javak-lsp"]
 <!-- benchmark:start -->
 | Feature | Priority | Java (JDTLS) | Kotlin (Kotlin LSP) |
 | --- | --- | ---: | ---: |
-| Completion | P0 | 77.8% | 6.7% |
-| Definition | P0 | 100% | 97% |
-| Diagnostics | P0 | 100% | 63.6% |
-| Hover | P0 | 95.5% | 88.4% |
+| Completion | P0 | 77.8% | 14.3% |
+| Definition | P0 | 100% | 100% |
+| Diagnostics | P0 | 100% | 72.4% |
+| Hover | P0 | 95.6% | 88.4% |
 | References | P1 | 70.7% | 46.2% |
-| Rename | P1 | 97.6% | 31.8% |
+| Rename | P1 | 97.6% | 34.2% |
 | Signature help | P1 | 100% | 20% |
 | Call hierarchy | P2 | 5.3% | 9.1% |
 | Code action | P2 | 26.7% | 0% |
 | Declaration | P2 | 100% | 100% |
-| Document highlight | P2 | 98.7% | 12.6% |
-| Implementation | P2 | 94.6% | 57.1% |
+| Document highlight | P2 | 98.7% | 15.7% |
+| Implementation | P2 | 95.7% | 57.4% |
 | Prepare rename | P2 | 100% | 100% |
 | Selection range | P2 | 100% | 100% |
-| Type definition | P2 | 100% | 87.1% |
+| Type definition | P2 | 100% | 93.1% |
 | Type hierarchy | P2 | 88.2% | 33.3% |
-| Workspace symbol | P2 | 16.7% | 0% |
+| Workspace symbol | P2 | 17.4% | 0% |
 
 Each value is how many answers agree with the other server, in the best benchmark run so far (`P0` is the most important). A scheduled run compares both servers on real projects every hour. See [Development](docs/development.md#benchmark). `–` means no run asked enough questions yet.
 
