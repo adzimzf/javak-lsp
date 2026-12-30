@@ -1092,7 +1092,7 @@ fn lambda_variant(
     if !is_function {
         // A Java functional interface, by the alias it is written as.
         let written_type = substitute(&type_text(parameter_type), written);
-        let function = aliases::sam_function_type(snapshot, found.file, &written_type)?;
+        let function = aliases::sam_function_type(snapshot, found, &written_type)?;
         let detail = format!(" {{ {name}: {function} }}{suffix}");
         return Some(Item {
             detail: nested_names::with_outer_types(snapshot, found, &detail),
