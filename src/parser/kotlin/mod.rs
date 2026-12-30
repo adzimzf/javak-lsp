@@ -134,14 +134,241 @@ fn readable(text: &str, keep_annotation: bool) -> std::borrow::Cow<'_, str> {
 }
 
 /// The text as the grammar reads it before the other rewrites:
-/// [`square_destructuring`], then [`catch_blocks`].
+/// [`when_guards`], [`square_destructuring`], then [`catch_blocks`].
 fn catch_lines(text: &str) -> std::borrow::Cow<'_, str> {
-    match square_destructuring(text) {
-        std::borrow::Cow::Borrowed(text) => catch_blocks(text),
-        std::borrow::Cow::Owned(text) => {
-            std::borrow::Cow::Owned(catch_blocks(&text).into_owned())
+    match when_guards(text) {
+        std::borrow::Cow::Borrowed(text) => match square_destructuring(text) {
+            std::borrow::Cow::Borrowed(text) => catch_blocks(text),
+            std::borrow::Cow::Owned(text) => {
+                std::borrow::Cow::Owned(catch_blocks(&text).into_owned())
+            }
+        },
+        std::borrow::Cow::Owned(text) => std::borrow::Cow::Owned(
+            match square_destructuring(&text) {
+                std::borrow::Cow::Borrowed(text) => catch_blocks(text).into_owned(),
+                std::borrow::Cow::Owned(text) => catch_blocks(&text).into_owned(),
+            },
+        ),
+    }
+}
+
+/// The text with each `when` entry guard (`is T if cond -> ..`) read as a
+/// condition list. tree-sitter-kotlin-ng does not accept an `if` after the
+/// type test or the value of a `when` entry; it reads the rest of the file as
+/// an error and loses every declaration below. The guard's `if` becomes `, `
+/// (`is T if c ->` becomes `is T ,  c ->`). An `else if` before the guard's
+/// `->` is blanked, `else` and `if` both. Every byte keeps its line and column.
+///
+/// A word `if` starts a guard when the text before it ends in a letter, a
+/// digit, `_`, `)`, `]`, `>`, `?`, `"`, `'` or a backtick (not `->`), and
+/// scanning forward reaches a `->` at bracket depth 0 first. The scan stops
+/// at a `;`, an unmatched closing bracket, or a line break that is not inside
+/// `(` or `[` and does not continue over `&&`, `||` or a `->`. An arrow after
+/// `as (..)` or `as? (..)` is a type, not the guard's arrow. Only the `if`
+/// words that start a real token (not inside a string or a comment) count.
+fn when_guards(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("when") || !text.contains("if") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let bytes = text.as_bytes();
+    let mut guards: Vec<usize> = Vec::new();
+    for (start, _) in text.match_indices("if") {
+        let before_word = start > 0 && is_word_byte(bytes[start - 1]);
+        let after_word = bytes.get(start + 2).is_some_and(|byte| is_word_byte(*byte));
+        if before_word || after_word {
+            continue;
+        }
+        let head = text[..start].trim_end_matches([' ', '\t', '\r', '\n']);
+        let Some(last) = head.bytes().last() else {
+            continue;
+        };
+        let may_precede = last.is_ascii_alphanumeric()
+            || last >= 0x80
+            || matches!(last, b'_' | b')' | b']' | b'>' | b'?' | b'"' | b'\'' | b'`');
+        if !may_precede || head.ends_with("->") {
+            continue;
+        }
+        if guard_arrow_follows(text, start) {
+            guards.push(start);
         }
     }
+    if guards.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let Some(tokens) = errors::tokens(text) else {
+        return when_rewrite(text, &guards);
+    };
+    let guards: Vec<usize> = guards
+        .into_iter()
+        .filter(|start| {
+            tokens
+                .binary_search_by_key(start, |token| token.start)
+                .is_ok()
+        })
+        .collect();
+    when_rewrite(text, &guards)
+}
+
+/// Every byte of a word: an ASCII letter, digit or `_`, or part of a
+/// non-ASCII character.
+fn is_word_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
+}
+
+/// The text with the `if` of each guard at `guards` rewritten (see
+/// [`when_guards`]). Borrowed when there are none.
+fn when_rewrite<'a>(text: &'a str, guards: &[usize]) -> std::borrow::Cow<'a, str> {
+    if guards.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut written = text.as_bytes().to_vec();
+    for &start in guards {
+        let head = text[..start].trim_end_matches([' ', '\t', '\r', '\n']);
+        let else_start = head.strip_suffix("else").filter(|rest| {
+            !rest.bytes().last().is_some_and(is_word_byte)
+        });
+        if let Some(rest) = else_start {
+            let else_at = rest.len();
+            written[else_at..else_at + 4].fill(b' ');
+            written[start..start + 2].fill(b' ');
+        } else {
+            written[start] = b',';
+            written[start + 1] = b' ';
+        }
+    }
+    std::borrow::Cow::Owned(String::from_utf8(written).unwrap_or_else(|_| text.to_owned()))
+}
+
+/// Whether a `->` at bracket depth 0 follows the `if` at `start` before the
+/// line or the statement ends (see [`when_guards`]).
+fn guard_arrow_follows(text: &str, start: usize) -> bool {
+    let bytes = text.as_bytes();
+    let mut stack: Vec<u8> = Vec::new();
+    let mut index = start + 2;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match byte {
+            b'"' => match errors::skip_string(bytes, index) {
+                Some(end) => index = end,
+                None => return false,
+            },
+            b'\'' => {
+                let mut end = index + 1;
+                while end < bytes.len() && bytes[end] != b'\'' && bytes[end] != b'\n' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                if bytes.get(end) != Some(&b'\'') {
+                    return false;
+                }
+                index = end + 1;
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'/') => {
+                while index < bytes.len() && bytes[index] != b'\n' {
+                    index += 1;
+                }
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'*') => {
+                let mut depth = 0;
+                while index < bytes.len() {
+                    if bytes[index..].starts_with(b"/*") {
+                        depth += 1;
+                        index += 2;
+                    } else if bytes[index..].starts_with(b"*/") {
+                        depth -= 1;
+                        index += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        index += 1;
+                    }
+                }
+            }
+            b'(' | b'[' | b'{' => {
+                stack.push(byte);
+                index += 1;
+            }
+            b')' | b']' | b'}' => {
+                let open = match byte {
+                    b')' => b'(',
+                    b']' => b'[',
+                    _ => b'{',
+                };
+                if stack.pop() != Some(open) {
+                    return false;
+                }
+                index += 1;
+            }
+            b';' => return false,
+            b'\n' => {
+                let inside_parentheses = matches!(stack.last(), Some(b'(' | b'['));
+                if !inside_parentheses && !continues_line(text, index) {
+                    return false;
+                }
+                index += 1;
+            }
+            b'-' if bytes.get(index + 1) == Some(&b'>') => {
+                if stack.is_empty() && !follows_as_type(text, index) {
+                    return true;
+                }
+                index += 2;
+            }
+            _ => index += 1,
+        }
+    }
+    false
+}
+
+/// Whether a line break at `newline` does not end the expression: the line
+/// before ends with `&&`, `||`, `if` or `else` (a guard's `if` or an `else`
+/// before its `if` on the next line), or the text after starts with `&&`,
+/// `||` or `->`.
+fn continues_line(text: &str, newline: usize) -> bool {
+    let before = text[..newline].trim_end_matches([' ', '\t', '\r']);
+    let after = text[newline..].trim_start_matches([' ', '\t', '\r', '\n']);
+    let keyword = |word: &str| {
+        before.strip_suffix(word).is_some_and(|rest| {
+            !rest.bytes().last().is_some_and(is_word_byte)
+        })
+    };
+    before.ends_with("&&")
+        || before.ends_with("||")
+        || keyword("if")
+        || keyword("else")
+        || after.starts_with("&&")
+        || after.starts_with("||")
+        || after.starts_with("->")
+}
+
+/// Whether the `->` at `arrow` ends a type after `as (..)` or `as? (..)`.
+fn follows_as_type(text: &str, arrow: usize) -> bool {
+    let head = text[..arrow].trim_end_matches([' ', '\t', '\r', '\n']);
+    if !head.ends_with(')') {
+        return false;
+    }
+    let mut depth = 0;
+    let mut open = None;
+    for (index, byte) in head.bytes().enumerate().rev() {
+        match byte {
+            b')' => depth += 1,
+            b'(' => {
+                depth -= 1;
+                if depth == 0 {
+                    open = Some(index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(open) = open else {
+        return false;
+    };
+    let before = head[..open].trim_end_matches([' ', '\t']);
+    let keyword = before
+        .strip_suffix("as?")
+        .or_else(|| before.strip_suffix("as"));
+    keyword.is_some_and(|rest| !rest.bytes().last().is_some_and(is_word_byte))
 }
 
 /// The text with a destructuring written in square brackets (`for ([a, b]
@@ -514,6 +741,104 @@ mod tests {
         assert!(names.contains(&Some("traverseDepthFirstWithoutDuplicates".to_owned())), "{names:?}");
         assert!(Kotlin.syntax_errors(SQUARE_LAMBDA).is_empty());
         assert_eq!(square_destructuring(SQUARE_LAMBDA).len(), SQUARE_LAMBDA.len());
+    }
+
+    /// `IrUtils.kt` of `kotlin-compiler-embeddable`: two `is T if cond ->`
+    /// guards in a `when`, and an extension function below them.
+    const GUARDS: &str = "fun f(x: Any) = when (x) {\n    is IrPropertyReference if getter != null -> 1\n    is IrPropertyReference if field != null -> {\n        2\n    }\n    else -> 3\n}\n\nfun Any.toIrConst(startOffset: Int): Int = 0\n";
+
+    /// The guard forms of [`when_guards`]: each one is rewritten, and its
+    /// text keeps its length.
+    fn guarded(text: &str) -> String {
+        let out = when_guards(text).into_owned();
+        assert_eq!(out.len(), text.len(), "{text:?}");
+        out
+    }
+
+    #[test]
+    fn a_when_guard_after_a_type_test_or_a_value_is_read_as_a_condition_list() {
+        assert_eq!(guarded("when (x) { is A if c -> 1 }"), "when (x) { is A ,  c -> 1 }");
+        assert_eq!(guarded("when (x) { !is A if c -> 1 }"), "when (x) { !is A ,  c -> 1 }");
+        assert_eq!(guarded("when (x) { in r if c -> 1 }"), "when (x) { in r ,  c -> 1 }");
+        assert_eq!(guarded("when (x) { !in r if c -> 1 }"), "when (x) { !in r ,  c -> 1 }");
+        assert_eq!(guarded("when (x) { 1 if c -> 1 }"), "when (x) { 1 ,  c -> 1 }");
+        assert_eq!(guarded("when (x) { \"s\" if c -> 1 }"), "when (x) { \"s\" ,  c -> 1 }");
+        assert_eq!(guarded("when (x) { null if c -> 1 }"), "when (x) { null ,  c -> 1 }");
+    }
+
+    #[test]
+    fn a_when_guard_on_the_next_line_and_an_else_if_guard_are_rewritten() {
+        assert_eq!(guarded("when (x) {\n    is A\n        if c -> 1\n}"), "when (x) {\n    is A\n        ,  c -> 1\n}");
+        let out = guarded("when (x) { is A else if c -> 1 }");
+        assert!(!out.contains("else") && !out.contains("if"), "{out}");
+        assert_eq!(out.len(), "when (x) { is A else if c -> 1 }".len());
+    }
+
+    #[test]
+    fn a_line_break_after_a_guard_if_or_inside_else_if_does_not_end_the_guard() {
+        assert_eq!(
+            guarded("when (x) { !is Bar if\n    y -> 1 }"),
+            "when (x) { !is Bar , \n    y -> 1 }"
+        );
+        let out = guarded("when (x) { is A else if\n    y -> 1 }");
+        assert!(!out.contains("else") && !out.contains("if"), "{out}");
+        let out = guarded("when (x) { is A else\n    if y -> 1 }");
+        assert!(!out.contains("else") && !out.contains("if"), "{out}");
+        assert_eq!(out.len(), "when (x) { is A else\n    if y -> 1 }".len());
+    }
+
+    #[test]
+    fn a_guard_arrow_on_the_next_line_is_found() {
+        assert_eq!(
+            guarded("when (x) { is A if y\n    -> 1 }"),
+            "when (x) { is A ,  y\n    -> 1 }"
+        );
+    }
+
+    #[test]
+    fn a_guard_with_brackets_and_lambdas_reaches_its_arrow() {
+        assert_eq!(
+            guarded("when (x) { is A if (a || b) && c -> 1 }"),
+            "when (x) { is A ,  (a || b) && c -> 1 }"
+        );
+        assert_eq!(
+            guarded("when (x) { is A if a\n    && b -> 1 }"),
+            "when (x) { is A ,  a\n    && b -> 1 }"
+        );
+        assert_eq!(
+            guarded("when (x) { is A if c.any { it -> it } -> 1 }"),
+            "when (x) { is A ,  c.any { it -> it } -> 1 }"
+        );
+    }
+
+    #[test]
+    fn the_guards_of_a_when_do_not_hide_the_declaration_below_them() {
+        let tree = Kotlin.tree(GUARDS);
+        let names: Vec<_> = tree
+            .children
+            .iter()
+            .filter(|child| child.kind == "method_declaration")
+            .map(|child| child.child("name").map(|name| name.text.clone()))
+            .collect();
+        assert!(names.contains(&Some("toIrConst".to_owned())), "{names:?}");
+        assert!(Kotlin.syntax_errors(GUARDS).is_empty());
+        assert_eq!(guarded(GUARDS).len(), GUARDS.len());
+    }
+
+    #[test]
+    fn text_that_is_not_a_when_guard_is_left_as_it_is() {
+        for text in [
+            "when (y) {\n    A -> if (x) 1 else 2\n    B -> 3\n}\n",
+            "val x = when (y) {\n    0 -> if (a) 1 else if (b) 2 else 3\n}\n",
+            "when (y) {\n    0 -> if (q) x else if (a) {\n        xs.map { x -> x }\n    } else 3\n}\n",
+            "fun g(c: Boolean): Any {\n    return if (c) y as (A) -> B\n}\nval w = when (x) { else -> 0 }\n",
+            "when (x) {\n    // is A if b -> nothing\n    else -> \"is A if b ->\"\n}\n",
+        ] {
+            assert!(
+                matches!(when_guards(text), std::borrow::Cow::Borrowed(_)),
+                "{text:?}"
+            );
+        }
     }
 
     fn kinds(node: &Syn, kind: &str, found: &mut Vec<String>) {
