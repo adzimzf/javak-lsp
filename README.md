@@ -133,7 +133,7 @@ language-servers = ["javak-lsp"]
 <!-- benchmark:start -->
 | Feature | Priority | Java (JDTLS) | Kotlin (Kotlin LSP) |
 | --- | --- | ---: | ---: |
-| Completion | P0 | 78.9% | 14.3% |
+| Completion | P0 | 78.9% | 53.3% |
 | Definition | P0 | 100% | 100% |
 | Diagnostics | P0 | 100% | 72.4% |
 | Hover | P0 | 95.6% | 88.4% |

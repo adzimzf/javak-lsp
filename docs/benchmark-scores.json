@@ -119,7 +119,7 @@
     "completion": {
       "date": "2026-12-30",
       "lsp": "textDocument/completion",
-      "percent": 14.3,
+      "percent": 53.3,
       "priority": "P0"
     },
     "declaration": {
