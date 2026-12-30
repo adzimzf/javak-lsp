@@ -10,3 +10,12 @@ org/jetbrains/kotlin/incremental/IncrementalJvmCacheKt.class
 org/jetbrains/kotlin/com/intellij/util/containers/UtilKt.class
 org/jetbrains/kotlin/utils/SetUtilsKt.class
 org/jetbrains/kotlin/types/typeUtil/TypeUtilsKt.class
+org/jetbrains/kotlin/backend/common/serialization/mangle/MangleUtilsKt.class
+org/jetbrains/kotlin/fir/resolve/SupertypeUtilsKt.class
+org/jetbrains/kotlin/ir/util/IrUtilsKt.class
+org/jetbrains/kotlin/konan/file/NativeFileTypeKt.class
+org/jetbrains/kotlin/name/FqName.class
+org/jetbrains/kotlin/psi/KtAnnotated.class
+org/jetbrains/kotlin/resolution/KtResolvable.class
+org/jetbrains/kotlin/resolve/OverridingUtilsKt.class
+org/jetbrains/kotlin/util/AbstractArrayMapOwner$AbstractArrayMapAccessor.class
