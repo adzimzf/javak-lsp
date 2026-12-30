@@ -70,7 +70,7 @@ pub(super) fn annotated(
     let inherited = (annotations.nullness.is_none() && own.is_none())
         .then(|| inherited_nullness(snapshot, found))
         .flatten();
-    if let Some(nullness) = inherited
+    if let Some((nullness, _)) = inherited
         && kotlin.contains("): ")
         && kotlin.ends_with('!')
     {
@@ -79,7 +79,11 @@ pub(super) fn annotated(
             kotlin.push('?');
         }
     }
-    if let Some(nullness) = own {
+    // The Kotlin LSP also writes on a line above a JDK header what the
+    // external annotations list for an overridden method
+    // (`String.codePoints()`, from `CharSequence`).
+    let listed_above = listed_in_jdk(found, inherited);
+    if let Some(nullness) = own.or(listed_above) {
         annotations.declaration.push(nullness.into());
     }
     if let Some(nullness) = annotations.nullness.or(own) {
@@ -130,9 +134,18 @@ pub(super) fn annotated(
     Some((header, kotlin))
 }
 
+/// The `inherited` nullness a method of a JDK class takes from a listed
+/// external annotation.
+fn listed_in_jdk(method: &Found<'_>, inherited: Option<(&'static str, bool)>) -> Option<&'static str> {
+    inherited
+        .filter(|(_, listed)| *listed && method.file.library && !is_jar_source(method.file))
+        .map(|(nullness, _)| nullness)
+}
+
 /// The `@NotNull` or `@Nullable` of the nearest method `method` overrides
-/// that has one, in the external annotations of the JDK or in its source.
-fn inherited_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<&'static str> {
+/// that has one, in the external annotations of the JDK or in its source,
+/// and whether the external annotations list it.
+fn inherited_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<(&'static str, bool)> {
     let mut level = vec![method.clone()];
     for _ in 0..8 {
         level = level
@@ -144,7 +157,8 @@ fn inherited_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Fo
             return None;
         }
         for above in &level {
-            if let Some(nullness) = source_nullness(above.node).or_else(|| external_nullness(snapshot, above)) {
+            let written = source_nullness(above.node).map(|nullness| (nullness, false));
+            if let Some(nullness) = written.or_else(|| external_nullness(snapshot, above)) {
                 return Some(nullness);
             }
         }
@@ -223,8 +237,9 @@ fn return_tag(comment: &str) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 
-/// What the external annotations say of the return type of a JDK method.
-fn external_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<&'static str> {
+/// What the external annotations say of the return type of a JDK method,
+/// and `false` for what IntelliJ takes without a listed entry.
+fn external_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<(&'static str, bool)> {
     if !method.file.library || is_jar_source(method.file) {
         return None;
     }
@@ -240,9 +255,10 @@ fn external_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Fou
     // IntelliJ takes `Object.toString()` as `@NotNull` though the external
     // annotations do not list it, so every override of it returns `String`.
     if class == "java.lang.Object" && method.name.text == "toString" && parameters.is_empty() {
-        return Some("@NotNull");
+        return Some(("@NotNull", false));
     }
-    super::jdk_annotations::of_method(&class, &method.name.text, &parameters)?.nullness
+    let nullness = super::jdk_annotations::of_method(&class, &method.name.text, &parameters)?.nullness?;
+    Some((nullness, true))
 }
 
 /// The return type `written` of a method of a library's own source as the
@@ -430,13 +446,19 @@ fn jdk_return_annotated(
         return (written.to_owned(), None);
     };
     let on_type = found.declaration.iter().find(|text| text.starts_with("@Unmodifiable")).cloned();
-    let returned = match found.nullness {
+    // An entry that says nothing of the return type (`String.codePoints()`
+    // has only `@Contract`) leaves it to the overridden method's.
+    let nullness = found.nullness.or_else(|| {
+        let method = Found { file: owner.file, node: method, name, bindings: Default::default() };
+        listed_in_jdk(&method, inherited_nullness(snapshot, &method))
+    });
+    let returned = match nullness {
         Some("@Nullable") => format!("{bare}?"),
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
     };
     let returned = not_null_arguments(&returned, &found.not_null_arguments);
-    let returned = if found.nullness.is_some() { flexible_array(&returned) } else { returned };
+    let returned = if nullness.is_some() { flexible_array(&returned) } else { returned };
     (returned, on_type)
 }
 
