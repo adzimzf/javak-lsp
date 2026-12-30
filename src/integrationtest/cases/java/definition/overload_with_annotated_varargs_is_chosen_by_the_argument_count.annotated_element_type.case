@@ -37,5 +37,5 @@ class Main {
         runner.exe$0cute(script, keys, 1, 2);
     }
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":17,"line":11},"start":{"character":10,"line":11}},"uri":"file:///com/demo/Runner.java"}]
