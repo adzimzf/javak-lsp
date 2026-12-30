@@ -117,9 +117,9 @@
       "priority": "P2"
     },
     "completion": {
-      "date": "2026-12-28",
+      "date": "2026-12-30",
       "lsp": "textDocument/completion",
-      "percent": 6.7,
+      "percent": 14.3,
       "priority": "P0"
     },
     "declaration": {
@@ -135,9 +135,9 @@
       "priority": "P0"
     },
     "diagnostics": {
-      "date": "2026-12-27",
+      "date": "2026-12-30",
       "lsp": "textDocument/diagnostic",
-      "percent": 63.6,
+      "percent": 72.4,
       "priority": "P0"
     },
     "documentHighlight": {
@@ -153,9 +153,9 @@
       "priority": "P0"
     },
     "implementation": {
-      "date": "2026-12-29",
+      "date": "2026-12-30",
       "lsp": "textDocument/implementation",
-      "percent": 57.1,
+      "percent": 57.4,
       "priority": "P2"
     },
     "prepareRename": {
