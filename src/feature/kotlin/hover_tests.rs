@@ -577,3 +577,18 @@ fn an_annotation_on_a_parameter_is_not_part_of_its_text() {
         "block: A.() -> Unit, vararg rest: Int"
     );
 }
+
+#[test]
+fn a_jdk_method_shows_above_the_listed_nullness_of_the_method_it_overrides() {
+    // The external annotations list only `@Contract` for `String.codePoints()`,
+    // and `@NotNull` for the `CharSequence.codePoints()` it implements.
+    let string = "package java.lang;\n\npublic final class String implements CharSequence {\n    public IntStream codePoints() { return null; }\n}\n";
+    let sequence = "package java.lang;\n\npublic interface CharSequence {\n    default IntStream codePoints() { return null; }\n}\n";
+    let files = [("java.base/java/lang/String.java", string), ("java.base/java/lang/CharSequence.java", sequence)];
+    let (header, kotlin) = library_method(&files, "codePoints", false);
+    assert_eq!(
+        header,
+        "@Contract(value = \"->new\", pure = true) \n@NotNull \npublic IntStream codePoints()"
+    );
+    assert!(!kotlin.ends_with('!'), "{kotlin}");
+}

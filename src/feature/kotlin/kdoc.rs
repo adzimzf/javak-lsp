@@ -287,13 +287,22 @@ pub(super) fn markdown(
             _ => target,
         }
     }
+    // `@param <H>` (a type parameter written with its brackets, and no name)
+    // is no parameter name: the Kotlin LSP lists none of it.
+    let names_a_parameter = |names: &[&str], target: &str| match names {
+        ["param"] => is_identifier(target),
+        _ => true,
+    };
     let entries = |names: &[&str],
                    keep: &dyn Fn(&str) -> bool,
                    resolve: &dyn Fn(&str) -> Option<String>|
      -> Option<String> {
         let listed: Vec<String> = with(names)
             .into_iter()
-            .filter(|tag| keep(named(names, tag.text.split_whitespace().next().unwrap_or_default())))
+            .filter(|tag| {
+                let target = named(names, tag.text.split_whitespace().next().unwrap_or_default());
+                names_a_parameter(names, target) && keep(target)
+            })
             .map(|tag| {
                 let trimmed = tag.text.trim_start();
                 let (target, rest) = trimmed
@@ -412,6 +421,20 @@ pub(super) fn tag_text(
         declaration,
     };
     Some(resolver.text(text?.trim())).filter(|text| !text.is_empty())
+}
+
+/// Whether `target` is a name a `@param` can give: an identifier, with or
+/// without backticks. `<H>` is not one.
+fn is_identifier(target: &str) -> bool {
+    let name = target
+        .strip_prefix('`')
+        .and_then(|inner| inner.strip_suffix('`'))
+        .unwrap_or(target);
+    let mut characters = name.chars();
+    characters
+        .next()
+        .is_some_and(|first| first.is_alphabetic() || first == '_')
+        && characters.all(|character| character.is_alphanumeric() || character == '_')
 }
 
 /// `("param", "name text")` of a line starting a block tag.
@@ -806,6 +829,17 @@ mod tests {
     fn kdoc_body(lines: &[&str]) -> Vec<String> {
         let comment: String = lines.iter().map(|line| format!(" *{line}\n")).collect();
         super::body_lines(&format!("/**{comment}*/"))
+    }
+
+    #[test]
+    fn a_param_must_name_an_identifier_to_be_listed() {
+        // `@param <H>` of the stdlib writes a type parameter with its
+        // brackets and no name: the Kotlin LSP lists none of it.
+        assert!(!super::is_identifier("<H>"));
+        assert!(!super::is_identifier(""));
+        assert!(super::is_identifier("H"));
+        assert!(super::is_identifier("`when`"));
+        assert!(super::is_identifier("_value1"));
     }
 
     #[test]
