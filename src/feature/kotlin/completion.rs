@@ -277,7 +277,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             // receiver's class introduces, then what it overrides and what it
             // inherits from any depth, each in one run by name.
             let declared = !class.file.library && class.name.text != "Any";
-            let introduced = Reverse(declared && class_index == 0 && !overrides);
+            let introduced = Reverse(ranking::introduced_run(declared, class_index, by_bound_name, overrides));
             // Of those, it lists the ones declared in the package of the
             // call first, and a deprecated member at the end of its run.
             let away = declared && world.package(class.file) != world.package(probe_file);
@@ -537,6 +537,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
         };
         let unfixed = inference::unfixed(&declaration, &written);
         item.detail = inference::unfixed_results(&item.detail, &unfixed);
+        item.description = inference::unfixed_result_arguments(&item.description, &unfixed);
         let nullable = receiver_text(&declaration).is_some_and(|text| text.ends_with('?'));
         let distance = rank;
         // Only the value's own class is ranked by how its receiver fits:
@@ -593,13 +594,13 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             }
             continue;
         }
-        // A member of the same name and arity hides the extension.
+        // A member of the same name and arity hides the extension, unless a call
+        // by name can reach it (`subSequence(start = 1)`) or the receiver has a `*`.
         let count = parameter_count(&declaration);
         let key = (item.label.clone(), count);
         // A `vararg` extension is another call than the member of its arity.
-        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") {
-            continue;
-        }
+        let apart = || super::named_parameters::named_apart_from_members(&entries, &item, count);
+        if member_names.contains(&key) && !sam_names.contains(&key) && !item.detail.contains("vararg ") && !receiver.contains('*') && !apart() { continue; }
         let variant = lambda_variant(world, &found, &declaration, &item, &written, &unfixed, suffix.as_str());
         let length = (count, item.detail.len());
         let first = entries.len();
@@ -622,6 +623,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             entry.key.fit = fit;
             entry.key.unfitted = weighed.is_some() && fit != 0;
             entry.key.nullable = nullable && weighed.is_none() && !in_condition && !in_lambda;
+            if base == 2 { entry.key.nullable_generic = Reverse(entry.key.nullable); entry.key.generic_tier = u8::from(found.file.library) + 2 * u8::from(unimported); }
             entry.key.looseness = looseness;
             entry.key.distance = distance;
             entry.key.unimported = unimported;
@@ -728,6 +730,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                         .is_some_and(|(known_parameters, receiver)| {
                             known_parameters == parameters
                                 && Some(receiver) != entry.item.detail.split_once(" for ").map(|(_, r)| r)
+                                && ranking::hides_receiver(receiver, entry.item.detail.split_once(" for ").map_or("", |(_, r)| r))
                         })
             });
             if hidden {
@@ -1089,7 +1092,7 @@ fn lambda_variant(
     if !is_function {
         // A Java functional interface, by the alias it is written as.
         let written_type = substitute(&type_text(parameter_type), written);
-        let function = aliases::sam_function_type(snapshot, found.file, &written_type)?;
+        let function = aliases::sam_function_type(snapshot, found, &written_type)?;
         let detail = format!(" {{ {name}: {function} }}{suffix}");
         return Some(Item {
             detail: nested_names::with_outer_types(snapshot, found, &detail),
@@ -1412,6 +1415,10 @@ pub fn insert_text(item: &Item) -> String {
         Some(Kind::Method | Kind::Function) => format!("{}()", item.label),
     }
 }
+
+#[cfg(test)]
+#[path = "extension_hiding_tests.rs"]
+mod extension_hiding_tests;
 
 #[cfg(test)]
 mod tests {

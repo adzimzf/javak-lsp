@@ -70,7 +70,7 @@ pub(super) fn annotated(
     let inherited = (annotations.nullness.is_none() && own.is_none())
         .then(|| inherited_nullness(snapshot, found))
         .flatten();
-    if let Some(nullness) = inherited
+    if let Some((nullness, _)) = inherited
         && kotlin.contains("): ")
         && kotlin.ends_with('!')
     {
@@ -79,7 +79,11 @@ pub(super) fn annotated(
             kotlin.push('?');
         }
     }
-    if let Some(nullness) = own {
+    // The Kotlin LSP also writes on a line above a JDK header what the
+    // external annotations list for an overridden method
+    // (`String.codePoints()`, from `CharSequence`).
+    let listed_above = listed_in_jdk(found, inherited);
+    if let Some(nullness) = own.or(listed_above) {
         annotations.declaration.push(nullness.into());
     }
     if let Some(nullness) = annotations.nullness.or(own) {
@@ -130,9 +134,18 @@ pub(super) fn annotated(
     Some((header, kotlin))
 }
 
+/// The `inherited` nullness a method of a JDK class takes from a listed
+/// external annotation.
+fn listed_in_jdk(method: &Found<'_>, inherited: Option<(&'static str, bool)>) -> Option<&'static str> {
+    inherited
+        .filter(|(_, listed)| *listed && method.file.library && !is_jar_source(method.file))
+        .map(|(nullness, _)| nullness)
+}
+
 /// The `@NotNull` or `@Nullable` of the nearest method `method` overrides
-/// that has one, in the external annotations of the JDK or in its source.
-fn inherited_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<&'static str> {
+/// that has one, in the external annotations of the JDK or in its source,
+/// and whether the external annotations list it.
+fn inherited_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<(&'static str, bool)> {
     let mut level = vec![method.clone()];
     for _ in 0..8 {
         level = level
@@ -144,7 +157,8 @@ fn inherited_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Fo
             return None;
         }
         for above in &level {
-            if let Some(nullness) = source_nullness(above.node).or_else(|| external_nullness(snapshot, above)) {
+            let written = source_nullness(above.node).map(|nullness| (nullness, false));
+            if let Some(nullness) = written.or_else(|| external_nullness(snapshot, above)) {
                 return Some(nullness);
             }
         }
@@ -223,8 +237,9 @@ fn return_tag(comment: &str) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 
-/// What the external annotations say of the return type of a JDK method.
-fn external_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<&'static str> {
+/// What the external annotations say of the return type of a JDK method,
+/// and `false` for what IntelliJ takes without a listed entry.
+fn external_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Found<'_>) -> Option<(&'static str, bool)> {
     if !method.file.library || is_jar_source(method.file) {
         return None;
     }
@@ -240,9 +255,10 @@ fn external_nullness(snapshot: &crate::feature::semantic::Snapshot, method: &Fou
     // IntelliJ takes `Object.toString()` as `@NotNull` though the external
     // annotations do not list it, so every override of it returns `String`.
     if class == "java.lang.Object" && method.name.text == "toString" && parameters.is_empty() {
-        return Some("@NotNull");
+        return Some(("@NotNull", false));
     }
-    super::jdk_annotations::of_method(&class, &method.name.text, &parameters)?.nullness
+    let nullness = super::jdk_annotations::of_method(&class, &method.name.text, &parameters)?.nullness?;
+    Some((nullness, true))
 }
 
 /// The return type `written` of a method of a library's own source as the
@@ -430,13 +446,19 @@ fn jdk_return_annotated(
         return (written.to_owned(), None);
     };
     let on_type = found.declaration.iter().find(|text| text.starts_with("@Unmodifiable")).cloned();
-    let returned = match found.nullness {
+    // An entry that says nothing of the return type (`String.codePoints()`
+    // has only `@Contract`) leaves it to the overridden method's.
+    let nullness = found.nullness.or_else(|| {
+        let method = Found { file: owner.file, node: method, name, bindings: Default::default() };
+        listed_in_jdk(&method, inherited_nullness(snapshot, &method))
+    });
+    let returned = match nullness {
         Some("@Nullable") => format!("{bare}?"),
         Some(_) => bare.to_owned(),
         None => written.to_owned(),
     };
     let returned = not_null_arguments(&returned, &found.not_null_arguments);
-    let returned = if found.nullness.is_some() { flexible_array(&returned) } else { returned };
+    let returned = if nullness.is_some() { flexible_array(&returned) } else { returned };
     (returned, on_type)
 }
 
@@ -593,7 +615,7 @@ pub(super) fn jdk_parameters(
     show: &dyn Fn(&str) -> String,
     inner_platform: bool,
 ) -> String {
-    let shown_detail = show(detail);
+    let shown_detail = non_null_by_package(snapshot, owner, method, show(detail), show);
     if !owner.file.library || is_jar_source(owner.file) {
         return shown_detail;
     }
@@ -649,6 +671,90 @@ pub(super) fn jdk_parameters(
     detail
 }
 
+/// The annotations of a package that make each Java parameter without a
+/// nullness annotation of its own non-null: Spring's, the JSR-305 one and
+/// JSpecify's.
+const NON_NULL_PACKAGE_ANNOTATIONS: &[&str] =
+    &["NonNullApi", "ParametersAreNonnullByDefault", "NullMarked"];
+
+/// Whether the text of a `package-info.java` puts one of
+/// [`NON_NULL_PACKAGE_ANNOTATIONS`] on its package. Comments do not count.
+fn package_is_non_null(text: &str) -> bool {
+    let mut code = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['/', '"']) {
+        code.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if rest.starts_with("/*") {
+            rest = rest.find("*/").map_or("", |end| &rest[end + 2..]);
+        } else if rest.starts_with("//") {
+            rest = rest.find('\n').map_or("", |end| &rest[end..]);
+        } else {
+            code.push_str(&rest[..1]);
+            rest = &rest[1..];
+        }
+    }
+    code.push_str(rest);
+    let Some(at) = code.find("package ") else {
+        return false;
+    };
+    code[..at].split('@').skip(1).any(|annotation| {
+        let name: String = annotation
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+            .collect();
+        let name = name.rsplit('.').next().unwrap_or_default();
+        NON_NULL_PACKAGE_ANNOTATIONS.contains(&name)
+    })
+}
+
+/// `detail` with the `!` off each parameter of `method` that its package
+/// makes non-null (`other: Status`), as the Kotlin LSP lists it. A parameter
+/// with a nullness annotation of its own, and the type arguments, keep theirs.
+fn non_null_by_package(
+    snapshot: &crate::feature::semantic::Snapshot,
+    owner: &Found,
+    method: &crate::parser::Syn,
+    detail: String,
+    show: &dyn Fn(&str) -> String,
+) -> String {
+    if !detail.contains('!') {
+        return detail;
+    }
+    let Some(parameters) = method.child("parameters") else {
+        return detail;
+    };
+    let Ok(info) = owner.file.uri.join("package-info.java") else {
+        return detail;
+    };
+    let Some(file) = snapshot.file(&info).or_else(|| snapshot.read_library_at(&info)) else {
+        return detail;
+    };
+    if !package_is_non_null(&file.text) {
+        return detail;
+    }
+    let mut detail = detail;
+    for parameter in parameters.children.iter().filter(|parameter| parameter.kind == "formal_parameter") {
+        let (Some(written), Some(declared)) = (parameter.child("name"), parameter.child("type")) else {
+            continue;
+        };
+        let own = parameter
+            .text
+            .split_whitespace()
+            .any(|word| word.starts_with('@') && word.contains("Null"));
+        if own {
+            continue;
+        }
+        let from = show(&format!("{}: {}", written.text, kotlin_type(&declared.text)));
+        if let Some(bare) = from.strip_suffix('!')
+            && detail.contains(&from)
+        {
+            detail = detail.replacen(&from, bare, 1);
+        }
+    }
+    detail
+}
+
 /// `**Throws:**` and a link to each exception a method of a library
 /// declares, as the Kotlin LSP writes them under the Java header.
 pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home: &str, method: &Found) -> String {
@@ -681,6 +787,15 @@ pub(super) fn thrown_section(snapshot: &crate::feature::semantic::Snapshot, home
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_annotation_makes_parameters_non_null() {
+        assert!(package_is_non_null("@NonNullApi\npackage com.demo;\n"));
+        assert!(package_is_non_null("@org.springframework.lang.NonNullApi\npackage com.demo;"));
+        assert!(package_is_non_null("/** The package. */\n@javax.annotation.ParametersAreNonnullByDefault\npackage a;"));
+        assert!(!package_is_non_null("/** @NonNullApi package */\npackage com.demo;"));
+        assert!(!package_is_non_null("@Deprecated\npackage com.demo;"));
+    }
 
     #[test]
     fn an_annotated_array_is_of_either_variance() {

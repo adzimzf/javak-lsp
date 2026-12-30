@@ -566,3 +566,29 @@ fn a_bare_internal_looking_annotation_on_a_type_argument_is_written_in_a_signatu
     );
     assert_eq!(bare, "fun <R> Array<*>.pick(): List<@NoInfer R>");
 }
+
+#[test]
+fn an_annotation_on_a_parameter_is_not_part_of_its_text() {
+    let source = "fun <A> A.run(@BuilderInference block: A.() -> Unit, vararg @Foo rest: Int) {}\n";
+    let tree = raw_tree(source).unwrap();
+    let parameters = tree.walk().into_iter().find(|node| node.kind == "function_value_parameters").unwrap();
+    assert_eq!(
+        parameter_list_with(parameters, false),
+        "block: A.() -> Unit, vararg rest: Int"
+    );
+}
+
+#[test]
+fn a_jdk_method_shows_above_the_listed_nullness_of_the_method_it_overrides() {
+    // The external annotations list only `@Contract` for `String.codePoints()`,
+    // and `@NotNull` for the `CharSequence.codePoints()` it implements.
+    let string = "package java.lang;\n\npublic final class String implements CharSequence {\n    public IntStream codePoints() { return null; }\n}\n";
+    let sequence = "package java.lang;\n\npublic interface CharSequence {\n    default IntStream codePoints() { return null; }\n}\n";
+    let files = [("java.base/java/lang/String.java", string), ("java.base/java/lang/CharSequence.java", sequence)];
+    let (header, kotlin) = library_method(&files, "codePoints", false);
+    assert_eq!(
+        header,
+        "@Contract(value = \"->new\", pure = true) \n@NotNull \npublic IntStream codePoints()"
+    );
+    assert!(!kotlin.ends_with('!'), "{kotlin}");
+}

@@ -1,0 +1,24 @@
+//- library: spring-core
+//- /com/demo/package-info.java
+@org.springframework.lang.NonNullApi
+package com.demo;
+//- /com/demo/Status.java
+package com.demo;
+
+public class Status {
+    public boolean isSameCodeAs(Status other) {
+        return true;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun check(status: Status) {
+        status.isSa$0
+    }
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"From class: [`com.demo.Status`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FStatus.java%22%2C2%2C13%5D)\n```java\n@NonNullApi \npublic boolean isSameCodeAs(\n    Status other\n)\n```"},"label":"isSameCodeAs","labelDetails":{"description":"Boolean","detail":"(other: Status)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}},"newText":"","replace":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}}}}]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"From class: [`com.demo.Status`](command:jetbrains.navigateToLocation?%5B%22file%3A%2F%2F%2Fcom%2Fdemo%2FStatus.java%22%2C2%2C13%5D)\n```java\n@NonNullApi \npublic boolean isSameCodeAs(\n    Status other\n)\n```"},"label":"isSameCodeAs","labelDetails":{"description":"Boolean","detail":"(other: Status)"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}},"newText":"","replace":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}}}}]}

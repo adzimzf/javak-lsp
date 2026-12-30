@@ -31,7 +31,10 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
             .skip(found.name.start.line as usize)
             .take(3)
             .any(|line| line.contains("C : Collection<*>"));
-    if !if_empty && !matches!(receiver.name.as_str(), "Iterable" | "Collection" | "List") {
+    // `String.filterIndexed(predicate: (index: Int, Char) -> Boolean)` shows
+    // the KDoc of the `CharSequence` one ("a char sequence").
+    let twin_receiver = twin_receiver(&receiver.name);
+    if !if_empty && twin_receiver.is_empty() {
         return None;
     }
     let (types, parameters) = signature(&lines, found.node, found.name.start)?;
@@ -41,7 +44,7 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
     let package = package_of(snapshot, found.file)?;
     let name = &found.name.text;
     snapshot
-        .library_extension_files(if if_empty { "*" } else { "Array" }, name, &package)
+        .library_extension_files(if if_empty { "*" } else { twin_receiver }, name, &package)
         .into_iter()
         .find_map(|file| {
             let lines: Vec<&str> = file.text.lines().collect();
@@ -57,7 +60,7 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
                         .take(3)
                         .any(|line| line.contains("C : Array<*>"))
                 } else {
-                    type_of_node(node.child("receiver")?).name == "Array"
+                    type_of_node(node.child("receiver")?).name == twin_receiver
                 };
                 if !of_array {
                     return None;
@@ -73,6 +76,16 @@ pub(super) fn documented<'a>(snapshot: &'a Snapshot, found: &Found<'a>) -> Optio
                     .then_some(twin)
             })
         })
+}
+
+/// The receiver of the declaration whose KDoc stands for that of a declaration
+/// with the receiver `name`; empty if there is none.
+fn twin_receiver(name: &str) -> &'static str {
+    match name {
+        "Iterable" | "Collection" | "List" => "Array",
+        "String" => "CharSequence",
+        _ => "",
+    }
 }
 
 /// The type parameters and the value parameters of a declaration, as written.
@@ -147,7 +160,14 @@ fn names_lambda_parameters(parameters: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{names_lambda_parameters, shape};
+    use super::{names_lambda_parameters, shape, twin_receiver};
+
+    #[test]
+    fn a_string_takes_the_kdoc_of_a_char_sequence() {
+        assert_eq!(twin_receiver("String"), "CharSequence");
+        assert_eq!(twin_receiver("List"), "Array");
+        assert_eq!(twin_receiver("Map"), "");
+    }
 
     #[test]
     fn only_function_types_count_in_a_shape() {

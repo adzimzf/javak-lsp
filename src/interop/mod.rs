@@ -357,8 +357,11 @@ pub fn jvm_type_of_kotlin(name: &str, nullable: bool) -> Option<&'static str> {
 pub fn mapped_java_collection(package: &str, name: &str) -> Option<(&'static str, bool)> {
     // `kotlin.CharSequence` stands for `java.lang.CharSequence`, of which
     // Kotlin lists only the JDK members it knows ([`shows_mapped_java_member`]).
-    if (package, name) == ("kotlin", "CharSequence") {
-        return Some(("java.lang.CharSequence", false));
+    // `kotlin.String` stands for `java.lang.String` the same way.
+    match (package, name) {
+        ("kotlin", "CharSequence") => return Some(("java.lang.CharSequence", false)),
+        ("kotlin", "String") => return Some(("java.lang.String", false)),
+        _ => {}
     }
     if package != "kotlin.collections" {
         return None;
@@ -466,7 +469,9 @@ pub fn synthetic_property(method: &str, returns_boolean: bool) -> Option<String>
     (returns_boolean
         && method
             .strip_prefix("is")
-            .is_some_and(|rest| rest.starts_with(char::is_uppercase)))
+            // The char after `is` must not be a lower case letter, so a digit
+            // qualifies (`is5xxServerError`).
+            .is_some_and(|rest| rest.chars().next().is_some_and(|first| !first.is_lowercase())))
     .then(|| method.to_owned())
 }
 
@@ -569,7 +574,7 @@ pub fn is_kotlin_stream_member(name: &str) -> bool {
 /// [`lists_mapped_java_member`] names (its `length()` is the property
 /// `length`), for a collection all but what [`hides_mapped_java_member`] hides.
 pub fn shows_mapped_java_member(java: &str, name: &str, mutable: bool) -> bool {
-    if java == "java.lang.CharSequence" {
+    if matches!(java, "java.lang.CharSequence" | "java.lang.String") {
         return lists_mapped_java_member("java.lang", "CharSequence", name);
     }
     !hides_mapped_java_member(name, mutable)
@@ -618,6 +623,24 @@ pub fn hides_mapped_java_member(name: &str, mutable: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kotlin_string_stands_for_java_lang_string_with_the_listed_members() {
+        assert_eq!(
+            mapped_java_collection("kotlin", "String"),
+            Some(("java.lang.String", false))
+        );
+        assert_eq!(
+            mapped_java_collection("kotlin", "CharSequence"),
+            Some(("java.lang.CharSequence", false))
+        );
+        assert_eq!(mapped_java_collection("kotlin", "Map"), None);
+        // Only the names listed for the char sequence show, on the String too.
+        assert!(shows_mapped_java_member("java.lang.String", "codePoints", false));
+        assert!(shows_mapped_java_member("java.lang.String", "chars", false));
+        assert!(!shows_mapped_java_member("java.lang.String", "length", false));
+        assert!(!shows_mapped_java_member("java.lang.String", "getBytes", false));
+    }
 
     #[test]
     fn kotlin_lists_the_functional_members_of_the_java_iteration_classes() {
@@ -739,6 +762,12 @@ mod tests {
             Some("isArray")
         );
         assert_eq!(synthetic_property("isArray", false), None);
+        assert_eq!(
+            synthetic_property("is5xxServerError", true).as_deref(),
+            Some("is5xxServerError")
+        );
+        assert_eq!(synthetic_property("issue", true), None);
+        assert_eq!(synthetic_property("is", true), None);
         assert_eq!(synthetic_property("get", false), None);
         assert_eq!(synthetic_property("getaway", false), None);
     }

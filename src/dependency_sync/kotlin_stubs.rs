@@ -323,6 +323,27 @@ impl Names {
     }
 }
 
+/// True when a written type is a function type outside any brackets; as a
+/// receiver it needs parentheses.
+fn has_top_level_arrow(text: &str) -> bool {
+    let mut depth = 0i32;
+    let mut previous = ' ';
+    for c in text.chars() {
+        match c {
+            '<' | '(' => depth += 1,
+            '>' if previous == '-' => {
+                if depth == 0 {
+                    return true;
+                }
+            }
+            '>' | ')' => depth -= 1,
+            _ => {}
+        }
+        previous = c;
+    }
+    false
+}
+
 struct Writer<'a> {
     names: &'a Names,
     /// The `Package`'s type table.
@@ -411,7 +432,26 @@ impl<'a> Writer<'a> {
                         .or_else(|| result.strip_prefix("in "))
                         .unwrap_or(&result)
                         .to_owned();
-                    let function = format!("({}) -> {result}", plain.join(", "));
+                    // `JvmProtoBuf.type_annotation` (100) holds `kotlin/ExtensionFunctionType`:
+                    // the first argument is the receiver.
+                    let extension = !plain.is_empty()
+                        && message.messages(100).iter().any(|annotation| {
+                            annotation
+                                .int(1)
+                                .and_then(|id| usize::try_from(id).ok())
+                                .and_then(|id| self.names.get(id))
+                                .is_some_and(|name| name == "kotlin/ExtensionFunctionType")
+                        });
+                    let function = if extension {
+                        let receiver = if has_top_level_arrow(&plain[0]) {
+                            format!("({})", plain[0])
+                        } else {
+                            plain[0].clone()
+                        };
+                        format!("{receiver}.({}) -> {result}", plain[1..].join(", "))
+                    } else {
+                        format!("({}) -> {result}", plain.join(", "))
+                    };
                     return Some(if message.flag(3) || extra_nullable {
                         format!("({function})?")
                     } else {
@@ -621,6 +661,20 @@ mod tests {
         )
         .unwrap();
         assert!(text.contains("Collection<T>.dumpCollection()"), "{text}");
+    }
+
+    #[test]
+    fn an_extension_function_type_keeps_its_receiver() {
+        assert!(has_top_level_arrow("(A) -> B"));
+        assert!(!has_top_level_arrow("List<(A) -> B>"));
+        assert!(!has_top_level_arrow("String?"));
+        let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/integrationtest/libraries/kotlin-compiler-embeddable")
+            .join("kotlin-compiler-embeddable-2.4.21.jar");
+        let Ok(Some(classes)) = super::super::stubs::read_classes(&jar, None) else { return };
+        let Some(class) = classes.get("org/jetbrains/kotlin/com/intellij/util/UtilKt") else { return };
+        let (_, text) = render(class).unwrap();
+        assert!(text.contains("body: T.() -> T"), "{text}");
     }
 
     #[test]

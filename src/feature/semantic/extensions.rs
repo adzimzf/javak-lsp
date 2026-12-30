@@ -29,7 +29,13 @@ pub struct TypeAlias {
 impl Snapshot {
     /// The library type alias called `name` that the file at `from` sees
     /// (`Comparator` of the Kotlin stdlib in a file of `kotlin.collections`).
+    /// Failing that, the workspace alias of that name.
     pub fn type_alias(&self, name: &str, from: &FileView) -> Option<TypeAlias> {
+        self.library_type_alias(name, from)
+            .or_else(|| self.project_alias_target_named(from, name))
+    }
+
+    fn library_type_alias(&self, name: &str, from: &FileView) -> Option<TypeAlias> {
         let declaring = self.libraries.as_ref()?.declaring_alias(name);
         if declaring.is_empty() {
             return None;
@@ -53,6 +59,13 @@ impl Snapshot {
                 file.text.lines().find_map(|line| alias_on(line, name))
             })
     }
+    /// What the workspace alias that `name` names in `from` stands for.
+    fn project_alias_target_named(&self, from: &FileView, name: &str) -> Option<TypeAlias> {
+        let found = self.project_alias_named(from, name)?;
+        let line = found.file.text.lines().nth(found.name.start.line as usize)?;
+        alias_on(line, name)
+    }
+
     /// What the workspace alias written at `at` of the file `uri` stands for,
     /// where its declaration is on one line.
     pub fn project_alias_target(&self, uri: &Url, at: Position) -> Option<TypeAlias> {
@@ -69,7 +82,13 @@ impl Snapshot {
             return None;
         }
         let written = identifier_at(&from.tree, at)?;
-        let name = written.text.as_str();
+        self.project_alias_named(from, written.text.as_str())
+    }
+
+    /// The `typealias` of a workspace Kotlin file that `name`, written in
+    /// `from`, names: one the file declares, or one of its package or its
+    /// imports.
+    pub fn project_alias_named<'a>(&'a self, from: &'a FileView, name: &str) -> Option<Found<'a>> {
         let own = self.package(from).unwrap_or_default();
         let imported: Vec<Import> = imports(from)
             .into_iter()
@@ -453,6 +472,13 @@ impl Snapshot {
         files.extend(unseen);
         for (index, file) in files.into_iter().enumerate() {
             let unimported = index >= seen;
+            // A project file of a package the file does not import: its
+            // extensions of a type parameter or `Any` are listed as the
+            // not imported ones of a library.
+            let foreign = !unimported
+                && index > 0
+                && !file.library
+                && !packages.contains(&self.package(file).unwrap_or_default());
             for declaration in &file.tree.children {
                 let property = match declaration.kind.as_str() {
                     "method_declaration" => false,
@@ -590,7 +616,7 @@ impl Snapshot {
                     },
                     rank,
                     property,
-                    unimported,
+                    unimported: unimported || foreign && rank == generic_rank,
                 });
             }
         }

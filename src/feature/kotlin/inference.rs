@@ -347,6 +347,14 @@ pub(super) fn definitely_non_null(
             *text = bare;
         } else if in_scope.contains(text) {
             *text = format!("{text} & Any");
+        } else if let Some(bare) = text
+            .strip_suffix('?')
+            .filter(|bare| !bare.contains(['(', ' ', '&']))
+            .map(str::to_owned)
+        {
+            // `E?` met by a nullable argument (`List<Item?>`): `E` is what is
+            // left once `null` is taken away.
+            *text = bare;
         } else {
             continue;
         }
@@ -395,6 +403,28 @@ pub(super) fn unfixed_results(parameters: &str, unfixed: &[String]) -> String {
         text = result;
     }
     text
+}
+
+/// The result type `written` with a type argument `R?` written `R` where `R`
+/// is a parameter nothing fixes, as the Kotlin LSP writes it (`zipWithNulls`:
+/// `List<Pair<T?, R?>>` is `List<Pair<String?, R>>`).
+pub(super) fn unfixed_result_arguments(written: &str, unfixed: &[String]) -> String {
+    let mut result = written.to_owned();
+    for name in unfixed {
+        let nullable = format!("{name}?");
+        let mut text = String::with_capacity(result.len());
+        let mut rest = result.as_str();
+        while let Some(at) = rest.find(&nullable) {
+            let end = at + nullable.len();
+            let opens = rest[..at].ends_with('<') || rest[..at].ends_with(", ");
+            let closes = rest[end..].starts_with(',') || rest[end..].starts_with('>');
+            text.push_str(&rest[..end - usize::from(opens && closes)]);
+            rest = &rest[end..];
+        }
+        text.push_str(rest);
+        result = text;
+    }
+    result
 }
 
 /// `Name<A, B<C>>` as `Name` and `[A, B<C>]`.
@@ -451,6 +481,21 @@ mod tests {
             unfixed_results("(transform: (String) -> Result?)", &unfixed),
             "(transform: (String) -> Result?)"
         );
+    }
+
+    #[test]
+    fn an_unfixed_nullable_result_argument_is_written_without_its_question_mark() {
+        let unfixed = vec!["R".to_owned()];
+        assert_eq!(unfixed_result_arguments("List<Pair<String?, R?>>", &unfixed), "List<Pair<String?, R>>");
+        assert_eq!(unfixed_result_arguments("List<Pair<R?, Rx?>>", &unfixed), "List<Pair<R, Rx?>>");
+        assert_eq!(unfixed_result_arguments("R?", &unfixed), "R?");
+    }
+
+    #[test]
+    fn a_nullable_argument_met_by_a_nullable_receiver_parameter_is_written_without_null() {
+        let mut known = Written::from([("E".to_owned(), "Item?".to_owned())]);
+        definitely_non_null(&mut known, &[], "List<E?>", &[]);
+        assert_eq!(known["E"], "Item");
     }
 
     #[test]

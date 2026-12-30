@@ -7,7 +7,7 @@
 use super::hover::{is_type_node, type_text};
 use super::inference::{Written, split_type, substitute, without_variance};
 use super::java_hover;
-use crate::feature::semantic::{FileView, Found, Snapshot, TypeAlias, members_of, type_parameter_names};
+use crate::feature::semantic::{FileView, Found, Snapshot, TypeAlias, members_of, path_to, type_parameter_names};
 use crate::parser::Syn;
 
 /// What `written` (`Comparator<in R>`) stands for where it names a type
@@ -128,26 +128,80 @@ pub(super) fn with_expansions(
         let Some(written) = parameter.children.iter().find(|child| is_type_node(child)) else {
             continue;
         };
+        // A qualified type (`java.util.Comparator<in T>`) names that class,
+        // not the alias of the same simple name (`kotlin.Comparator`).
+        if written_qualified(&written.text) {
+            continue;
+        }
         let written = type_text(written);
-        let Some(expanded) = expansion(snapshot, from, &written) else {
+        let declared = format!("{}: {written}", name.text);
+        let Some(at) = listed.find(&declared) else {
             continue;
         };
-        let declared = format!("{}: {written}", name.text);
-        if let Some(at) = listed.find(&declared) {
+        if let Some(expanded) = expansion(snapshot, from, &written) {
             let end = at + declared.len();
+            listed.insert_str(end, &format!(" /* = {} */", unqualified(&expanded)));
+        } else if let Some((receiver, rest)) = split_receiver(&written)
+            && let Some(expanded) = expansion(snapshot, from, receiver)
+        {
+            // The receiver of a function type: `Builder.(String) -> Unit`.
+            let end = at + declared.len() - written.len() + receiver.len();
+            debug_assert!(rest.starts_with(".("));
             listed.insert_str(end, &format!(" /* = {} */", unqualified(&expanded)));
         }
     }
     listed
 }
 
+/// Whether the type `text` is written with a package (`java.util.List<T>`).
+fn written_qualified(text: &str) -> bool {
+    let (base, _) = split_type(text);
+    let base = base.trim_start();
+    base.contains('.') && !base.contains(['(', ' '])
+}
+
+/// A function type with a receiver (`Builder<T>.(String) -> Unit`) split
+/// into its receiver (`Builder<T>`) and the rest (`.(String) -> Unit`).
+fn split_receiver(written: &str) -> Option<(&str, &str)> {
+    let mut depth = 0usize;
+    for (at, character) in written.char_indices() {
+        match character {
+            '<' | '(' if depth > 0 || character == '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            ')' => depth = depth.saturating_sub(1),
+            '.' if depth == 0 && written[at + 1..].starts_with('(') => {
+                return (at > 0).then(|| written.split_at(at));
+            }
+            '(' | ' ' | '?' if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The function type a lambda passed for `written` has, where `written`
 /// (`Comparator<in String>`) is an alias of a Java interface with one
 /// abstract method: that method's parameters and result in Kotlin's
 /// platform types (`(String!, String!) -> Int`).
-pub(super) fn sam_function_type(snapshot: &Snapshot, from: &FileView, written: &str) -> Option<String> {
-    let expanded = expansion(snapshot, from, written)?;
-    function_type_of(snapshot, from, &expanded)
+pub(super) fn sam_function_type(snapshot: &Snapshot, found: &Found<'_>, written: &str) -> Option<String> {
+    let from = found.file;
+    // Kotlin spec, "Declaration scopes": a type parameter hides a classifier
+    // of its name, so it names no interface. A search for it would read
+    // every file.
+    let base = written.trim_end_matches('?');
+    if path_to(&from.tree, found.node.start)
+        .into_iter()
+        .any(|scope| type_parameter_names(scope).iter().any(|name| name == base))
+    {
+        return None;
+    }
+    // An alias (`Comparator`) stands for the Java interface; a Java
+    // interface written itself (`java.util.Comparator<in T>`, or imported
+    // from Java) is the interface.
+    match expansion(snapshot, from, written) {
+        Some(expanded) => function_type_of(snapshot, from, &expanded),
+        None => function_type_of(snapshot, from, written),
+    }
 }
 
 /// The abstract methods of a Java interface and of the interfaces above it.
@@ -206,11 +260,68 @@ pub(super) fn function_type_of(snapshot: &Snapshot, from: &FileView, written: &s
 
 #[cfg(test)]
 mod tests {
+    use tower_lsp::lsp_types::Url;
+
     use super::*;
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+
+    #[test]
+    fn a_type_written_with_its_package_names_the_class_not_an_alias() {
+        assert!(written_qualified("java.util.Comparator<in T>"));
+        assert!(!written_qualified("Comparator<in T>"));
+        assert!(!written_qualified("Builder.(String) -> Unit"));
+    }
 
     #[test]
     fn a_qualified_type_is_written_by_its_simple_name() {
         assert_eq!(unqualified("java.util.Comparator<in R>"), "Comparator<in R>");
         assert_eq!(unqualified("Map<kotlin.String, T>"), "Map<String, T>");
+    }
+
+    #[test]
+    fn the_receiver_of_a_function_type_is_split_off() {
+        assert_eq!(
+            split_receiver("Builder.(String) -> Unit"),
+            Some(("Builder", ".(String) -> Unit"))
+        );
+        assert_eq!(
+            split_receiver("Builder<in T>.(Map<String, T>) -> Unit"),
+            Some(("Builder<in T>", ".(Map<String, T>) -> Unit"))
+        );
+        assert_eq!(split_receiver("(String) -> Unit"), None);
+        assert_eq!(split_receiver("StringBuilder"), None);
+        assert_eq!(split_receiver("kotlin.collections.List<String>"), None);
+    }
+
+    #[test]
+    fn a_type_parameter_is_no_functional_interface_but_a_class_of_its_name_is() {
+        let java = "package demo;\ninterface Task {\n    void run(String text);\n}\n";
+        let source = "package demo\nfun <Task> first(value: Task) {}\nfun second(value: Task) {}\n";
+        let indexer = Indexer::new();
+        let java_uri = Url::parse("file:///work/Task.java").unwrap();
+        indexer.open(java_uri, java.to_owned(), Language::Java);
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri).unwrap();
+        let function = |name: &str| {
+            file.tree
+                .walk()
+                .into_iter()
+                .find(|node| {
+                    node.kind == "method_declaration"
+                        && node.child("name").is_some_and(|id| id.text == name)
+                })
+                .unwrap()
+        };
+        let found = |name: &str| Found {
+            file,
+            node: function(name),
+            name: function(name).child("name").unwrap(),
+            bindings: Default::default(),
+        };
+        assert_eq!(sam_function_type(&snapshot, &found("first"), "Task"), None);
+        assert!(sam_function_type(&snapshot, &found("second"), "Task").is_some());
     }
 }

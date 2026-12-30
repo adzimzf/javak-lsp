@@ -1,0 +1,11 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun names(items: List<String>) {
+        items.isNullOrE$0
+    }
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[3],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":3,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"Returns `true` if this nullable collection is either null or empty.\n"},"kind":3,"label":"isNullOrEmpty","labelDetails":{"description":"Boolean","detail":"() for Collection<T>? in kotlin.collections"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":23,"line":4},"start":{"character":23,"line":4}},"newText":"","replace":{"end":{"character":23,"line":4},"start":{"character":23,"line":4}}}},{"command":{"arguments":[4],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":4,"configurationEntryId":"KotlinCompletionProvider"},"kind":3,"label":"isNullOrEmpty","labelDetails":{"description":"Boolean","detail":"() for Collection<*>? in org.jetbrains.kotlin.com.intellij.util.containers"},"sortText":"0000000001","textEdit":{"insert":{"end":{"character":23,"line":4},"start":{"character":23,"line":4}},"newText":"","replace":{"end":{"character":23,"line":4},"start":{"character":23,"line":4}}}}]}
