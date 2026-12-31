@@ -2,7 +2,7 @@
 package com.demo
 
 class Bo$0x<T : Any?>(val value: T)
-//= expected (pending)
+//= expected
 [{"code":"RedundantUpperBound","data":{"diagnosticSource":{"name":"inspection"},"fixes":[{"modCommandData":{"edits":[{"from":29,"text":"","to":36}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},"name":"Remove redundant upper bound 'Any?'","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"153223209815274741"}}]},"message":"Redundant upper bound 'Any?'","range":{"end":{"character":18,"line":2},"start":{"character":14,"line":2}},"severity":2,"tags":[1]}]
 //= kotlinlsp
 [{"code":"RedundantUpperBound","data":{"diagnosticSource":{"name":"inspection"},"fixes":[{"modCommandData":{"edits":[{"from":29,"text":"","to":36}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},"name":"Remove redundant upper bound 'Any?'","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"153223209815274741"}}]},"message":"Redundant upper bound 'Any?'","range":{"end":{"character":18,"line":2},"start":{"character":14,"line":2}},"severity":2,"tags":[1]}]
