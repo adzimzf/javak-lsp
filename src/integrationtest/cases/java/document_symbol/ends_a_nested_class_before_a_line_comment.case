@@ -1,0 +1,10 @@
+//- /com/demo/Outer.java
+package com.demo;
+
+class Outer$0 {
+    static class Inner { } // nested
+
+    int after;
+}
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":5,"name":"Inner","range":{"end":{"character":36,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}}},{"kind":8,"name":"after","range":{"end":{"character":14,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":13,"line":5},"start":{"character":8,"line":5}}}],"kind":5,"name":"Outer","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}}]

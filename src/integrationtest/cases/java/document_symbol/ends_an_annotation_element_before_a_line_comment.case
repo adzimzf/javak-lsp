@@ -1,0 +1,9 @@
+//- /com/demo/Tag.java
+package com.demo;
+
+@interface Tag$0 {
+    String value(); // the text
+    int level() default 1;
+}
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":" : String","kind":6,"name":"value()","range":{"end":{"character":31,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":16,"line":3},"start":{"character":11,"line":3}}},{"detail":" : int","kind":6,"name":"level()","range":{"end":{"character":26,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}}}],"kind":11,"name":"Tag","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":14,"line":2},"start":{"character":11,"line":2}}}]

@@ -1,0 +1,8 @@
+//- /com/demo/Reader.java
+package com.demo;
+
+interface Reader$0 {
+    int read(); // one byte
+}
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":" : int","kind":6,"name":"read()","range":{"end":{"character":27,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}}}],"kind":11,"name":"Reader","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":16,"line":2},"start":{"character":10,"line":2}}}]

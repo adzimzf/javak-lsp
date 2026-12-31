@@ -1,0 +1,11 @@
+//- /com/demo/Holder.java
+package com.demo;
+
+class Holder$0 {
+    Runnable task;
+    {
+        task = new Runnable() { public void run() { } }; // anonymous
+    }
+}
+//= expected
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"task","range":{"end":{"character":18,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":17,"line":3},"start":{"character":13,"line":3}}}],"kind":5,"name":"Holder","range":{"end":{"character":1,"line":7},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]

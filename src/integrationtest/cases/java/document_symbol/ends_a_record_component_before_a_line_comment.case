@@ -1,0 +1,8 @@
+//- /com/demo/Pt.java
+package com.demo;
+
+record Pt$0(int x, // horizontal
+            int y) {
+}
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"x","range":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":14,"line":2}}},{"kind":8,"name":"y","range":{"end":{"character":17,"line":3},"start":{"character":17,"line":2}},"selectionRange":{"end":{"character":17,"line":3},"start":{"character":16,"line":3}}}],"kind":5,"name":"Pt","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":7,"line":2}}}]

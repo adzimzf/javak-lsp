@@ -1,0 +1,8 @@
+//- /com/demo/Range.java
+package com.demo;
+
+record Range$0(int low, int high) {
+    int size() { return high - low; }
+} // bounds
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"low","range":{"end":{"character":20,"line":2},"start":{"character":13,"line":2}},"selectionRange":{"end":{"character":20,"line":2},"start":{"character":17,"line":2}}},{"kind":8,"name":"high","range":{"end":{"character":30,"line":2},"start":{"character":22,"line":2}},"selectionRange":{"end":{"character":30,"line":2},"start":{"character":26,"line":2}}},{"detail":" : int","kind":6,"name":"size()","range":{"end":{"character":37,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}}}],"kind":5,"name":"Range","range":{"end":{"character":11,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":7,"line":2}}}]

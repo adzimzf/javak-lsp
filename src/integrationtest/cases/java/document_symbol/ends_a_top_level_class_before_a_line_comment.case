@@ -1,0 +1,6 @@
+//- /com/demo/Empty.java
+package com.demo;
+
+class Empty$0 { } // nothing inside
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"kind":5,"name":"Empty","range":{"end":{"character":33,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}}]

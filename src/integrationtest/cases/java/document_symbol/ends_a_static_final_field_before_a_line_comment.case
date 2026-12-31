@@ -1,0 +1,9 @@
+//- /com/demo/Limits.java
+package com.demo;
+
+class Limits$0 {
+    static final int MAXIMUM = 10; // upper bound
+    int current;
+}
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":14,"name":"MAXIMUM","range":{"end":{"character":49,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":28,"line":3},"start":{"character":21,"line":3}}},{"kind":8,"name":"current","range":{"end":{"character":16,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":15,"line":4},"start":{"character":8,"line":4}}}],"kind":5,"name":"Limits","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]

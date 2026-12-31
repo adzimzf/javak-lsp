@@ -1,0 +1,9 @@
+//- /com/demo/Pair.java
+package com.demo;
+
+class Pair$0 {
+    int a, b; // two values
+    int c;
+}
+//= expected (pending)
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"a","range":{"end":{"character":27,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}},{"kind":8,"name":"b","range":{"end":{"character":27,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":11,"line":3}}},{"kind":8,"name":"c","range":{"end":{"character":10,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":9,"line":4},"start":{"character":8,"line":4}}}],"kind":5,"name":"Pair","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}}}]
