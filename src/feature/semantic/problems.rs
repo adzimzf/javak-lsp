@@ -11,7 +11,8 @@ mod implicit_it;
 mod local_array;
 mod lambdas;
 mod open_when;
-use lambdas::{implicit_uses_in_lambdas, on_unresolved_result, untyped_lambda_parameters};
+use lambdas::{implicit_uses_in_lambdas, untyped_lambda_parameters};
+pub(super) use lambdas::on_unresolved_result;
 
 /// What is wrong with a call.
 pub enum CallProblem {
@@ -39,8 +40,12 @@ pub enum CallProblem {
     /// with a call that is unresolved: nothing says what the lambda returns.
     CannotInferResult,
     /// A type parameter (`T`) of a call that nothing gives a type: its
-    /// receiver or the result of its lambda has no type.
-    CannotInferType { parameter: String },
+    /// receiver or the result of its lambda has no type. `of` is the
+    /// function's signature the compiler names, when it names one.
+    CannotInferType {
+        parameter: String,
+        of: Option<&'static str>,
+    },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
     /// `block()` where `block` is of a function type with a receiver
@@ -382,6 +387,7 @@ impl Snapshot {
             {
                 reported.extend(self.uninferred_after(call, file, &words));
             }
+            reported.extend(self.uninferred_on_let(call, file, &words, &unresolved));
         }
         reported
     }
