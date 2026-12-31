@@ -143,6 +143,13 @@ pub fn signature_ignoring_suspend(name: &str) -> Option<(Vec<String>, String)> {
     shape(name).map(|shape| signature_of(&shape))
 }
 
+/// Whether `name` is a suspending function type (`suspend () -> T`). A
+/// suspending type is unrelated to a plain one, so it binds no parameter of a
+/// plain function type (see `bind_function_types`).
+pub fn is_suspending(name: &str) -> bool {
+    shape(name).is_some_and(|shape| shape.suspends)
+}
+
 fn signature_of(shape: &Shape<'_>) -> (Vec<String>, String) {
     (
         shape
@@ -209,7 +216,7 @@ pub fn without_parameter_names(written: &str) -> String {
 /// The type written in a declaration (`step: suspend () -> R = ...`): the text
 /// after its first `:`, up to a default value. Unlike the shared `Type` it
 /// keeps `suspend` and the `?` of a function type's result.
-fn declared_type_text(node: &Syn) -> Option<&str> {
+pub(super) fn declared_type_text(node: &Syn) -> Option<&str> {
     let (colon, _) = outside_brackets(&node.text).find(|(_, rest)| rest.starts_with(':'))?;
     let after = &node.text[colon + 1..];
     let end = outside_brackets(after)

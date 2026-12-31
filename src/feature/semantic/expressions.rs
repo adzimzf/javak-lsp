@@ -1,7 +1,10 @@
 //! The type an expression, a declaration or a lambda has, as far as the sources say.
 
 use super::*;
-use super::function_types::{is_function_type, signature_ignoring_suspend};
+use super::branch_value::branch_value;
+use super::function_types::{
+    declared_type_text, is_function_type, is_suspending, signature_ignoring_suspend,
+};
 
 impl Snapshot {
     /// The type an expression has, as far as the sources say.
@@ -463,6 +466,13 @@ impl Snapshot {
         let Some(given) = self.type_of_expression(argument, from) else {
             return;
         };
+        // A suspending argument binds no parameter of a plain function type
+        // (see `bind_function_types`). The shared `Type` drops `suspend`, so
+        // the declaration text tells it.
+        let given_suspends = declared_type_text(declaration.node).is_some_and(is_suspending);
+        if given_suspends && !is_suspending(written) {
+            return;
+        }
         let (Some((written_parameters, written_result)), Some((given_parameters, _))) =
             (
             signature_ignoring_suspend(written),
@@ -1406,24 +1416,6 @@ fn declares_its_own_name(node: &Syn) -> bool {
         node.kind.as_str(),
         "class_declaration" | "record_declaration" | "interface_declaration" | "enum_declaration" | "enum_constant"
     )
-}
-
-/// What a branch of a Kotlin `if` evaluates to: its last statement.
-fn branch_value(branch: &Syn) -> Option<&Syn> {
-    if branch.kind != "block" {
-        return Some(branch);
-    }
-    let last = branch.children.iter().rev().find(|child| {
-        !matches!(
-            child.kind.as_str(),
-            "{" | "}" | "comment" | "block_comment" | "line_comment"
-        )
-    })?;
-    if last.kind == "expression_statement" {
-        last.children.first()
-    } else {
-        Some(last)
-    }
 }
 
 /// The type a written name is, `Any?` as `Any` made nullable, when it is

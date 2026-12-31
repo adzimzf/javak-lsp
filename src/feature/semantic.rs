@@ -3,6 +3,7 @@
 //! names its nodes the way the Java grammar does.
 
 mod annotations;
+mod branch_value;
 mod branches;
 mod callable_refs;
 mod calls;
