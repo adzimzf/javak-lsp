@@ -5,8 +5,27 @@
 
 use std::collections::HashMap;
 
+use super::extension_bounds::receiver_text;
 use super::hover::{Declaration, is_type_node, type_text};
 use crate::feature::semantic::{Bindings, Found, Type, type_parameter_names};
+use crate::interop;
+use crate::language::Language;
+
+/// Whether `class` is a Java collection class that Kotlin reads as a read-only
+/// one (`java.lang.Iterable`), its package read from the file.
+fn kotlin_read_only(class: &Found<'_>) -> bool {
+    if class.file.language != Language::Java {
+        return false;
+    }
+    let package = class.file.tree.first("package_declaration").and_then(|declaration| {
+        declaration
+            .children
+            .iter()
+            .find(|part| part.kind != "package")
+            .map(|name| name.text.clone())
+    });
+    interop::is_read_only_java_collection(&package.unwrap_or_default(), &class.name.text)
+}
 
 /// The text written for each type parameter that stands for something.
 pub(super) type Written = HashMap<String, String>;
@@ -17,6 +36,37 @@ pub(super) fn written(bindings: &Bindings) -> Written {
         .iter()
         .map(|(name, bound)| (name.clone(), kotlin_written(bound)))
         .collect()
+}
+
+/// `bindings` as text for the members of `class`. A star projection of a
+/// parameter that `class` declares `out` reads as that parameter's upper
+/// bound, as the Kotlin LSP writes it (`Iterable<*>` lists `Any?` members).
+pub(super) fn member_written(class: &Found<'_>, bindings: &Bindings) -> Written {
+    let mut text = written(bindings);
+    for (index, name) in type_parameter_names(class.node).iter().enumerate() {
+        if text.get(name).is_some_and(|star| star == "*")
+            && let Some(bound) = covariant_upper_bound(class, index)
+        {
+            text.insert(name.clone(), bound);
+        }
+    }
+    text
+}
+
+/// The upper bound of the type parameter at `index` of `class` when `class`
+/// declares it `out` (`Iterable<out T>`), or is a Java read-only collection
+/// that Kotlin declares so: its bound, or `Any?` without one. `None` for a
+/// parameter that is invariant or `in`.
+fn covariant_upper_bound(class: &Found<'_>, index: usize) -> Option<String> {
+    let parameter = class.node.first("type_parameters")?.all("type_parameter").nth(index)?;
+    if !parameter.text.trim_start().starts_with("out ") && !kotlin_read_only(class) {
+        return None;
+    }
+    let bound = parameter
+        .first("type_bound")
+        .and_then(|bound| bound.children.iter().find(|child| is_type_node(child)))
+        .map(type_text);
+    Some(bound.unwrap_or_else(|| "Any?".to_owned()))
 }
 
 /// A type as Kotlin writes it: a star projection is `*`, not Java's `?`,
@@ -128,7 +178,7 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
     }
     // `T?` of a platform `T` is `JsonNode?`, not `JsonNode!?`.
     // A nullable type put in for a `T?` is written once nullable.
-    result.replace('\u{1}', "Captured").replace("!?", "?").replace("??", "?")
+    result.replace('\u{1}', "Captured").replace("!?", "?").replace("?!", "?").replace("??", "?")
 }
 
 /// Whether `text` is a function type: an arrow outside every bracket
@@ -240,6 +290,28 @@ pub(super) fn call_site(
     family: &[Found<'_>],
 ) -> Written {
     let mut known = written(fixed);
+    // A parameter the receiver gives at an `out` position of its class
+    // (`T` of `Iterable<T>` given `Iterable<*>`) reads as that position's
+    // upper bound, not as `*`.
+    if let Some(receiver) = receiver_text(declaration) {
+        let (base, arguments) = split_type(&receiver);
+        if let Some(class) = family.iter().find(|class| class.name.text == base) {
+            for (index, argument) in arguments.iter().enumerate() {
+                let argument = without_variance(argument).trim_end_matches('?');
+                if known.get(argument).is_some_and(|text| text == "*")
+                    && let Some(bound) = covariant_upper_bound(class, index)
+                {
+                    // A parameter bounded by `Any` is never nullable, so a
+                    // bound written from it has no `?` either.
+                    let non_null = bounds(declaration)
+                        .iter()
+                        .any(|(name, bounds)| name == argument && bounds.iter().any(|bound| bound == "Any"));
+                    let bound = if non_null { bound.trim_end_matches('?').to_owned() } else { bound };
+                    known.insert(argument.to_owned(), bound);
+                }
+            }
+        }
+    }
     let declared = bounds(declaration);
     let names: Vec<&str> = declared.iter().map(|(name, _)| name.as_str()).collect();
     for (name, bounds) in &declared {
@@ -268,7 +340,15 @@ pub(super) fn call_site(
                     if at > 0 && crate::feature::features(family[0].file.language).declares_platform_types() {
                         crate::feature::semantic::mark_platform(&mut actual);
                     }
-                    known.insert(argument.to_owned(), kotlin_written(&actual));
+                    // A star of an `out` parameter reads as its upper bound
+                    // (`T` of `onEach` given `C : Iterable<T>` of `Iterable<*>`).
+                    let mut text = kotlin_written(&actual);
+                    if text == "*"
+                        && let Some(bound) = covariant_upper_bound(class, index)
+                    {
+                        text = bound;
+                    }
+                    known.insert(argument.to_owned(), text);
                 }
             }
         }
@@ -465,6 +545,10 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|character: char| !(character.is_alphanumeric() || character == '_'))
         .filter(|word| !word.is_empty())
 }
+
+#[cfg(test)]
+#[path = "star_projection_tests.rs"]
+mod star_projection_tests;
 
 #[cfg(test)]
 mod tests {

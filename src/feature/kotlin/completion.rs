@@ -265,7 +265,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 name,
                 bindings: class.bindings.clone(),
             };
-            let written = inference::written(&class.bindings);
+            let written = inference::member_written(class, &class.bindings);
             let Some(mut item) = render(world, &found, &declaration, &written, false) else {
                 continue;
             };
