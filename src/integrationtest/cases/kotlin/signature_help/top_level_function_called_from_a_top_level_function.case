@@ -1,0 +1,13 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun announce(text: String, times: Int) {
+}
+
+fun start() {
+    announce("hi", $0)
+}
+//= expected
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"announce(text: String, times: Int): Unit","parameters":[{"label":[9,21]},{"label":[23,33]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"announce(text: String, times: Int): Unit","parameters":[{"label":[9,21]},{"label":[23,33]}]}]}

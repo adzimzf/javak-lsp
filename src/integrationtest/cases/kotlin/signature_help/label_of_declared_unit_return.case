@@ -1,0 +1,17 @@
+//- /com/demo/Logger.kt
+package com.demo
+
+class Logger {
+    fun log(message: String, level: Int): Unit {
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(logger: Logger) {
+        logger.log("page", 2$0)
+    }
+}
+//= expected
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"log(message: String, level: Int): Unit","parameters":[{"label":[4,19]},{"label":[21,31]}]}]}

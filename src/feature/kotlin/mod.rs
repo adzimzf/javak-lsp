@@ -31,6 +31,7 @@ mod ranking;
 mod receiver_values;
 mod redeclared;
 mod redundant_upper_bound;
+mod signature;
 pub mod scope;
 mod text;
 mod twin;
@@ -299,8 +300,14 @@ impl LanguageFeatures for Kotlin {
         &self,
         snapshot: &Snapshot,
         found: &Found,
+        bound: &crate::feature::semantic::Bindings,
     ) -> Option<super::ForeignSignature> {
         java_hover::signature(snapshot, found)
+            .or_else(|| signature::signature(snapshot, found, bound))
+    }
+
+    fn signature_name(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {
+        signature::label_name(snapshot, found)
     }
 
     fn constructs_without_new(&self) -> bool {

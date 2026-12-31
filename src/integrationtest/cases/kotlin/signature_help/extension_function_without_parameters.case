@@ -1,0 +1,19 @@
+//- /com/demo/Printer.kt
+package com.demo
+
+class Printer
+
+fun Printer.reset() {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(printer: Printer) {
+        printer.reset($0)
+    }
+}
+//= expected
+{"activeSignature":0,"signatures":[{"label":"Printer.reset(): Unit","parameters":[]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"label":"Printer.reset(): Unit","parameters":[]}]}

@@ -1,0 +1,18 @@
+//- /com/demo/Checker.kt
+package com.demo
+
+class Checker {
+    fun check(expected: Any?, actual: Any?): Boolean {
+        return expected == actual
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(checker: Checker) {
+        checker.check(1, 2$0)
+    }
+}
+//= expected
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"check(expected: Any?, actual: Any?): Boolean","parameters":[{"label":[6,20]},{"label":[22,34]}]}]}
