@@ -1202,3 +1202,45 @@ mod unresolved_implicit_receiver {
         assert_eq!(goes_to(&others, source, "run"), at("Outer.kt", 3));
     }
 }
+
+#[cfg(test)]
+mod inferred_type_cycle {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::feature::semantic::path_to;
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The type, as written, of the identifier that the `$` before it marks.
+    /// None when the identifier has no type.
+    fn identifier_type(source: &str) -> Option<String> {
+        let at = source.find('$').expect("a `$` before the identifier");
+        let before = &source[..at];
+        let line = before.matches('\n').count() as u32;
+        let column = (before.len() - before.rfind('\n').map_or(0, |n| n + 1)) as u32;
+        let text = source.replacen('$', "", 1);
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Main.kt").unwrap();
+        indexer.open(uri.clone(), text, Language::Kotlin);
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri)?;
+        let node = path_to(&file.tree, Position { line, column })
+            .into_iter()
+            .rev()
+            .find(|node| node.kind == "identifier")?;
+        snapshot
+            .type_of_expression(node, file)
+            .map(|found| found.name)
+    }
+
+    /// Kotlin: a property whose type comes from the other one, and back, has
+    /// no inferred type ("Type checking has run into a recursive problem").
+    /// The unknown type is `var`, as for any declaration with no inferred
+    /// type. It must not overflow the stack.
+    #[test]
+    fn properties_that_infer_each_other_have_no_type() {
+        let source = "package demo\n\nclass Other {\n    val first = second.pick()\n    val second = first.pick()\n    fun use() = $first\n}\n\nfun Other.pick() = this\n";
+        assert_eq!(identifier_type(source), Some("var".to_owned()));
+    }
+}

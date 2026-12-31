@@ -727,7 +727,21 @@ impl Snapshot {
         let Some(value) = declarator.child("value") else {
             return self.delegated_type(declaration);
         };
-        self.type_of_expression(value, declaration.file)
+        // Kotlin: a declaration whose type depends on its own initializer,
+        // directly or through other declarations, has no inferred type
+        // ("Type checking has run into a recursive problem"). A declarator
+        // already being typed is not typed again.
+        thread_local! {
+            static INFERRING: std::cell::RefCell<std::collections::HashSet<*const Syn>> =
+                std::cell::RefCell::new(std::collections::HashSet::new());
+        }
+        let key = declarator as *const Syn;
+        if !INFERRING.with(|set| set.borrow_mut().insert(key)) {
+            return None;
+        }
+        let inferred = self.type_of_expression(value, declaration.file);
+        INFERRING.with(|set| set.borrow_mut().remove(&key));
+        inferred
     }
 
     /// What a Kotlin property delegated to `lazy { … }` is: the type of
