@@ -9,7 +9,7 @@ class Main {
         repeatWith($0) { index -> println(index) }
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":0,"label":"repeatWith(times: Int, action: (Int) -> Unit): Unit","parameters":[{"label":[11,21]},{"label":[23,44]}]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"activeParameter":0,"label":"repeatWith(times: Int, action: (Int) -> Unit): Unit","parameters":[{"label":[11,21]},{"label":[23,44]}]}]}

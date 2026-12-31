@@ -11,7 +11,7 @@ package com.demo
 suspend fun run(step: suspend () -> Any?) {
     attempt(step$0)
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":0,"label":"attempt(step: suspend () -> Any?): Outcome<Any?>","parameters":[{"label":[8,32]}]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"activeParameter":0,"label":"attempt(step: suspend () -> Any?): Outcome<Any?>","parameters":[{"label":[8,32]}]}]}

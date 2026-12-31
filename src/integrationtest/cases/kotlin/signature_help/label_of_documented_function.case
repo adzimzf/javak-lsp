@@ -18,5 +18,5 @@ class Main {
         add(1, 2$0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"Adds two numbers.\n\n**Params:**\n\n[`a`](file:///com/demo/Math.kt#9,9) – the first number\n\n[`b`](file:///com/demo/Math.kt#9,17) – the second number"},"label":"add(a: Int, b: Int): Int","parameters":[{"label":[4,10]},{"label":[12,18]}]}]}

@@ -13,7 +13,7 @@ class Main {
         printer.reset($0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"label":"Printer.reset(): Unit","parameters":[]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"label":"Printer.reset(): Unit","parameters":[]}]}

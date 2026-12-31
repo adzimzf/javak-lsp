@@ -10,5 +10,5 @@ class Main {
         Options(5, $0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Options(retries: Int = 3, label: String? = null)","parameters":[{"label":[8,24]},{"label":[26,47]}]}]}

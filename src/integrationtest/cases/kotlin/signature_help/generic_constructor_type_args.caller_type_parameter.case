@@ -11,7 +11,7 @@ package com.demo
 fun <Item> wrap(tag: Tag, item: Item) {
     Box(tag, item$0)
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Box(tag: Tag, content: Item)","parameters":[{"label":[4,12]},{"label":[14,27]}]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Box(tag: Tag, content: Item)","parameters":[{"label":[4,12]},{"label":[14,27]}]}]}
