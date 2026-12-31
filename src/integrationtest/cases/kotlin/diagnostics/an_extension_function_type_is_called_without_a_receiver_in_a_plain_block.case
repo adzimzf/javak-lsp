@@ -1,0 +1,12 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+interface ExpectationBuilder
+
+fun ex$0pect(block: ExpectationBuilder.() -> Unit) {
+    block()
+}
+//= expected (pending)
+[{"code":"NO_VALUE_FOR_PARAMETER","message":"No value passed for parameter 'p1' of type 'ExpectationBuilder'.","range":{"end":{"character":9,"line":5},"start":{"character":4,"line":5}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"NO_VALUE_FOR_PARAMETER","message":"No value passed for parameter 'p1' of type 'ExpectationBuilder'.","range":{"end":{"character":9,"line":5},"start":{"character":4,"line":5}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
