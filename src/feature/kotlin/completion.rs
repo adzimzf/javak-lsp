@@ -25,6 +25,7 @@ use super::java_method;
 use super::nested_names;
 use super::ranking::{self, Key};
 use super::receiver_values;
+use super::visibility::visible;
 pub(super) use super::ranking::match_tier;
 pub use super::completion_docs::documentation;
 use crate::feature::completion::member_site;
@@ -245,7 +246,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
             let Some(declaration) = snippet.declaration(name.start) else {
                 continue;
             };
-            if !visible(&declaration, class, probe_file, at) {
+            if !visible(&declaration, class, &family, world, probe_file, at) {
                 continue;
             }
             // Of the Kotlin class behind a Java receiver, the Kotlin LSP
@@ -265,7 +266,7 @@ pub fn member_items(snapshot: &Snapshot, file: &FileView, at: Position) -> Optio
                 name,
                 bindings: class.bindings.clone(),
             };
-            let written = inference::written(&class.bindings);
+            let written = inference::member_written(class, &class.bindings);
             let Some(mut item) = render(world, &found, &declaration, &written, false) else {
                 continue;
             };
@@ -988,27 +989,6 @@ fn is_deprecated(declaration: &Declaration<'_>) -> bool {
                 .iter()
                 .any(|modifier| modifier.kind == "annotation" && marked(modifier))
         })
-}
-
-/// Whether a member is one the cursor may use: not a private one of another
-/// class.
-pub(super) fn visible(
-    declaration: &Declaration<'_>,
-    class: &Found<'_>,
-    at_file: &FileView,
-    at: Position,
-) -> bool {
-    let words = modifiers_with(declaration.node, &[], class.file.library).words;
-    let private = words.iter().any(|word| word == "private");
-    let protected = words.iter().any(|word| word == "protected");
-    let internal = words.iter().any(|word| word == "internal");
-    if private {
-        return class.file.uri == at_file.uri && class.node.start <= at && at <= class.node.end;
-    }
-    if protected {
-        return false;
-    }
-    !(internal && class.file.library)
 }
 
 /// The names of the type parameters the code at `at` sees.

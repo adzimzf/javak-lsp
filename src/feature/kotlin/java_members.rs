@@ -35,12 +35,13 @@ pub(super) fn mapped_java_members(
             continue;
         };
         let kotlin_parameters = type_parameter_names(class.node);
+        let member_text = inference::member_written(class, &class.bindings);
         let standing: Written = type_parameter_names(java_class.node)
             .into_iter()
             .zip(&kotlin_parameters)
             .filter_map(|(java_parameter, kotlin_parameter)| {
-                let bound = class.bindings.get(kotlin_parameter)?;
-                Some((java_parameter, kotlin_written(bound)))
+                let bound = member_text.get(kotlin_parameter)?;
+                Some((java_parameter, bound.clone()))
             })
             .collect();
         for (member, _) in members_of(java_class.node) {
@@ -172,7 +173,7 @@ pub(super) fn java_class_members(
     let mapped = interop::is_mapped_java_class(&package, &class.name.text);
     // What Kotlin shows of such a class is its own type, with no `!`.
     let kotlin_typed = interop::adds_after_extensions(&package, &class.name.text);
-    let mut written = inference::written(&class.bindings);
+    let mut written = inference::member_written(class, &class.bindings);
     // A type nested in the class is written with the class's name
     // (`JsonNode.OverwriteMode!`).
     if let Some(body) = class.node.child("body") {

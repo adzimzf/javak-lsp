@@ -412,6 +412,18 @@ pub fn kotlin_type_of_java_class(package: &str, name: &str) -> Option<&'static s
     }
 }
 
+/// Whether the Java class `package.name` is one Kotlin reads as a read-only
+/// collection, declared `out` in Kotlin (`java.lang.Iterable` is
+/// `Iterable<out T>`). A star projection of such a class reads its
+/// parameter as the upper bound.
+pub fn is_read_only_java_collection(package: &str, name: &str) -> bool {
+    matches!(
+        (package, name),
+        ("java.lang", "Iterable")
+            | ("java.util", "Collection" | "List" | "Set" | "Iterator" | "ListIterator")
+    )
+}
+
 /// Whether Kotlin lists the member `name` that the JDK adds to the Java
 /// class `package.name`, which it maps to a type of its own. The Kotlin
 /// compiler lists the JDK members it knows (`chars()` and `codePoints()`

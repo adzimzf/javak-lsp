@@ -23,6 +23,29 @@ impl Snapshot {
         self.declared(file, innermost)
     }
 
+    /// The classes that enclose `at`, innermost first, anonymous ones too.
+    /// Unlike [`Self::enclosing`], a class that cannot be read is skipped.
+    pub fn enclosing_classes<'a>(&'a self, file: &'a FileView, at: Position) -> Vec<Found<'a>> {
+        path_to(&file.tree, at)
+            .into_iter()
+            .rev()
+            .filter_map(|node| {
+                if is_anonymous_class(node) {
+                    Some(Found {
+                        file,
+                        node,
+                        name: node.child("type")?,
+                        bindings: Bindings::new(),
+                    })
+                } else if is_type_declaration(node) {
+                    self.declared(file, node)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     /// What `name` is where the cursor is: the nearest local, parameter or
     /// pattern variable declared before it, else a field of the class or
     /// of a class above it, else a type.

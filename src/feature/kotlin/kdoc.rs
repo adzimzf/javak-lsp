@@ -736,11 +736,33 @@ impl Resolver<'_, '_> {
                 if let Some(close) = close {
                     let label: String = characters[index + 1..close].iter().collect();
                     let after = characters.get(close + 1);
-                    let is_reference = !label.is_empty()
+                    let name_like = !label.is_empty()
                         && label
                             .chars()
                             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '`' | '$'));
-                    if after == Some(&'(') || !is_reference {
+                    // `[label][target]` with a label of several words, as in
+                    // `[detailed description][Throwable]`. When the target
+                    // names nothing, only the label is shown. Otherwise the
+                    // label stays as written and the target is read below as
+                    // a reference of its own, as before.
+                    if after == Some(&'[') && !name_like && !label.is_empty() {
+                        let end = characters[close + 2..]
+                            .iter()
+                            .position(|next| *next == ']')
+                            .map(|at| close + 2 + at);
+                        if let Some(end) = end {
+                            let target: String = characters[close + 2..end].iter().collect();
+                            if self.reference(&target).is_none() {
+                                result.push_str(label.trim_matches('`'));
+                                index = end + 1;
+                                continue;
+                            }
+                        }
+                        result.extend(&characters[index..=close]);
+                        index = close + 1;
+                        continue;
+                    }
+                    if after == Some(&'(') || !name_like {
                         result.extend(&characters[index..=close]);
                         index = close + 1;
                         continue;
@@ -974,5 +996,33 @@ mod tests {
         let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Delay.kt", "delay", false);
         let (header, _) = super::super::hover::hover_parts(&snapshot, &found).expect("the hover");
         assert!(header.contains("(tag: String)"), "{header}");
+    }
+
+    #[test]
+    fn a_reference_link_with_a_spaced_label_shows_its_label_plain() {
+        // `[label][target]` with a label of several words: the label is the
+        // text shown, and a target that names nothing leaves it plain.
+        let (_directory, snapshot) = snapshot_over(&[(
+            "jvmMain/kotlinx/coroutines/Delay.kt",
+            "package kotlinx.coroutines\n\npublic actual fun delay(millis: Long): Unit = TODO()\n",
+        )]);
+        let found = actual(&snapshot, "jvmMain/kotlinx/coroutines/Delay.kt", "delay", false);
+        let declaration = super::super::hover::Declaration {
+            node: found.node,
+            line_shift: 0,
+            parents: Vec::new(),
+        };
+        let resolver = super::Resolver {
+            snapshot: &snapshot,
+            found: &found,
+            declaration: &declaration,
+        };
+        assert_eq!(
+            resolver.line("Prints the [detailed description][Nowhere.missing] of this."),
+            "Prints the detailed description of this."
+        );
+        assert_eq!(resolver.line("a [label][Nowhere] b"), "a label b");
+        // A single bracket with a space names nothing: it stays as written.
+        assert_eq!(resolver.line("a [two words] b"), "a [two words] b");
     }
 }
