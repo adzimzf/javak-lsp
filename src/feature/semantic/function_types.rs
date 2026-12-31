@@ -129,8 +129,21 @@ fn shape(written: &str) -> Option<Shape<'_>> {
 /// `name: Type` where the type names it, else `pN: Type`. None where `name` is no
 /// function type, or a suspending one, which has another `invoke`.
 pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
-    let shape = shape(name).filter(|shape| !shape.suspends)?;
-    Some((
+    shape(name)
+        .filter(|shape| !shape.suspends)
+        .map(|shape| signature_of(&shape))
+}
+
+/// The parameters and the result of the function type written `name`, a
+/// suspending one too (`suspend () -> T` has the result `T`). For reading
+/// what a type parameter is bound to; `function_signature` is the one for
+/// the `invoke` of a value, which a suspending type does not have.
+pub fn signature_ignoring_suspend(name: &str) -> Option<(Vec<String>, String)> {
+    shape(name).map(|shape| signature_of(&shape))
+}
+
+fn signature_of(shape: &Shape<'_>) -> (Vec<String>, String) {
+    (
         shape
             .parameters
             .iter()
@@ -142,7 +155,7 @@ pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
             })
             .collect(),
         shape.result.to_owned(),
-    ))
+    )
 }
 
 /// The function type `written` without the names of its parameters, at any

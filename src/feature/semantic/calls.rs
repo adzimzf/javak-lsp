@@ -5,6 +5,28 @@ use super::function_types::is_function_type;
 use super::lookup::passed_arguments;
 
 impl Snapshot {
+    /// The type parameters of `method` that `call` binds: by its arguments,
+    /// by the type arguments written at the call, and by its trailing lambda.
+    pub(super) fn call_bindings(&self, method: &Found<'_>, call: &Syn, from: &FileView) -> Bindings {
+        let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
+        // `mutableSetOf<Item>()`: the type arguments written bind the
+        // type parameters in order, whatever the arguments tell.
+        if let Some(written) = call.first("type_arguments") {
+            for (name, projection) in type_parameter_names(method.node)
+                .into_iter()
+                .zip(written.all("type_projection"))
+            {
+                if let Some(inner) = projection.children.first() {
+                    bindings.insert(name, type_of_node(inner));
+                }
+            }
+        }
+        if let Some(trailing) = call.first("annotated_lambda") {
+            self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
+        }
+        bindings
+    }
+
     /// The type the cursor's own class is, as a declaration.
     pub fn enclosing<'a>(&'a self, file: &'a FileView, at: Position) -> Option<Found<'a>> {
         let path = path_to(&file.tree, at);

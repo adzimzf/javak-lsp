@@ -1024,11 +1024,19 @@ impl Snapshot {
             return None;
         }
         // A type parameter of the function the receiver comes from that the
-        // arguments do not bind is not a type the message can name.
-        if let Some(function) = self.invoked(object, file)
-            && mentions(&receiver, &type_parameter_names(function.node))
-        {
-            return None;
+        // arguments do not bind is not a type the message can name. A bound
+        // one is named by what it is bound to, even when that is a type
+        // parameter of the same name (`AssertionBuilder(context, s)` written
+        // in `AssertionBuilder<T>`, bound to its own `T`).
+        if let Some(function) = self.invoked(object, file) {
+            let bound = self.call_bindings(&function, object, file);
+            let open: Vec<String> = type_parameter_names(function.node)
+                .into_iter()
+                .filter(|name| !bound.contains_key(name))
+                .collect();
+            if mentions(&receiver, &open) {
+                return None;
+            }
         }
         let owner = self.members_holder(&receiver, file, object.start)?;
         // A type of the workspace may be qualified by its own package: the
@@ -1043,7 +1051,19 @@ impl Snapshot {
         {
             return None;
         }
-        let written = self.written_for_message(&receiver, file, object.start, &[])?;
+        // Type arguments that are type parameters of the owner in scope here
+        // are named as the Kotlin compiler does (`Holder<T (of class
+        // Holder<T>)>`); any other receiver is written as it is.
+        let own = receiver.arguments.iter().all(|argument| {
+            self.parameter_of_holder(&owner, &argument.name, file, object.start)
+        });
+        let written = if receiver.arguments.is_empty() {
+            self.written_for_message(&receiver, file, object.start, &[])?
+        } else if own {
+            self.narrowed_for_message(&receiver, &receiver, file, object.start)?
+        } else {
+            self.written_for_message(&receiver, file, object.start, &[])?
+        };
         Some(CallProblem::UnresolvedOn { receiver: written })
     }
 
@@ -1440,5 +1460,32 @@ mod tests {
     fn a_call_result_whose_type_argument_is_not_bound_is_not_reported() {
         let text = format!("{CATCHING}\nfun run(action: (() -> Any)?): Builder<Result<Any?>> = catching(action).failedWithMissing()\n");
         assert!(reported(&[KOTLIN, RESULT], &text).is_empty());
+    }
+
+    const APPLY: (&str, &str) = (
+        "kotlin/Apply.kt",
+        "package kotlin\n\npublic inline fun <T> T.apply(block: T.() -> Unit): T = TODO()\n",
+    );
+
+    #[test]
+    fn a_name_nothing_declares_on_a_suspending_call_result_is_unresolved() {
+        // strikt `expectThrows`: `expectCatching(action).failedWith()` where
+        // `action` is a suspending lambda.
+        let base = "package com.demo\n\nclass Builder<T>(val subject: T)\ninterface Describeable<T> : Builder<T>\nfun <T> catchingAction(action: suspend () -> T): Describeable<Result<T>> = TODO()\ninline fun <reified E : Throwable> Builder<Result<*>>.failedWith(): Builder<E> = TODO()\n";
+        let text = format!("{base}fun run(action: suspend () -> Any?): Builder<Result<Any?>> = catchingAction(action).failedWithMissing()\n");
+        assert_eq!(reported(&[KOTLIN, RESULT], &text), vec![("failedWithMissing".to_owned(), 6, 84)]);
+        let text = format!("{base}fun run(action: suspend () -> Any?): Builder<Result<Any?>> = catchingAction(action).failedWith()\n");
+        assert!(reported(&[KOTLIN, RESULT], &text).is_empty());
+    }
+
+    #[test]
+    fn a_name_nothing_declares_on_a_constructor_bound_to_its_own_type_parameter_is_unresolved() {
+        // strikt `AssertionBuilder(composedContext, Collecting).apply { … }`
+        // inside `AssertionBuilder<T>`: `T` is bound to the class's own `T`.
+        let base = "package com.demo\n\nclass Group<T>(val subject: T)\nclass Node<T>(subject: T) : Group<T>(subject)\nobject Collecting\nfun <T> append(context: Group<T>): Node<T> = Node(context.subject)\nclass Holder<T>(val context: Group<T>, val strategy: Collecting) {\n";
+        let text = format!("{base}    fun run(): Holder<T> = Holder(context, Collecting).applyMissing {{ }}\n}}\n");
+        assert_eq!(reported(&[KOTLIN, RESULT, APPLY], &text), vec![("applyMissing".to_owned(), 7, 55)]);
+        let text = format!("{base}    fun run(): Holder<T> = Holder(context, Collecting).apply {{ }}\n}}\n");
+        assert!(reported(&[KOTLIN, RESULT, APPLY], &text).is_empty());
     }
 }

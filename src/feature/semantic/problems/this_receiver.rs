@@ -46,4 +46,21 @@ impl Snapshot {
         };
         Some(CallProblem::UnresolvedOn { receiver: written })
     }
+
+    /// Whether `name` in scope at `at` is a type parameter of the class
+    /// `holder`, and not one of another declaration of the same name.
+    pub(super) fn parameter_of_holder(
+        &self,
+        holder: &Found<'_>,
+        name: &str,
+        file: &FileView,
+        at: Position,
+    ) -> bool {
+        self.name_in_scope(name, file, at).is_some_and(|found| {
+            found.node.kind == "type_parameter"
+                && path_to(&file.tree, found.node.start)
+                    .iter()
+                    .any(|ancestor| std::ptr::eq(*ancestor, holder.node))
+        })
+    }
 }
