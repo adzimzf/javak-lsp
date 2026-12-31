@@ -18,5 +18,5 @@ class Builder<T>(private val context: Group<T>) {
         return chain
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"IfThenToElvis","data":{"diagnosticSource":{"name":"inspection"},"fixes":[{"modCommandData":{"edits":[{"from":222,"text":"context as? Chain<T> ?: Chain(context.subject)","to":346}],"fileUrl":"file:///src/main/kotlin/com/demo/Main.kt","kind":"com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData.UpdateFileText"},"name":"Replace 'if' expression with elvis expression","stamps":{"file:///src/main/kotlin/com/demo/Main.kt":"-2091688175520929938"}}]},"message":"If-Then foldable to '?:'","range":{"end":{"character":36,"line":11},"start":{"character":12,"line":11}},"severity":2}]
