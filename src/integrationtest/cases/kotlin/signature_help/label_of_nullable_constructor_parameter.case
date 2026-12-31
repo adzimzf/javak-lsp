@@ -1,0 +1,14 @@
+//- /com/demo/Values.kt
+package com.demo
+
+data class ComparedValues(val expected: Any?, val actual: Any?)
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        ComparedValues(1, 2$0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"ComparedValues(expected: Any?, actual: Any?)","parameters":[{"label":[15,29]},{"label":[31,43]}]}]}
