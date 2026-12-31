@@ -1,0 +1,17 @@
+//- /com/demo/Pair2.kt
+package com.demo
+
+/**
+ * A pair of two values.
+ */
+class Pair2(val first: Int, val second: Int)
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        Pair2(1, 2$0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"documentation":{"kind":"markdown","value":"A pair of two values."},"label":"Pair2(first: Int, second: Int)","parameters":[{"label":[6,16]},{"label":[18,29]}]}]}

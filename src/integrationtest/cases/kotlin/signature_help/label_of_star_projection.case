@@ -1,0 +1,19 @@
+//- /com/demo/Holder.kt
+package com.demo
+
+class Holder<T>(val item: T)
+
+class Store {
+    fun keep(holder: Holder<*>, count: Int) {
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(store: Store, holder: Holder<String>) {
+        store.keep(holder, 2$0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"keep(holder: Holder<*>, count: Int): Unit","parameters":[{"label":[5,22]},{"label":[24,34]}]}]}

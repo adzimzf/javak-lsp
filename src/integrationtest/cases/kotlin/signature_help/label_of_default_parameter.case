@@ -1,0 +1,18 @@
+//- /com/demo/Check.kt
+package com.demo
+
+class Check {
+    fun onFail(description: String? = null, cause: Throwable? = null): Int {
+        return 0
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(check: Check) {
+        check.onFail("text", $0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"onFail(description: String? = null, cause: Throwable? = null): Int","parameters":[{"label":[7,34]},{"label":[36,60]}]}]}

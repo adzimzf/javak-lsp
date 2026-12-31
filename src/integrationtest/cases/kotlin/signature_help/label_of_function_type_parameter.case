@@ -1,0 +1,15 @@
+//- /com/demo/Runner.kt
+package com.demo
+
+fun runTimes(block: (Int, String) -> Unit, times: Int) {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        runTimes({ _, _ -> }, 2$0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"runTimes(block: (Int, String) -> Unit, times: Int): Unit","parameters":[{"label":[9,37]},{"label":[39,49]}]}]}

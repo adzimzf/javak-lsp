@@ -1,0 +1,16 @@
+//- /com/demo/Math.kt
+package com.demo
+
+fun add(a: Int, b: Int): Int {
+    return a + b
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        add(1, 2$0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"add(a: Int, b: Int): Int","parameters":[{"label":[4,10]},{"label":[12,18]}]}]}
