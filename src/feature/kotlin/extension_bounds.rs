@@ -92,6 +92,16 @@ pub(super) fn argument_bounds_hold(
         let Some(actual) = bindings.get(name) else {
             return true;
         };
+        // A star projection reads as its upper bound `Any?`, which meets
+        // only a bound of `Any` or of another parameter of the extension
+        // (`T : S` of `reduce`): `T : Comparable<T>` of `max()` is not met.
+        if inference::kotlin_written(actual) == "*" {
+            return bounds.iter().all(|bound| {
+                let bound = bound.trim_end_matches('?');
+                let bound = bound.split('<').next().unwrap_or(bound);
+                bound == "Any" || declared.iter().any(|(other, _)| other == bound)
+            });
+        }
         let family = world.family_at(actual, probe_file, at);
         if family.is_empty() && !unbounded.contains(&actual.name) {
             return true;
