@@ -117,3 +117,169 @@ fn a_named_argument_marks_the_parameter_of_its_name() {
     );
     assert_eq!(in_second_written.active, Some(0));
 }
+
+/// The parameters of the signature help at the call, as the label shows them.
+fn labelled_parameters(source: &str, after: &str) -> Vec<String> {
+    help_after(&close(source), after).parameters
+}
+
+/// The source with the call and the function left open at its end closed.
+fn close(source: &str) -> String {
+    format!("{source})\n}}\n")
+}
+
+#[test]
+fn a_constructor_label_shows_the_type_its_argument_binds() {
+    // Kotlin spec, Type inference: `Box(tag, text)` binds `V` to `String`.
+    let source = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                  fun wrap(tag: Tag, text: String) {\n    Box(tag, text";
+    assert_eq!(
+        labelled_parameters(source, "Box(tag, text"),
+        vec!["tag: Tag", "content: String"]
+    );
+}
+
+#[test]
+fn a_constructor_label_shows_a_caller_type_parameter_and_a_nullable_type() {
+    // Kotlin spec, Type inference: the bound type is the argument's type,
+    // `?` included.
+    let caller = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                  fun <Item> wrap(tag: Tag, item: Item) {\n    Box(tag, item";
+    assert_eq!(
+        labelled_parameters(caller, "Box(tag, item"),
+        vec!["tag: Tag", "content: Item"]
+    );
+    let nullable = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                    fun wrap(tag: Tag, text: String?) {\n    Box(tag, text";
+    assert_eq!(
+        labelled_parameters(nullable, "Box(tag, text"),
+        vec!["tag: Tag", "content: String?"]
+    );
+}
+
+#[test]
+fn a_constructor_label_keeps_a_type_parameter_no_argument_binds() {
+    // Kotlin spec, Type inference: an unsolved type variable keeps its name.
+    let source = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                  fun wrap(tag: Tag) {\n    Box(tag, ";
+    assert_eq!(
+        labelled_parameters(source, "Box(tag, "),
+        vec!["tag: Tag", "content: V"]
+    );
+}
+
+#[test]
+fn a_function_label_shows_the_type_its_argument_binds() {
+    // Kotlin spec, Type inference: `pick(text)` binds `T` to `String`.
+    let source = "fun <T> pick(item: T): T = item\n\
+                  fun use(text: String) {\n    pick(text";
+    assert_eq!(labelled_parameters(source, "pick(text"), vec!["item: String"]);
+}
+
+#[test]
+fn a_function_label_binds_a_caller_type_parameter_in_a_function_type() {
+    // Kotlin spec, Type inference: the bound type may be the caller's own `T`.
+    let source = "fun <R> attempt(step: () -> R): R = TODO()\n\
+                  fun <T> run(step: () -> T) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> T"]);
+}
+
+#[test]
+fn a_function_label_binds_a_parameter_of_a_function_type() {
+    // Kotlin spec, Type inference: `(T) -> R` given `(String) -> Int` binds
+    // `T` to `String`.
+    let source = "fun <T, R> apply(step: (T) -> R): R = TODO()\n\
+                  fun run(step: (String) -> Int) {\n    apply(step";
+    assert_eq!(
+        labelled_parameters(source, "apply(step"),
+        vec!["step: (String) -> Int"]
+    );
+}
+
+#[test]
+fn a_nullable_result_loses_one_question_mark_in_the_binding() {
+    // Kotlin spec, Type inference: `R?` given `Any?` binds `R` to `Any`.
+    let source = "fun <R> attempt(step: () -> R?): R? = TODO()\n\
+                  fun run(step: () -> Any?) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> Any?"]);
+}
+
+#[test]
+fn a_plain_function_may_stand_for_a_suspend_parameter() {
+    // Kotlin spec, Subtyping: a suspending function type is not a supertype
+    // of a plain one, but a plain function type is accepted for a suspend
+    // parameter (the label binds `R` to `Int`).
+    let source = "fun <R> attempt(step: suspend () -> R): R = TODO()\n\
+                  fun run(step: () -> Int) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: suspend () -> Int"]
+    );
+}
+
+#[test]
+fn a_function_type_with_another_parameter_count_binds_nothing() {
+    // Kotlin spec, Subtyping: a function type with another number of
+    // parameters is not a subtype, so nothing is bound.
+    let source = "fun <R> attempt(step: (Int) -> R): R = TODO()\n\
+                  fun run(step: () -> Any?) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: (Int) -> R"]);
+}
+
+#[test]
+fn a_lambda_argument_leaves_the_label_as_declared() {
+    // Kotlin spec, Type inference: a lambda is inferred from its parameter,
+    // the label keeps `R` as declared here (no recursion into the lambda).
+    let source = "fun <R> attempt(step: suspend () -> R): R = TODO()\n\
+                  fun run() {\n    attempt({ 1 }";
+    assert_eq!(
+        labelled_parameters(source, "attempt({ 1 }"),
+        vec!["step: suspend () -> R"]
+    );
+}
+
+#[test]
+fn a_suspend_parameter_binds_a_nullable_result() {
+    // Kotlin spec, Type inference: `R` of `suspend () -> R` given
+    // `suspend () -> Any?` is `Any?`.
+    let source = "fun <R> attempt(step: suspend () -> R): R = TODO()\n\
+                  fun run(step: suspend () -> Any?) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: suspend () -> Any?"]
+    );
+}
+
+#[test]
+fn a_nullable_function_type_keeps_its_parentheses_in_the_label() {
+    let source = "fun <R> attempt(step: (() -> R)?): R = TODO()\n\
+                  fun run(step: (() -> Int)?) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: (() -> Int)?"]
+    );
+}
+
+#[test]
+fn a_nullable_function_type_keeps_the_question_mark_of_its_result() {
+    let source = "fun <R> attempt(step: (() -> R)?): R = TODO()\n\
+                  fun run(step: (() -> Int?)?) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: (() -> Int?)?"]
+    );
+}
+
+#[test]
+fn a_declared_nullable_result_takes_one_question_mark_off() {
+    let source = "fun <R> attempt(step: () -> R?): R? = TODO()\n\
+                  fun run(step: () -> Any) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> Any?"]);
+}
+
+#[test]
+fn a_suspend_function_binds_nothing_for_a_plain_parameter() {
+    let source = "fun <R> attempt(step: () -> R): R = TODO()\n\
+                  fun run(step: suspend () -> Any?) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> R"]);
+}

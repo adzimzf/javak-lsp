@@ -295,8 +295,10 @@ impl LanguageFeatures for Kotlin {
         &self,
         snapshot: &Snapshot,
         found: &Found,
+        bound: &crate::feature::semantic::Bindings,
     ) -> Option<super::ForeignSignature> {
-        java_hover::signature(snapshot, found).or_else(|| signature::signature(snapshot, found))
+        java_hover::signature(snapshot, found)
+            .or_else(|| signature::signature(snapshot, found, bound))
     }
 
     fn signature_name(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {

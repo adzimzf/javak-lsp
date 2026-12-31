@@ -34,7 +34,7 @@ fn with_declaration<T>(source: &str, name: &str, check: impl FnOnce(&Snapshot, &
 /// The parameters and the return type of the declaration named `name`.
 fn signature_of(source: &str, name: &str) -> (Vec<String>, Option<String>) {
     with_declaration(source, name, |snapshot, found| {
-        let signature = signature(snapshot, found).expect("a Kotlin signature");
+        let signature = signature(snapshot, found, &Bindings::new()).expect("a Kotlin signature");
         (signature.parameters, signature.returns)
     })
 }
@@ -136,7 +136,7 @@ fn a_plain_function_has_no_name_of_its_own() {
 /// The documentation of the declaration named `name`.
 fn documentation_of(source: &str, name: &str) -> Option<String> {
     with_declaration(source, name, |snapshot, found| {
-        signature(snapshot, found).expect("a Kotlin signature").documentation
+        signature(snapshot, found, &Bindings::new()).expect("a Kotlin signature").documentation
     })
 }
 
