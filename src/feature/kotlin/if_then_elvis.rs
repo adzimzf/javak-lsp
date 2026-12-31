@@ -86,23 +86,7 @@ fn problem(file: &FileView, node: &Syn, above: &[&Syn]) -> Option<Problem> {
         return None;
     }
     let replacement = format!("{} as? {} ?: {}", value.text, written.text, instead.text);
-    let uri = file.uri.to_string();
-    let data = serde_json::json!({
-        "diagnosticSource": {"name": "inspection"},
-        "fixes": [{
-            "modCommandData": {
-                "edits": [{
-                    "from": offset(&file.text, keyword.start),
-                    "text": replacement,
-                    "to": offset(&file.text, node.end),
-                }],
-                "fileUrl": uri,
-                "kind": UPDATE_FILE_TEXT,
-            },
-            "name": FIX_NAME,
-            "stamps": {uri.clone(): stamp(&file.text).to_string()},
-        }],
-    });
+    let data = fix_data(file, keyword.start, node.end, replacement, FIX_NAME);
     Some(Problem {
         at: keyword.start,
         end: close.end,
@@ -111,6 +95,34 @@ fn problem(file: &FileView, node: &Syn, above: &[&Syn]) -> Option<Problem> {
         warning: true,
         unnecessary: false,
         data: Some(data),
+    })
+}
+
+/// The `data` of an inspection with one fix: replace the text from `start` to
+/// `end` with `text`, as the Kotlin LSP sends it.
+pub(super) fn fix_data(
+    file: &FileView,
+    start: Position,
+    end: Position,
+    text: String,
+    name: &str,
+) -> serde_json::Value {
+    let uri = file.uri.to_string();
+    serde_json::json!({
+        "diagnosticSource": {"name": "inspection"},
+        "fixes": [{
+            "modCommandData": {
+                "edits": [{
+                    "from": offset(&file.text, start),
+                    "text": text,
+                    "to": offset(&file.text, end),
+                }],
+                "fileUrl": uri,
+                "kind": UPDATE_FILE_TEXT,
+            },
+            "name": name,
+            "stamps": {uri.clone(): stamp(&file.text).to_string()},
+        }],
     })
 }
 
