@@ -1,0 +1,17 @@
+//- jdk: 21
+//- /com/demo/Attempt.kt
+package com.demo
+
+class Outcome<X>(val value: X)
+
+fun <R : Any?> attempt(step: suspend () -> R): Outcome<R> = TODO()
+//- /com/demo/Main.kt
+package com.demo
+
+suspend fun run(step: suspend () -> Any?) {
+    attempt(step$0)
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":0,"label":"attempt(step: suspend () -> Any?): Outcome<Any?>","parameters":[{"label":[8,32]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":0,"label":"attempt(step: suspend () -> Any?): Outcome<Any?>","parameters":[{"label":[8,32]}]}]}

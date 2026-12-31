@@ -1,0 +1,17 @@
+//- jdk: 21
+//- /com/demo/Box.kt
+package com.demo
+
+class Tag
+
+class Box<V>(val tag: Tag, val content: V)
+//- /com/demo/Main.kt
+package com.demo
+
+fun wrap(tag: Tag, text: String) {
+    Box<String>(tag, text$0)
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Box(tag: Tag, content: String)","parameters":[{"label":[4,12]},{"label":[14,29]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Box(tag: Tag, content: String)","parameters":[{"label":[4,12]},{"label":[14,29]}]}]}
