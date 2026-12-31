@@ -333,6 +333,12 @@ pub trait LanguageFeatures: Send + Sync {
         None
     }
 
+    /// The name a signature help label writes for a declaration, where it
+    /// differs from the plain name (a Kotlin extension: `String.shout`).
+    fn signature_name(&self, _snapshot: &Snapshot, _found: &Found) -> Option<String> {
+        None
+    }
+
     /// Whether a call can name a class and mean its constructor (`Box(1)`).
     fn constructs_without_new(&self) -> bool {
         false

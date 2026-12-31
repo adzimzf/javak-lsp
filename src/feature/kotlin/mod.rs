@@ -30,6 +30,7 @@ mod overloads;
 mod ranking;
 mod receiver_values;
 mod redeclared;
+mod signature;
 pub mod scope;
 mod text;
 mod twin;
@@ -295,7 +296,11 @@ impl LanguageFeatures for Kotlin {
         snapshot: &Snapshot,
         found: &Found,
     ) -> Option<super::ForeignSignature> {
-        java_hover::signature(snapshot, found)
+        java_hover::signature(snapshot, found).or_else(|| signature::signature(snapshot, found))
+    }
+
+    fn signature_name(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {
+        signature::label_name(snapshot, found)
     }
 
     fn constructs_without_new(&self) -> bool {

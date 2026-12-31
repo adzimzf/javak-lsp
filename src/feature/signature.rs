@@ -175,7 +175,7 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
                 overloads(snapshot, file, &candidates, chosen, wanted);
             let parameters = of_active_overload(file, &overloads, active_overload, parameters);
             Some(with_active_overload(Help {
-                name: called_name(chosen),
+                name: label_name(snapshot, file, chosen),
                 parameters,
                 active,
                 overloads,
@@ -194,7 +194,7 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
             let (overloads, active_overload) =
                 overloads(snapshot, file, &candidates, chosen, wanted);
             Some(with_active_overload(Help {
-                name: called_name(chosen),
+                name: label_name(snapshot, file, chosen),
                 parameters: of_active_overload(
                     file,
                     &overloads,
@@ -261,7 +261,7 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
     let (overloads, active_overload) = overloads(snapshot, file, &candidates, chosen, index + 1);
     let parameters = of_active_overload(file, &overloads, active_overload, parameters);
     Some(with_active_overload(Help {
-        name: called_name(chosen),
+        name: label_name(snapshot, file, chosen),
         parameters: parameters
             .iter()
             .map(|parameter| jdt_written(parameter))
@@ -866,7 +866,11 @@ fn of_active_overload(
 ) -> Vec<String> {
     overloads
         .get(active_overload)
-        .filter(|active| reads_java(file) || active.documentation.is_some())
+        .filter(|active| {
+            reads_java(file)
+                || file.language == crate::language::Language::Kotlin
+                || active.documentation.is_some()
+        })
         .map_or(parameters, |active| active.parameters.clone())
 }
 
@@ -972,6 +976,14 @@ fn overloads(
         })
         .collect();
     (overloads, active)
+}
+
+/// The name a label of `chosen` starts with: the language's own form where
+/// it has one (a Kotlin extension with its receiver), else the plain name.
+fn label_name(snapshot: &Snapshot, file: &FileView, chosen: &Found<'_>) -> String {
+    features(file.language)
+        .signature_name(snapshot, chosen)
+        .unwrap_or_else(|| called_name(chosen))
 }
 
 /// A constructor is named after its class; a method after itself.

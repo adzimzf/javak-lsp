@@ -349,7 +349,7 @@ fn library_annotation(written: &str, library: bool) -> String {
 
 /// The words of the `parameter_modifiers` of a parameter. An annotation on
 /// a parameter (`@BuilderInference`) is no part of its text.
-fn modifier_words(modifiers: &Syn, words: &mut Vec<String>) {
+pub(super) fn modifier_words(modifiers: &Syn, words: &mut Vec<String>) {
     for child in &modifiers.children {
         if child.kind != "annotation" {
             leaf_words(child, words);
@@ -827,14 +827,56 @@ fn function(
             .unwrap_or_default(),
     );
     // The receiver is the type written before the name.
+    let receiver = receiver_type(snapshot, found, declaration);
     let name = node.child("name");
-    let receiver = node
-        .children
+    let name_text = name.map(|name| name.text.clone()).unwrap_or_default();
+    let returned = returned_type(snapshot, found, declaration);
+    let returns = returned
+        .filter(|written| written != "Unit")
+        .map(|written| format!(": {written}"))
+        .unwrap_or_default();
+    let introduced = type_parameters(node, kotlin_any(snapshot, found));
+    let generic = if introduced.is_empty() {
+        String::new()
+    } else {
+        format!("{introduced} ")
+    };
+    let owner = receiver
+        .map(|receiver| format!("{receiver}."))
+        .unwrap_or_default();
+    let rest = format!(
+        "fun {generic}{owner}{name_text}({parameters}){returns}{}",
+        where_clause(node, kotlin_any(snapshot, found))
+    );
+    with_lines(&modifiers.annotations, words_then(words, rest))
+}
+
+/// The receiver type a function writes before its name (`Foo` of
+/// `fun Foo.run()`), with the types it is nested in.
+pub(super) fn receiver_type(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+) -> Option<String> {
+    let node = declaration.node;
+    let name = node.child("name");
+    node.children
         .iter()
         .take_while(|child| Some(*child as *const Syn) != name.map(|name| name as *const Syn))
         .find(|child| is_type_node(child))
-        .map(|receiver| nested(type_text(receiver)));
-    let name_text = name.map(|name| name.text.clone()).unwrap_or_default();
+        .map(|receiver| with_outer_types(snapshot, found, declaration, &type_text(receiver)))
+}
+
+/// The return type a function writes after its parameters, nested in the
+/// types it is inside. Where none is written: the type of an expression
+/// body (a cast, the inferred type, or the callee of an unresolved call).
+pub(super) fn returned_type(
+    snapshot: &Snapshot,
+    found: &Found<'_>,
+    declaration: &Declaration<'_>,
+) -> Option<String> {
+    let node = declaration.node;
+    let nested = |text: String| with_outer_types(snapshot, found, declaration, &text);
     let after_parameters = node
         .children
         .iter()
@@ -843,7 +885,7 @@ fn function(
         .skip(1)
         .find(|child| is_type_node(child))
         .map(|returned| nested(type_text(returned)));
-    let returned = match returned {
+    match returned {
         Some(written) => Some(written),
         None => {
             let expression_body = node
@@ -869,25 +911,7 @@ fn function(
                 None
             }
         }
-    };
-    let returns = returned
-        .filter(|written| written != "Unit")
-        .map(|written| format!(": {written}"))
-        .unwrap_or_default();
-    let introduced = type_parameters(node, kotlin_any(snapshot, found));
-    let generic = if introduced.is_empty() {
-        String::new()
-    } else {
-        format!("{introduced} ")
-    };
-    let owner = receiver
-        .map(|receiver| format!("{receiver}."))
-        .unwrap_or_default();
-    let rest = format!(
-        "fun {generic}{owner}{name_text}({parameters}){returns}{}",
-        where_clause(node, kotlin_any(snapshot, found))
-    );
-    with_lines(&modifiers.annotations, words_then(words, rest))
+    }
 }
 
 /// The defaults of the function an `override` overrides: the first function
