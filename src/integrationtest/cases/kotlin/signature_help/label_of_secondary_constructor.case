@@ -1,0 +1,19 @@
+//- jdk: 21
+//- /com/demo/Point.kt
+package com.demo
+
+class Point {
+    constructor(x: Int, label: String?)
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        Point(1, $0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Point(x: Int, label: String?)","parameters":[{"label":[6,12]},{"label":[14,28]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Point(x: Int, label: String?)","parameters":[{"label":[6,12]},{"label":[14,28]}]}]}
