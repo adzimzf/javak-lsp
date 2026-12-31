@@ -1,0 +1,16 @@
+//- /com/demo/Limits.java
+package com.demo;
+
+interface Limits {
+    int LIMIT = 10;
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int limit() {
+        return Limits.LIM$0IT;
+    }
+}
+//= expected
+[{"range":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Limits.java"}]
