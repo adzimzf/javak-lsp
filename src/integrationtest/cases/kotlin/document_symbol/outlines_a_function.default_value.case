@@ -1,0 +1,9 @@
+//- /com/demo/Function.kt
+package com.demo
+
+fun scale$0(value: Int, factor: Int = 2): Int {
+    return value * factor
+}
+//= expected (pending)
+//= kotlinlsp
+[{"deprecated":false,"detail":"(Int, Int): Int","kind":12,"name":"scale","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}}]

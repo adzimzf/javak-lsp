@@ -1,0 +1,9 @@
+//- /com/demo/Function.kt
+package com.demo
+
+fun String.shout$0(): String {
+    return uppercase()
+}
+//= expected (pending)
+//= kotlinlsp
+[{"deprecated":false,"detail":"String.(): String","kind":12,"name":"shout","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}}}]
