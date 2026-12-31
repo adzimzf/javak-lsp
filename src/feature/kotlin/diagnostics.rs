@@ -918,4 +918,31 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
             assert!(!mismatched, "{declaration}: {found:?}");
         }
     }
+
+    #[test]
+    fn a_local_is_not_in_scope_in_its_own_initializer() {
+        // Kotlin spec, "Property declaration scopes": the `x` of the initializer
+        // is unresolved, so its type is unknown and nothing is reported. It used
+        // to find the declaration itself and overflowed the stack while
+        // inferring the type of `x`. The test must finish without a stack overflow.
+        let found = problems_of(
+            "package demo\n\nclass Box\n\nfun run(box: Box) {\n    val x = x.foo { it }\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_same_name_in_its_own_initializer_sees_the_outer_local() {
+        // The inner `x` is not in scope in its initializer, so the `x` there is
+        // the outer local `Int`. No unresolved name is reported for it.
+        let found = problems_of(
+            "package demo\n\nfun use(value: Int) = value\n\nfun run() {\n    val x = 1\n    run { val x = use(x) }\n}\n",
+        );
+        assert!(
+            !found
+                .iter()
+                .any(|(code, message, ..)| code == "UNRESOLVED_REFERENCE" && message.contains("'x'")),
+            "{found:?}"
+        );
+    }
 }
