@@ -11,6 +11,7 @@ mod implicit_it;
 mod local_array;
 mod lambdas;
 mod open_when;
+mod this_receiver;
 use lambdas::{implicit_uses_in_lambdas, untyped_lambda_parameters};
 pub(super) use lambdas::on_unresolved_result;
 
@@ -469,6 +470,7 @@ impl Snapshot {
         let at = match object.kind.as_str() {
             "identifier" => object,
             "field_access" => object.child("field")?,
+            "this" => return self.unresolved_on_this(call, object, file, words),
             _ => return None,
         };
         let receiver = self.type_of_expression(object, file)?;

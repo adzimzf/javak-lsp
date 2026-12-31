@@ -405,6 +405,66 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
     }
 
     #[test]
+    fn a_name_nothing_declares_is_unresolved_on_this_of_a_plain_class() {
+        let found = problems_of(
+            "package com.demo\n\nclass AssertionBuilder(val subject: String) {\n    fun check(block: AssertionBuilder.() -> Unit): AssertionBuilder =\n        this.applyMissing(block)\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'applyMissing' on receiver of type 'AssertionBuilder'."
+                    .to_owned(),
+                4,
+                13
+            )]
+        );
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_this_of_a_generic_class() {
+        let found = problems_of(
+            "package com.demo\n\nclass AssertionBuilder<T>(val subject: T) {\n    fun check(block: AssertionBuilder<T>.() -> Unit): AssertionBuilder<T> =\n        this.applyMissing(block)\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'applyMissing' on receiver of type 'AssertionBuilder<T (of class AssertionBuilder<T>)>'."
+                    .to_owned(),
+                4,
+                13
+            )]
+        );
+    }
+
+    #[test]
+    fn a_member_of_this_that_exists_is_not_reported_on_this() {
+        // An inherited member, an extension and a member of a lambda receiver
+        // all exist: none of them is reported.
+        let found = problems_of(
+            "package demo\n\nopen class Base {\n    fun inherited() {}\n}\n\nclass Child : Base() {\n    fun run() {\n        this.inherited()\n        this.grow()\n    }\n}\n\nfun Child.grow() {}\n\nclass Other {\n    fun ok() {}\n}\n\nfun Child.with(block: Other.() -> Unit) {}\n\nfun Child.lambda() {\n    this.with { this.ok() }\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_this_of_a_lambda_receiver() {
+        let found = problems_of(
+            "package demo\n\nclass Other {\n    fun ok() {}\n}\n\nfun Other.with(block: Other.() -> Unit) {\n    ok()\n}\n\nfun run(other: Other) {\n    other.with { this.missingOnOther() }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'missingOnOther' on receiver of type 'Other'.".to_owned(),
+                11,
+                22
+            )]
+        );
+    }
+
+    #[test]
     fn a_safe_call_on_a_nullable_star_projection_names_the_type_without_its_question_mark() {
         let found = problems_of(
             "package demo\n\ninterface Group<S>\n\nclass Subject<S>(val parent: Group<*>?) {\n    init {\n        parent?.appendMissing(this)\n    }\n}\n",
@@ -953,5 +1013,32 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
                 .any(|(code, ..)| code == "ASSIGNMENT_TYPE_MISMATCH");
             assert!(!mismatched, "{declaration}: {found:?}");
         }
+    }
+
+    #[test]
+    fn a_local_is_not_in_scope_in_its_own_initializer() {
+        // Kotlin spec, "Property declaration scopes": the `x` of the initializer
+        // is unresolved, so its type is unknown and nothing is reported. It used
+        // to find the declaration itself and overflowed the stack while
+        // inferring the type of `x`. The test must finish without a stack overflow.
+        let found = problems_of(
+            "package demo\n\nclass Box\n\nfun run(box: Box) {\n    val x = x.foo { it }\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_same_name_in_its_own_initializer_sees_the_outer_local() {
+        // The inner `x` is not in scope in its initializer, so the `x` there is
+        // the outer local `Int`. No unresolved name is reported for it.
+        let found = problems_of(
+            "package demo\n\nfun use(value: Int) = value\n\nfun run() {\n    val x = 1\n    run { val x = use(x) }\n}\n",
+        );
+        assert!(
+            !found
+                .iter()
+                .any(|(code, message, ..)| code == "UNRESOLVED_REFERENCE" && message.contains("'x'")),
+            "{found:?}"
+        );
     }
 }

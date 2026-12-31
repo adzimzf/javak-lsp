@@ -750,6 +750,10 @@ impl Snapshot {
     /// `instanceof` pattern is the type it tests for, and a lambda
     /// parameter the type its functional interface gives it.
     pub(super) fn inferred(&self, declaration: &Found<'_>) -> Option<Type> {
+        inference_guard::guarded(declaration, || self.inferred_uncached(declaration))
+    }
+
+    fn inferred_uncached(&self, declaration: &Found<'_>) -> Option<Type> {
         if declaration.node.kind == "instanceof_expression" {
             return declaration.node.child("right").map(type_of_node);
         }

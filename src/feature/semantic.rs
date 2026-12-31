@@ -18,6 +18,7 @@ mod expressions;
 mod extensions;
 mod function_types;
 mod hover;
+mod inference_guard;
 mod linker;
 mod lambda_overloads;
 mod lambda_types;
