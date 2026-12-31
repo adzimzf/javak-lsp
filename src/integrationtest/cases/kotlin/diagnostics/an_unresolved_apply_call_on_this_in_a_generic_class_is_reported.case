@@ -5,7 +5,7 @@ class AssertionBuilder<T>(val subject: T) {
     fun ch$0eck(block: AssertionBuilder<T>.() -> Unit): AssertionBuilder<T> =
         this.applyMissing(block)
 }
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'applyMissing' on receiver of type 'AssertionBuilder<T (of class AssertionBuilder<T>)>'.","range":{"end":{"character":25,"line":4},"start":{"character":13,"line":4}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'applyMissing' on receiver of type 'AssertionBuilder<T (of class AssertionBuilder<T>)>'.","range":{"end":{"character":25,"line":4},"start":{"character":13,"line":4}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
