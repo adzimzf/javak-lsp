@@ -8,5 +8,5 @@ abstract class Shape$0 {
         return 0;
     }
 }
-//= expected (pending)
+//= expected
 [{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"detail":" : double","kind":6,"name":"area()","range":{"end":{"character":43,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":24,"line":3},"start":{"character":20,"line":3}}},{"detail":" : double","kind":6,"name":"perimeter()","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":20,"line":5},"start":{"character":11,"line":5}}}],"kind":5,"name":"Shape","range":{"end":{"character":1,"line":8},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":20,"line":2},"start":{"character":15,"line":2}}}]

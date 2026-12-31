@@ -5,5 +5,5 @@ class Config$0 {
     int retries = 3; /* attempts */
     int timeout;
 }
-//= expected (pending)
+//= expected
 [{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"retries","range":{"end":{"character":35,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":15,"line":3},"start":{"character":8,"line":3}}},{"kind":8,"name":"timeout","range":{"end":{"character":16,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":15,"line":4},"start":{"character":8,"line":4}}}],"kind":5,"name":"Config","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]

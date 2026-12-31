@@ -5,5 +5,5 @@ enum Mode$0 {
     ON, OFF;
     int code; // numeric code
 }
-//= expected (pending)
+//= expected
 [{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":22,"name":"ON","range":{"end":{"character":6,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":6,"line":3},"start":{"character":4,"line":3}}},{"kind":22,"name":"OFF","range":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}},"selectionRange":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}}},{"kind":8,"name":"code","range":{"end":{"character":29,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":12,"line":4},"start":{"character":8,"line":4}}}],"kind":10,"name":"Mode","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":5,"line":2}}}]

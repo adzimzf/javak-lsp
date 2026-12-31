@@ -10,5 +10,5 @@ class Point$0 {
         return x * 2;
     }
 }
-//= expected (pending)
+//= expected
 [{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"x","range":{"end":{"character":16,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":15,"line":3},"start":{"character":14,"line":3}}},{"kind":9,"name":"Point(int)","range":{"end":{"character":48,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":9,"line":5},"start":{"character":4,"line":5}}},{"detail":" : int","kind":6,"name":"twice()","range":{"end":{"character":5,"line":9},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":13,"line":7},"start":{"character":8,"line":7}}}],"kind":5,"name":"Point","range":{"end":{"character":1,"line":10},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}}]
