@@ -64,3 +64,37 @@ fn the_stamp_is_the_one_the_kotlin_lsp_gives() {
     let text = "package com.demo\n\nfun show(outer: List<Int>, inner: List<Int>) {\n    outer.forEach { inner.forEach { println(it) } }\n}\n";
     assert_eq!(stamp(text), -9049597769335068887);
 }
+
+#[test]
+fn an_is_check_on_a_generic_type_is_an_elvis() {
+    let found = found(
+        "package demo\n\nfun show(context: Group<T>): Group<T> {\n    val chain =\n        if (context is Chain<T>) {\n            context\n        } else {\n            Chain(context.subject)\n        }\n    return chain\n}\n",
+    );
+    assert_eq!(found.len(), 1);
+    assert_eq!(fix_text(&found[0]), "context as? Chain<T> ?: Chain(context.subject)");
+}
+
+#[test]
+fn an_is_check_on_a_val_of_the_class_is_an_elvis() {
+    let found = found(
+        "package demo\n\nclass Builder<T>(private val context: Group<T>) {\n    fun show(): Group<T> {\n        val chain =\n            if (context is Chain<T>) {\n                context\n            } else {\n                Chain(context.subject)\n            }\n        return chain\n    }\n}\n",
+    );
+    assert_eq!(found.len(), 1);
+    assert_eq!(fix_text(&found[0]), "context as? Chain<T> ?: Chain(context.subject)");
+}
+
+#[test]
+fn an_is_check_on_a_var_of_the_class_is_not_an_elvis() {
+    let found = found(
+        "package demo\n\nclass Builder(private var context: Group) {\n    fun show(): Group {\n        val chain =\n            if (context is Chain) {\n                context\n            } else {\n                Chain(context.subject)\n            }\n        return chain\n    }\n}\n",
+    );
+    assert!(found.is_empty());
+}
+
+#[test]
+fn an_is_check_on_a_class_val_shadowed_in_the_function_is_not_an_elvis() {
+    let found = found(
+        "package demo\n\nclass Builder(private val context: Group) {\n    fun show(): Group {\n        val context = other()\n        val chain =\n            if (context is Chain) {\n                context\n            } else {\n                Chain(context.subject)\n            }\n        return chain\n    }\n}\n",
+    );
+    assert!(found.is_empty());
+}
