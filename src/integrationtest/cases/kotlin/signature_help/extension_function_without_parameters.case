@@ -14,6 +14,6 @@ class Main {
     }
 }
 //= expected (pending)
-{"signatures":[{"label":"Printer.reset(): Unit","parameters":[]}]}
+{"activeSignature":0,"signatures":[{"label":"Printer.reset(): Unit","parameters":[]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"label":"Printer.reset(): Unit","parameters":[]}]}
