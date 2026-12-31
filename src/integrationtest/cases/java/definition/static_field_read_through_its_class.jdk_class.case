@@ -1,0 +1,12 @@
+//- /com/demo/Main.java
+package com.demo;
+
+import java.util.Locale;
+
+class Main {
+    String lower(String userName) {
+        return userName.toLowerCase(Locale.ROO$0T);
+    }
+}
+//= expected
+[{"range":{"end":{"character":35,"line":655},"start":{"character":31,"line":655}},"uri":"<library>/java.base/java/util/Locale.java"}]

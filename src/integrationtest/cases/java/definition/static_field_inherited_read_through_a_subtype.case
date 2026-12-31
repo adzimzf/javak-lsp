@@ -1,0 +1,21 @@
+//- /com/demo/Base.java
+package com.demo;
+
+class Base {
+    static final int LIMIT = 10;
+}
+//- /com/demo/Sub.java
+package com.demo;
+
+class Sub extends Base {
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    int limit() {
+        return Sub.LIM$0IT;
+    }
+}
+//= expected
+[{"range":{"end":{"character":26,"line":3},"start":{"character":21,"line":3}},"uri":"file:///com/demo/Base.java"}]
