@@ -169,7 +169,10 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
             });
             let chosen = chosen(snapshot, file, &candidates, call, index, written)?;
             let parameters = substituted_parameters(snapshot, file, chosen);
-            let active = active_parameter(index, &parameters, chosen.node);
+            // Kotlin spec, Named, positional and default parameters: a named
+            // argument binds to the parameter of its name, not its place.
+            let active = named_parameter(call, at, chosen.node)
+                .or_else(|| active_parameter(index, &parameters, chosen.node));
             let wanted = written_arguments(call, written).max(index + 1);
             let (overloads, active_overload) =
                 overloads(snapshot, file, &candidates, chosen, wanted);
@@ -528,6 +531,27 @@ fn on_a_call_name<'a>(path: &[&'a Syn], at: Position) -> Option<&'a Syn> {
 fn candidates_of<'a>(
     snapshot: &'a Snapshot,
     file: &'a FileView,
+    call: &'a Syn,
+    at: Position,
+) -> Option<Vec<Found<'a>>> {
+    let looked_up = lookup_candidates(snapshot, file, call, at);
+    // Where the language has implicit receivers, a call the lookup above
+    // cannot place (an outer class's member from an anonymous object, a
+    // top-level function, an extension) is what `invoked` resolves.
+    if looked_up.as_ref().is_none_or(Vec::is_empty)
+        && features(file.language).has_implicit_receivers()
+        && let Some(found) = snapshot.invoked(call, file)
+    {
+        return Some(vec![found]);
+    }
+    looked_up
+}
+
+/// The lookup of `candidates_of` by the shape of the call. `None` where the
+/// call is not one it knows, or where a name it needs is not declared.
+fn lookup_candidates<'a>(
+    snapshot: &'a Snapshot,
+    file: &'a FileView,
     call: &Syn,
     at: Position,
 ) -> Option<Vec<Found<'a>>> {
@@ -837,6 +861,22 @@ fn taken(file: &FileView, candidate: &Found<'_>) -> usize {
     parameters_of(candidate.node).len() + usize::from(gets_receiver(file, candidate))
 }
 
+/// The parameter the named argument at `at` names (`copies = 2`): its place
+/// among the declaration's parameters, whatever the order written.
+fn named_parameter(call: &Syn, at: Position, declaration: &Syn) -> Option<usize> {
+    let arguments = call.child("arguments")?;
+    let named = arguments
+        .children
+        .iter()
+        .find(|child| child.kind == "named_argument" && child.start <= at && at <= child.end)?;
+    let key = named.child("key")?;
+    parameters_of(declaration).iter().position(|parameter| {
+        parameter
+            .child("name")
+            .is_some_and(|name| name.text == key.text)
+    })
+}
+
 /// Which parameter the argument at `index` is: the last one swallows the
 /// rest where it is varargs.
 fn active_parameter(index: usize, parameters: &[String], declaration: &Syn) -> Option<usize> {
@@ -1017,3 +1057,7 @@ pub fn is_default_constructor(found: &Found<'_>) -> bool {
         .iter()
         .all(|(member, _)| member.kind != "constructor_declaration")
 }
+
+#[cfg(test)]
+#[path = "signature_tests.rs"]
+mod tests;
