@@ -232,6 +232,10 @@ impl LanguageFeatures for Kotlin {
         true
     }
 
+    fn judges_this_receiver(&self) -> bool {
+        true
+    }
+
     /// Whether `Type::class` is a reference to the class (`KClass<Type>`).
     fn has_class_reference_operator(&self) -> bool {
         true
