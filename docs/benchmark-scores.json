@@ -183,9 +183,9 @@
       "priority": "P2"
     },
     "signatureHelp": {
-      "date": "2026-12-27",
+      "date": "2026-12-31",
       "lsp": "textDocument/signatureHelp",
-      "percent": 20.0,
+      "percent": 28.6,
       "priority": "P1"
     },
     "typeDefinition": {
@@ -219,6 +219,10 @@
       }
     ],
     "kotlin": [
+      {
+        "name": "konsist",
+        "url": "https://github.com/LemonAppDev/konsist"
+      },
       {
         "name": "strikt",
         "url": "https://github.com/robfletcher/strikt"
