@@ -778,6 +778,63 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
     }
 
     #[test]
+    fn a_function_type_with_a_receiver_in_a_lambda_of_an_unresolved_call_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nclass DefaultExpectationBuilder : ExpectationBuilder\n\nfun expect(builder: DefaultExpectationBuilder, block: ExpectationBuilder.() -> Unit) {\n    builder.applyMissing {\n        block()\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "UNRESOLVED_REFERENCE".to_owned(),
+                    "Unresolved reference 'applyMissing' on receiver of type 'DefaultExpectationBuilder'."
+                        .to_owned(),
+                    7,
+                    12
+                ),
+                (
+                    "NO_VALUE_FOR_PARAMETER".to_owned(),
+                    "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                    8,
+                    8
+                )
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_in_a_lambda_without_one_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun go(action: () -> Unit) = action()\n\nfun expect(block: ExpectationBuilder.() -> Unit) {\n    go {\n        block()\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "NO_VALUE_FOR_PARAMETER".to_owned(),
+                "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                8,
+                8
+            )]
+        );
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_in_a_class_that_is_not_a_subtype_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nclass Other {\n    fun expect(block: ExpectationBuilder.() -> Unit) {\n        block()\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "NO_VALUE_FOR_PARAMETER".to_owned(),
+                "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                6,
+                8
+            )]
+        );
+    }
+
+    #[test]
     fn a_default_a_vararg_or_a_name_leaves_nothing_missing() {
         let found = problems_of(
             "package demo\n\nfun many(first: Int, vararg rest: Int, last: Int = 0) = first\n\nfun named(first: Int, second: Int) = first\n\nfun run() {\n    many(1)\n    named(second = 2, first = 1)\n}\n",
