@@ -141,9 +141,9 @@
       "priority": "P0"
     },
     "documentHighlight": {
-      "date": "2026-12-29",
+      "date": "2026-12-31",
       "lsp": "textDocument/documentHighlight",
-      "percent": 15.7,
+      "percent": 15.9,
       "priority": "P2"
     },
     "hover": {
@@ -171,9 +171,9 @@
       "priority": "P1"
     },
     "rename": {
-      "date": "2026-12-29",
+      "date": "2026-12-31",
       "lsp": "textDocument/rename",
-      "percent": 34.2,
+      "percent": 37.5,
       "priority": "P1"
     },
     "selectionRange": {
