@@ -274,6 +274,12 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// Whether an unlabeled `this` is a receiver whose missing members the
+    /// compiler reports (a class, or the receiver of a lambda).
+    fn judges_this_receiver(&self) -> bool {
+        false
+    }
+
     /// Whether `Type::class` is a reference to the class (`KClass<Type>`).
     fn has_class_reference_operator(&self) -> bool {
         false
