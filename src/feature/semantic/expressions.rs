@@ -1,7 +1,7 @@
 //! The type an expression, a declaration or a lambda has, as far as the sources say.
 
 use super::*;
-use super::function_types::is_function_type;
+use super::function_types::{function_signature, is_function_type};
 
 impl Snapshot {
     /// The type an expression has, as far as the sources say.
@@ -417,6 +417,14 @@ impl Snapshot {
             let Some(mut written) = written else {
                 continue;
             };
+            // `action: () -> T` given `() -> Any?` binds `T` to what the
+            // function returns, as the function type is written.
+            if is_function_type(&written.name) {
+                if argument.kind != "lambda_expression" {
+                    self.bind_function_result(&written.name, argument, from, introduced, &mut bindings);
+                }
+                continue;
+            }
             if !mentions(&written, introduced) {
                 continue;
             }
@@ -443,6 +451,44 @@ impl Snapshot {
             unify(&written, &given, introduced, &mut bindings);
         }
         Some(bindings)
+    }
+
+    /// Binds the type parameters the result of the function type `written`
+    /// names, to the result of the function type the `argument` has. The
+    /// result is read from the source of the declaration the argument names,
+    /// since the parser does not tell `() -> Any?` from `(() -> Any)?`; only
+    /// a result written as a plain name, with or without `?`, is bound.
+    fn bind_function_result(
+        &self,
+        written: &str,
+        argument: &Syn,
+        from: &FileView,
+        introduced: &[String],
+        bindings: &mut Bindings,
+    ) {
+        let Some(declaration) = self.declaration_at(&from.uri, argument.start) else {
+            return;
+        };
+        let Some((_, given_text)) = declaration.node.text.rsplit_once("->") else {
+            return;
+        };
+        let Some(given_result) = plain_name(given_text.trim()) else {
+            return;
+        };
+        let Some(given) = self.type_of_expression(argument, from) else {
+            return;
+        };
+        let (Some((written_parameters, written_result)), Some((given_parameters, _))) =
+            (function_signature(written), function_signature(&given.name))
+        else {
+            return;
+        };
+        if written_parameters.len() != given_parameters.len() {
+            return;
+        }
+        if let Some(written) = plain_name(&written_result) {
+            unify(&written, &given_result, introduced, bindings);
+        }
     }
 
     /// `given` as the supertype of it that the parameter type `written`
@@ -1372,6 +1418,21 @@ fn branch_value(branch: &Syn) -> Option<&Syn> {
     } else {
         Some(last)
     }
+}
+
+/// The type a written name is, `Any?` as `Any` made nullable, when it is
+/// one plain name; None for anything with arguments, a qualifier or a
+/// projection.
+fn plain_name(text: &str) -> Option<Type> {
+    let (name, nullable) = match text.strip_suffix('?') {
+        Some(name) => (name, true),
+        None => (text, false),
+    };
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        .then(|| Type {
+            nullable,
+            ..Type::named(name)
+        })
 }
 
 #[cfg(test)]

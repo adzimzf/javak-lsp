@@ -993,10 +993,24 @@ impl Snapshot {
             return None;
         }
         let receiver = self.type_of_expression(object, file)?;
-        if receiver.qualifier.is_some() || receiver.dimensions > 0 || receiver.wildcard.is_some() {
+        if receiver.dimensions > 0 || receiver.wildcard.is_some() {
+            return None;
+        }
+        // A type parameter of the function the receiver comes from that the
+        // arguments do not bind is not a type the message can name.
+        if let Some(function) = self.invoked(object, file)
+            && mentions(&receiver, &type_parameter_names(function.node))
+        {
             return None;
         }
         let owner = self.members_holder(&receiver, file, object.start)?;
+        // A type of the workspace may be qualified by its own package: the
+        // qualifier must then be the package the owner is declared in.
+        if let Some(qualifier) = &receiver.qualifier
+            && (owner.file.library || self.package(owner.file).as_deref() != Some(qualifier.as_str()))
+        {
+            return None;
+        }
         if !is_type_declaration(owner.node)
             || !self.judges_members_of(&owner, call, file, words)?
         {
@@ -1313,6 +1327,11 @@ mod tests {
         "kotlin/String.kt",
         "package kotlin\n\npublic class String\n",
     );
+    const RESULT: (&str, &str) = (
+        "kotlin/Result.kt",
+        "package kotlin\n\npublic class Result<out T>\npublic inline fun <R> runCatching(block: () -> R): Result<R> = TODO()\n",
+    );
+    const CATCHING: &str = "package com.demo\n\nclass Builder<T>(val subject: T) {\n    fun isOk(): Boolean = true\n}\n\nfun <T> catching(action: () -> T): Builder<Result<T>> = Builder(runCatching { action() })\n";
     const FILE: (&str, &str) = (
         "java.base/java/io/File.java",
         "package java.io;\n\npublic class File {\n    public String getName() { return \"\"; }\n}\n",
@@ -1374,5 +1393,25 @@ mod tests {
         assert!(!has_context_parameters("fun run() { val context = 1 }"));
         assert!(!has_context_parameters("private fun <T> run() {}"));
         assert!(has_context_parameters("val x = 1"));
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_a_call_result_with_an_inferred_type_argument() {
+        let text = format!("{CATCHING}\nfun run(action: () -> Any?): Builder<Result<Any?>> = catching(action).failedWithMissing()\n");
+        assert_eq!(reported(&[KOTLIN, RESULT], &text), vec![("failedWithMissing".to_owned(), 8, 70)]);
+        let text = format!("{CATCHING}\nfun run(): Int = catching {{ 1 }}.subjectMissing()\n");
+        assert_eq!(reported(&[KOTLIN, RESULT], &text), vec![("subjectMissing".to_owned(), 8, 32)]);
+    }
+
+    #[test]
+    fn a_member_of_a_call_result_with_an_inferred_type_argument_is_not_reported() {
+        let text = format!("{CATCHING}\nfun run(action: () -> Any?): Boolean = catching(action).isOk()\n");
+        assert!(reported(&[KOTLIN, RESULT], &text).is_empty());
+    }
+
+    #[test]
+    fn a_call_result_whose_type_argument_is_not_bound_is_not_reported() {
+        let text = format!("{CATCHING}\nfun run(action: (() -> Any)?): Builder<Result<Any?>> = catching(action).failedWithMissing()\n");
+        assert!(reported(&[KOTLIN, RESULT], &text).is_empty());
     }
 }
