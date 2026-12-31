@@ -7,7 +7,7 @@ fun <T> pick(item: T): T = item
 fun use(text: String) {
     pick(text$0)
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":0,"label":"pick(item: String): String","parameters":[{"label":[5,17]}]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"activeParameter":0,"label":"pick(item: String): String","parameters":[{"label":[5,17]}]}]}

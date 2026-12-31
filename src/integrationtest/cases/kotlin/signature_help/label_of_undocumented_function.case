@@ -12,5 +12,5 @@ class Main {
         add(1, 2$0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"add(a: Int, b: Int): Int","parameters":[{"label":[4,10]},{"label":[12,18]}]}]}

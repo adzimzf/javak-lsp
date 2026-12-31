@@ -15,5 +15,5 @@ class Main {
         store.keep(holder, 2$0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"keep(holder: Holder<*>, count: Int): Unit","parameters":[{"label":[5,22]},{"label":[24,34]}]}]}

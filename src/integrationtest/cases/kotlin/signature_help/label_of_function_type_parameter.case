@@ -11,5 +11,5 @@ class Main {
         runTimes({ _, _ -> }, 2$0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"runTimes(block: (Int, String) -> Unit, times: Int): Unit","parameters":[{"label":[9,37]},{"label":[39,49]}]}]}

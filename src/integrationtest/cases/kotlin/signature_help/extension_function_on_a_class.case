@@ -13,7 +13,7 @@ class Main {
         printer.report("page", $0)
     }
 }
-//= expected (pending)
+//= expected
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Printer.report(text: String, copies: Int): Unit","parameters":[{"label":[15,27]},{"label":[29,40]}]}]}
 //= kotlinlsp
 {"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Printer.report(text: String, copies: Int): Unit","parameters":[{"label":[15,27]},{"label":[29,40]}]}]}
