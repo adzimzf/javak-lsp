@@ -1,0 +1,19 @@
+//- /com/demo/Printer.kt
+package com.demo
+
+class Printer
+
+fun Printer.report(text: String, copies: Int) {
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run(printer: Printer) {
+        printer.report("page", $0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Printer.report(text: String, copies: Int): Unit","parameters":[{"label":[15,27]},{"label":[29,40]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Printer.report(text: String, copies: Int): Unit","parameters":[{"label":[15,27]},{"label":[29,40]}]}]}
