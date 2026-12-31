@@ -6,7 +6,7 @@ class Builder<T>(val subject: T)
 fun <T> catching(action: () -> T): Builder<Result<T>> = Builder(runCatching { action() })
 
 fun r$0un(action: () -> Any?): Builder<Result<Any?>> = catching(action).failedWithMissing()
-//= expected (pending)
+//= expected
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'failedWithMissing' on receiver of type 'Builder<Result<Any?>>'.","range":{"end":{"character":87,"line":6},"start":{"character":70,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
 //= kotlinlsp
 [{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'failedWithMissing' on receiver of type 'Builder<Result<Any?>>'.","range":{"end":{"character":87,"line":6},"start":{"character":70,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
