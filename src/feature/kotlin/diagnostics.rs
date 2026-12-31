@@ -71,11 +71,16 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     "CANNOT_INFER_PARAMETER_TYPE",
                     "Cannot infer type for type parameter 'R'. Specify it explicitly.".to_owned(),
                 ),
-                CallProblem::CannotInferType { parameter } => (
+                CallProblem::CannotInferType { parameter, of } => (
                     "CANNOT_INFER_PARAMETER_TYPE",
-                    format!(
-                        "Cannot infer type for type parameter '{parameter}'. Specify it explicitly."
-                    ),
+                    match of {
+                        Some(function) => format!(
+                            "Cannot infer type for type parameter '{parameter}' (of '{function}'). Specify it explicitly."
+                        ),
+                        None => format!(
+                            "Cannot infer type for type parameter '{parameter}'. Specify it explicitly."
+                        ),
+                    },
                 ),
                 CallProblem::MissingParameter { name } => (
                     "NO_VALUE_FOR_PARAMETER",
@@ -843,6 +848,37 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
             }),
             "{found:?}"
         );
+    }
+
+    fn uninferred_at(found: &[(String, String, u32, u32)]) -> Vec<(String, u32, u32)> {
+        found
+            .iter()
+            .filter(|(code, ..)| code == "CANNOT_INFER_PARAMETER_TYPE")
+            .map(|(_, message, line, column)| (message.clone(), *line, *column))
+            .collect()
+    }
+
+    #[test]
+    fn a_let_on_a_resolved_receiver_or_a_var_is_left_alone() {
+        let resolved = problems_of(
+            "package com.demo\n\nclass Builder<T>(val subject: T) {\n    fun ok(): Builder<T> = this\n}\n\nfun <T> expectThat(subject: T): Builder<T> = Builder(subject)\n\nfun describe(value: String): String =\n    expectThat(value).ok().let { value }\n",
+        );
+        assert!(uninferred_at(&resolved).is_empty(), "{resolved:?}");
+        let var = problems_of(
+            "package demo\n\nclass Builder<T>(val subject: T)\n\nfun <T> expectThat(subject: T): Builder<T> = Builder(subject)\n\nfun describe(value: String): String {\n    var result = expectThat(value).applyMissing { }\n    return result.let { value }\n}\n",
+        );
+        assert!(
+            uninferred_at(&var).iter().all(|(_, line, _)| *line != 9),
+            "{var:?}"
+        );
+    }
+
+    #[test]
+    fn a_let_of_a_workspace_function_is_left_alone() {
+        let found = problems_of(
+            "package demo\n\nclass Builder<T>(val subject: T)\n\nfun <T> expectThat(subject: T): Builder<T> = Builder(subject)\n\nfun <T, R> T.let(block: (T) -> R): R = block(this)\n\nfun describe(value: String): String =\n    expectThat(value).applyMissing { }.let { value }\n",
+        );
+        assert!(uninferred_at(&found).is_empty(), "{found:?}");
     }
 
     #[test]

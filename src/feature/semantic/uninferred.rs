@@ -3,14 +3,95 @@
 //! either. It reports `T` at each call whose type parameter nothing else
 //! fixes.
 
-use super::problems::Words;
+use super::problems::{on_unresolved_result, Words};
 use super::*;
 
 /// Calls whose lambda `T` is the lambda's result and that return `T`
 /// built on it, and the scope functions that return their receiver.
 const SCOPE_ON_RECEIVER: &[&str] = &["also", "apply"];
 
+/// The standard library's `T.let` and `T.use`: `T` and `R` are not inferred
+/// from a receiver of no type, and neither is the `T` of the lambda.
+const LET_LIKE: &[&str] = &["let"];
+
+/// The signature of `let` as the compiler names it in its messages.
+const LET_SIGNATURE: &str = "fun <T, R> T.let";
+
 impl Snapshot {
+    /// A `let` or `use` whose receiver has no type because an unresolved
+    /// call gives it: the call itself, a chain that ends in one, or a `val`
+    /// that holds one (`val result = missing(); result.let { … }`). A type
+    /// parameter that only the receiver could fix is not inferred. Reports
+    /// `T` and `R` at the name and `T` at the lambda.
+    pub(super) fn uninferred_on_let(
+        &self,
+        call: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+        unresolved: &[Position],
+    ) -> Vec<ReportedCall> {
+        let (Some(name), Some(object)) = (call.child("name"), call.child("object")) else {
+            return Vec::new();
+        };
+        if !LET_LIKE.contains(&name.text.as_str())
+            || !words.takes(&name.text, file).is_empty()
+            || !words.in_libraries(&name.text)
+        {
+            return Vec::new();
+        }
+        let Some(lambda) = call
+            .all("annotated_lambda")
+            .next()
+            .and_then(|held| {
+                held.children
+                    .iter()
+                    .find(|child| child.kind == "lambda_literal")
+            })
+        else {
+            return Vec::new();
+        };
+        let unknown = match object.kind.as_str() {
+            "identifier" => self.held_by_unresolved_val(object, file, unresolved),
+            _ => on_unresolved_result(object, unresolved),
+        };
+        if !unknown {
+            return Vec::new();
+        }
+        vec![
+            self.uninferred_of(name, "T", LET_SIGNATURE),
+            self.uninferred_of(name, "R", LET_SIGNATURE),
+            self.uninferred_of(lambda, "T", LET_SIGNATURE),
+        ]
+    }
+
+    /// Whether `identifier` is a `val` whose initializer is a call on an
+    /// unresolved call, or a chain ending in one.
+    fn held_by_unresolved_val(
+        &self,
+        identifier: &Syn,
+        file: &FileView,
+        unresolved: &[Position],
+    ) -> bool {
+        let Some(found) = self.name_in_scope(&identifier.text, file, identifier.start) else {
+            return false;
+        };
+        let declaration = found.node;
+        if declaration.kind != "local_variable_declaration"
+            || !declaration.text.trim_start().starts_with("val ")
+        {
+            return false;
+        }
+        declaration
+            .all("variable_declarator")
+            .find(|declarator| {
+                declarator
+                    .child("name")
+                    .is_some_and(|named| named.text == identifier.text)
+            })
+            .and_then(|declarator| declarator.child("value"))
+            .is_some_and(|value| on_unresolved_result(value, unresolved))
+    }
+
     /// The calls above `unresolved` (a call on a receiver of no type) that
     /// cannot infer a type parameter: calls chained on it that take their
     /// type parameter from the receiver, and the generic call whose lambda
@@ -113,6 +194,19 @@ impl Snapshot {
             name: at.text.clone(),
             problem: CallProblem::CannotInferType {
                 parameter: parameter.to_owned(),
+                of: None,
+            },
+        }
+    }
+
+    fn uninferred_of(&self, at: &Syn, parameter: &str, of: &'static str) -> ReportedCall {
+        ReportedCall {
+            at: at.start,
+            end: at.end,
+            name: at.text.clone(),
+            problem: CallProblem::CannotInferType {
+                parameter: parameter.to_owned(),
+                of: Some(of),
             },
         }
     }
