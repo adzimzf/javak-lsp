@@ -12,6 +12,7 @@ mod local_array;
 mod lambdas;
 mod open_when;
 mod receivers;
+mod smart_casts;
 mod this_receiver;
 use lambdas::{implicit_uses_in_lambdas, untyped_lambda_parameters};
 pub(super) use lambdas::on_unresolved_result;
@@ -503,6 +504,9 @@ impl Snapshot {
             return Some(problem);
         }
         if let Some(problem) = self.on_local_of_call_result(&declaration, &receiver, file, words) {
+            return Some(problem);
+        }
+        if let Some(problem) = self.on_smart_cast_of_any(&declaration, at, &receiver, file) {
             return Some(problem);
         }
         // `value?.name` over a Java getter (`getName()` read as a property)
@@ -1083,6 +1087,14 @@ impl Snapshot {
         {
             return Some(written.name.clone());
         }
+        // The star projection of `Iterable<*>` is a bare `?`, written `*`.
+        if written.name == "?"
+            && written.arguments.is_empty()
+            && written.wildcard.is_none()
+            && !written.nullable
+        {
+            return Some("*".to_owned());
+        }
         if written.wildcard.is_some()
             || written.dimensions > 0
             || written.name.contains(['?', '!', '<', '>', '.'])
@@ -1336,7 +1348,7 @@ mod tests {
 
     /// What a Kotlin file's calls report, with `sources` (path, text) read as
     /// the libraries' sources.
-    fn reported(sources: &[(&str, &str)], text: &str) -> Vec<(String, u32, u32)> {
+    pub(super) fn reported(sources: &[(&str, &str)], text: &str) -> Vec<(String, u32, u32)> {
         let directory = tempfile::tempdir().unwrap();
         let jar = directory.path().join("sources.zip");
         let mut writer = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
@@ -1370,7 +1382,7 @@ mod tests {
         );
     }
 
-    const KOTLIN: (&str, &str) = (
+    pub(super) const KOTLIN: (&str, &str) = (
         "kotlin/String.kt",
         "package kotlin\n\npublic class String\n",
     );
