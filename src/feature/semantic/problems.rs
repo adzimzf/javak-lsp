@@ -46,7 +46,7 @@ pub enum CallProblem {
     /// function's signature the compiler names, when it names one.
     CannotInferType {
         parameter: String,
-        of: Option<&'static str>,
+        of: Option<String>,
     },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
@@ -390,6 +390,8 @@ impl Snapshot {
                 reported.extend(self.uninferred_after(call, file, &words));
             }
             reported.extend(self.uninferred_on_let(call, file, &words, &unresolved));
+            reported.extend(self.uninferred_on_constructor(call, file, &unresolved));
+            reported.extend(self.uninferred_on_constructed(call, file, &words, &unresolved));
         }
         reported
     }

@@ -187,6 +187,107 @@ impl Snapshot {
         reported
     }
 
+    /// `Class(held, …)`, a constructor call of a workspace class with one
+    /// type parameter, where every argument that takes that parameter is a
+    /// `val` that an unresolved call gives (`held`). Nothing fixes the
+    /// parameter, so it is not inferred. Reports it at the class name.
+    pub(super) fn uninferred_on_constructor(
+        &self,
+        call: &Syn,
+        file: &FileView,
+        unresolved: &[Position],
+    ) -> Option<ReportedCall> {
+        let name = call.child("name")?;
+        if call.child("object").is_some() || !name.text.starts_with(char::is_uppercase) {
+            return None;
+        }
+        let class = self.type_named(&name.text, file)?;
+        if class.node.kind != "class_declaration"
+            || class.file.library
+            || class.file.language != file.language
+        {
+            return None;
+        }
+        let parameters = super::type_parameters::type_parameters_of(class.node)?;
+        let [(parameter, _)] = parameters.as_slice() else {
+            return None;
+        };
+        let constructors = self.constructors_of(&class, file, false);
+        let [constructor] = constructors.as_slice() else {
+            return None;
+        };
+        let written = self.parameter_types(constructor);
+        let arguments = super::checks::arguments_of(call.child("arguments")?);
+        if arguments.len() != written.len() {
+            return None;
+        }
+        let mut held_any = false;
+        for (argument, taken) in arguments.iter().zip(&written) {
+            let takes_parameter = taken
+                .split(|symbol: char| !(symbol.is_alphanumeric() || symbol == '_'))
+                .any(|word| word == parameter);
+            if !takes_parameter {
+                continue;
+            }
+            let value = match argument.kind.as_str() {
+                "value_argument" => argument
+                    .children
+                    .iter()
+                    .rfind(|child| !child.kind.ends_with("comment"))?,
+                _ => argument,
+            };
+            if value.kind != "identifier"
+                || !self.held_by_unresolved_val(value, file, unresolved)
+            {
+                return None;
+            }
+            held_any = true;
+        }
+        held_any.then(|| {
+            self.uninferred_of(name, parameter, &format!("class {}<{parameter}>", name.text))
+        })
+    }
+
+    /// `Class(held, …).apply { … }` or `also`, where the constructor call
+    /// has no type ([`Self::uninferred_on_constructor`]). The `T` of the
+    /// scope function and of its lambda are not inferred either.
+    pub(super) fn uninferred_on_constructed(
+        &self,
+        call: &Syn,
+        file: &FileView,
+        words: &Words<'_>,
+        unresolved: &[Position],
+    ) -> Vec<ReportedCall> {
+        let (Some(name), Some(object)) = (call.child("name"), call.child("object")) else {
+            return Vec::new();
+        };
+        if object.kind != "method_invocation"
+            || !SCOPE_ON_RECEIVER.contains(&name.text.as_str())
+            || !words.takes(&name.text, file).is_empty()
+        {
+            return Vec::new();
+        }
+        let Some(lambda) = call
+            .all("annotated_lambda")
+            .next()
+            .and_then(|held| {
+                held.children
+                    .iter()
+                    .find(|child| child.kind == "lambda_literal")
+            })
+        else {
+            return Vec::new();
+        };
+        if self.uninferred_on_constructor(object, file, unresolved).is_none() {
+            return Vec::new();
+        }
+        let signature = format!("fun <T> T.{}", name.text);
+        vec![
+            self.uninferred_of(name, "T", &signature),
+            self.uninferred_of(lambda, "T", &signature),
+        ]
+    }
+
     fn uninferred(&self, at: &Syn, parameter: &str) -> ReportedCall {
         ReportedCall {
             at: at.start,
@@ -199,14 +300,14 @@ impl Snapshot {
         }
     }
 
-    fn uninferred_of(&self, at: &Syn, parameter: &str, of: &'static str) -> ReportedCall {
+    fn uninferred_of(&self, at: &Syn, parameter: &str, of: &str) -> ReportedCall {
         ReportedCall {
             at: at.start,
             end: at.end,
             name: at.text.clone(),
             problem: CallProblem::CannotInferType {
                 parameter: parameter.to_owned(),
-                of: Some(of),
+                of: Some(of.to_owned()),
             },
         }
     }
