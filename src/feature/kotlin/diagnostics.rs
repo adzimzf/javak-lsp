@@ -81,6 +81,13 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
                 ),
+                CallProblem::MissingReceiver { receiver } => (
+                    "NO_VALUE_FOR_PARAMETER",
+                    format!(
+                        "No value passed for parameter 'p1' of type '{}'.",
+                        without_packages(receiver.trim())
+                    ),
+                ),
                 CallProblem::TooManyArguments { signature } => (
                     "TOO_MANY_ARGUMENTS",
                     format!("Too many arguments for '{signature}'."),
@@ -669,6 +676,40 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
                 4
             )]
         );
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_called_without_one_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun expect(block: ExpectationBuilder.() -> Unit) {\n    block()\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "NO_VALUE_FOR_PARAMETER".to_owned(),
+                "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                5,
+                4
+            )]
+        );
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_has_its_receiver_in_scope_where_one_is_legal() {
+        // Kotlin spec, function types: an implicit receiver of the type
+        // (a class, a lambda with a receiver, an extension) supplies it.
+        let inside_class = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nclass Suite : ExpectationBuilder {\n    fun expect(block: ExpectationBuilder.() -> Unit) {\n        block()\n    }\n}\n",
+        );
+        assert!(inside_class.is_empty(), "{inside_class:?}");
+        let inside_apply = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun <T> T.apply(block: T.() -> Unit): T = this\n\nfun expect(block: ExpectationBuilder.() -> Unit, other: ExpectationBuilder) {\n    other.apply {\n        block()\n    }\n}\n",
+        );
+        assert!(inside_apply.is_empty(), "{inside_apply:?}");
+        let inside_extension = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun ExpectationBuilder.expect(block: ExpectationBuilder.() -> Unit) {\n    block()\n}\n",
+        );
+        assert!(inside_extension.is_empty(), "{inside_extension:?}");
     }
 
     #[test]
