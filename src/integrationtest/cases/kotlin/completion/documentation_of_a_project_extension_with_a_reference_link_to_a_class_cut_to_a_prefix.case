@@ -1,0 +1,17 @@
+//- /com/demo/Main.kt
+package com.demo
+
+/**
+ * Prints the [detailed description][Throwable] of this throwable to the specified [stream].
+ */
+fun Throwable.printDetail(stream: java.io.PrintStream) {
+    stream.println(stackTraceToString())
+}
+
+fun show(error: Throwable) {
+    error.printDet$0
+}
+//= expected (pending)
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"Prints the [detailed description][Throwable] of this throwable to the specified [stream](file:///com/demo/Main.kt#6,27)."},"kind":3,"label":"printDetail","labelDetails":{"description":"Unit","detail":"(stream: PrintStream) for Throwable in com.demo"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":18,"line":10},"start":{"character":18,"line":10}},"newText":"","replace":{"end":{"character":18,"line":10},"start":{"character":18,"line":10}}}}]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"documentation":{"kind":"markdown","value":"Prints the detailed description of this throwable to the specified [stream](file:///com/demo/Main.kt#6,27)."},"kind":3,"label":"printDetail","labelDetails":{"description":"Unit","detail":"(stream: PrintStream) for Throwable in com.demo"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":18,"line":10},"start":{"character":18,"line":10}},"newText":"","replace":{"end":{"character":18,"line":10},"start":{"character":18,"line":10}}}}]}
