@@ -150,6 +150,8 @@ fn trails(end: Position, comment: &Syn) -> bool {
 /// Where a comment ends. A line comment under CRLF line endings takes the
 /// carriage return into its node, so the end steps back over it: a range
 /// ends after the comment's text, never after a line terminator.
+/// Limit: a lone CR (no LF after it) does not end a line comment in the
+/// parser, so this function cannot fix that case.
 fn comment_end(comment: &Syn) -> Position {
     let mut end = comment.end;
     if comment.text.ends_with('\r') && end.column > 0 {
