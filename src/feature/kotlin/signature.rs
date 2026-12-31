@@ -7,6 +7,7 @@ use super::hover::{
     Declaration, declaration_at, modifier_words, parameter, receiver_type, returned_type,
     with_outer_types,
 };
+use super::kdoc;
 use crate::feature::ForeignSignature;
 use crate::feature::semantic::{Found, Snapshot};
 use crate::language::Language;
@@ -42,10 +43,16 @@ pub(super) fn signature(snapshot: &Snapshot, found: &Found<'_>) -> Option<Foreig
         }
         _ => return None,
     };
+    // The KDoc of the declaration, as hover writes it. A class's KDoc is
+    // the documentation of its primary constructor too.
+    let documentation = declaration
+        .comment()
+        .map(|comment| kdoc::markdown(snapshot, found, &declaration, &comment.text))
+        .filter(|text| !text.is_empty());
     Some(ForeignSignature {
         parameters,
         returns,
-        documentation: None,
+        documentation,
     })
 }
 
