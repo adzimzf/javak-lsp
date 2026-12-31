@@ -11,6 +11,7 @@ mod implicit_it;
 mod local_array;
 mod lambdas;
 mod open_when;
+mod receivers;
 mod this_receiver;
 use lambdas::{implicit_uses_in_lambdas, untyped_lambda_parameters};
 pub(super) use lambdas::on_unresolved_result;
@@ -391,29 +392,6 @@ impl Snapshot {
             reported.extend(self.uninferred_on_let(call, file, &words, &unresolved));
         }
         reported
-    }
-
-    /// `block()` where `block` is a value of a function type with a receiver
-    /// and no parameter but the receiver (`T.() -> R`), and the call passes
-    /// nothing. Kotlin spec, function types: the receiver is the first
-    /// parameter of the function type, and only an implicit receiver can
-    /// stand for it. Judged only where no type, lambda or receiver around the
-    /// call can be one (`without_implicit_receivers`), so a legal call is
-    /// never reported.
-    fn missing_receiver(&self, call: &Syn, file: &FileView) -> Option<CallProblem> {
-        let name = call.child("name")?;
-        if passed_by_position(call)? != 0 || !without_implicit_receivers(call, file) {
-            return None;
-        }
-        let declaration = self.name_in_scope(&name.text, file, name.start)?;
-        let written = self.type_of_declaration(&declaration)?;
-        let function = receiver_function(&written.name)?;
-        if written.dimensions > 0 || !function.parameters.is_empty() {
-            return None;
-        }
-        Some(CallProblem::MissingReceiver {
-            receiver: function.receiver,
-        })
     }
 
     /// `value.let { … name(…) }` (or `use`) where the call to `name` that is unresolved
