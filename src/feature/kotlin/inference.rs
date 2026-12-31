@@ -89,11 +89,20 @@ fn kotlin_text(written: &Type) -> String {
     };
     let question = if written.nullable && written.dimensions == 0 { "?" } else { "" };
     // A nested class is written through the class that holds it
-    // (`Either.Left<A>`); a package is not written.
+    // (`Either.Left<A>`); a package is not written. A qualifier that starts
+    // with a package (`com.demo.api.Assertion` of `Assertion.Builder`, as
+    // the type was anchored in its file) keeps only the classes after it.
     let qualifier = written
         .qualifier
         .as_deref()
-        .filter(|qualifier| qualifier.starts_with(char::is_uppercase))
+        .map(|qualifier| {
+            qualifier
+                .split('.')
+                .skip_while(|part| !part.starts_with(char::is_uppercase))
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .filter(|qualifier| !qualifier.is_empty())
         .map(|qualifier| format!("{qualifier}."))
         .unwrap_or_default();
     // `?` binds to the last type of a function type, so a nullable one is
@@ -608,6 +617,22 @@ mod tests {
         let mut known = Written::from([("B".to_owned(), "String".to_owned())]);
         definitely_non_null(&mut known, &[], "Either<A, B?>", &["R".to_owned()]);
         assert_eq!(known["B"], "String");
+    }
+
+    #[test]
+    fn a_nested_type_anchored_with_its_package_is_written_after_its_outer_type() {
+        // A nested class is named through the class that holds it. An
+        // anchored qualifier holds the package too; the package is dropped.
+        let mut written = Type::named("Builder");
+        written.qualifier = Some("com.demo.api.Assertion".to_owned());
+        written.arguments = vec![Type::named("E")];
+        assert_eq!(kotlin_written(&written), "Assertion.Builder<E>");
+        let mut outer = Type::named("Either");
+        outer.qualifier = Some("Outer".to_owned());
+        assert_eq!(kotlin_written(&outer), "Outer.Either");
+        let mut packaged = Type::named("Shape");
+        packaged.qualifier = Some("com.demo".to_owned());
+        assert_eq!(kotlin_written(&packaged), "Shape");
     }
 
     #[test]
