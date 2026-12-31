@@ -40,7 +40,7 @@ fn signature_of(source: &str, name: &str) -> (Vec<String>, Option<String>) {
 }
 
 fn label_name_of(source: &str, name: &str) -> Option<String> {
-    with_declaration(source, name, |snapshot, found| label_name(snapshot, found))
+    with_declaration(source, name, label_name)
 }
 
 #[test]
