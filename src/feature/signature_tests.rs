@@ -175,3 +175,65 @@ fn a_function_label_shows_the_type_its_argument_binds() {
                   fun use(text: String) {\n    pick(text";
     assert_eq!(labelled_parameters(source, "pick(text"), vec!["item: String"]);
 }
+
+#[test]
+fn a_function_label_binds_a_caller_type_parameter_in_a_function_type() {
+    // Kotlin spec, Type inference: the bound type may be the caller's own `T`.
+    let source = "fun <R> attempt(step: () -> R): R = TODO()\n\
+                  fun <T> run(step: () -> T) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> T"]);
+}
+
+#[test]
+fn a_function_label_binds_a_parameter_of_a_function_type() {
+    // Kotlin spec, Type inference: `(T) -> R` given `(String) -> Int` binds
+    // `T` to `String`.
+    let source = "fun <T, R> apply(step: (T) -> R): R = TODO()\n\
+                  fun run(step: (String) -> Int) {\n    apply(step";
+    assert_eq!(
+        labelled_parameters(source, "apply(step"),
+        vec!["step: (String) -> Int"]
+    );
+}
+
+#[test]
+fn a_nullable_result_loses_one_question_mark_in_the_binding() {
+    // Kotlin spec, Type inference: `R?` given `Any?` binds `R` to `Any`.
+    let source = "fun <R> attempt(step: () -> R?): R? = TODO()\n\
+                  fun run(step: () -> Any?) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> Any?"]);
+}
+
+#[test]
+fn a_plain_function_may_stand_for_a_suspend_parameter() {
+    // Kotlin spec, Subtyping: a suspending function type is not a supertype
+    // of a plain one, but a plain function type is accepted for a suspend
+    // parameter (the label binds `R` to `Int`).
+    let source = "fun <R> attempt(step: suspend () -> R): R = TODO()\n\
+                  fun run(step: () -> Int) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: suspend () -> Int"]
+    );
+}
+
+#[test]
+fn a_function_type_with_another_parameter_count_binds_nothing() {
+    // Kotlin spec, Subtyping: a function type with another number of
+    // parameters is not a subtype, so nothing is bound.
+    let source = "fun <R> attempt(step: (Int) -> R): R = TODO()\n\
+                  fun run(step: () -> Any?) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: (Int) -> R"]);
+}
+
+#[test]
+fn a_lambda_argument_leaves_the_label_as_declared() {
+    // Kotlin spec, Type inference: a lambda is inferred from its parameter,
+    // the label keeps `R` as declared here (no recursion into the lambda).
+    let source = "fun <R> attempt(step: suspend () -> R): R = TODO()\n\
+                  fun run() {\n    attempt({ 1 }";
+    assert_eq!(
+        labelled_parameters(source, "attempt({ 1 }"),
+        vec!["step: suspend () -> R"]
+    );
+}

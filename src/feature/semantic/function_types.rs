@@ -6,7 +6,8 @@
 //! variance of `FunctionN<in P, out R>`, and of `kotlin.Function<R>`; a
 //! suspending function type is unrelated to a non-suspending one.
 
-use super::{FileView, Snapshot, Type};
+use super::{Bindings, FileView, Found, Snapshot, Type, parameters_of, type_of_node, type_parameter_names};
+use crate::parser::Syn;
 
 /// A function type read from its text.
 struct Shape<'t> {
@@ -192,6 +193,68 @@ pub fn without_parameter_names(written: &str) -> String {
     text
 }
 
+/// Binds the `introduced` names that the written function type `written`
+/// has to the parts of the given function type `given`. Parameters are
+/// paired by position and the results after them. A plain function may
+/// stand for a suspending parameter, never the reverse. The parameter count
+/// must match.
+fn bind_function_types(
+    written: &str,
+    given: &str,
+    introduced: &[String],
+    bindings: &mut Bindings,
+) {
+    let (Some(written), Some(given)) = (shape(written), shape(given)) else {
+        return;
+    };
+    if given.suspends && !written.suspends || written.parameters.len() != given.parameters.len()
+    {
+        return;
+    }
+    let pairs = written
+        .parameters
+        .iter()
+        .copied()
+        .zip(given.parameters.iter().copied())
+        .chain(std::iter::once((written.result, given.result)));
+    for (declared, actual) in pairs {
+        bind_part(declared, actual, introduced, bindings);
+    }
+}
+
+/// Binds one declared part to its given part, where the declared part is
+/// exactly `R` or `R?`. For `R?` one `?` is taken off the given part. A
+/// final `?` of the bound type goes into `Type::nullable`, and the rest of
+/// the text is its name.
+fn bind_part(declared: &str, actual: &str, introduced: &[String], bindings: &mut Bindings) {
+    let declared = declared.trim();
+    let (name, declared_nullable) = match declared.strip_suffix('?') {
+        Some(name) => (name.trim(), true),
+        None => (declared, false),
+    };
+    if !introduced.iter().any(|parameter| parameter == name) || bindings.contains_key(name) {
+        return;
+    }
+    let mut actual = actual.trim();
+    if declared_nullable {
+        actual = actual.strip_suffix('?').unwrap_or(actual).trim_end();
+    }
+    let (text, nullable) = match actual.strip_suffix('?') {
+        Some(text) => (text.trim_end(), true),
+        None => (actual, false),
+    };
+    if text.is_empty() {
+        return;
+    }
+    bindings.insert(
+        name.to_owned(),
+        Type {
+            nullable,
+            ..Type::named(text)
+        },
+    );
+}
+
 /// `List` of `kotlin.collections.List<T>`.
 fn simple_name(written: &str) -> &str {
     let bare = written.split('<').next().unwrap_or(written).trim();
@@ -224,6 +287,60 @@ impl Snapshot {
             .split(|character: char| !character.is_alphanumeric() && character != '_')
             .any(|word| generics.iter().any(|generic| generic == word));
         Some(usize::from(generic))
+    }
+
+    /// Binds the type parameters of `declaration` that a function-type
+    /// argument of `call` fixes: `attempt(step)` with `step: suspend () -> Any?`
+    /// binds `R` of `suspend () -> R` to `Any?` (Kotlin spec, Type inference:
+    /// the result of a function type is a subtype of the declared one). Reads
+    /// the arguments by position as `bound_among` does. Only a declared part
+    /// that is exactly `R` or `R?` binds, and a binding already there stays.
+    pub(crate) fn bound_by_function_arguments(
+        &self,
+        declaration: &Found<'_>,
+        call: &Syn,
+        from: &FileView,
+        bindings: &mut Bindings,
+    ) {
+        if call.first("type_arguments").is_some() {
+            return;
+        }
+        let Some(arguments) = call.child("arguments") else {
+            return;
+        };
+        let passed: Vec<&Syn> = arguments
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .collect();
+        let introduced = type_parameter_names(declaration.node);
+        let parameters = parameters_of(declaration.node);
+        for (index, argument) in passed.iter().enumerate() {
+            let Some(parameter) = parameters.get(index) else {
+                continue;
+            };
+            if parameter.kind == "spread_parameter"
+                || matches!(
+                    argument.kind.as_str(),
+                    "lambda_expression" | "lambda_literal" | "anonymous_function"
+                )
+            {
+                continue;
+            }
+            let Some(written) = parameter.child("type").map(type_of_node) else {
+                continue;
+            };
+            if !is_function_type(&written.name) {
+                continue;
+            }
+            let Some(given) = self.type_of_expression(argument, from) else {
+                continue;
+            };
+            if !is_function_type(&given.name) {
+                continue;
+            }
+            bind_function_types(&written.name, &given.name, &introduced, bindings);
+        }
     }
 
     /// Whether a value of the written type `sub` is one of `sup`. Yes where

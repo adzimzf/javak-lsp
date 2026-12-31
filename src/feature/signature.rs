@@ -1040,9 +1040,11 @@ fn bound_by_call(
     {
         return Bindings::new();
     }
-    snapshot
+    let mut bindings = snapshot
         .bound_by_arguments(candidate, call, file)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    snapshot.bound_by_function_arguments(candidate, call, file, &mut bindings);
+    bindings
 }
 
 /// The name a label of `chosen` starts with: the language's own form where
