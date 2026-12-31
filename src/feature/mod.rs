@@ -328,8 +328,14 @@ pub trait LanguageFeatures: Send + Sync {
     /// A Java declaration as signature help in a file of this language
     /// writes it, where the server this language matches words it otherwise
     /// than jdtls does. `None` where the declaration is written as its own
-    /// language writes it.
-    fn java_signature(&self, _snapshot: &Snapshot, _found: &Found) -> Option<ForeignSignature> {
+    /// language writes it. `bound` holds the type parameters the arguments
+    /// of the call bind, which the label shows in their place.
+    fn java_signature(
+        &self,
+        _snapshot: &Snapshot,
+        _found: &Found,
+        _bound: &semantic::Bindings,
+    ) -> Option<ForeignSignature> {
         None
     }
 

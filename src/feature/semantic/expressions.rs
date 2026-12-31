@@ -373,7 +373,7 @@ impl Snapshot {
     /// The type parameters of a generic method that the arguments of a
     /// call to it bind: `<T> T unwrap(T value)` called with a `Dog` binds
     /// `T` to `Dog`.
-    pub(super) fn bound_by_arguments(
+    pub(crate) fn bound_by_arguments(
         &self,
         method: &Found<'_>,
         call: &Syn,

@@ -117,3 +117,61 @@ fn a_named_argument_marks_the_parameter_of_its_name() {
     );
     assert_eq!(in_second_written.active, Some(0));
 }
+
+/// The parameters of the signature help at the call, as the label shows them.
+fn labelled_parameters(source: &str, after: &str) -> Vec<String> {
+    help_after(&close(source), after).parameters
+}
+
+/// The source with the call and the function left open at its end closed.
+fn close(source: &str) -> String {
+    format!("{source})\n}}\n")
+}
+
+#[test]
+fn a_constructor_label_shows_the_type_its_argument_binds() {
+    // Kotlin spec, Type inference: `Box(tag, text)` binds `V` to `String`.
+    let source = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                  fun wrap(tag: Tag, text: String) {\n    Box(tag, text";
+    assert_eq!(
+        labelled_parameters(source, "Box(tag, text"),
+        vec!["tag: Tag", "content: String"]
+    );
+}
+
+#[test]
+fn a_constructor_label_shows_a_caller_type_parameter_and_a_nullable_type() {
+    // Kotlin spec, Type inference: the bound type is the argument's type,
+    // `?` included.
+    let caller = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                  fun <Item> wrap(tag: Tag, item: Item) {\n    Box(tag, item";
+    assert_eq!(
+        labelled_parameters(caller, "Box(tag, item"),
+        vec!["tag: Tag", "content: Item"]
+    );
+    let nullable = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                    fun wrap(tag: Tag, text: String?) {\n    Box(tag, text";
+    assert_eq!(
+        labelled_parameters(nullable, "Box(tag, text"),
+        vec!["tag: Tag", "content: String?"]
+    );
+}
+
+#[test]
+fn a_constructor_label_keeps_a_type_parameter_no_argument_binds() {
+    // Kotlin spec, Type inference: an unsolved type variable keeps its name.
+    let source = "class Tag\nclass Box<V>(val tag: Tag, val content: V)\n\
+                  fun wrap(tag: Tag) {\n    Box(tag, ";
+    assert_eq!(
+        labelled_parameters(source, "Box(tag, "),
+        vec!["tag: Tag", "content: V"]
+    );
+}
+
+#[test]
+fn a_function_label_shows_the_type_its_argument_binds() {
+    // Kotlin spec, Type inference: `pick(text)` binds `T` to `String`.
+    let source = "fun <T> pick(item: T): T = item\n\
+                  fun use(text: String) {\n    pick(text";
+    assert_eq!(labelled_parameters(source, "pick(text"), vec!["item: String"]);
+}
