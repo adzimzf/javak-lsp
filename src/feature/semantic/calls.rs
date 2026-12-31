@@ -5,6 +5,28 @@ use super::function_types::is_function_type;
 use super::lookup::passed_arguments;
 
 impl Snapshot {
+    /// The type parameters of `method` that `call` binds: by its arguments,
+    /// by the type arguments written at the call, and by its trailing lambda.
+    pub(super) fn call_bindings(&self, method: &Found<'_>, call: &Syn, from: &FileView) -> Bindings {
+        let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
+        // `mutableSetOf<Item>()`: the type arguments written bind the
+        // type parameters in order, whatever the arguments tell.
+        if let Some(written) = call.first("type_arguments") {
+            for (name, projection) in type_parameter_names(method.node)
+                .into_iter()
+                .zip(written.all("type_projection"))
+            {
+                if let Some(inner) = projection.children.first() {
+                    bindings.insert(name, type_of_node(inner));
+                }
+            }
+        }
+        if let Some(trailing) = call.first("annotated_lambda") {
+            self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
+        }
+        bindings
+    }
+
     /// The type the cursor's own class is, as a declaration.
     pub fn enclosing<'a>(&'a self, file: &'a FileView, at: Position) -> Option<Found<'a>> {
         let path = path_to(&file.tree, at);
@@ -59,7 +81,10 @@ impl Snapshot {
         for ancestor in path.iter().rev() {
             for (declaration, identifier) in locals_of(ancestor) {
                 let before_the_cursor = identifier.start <= at;
-                if identifier.text == name && before_the_cursor {
+                if identifier.text == name
+                    && before_the_cursor
+                    && !in_own_declaration(file, declaration, identifier, at)
+                {
                     return Some(Found {
                         file,
                         node: declaration,
@@ -1439,4 +1464,23 @@ fn hides_members(declaration: &Syn) -> bool {
     declaration
         .first("modifiers")
         .is_some_and(|modifiers| modifiers.text.contains("HidesMembers"))
+}
+
+/// Kotlin (spec, "Property declaration scopes"): a local value or a for-loop
+/// variable is bound only after its own declaration, so a same-named
+/// reference in its initializer, delegate or container expression does not
+/// see it. For a for-loop variable the scope is the body. Java keeps the
+/// old rule: a Java local is in scope in its own initializer.
+fn in_own_declaration(file: &FileView, declaration: &Syn, identifier: &Syn, at: Position) -> bool {
+    if file.language != Language::Kotlin || at <= identifier.end {
+        return false;
+    }
+    let scope_starts = match declaration.kind.as_str() {
+        "local_variable_declaration" => declaration.end,
+        "enhanced_for_statement" => declaration
+            .child("body")
+            .map_or(declaration.end, |body| body.start),
+        _ => return false,
+    };
+    at < scope_starts
 }

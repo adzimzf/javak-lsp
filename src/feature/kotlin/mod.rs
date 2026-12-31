@@ -30,6 +30,7 @@ mod overloads;
 mod ranking;
 mod receiver_values;
 mod redeclared;
+mod redundant_upper_bound;
 mod signature;
 pub mod scope;
 mod text;
@@ -230,6 +231,10 @@ impl LanguageFeatures for Kotlin {
 
     /// Whether a lambda with one parameter and none declared names it `it`.
     fn has_implicit_lambda_parameter(&self) -> bool {
+        true
+    }
+
+    fn judges_this_receiver(&self) -> bool {
         true
     }
 

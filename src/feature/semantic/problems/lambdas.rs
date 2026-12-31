@@ -76,7 +76,7 @@ pub(super) fn members_read_on(lambda: &Syn, name: &str) -> Vec<ReportedCall> {
 
 /// Whether `object` is a call, or a property read, on the result of a call
 /// whose name is at one of `unresolved`: a chain `a.missing { … }.all { … }`.
-pub(super) fn on_unresolved_result(object: &Syn, unresolved: &[Position]) -> bool {
+pub(in crate::feature::semantic) fn on_unresolved_result(object: &Syn, unresolved: &[Position]) -> bool {
     let mut current = object;
     loop {
         match current.kind.as_str() {

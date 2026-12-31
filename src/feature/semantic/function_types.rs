@@ -130,8 +130,28 @@ fn shape(written: &str) -> Option<Shape<'_>> {
 /// `name: Type` where the type names it, else `pN: Type`. None where `name` is no
 /// function type, or a suspending one, which has another `invoke`.
 pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
-    let shape = shape(name).filter(|shape| !shape.suspends)?;
-    Some((
+    shape(name)
+        .filter(|shape| !shape.suspends)
+        .map(|shape| signature_of(&shape))
+}
+
+/// The parameters and the result of the function type written `name`, a
+/// suspending one too (`suspend () -> T` has the result `T`). For reading
+/// what a type parameter is bound to; `function_signature` is the one for
+/// the `invoke` of a value, which a suspending type does not have.
+pub fn signature_ignoring_suspend(name: &str) -> Option<(Vec<String>, String)> {
+    shape(name).map(|shape| signature_of(&shape))
+}
+
+/// Whether `name` is a suspending function type (`suspend () -> T`). A
+/// suspending type is unrelated to a plain one, so it binds no parameter of a
+/// plain function type (see `bind_function_types`).
+pub fn is_suspending(name: &str) -> bool {
+    shape(name).is_some_and(|shape| shape.suspends)
+}
+
+fn signature_of(shape: &Shape<'_>) -> (Vec<String>, String) {
+    (
         shape
             .parameters
             .iter()
@@ -143,7 +163,7 @@ pub fn function_signature(name: &str) -> Option<(Vec<String>, String)> {
             })
             .collect(),
         shape.result.to_owned(),
-    ))
+    )
 }
 
 /// The function type `written` without the names of its parameters, at any
@@ -196,7 +216,7 @@ pub fn without_parameter_names(written: &str) -> String {
 /// The type written in a declaration (`step: suspend () -> R = ...`): the text
 /// after its first `:`, up to a default value. Unlike the shared `Type` it
 /// keeps `suspend` and the `?` of a function type's result.
-fn declared_type_text(node: &Syn) -> Option<&str> {
+pub(super) fn declared_type_text(node: &Syn) -> Option<&str> {
     let (colon, _) = outside_brackets(&node.text).find(|(_, rest)| rest.starts_with(':'))?;
     let after = &node.text[colon + 1..];
     let end = outside_brackets(after)

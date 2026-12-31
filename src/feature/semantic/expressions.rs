@@ -1,7 +1,10 @@
 //! The type an expression, a declaration or a lambda has, as far as the sources say.
 
 use super::*;
-use super::function_types::is_function_type;
+use super::branch_value::branch_value;
+use super::function_types::{
+    declared_type_text, is_function_type, is_suspending, signature_ignoring_suspend,
+};
 
 impl Snapshot {
     /// The type an expression has, as far as the sources say.
@@ -278,22 +281,7 @@ impl Snapshot {
         if !mentions(returned, &type_parameter_names(method.node)) {
             return None;
         }
-        let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
-        // `mutableSetOf<Item>()`: the type arguments written bind the
-        // type parameters in order, whatever the arguments tell.
-        if let Some(written) = call.first("type_arguments") {
-            for (name, projection) in type_parameter_names(method.node)
-                .into_iter()
-                .zip(written.all("type_projection"))
-            {
-                if let Some(inner) = projection.children.first() {
-                    bindings.insert(name, type_of_node(inner));
-                }
-            }
-        }
-        if let Some(trailing) = call.first("annotated_lambda") {
-            self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
-        }
+        let bindings = self.call_bindings(method, call, from);
         if bindings.is_empty() {
             return None;
         }
@@ -302,7 +290,7 @@ impl Snapshot {
 
     /// The type a Kotlin trailing lambda gives to the result of its function
     /// type: `map { it.name }` binds the `R` of `(T) -> R` to `String`.
-    fn bind_trailing_lambda_result(
+    pub(super) fn bind_trailing_lambda_result(
         &self,
         method: &Found<'_>,
         trailing: &Syn,
@@ -417,6 +405,14 @@ impl Snapshot {
             let Some(mut written) = written else {
                 continue;
             };
+            // `action: () -> T` given `() -> Any?` binds `T` to what the
+            // function returns, as the function type is written.
+            if is_function_type(&written.name) {
+                if argument.kind != "lambda_expression" {
+                    self.bind_function_result(&written.name, argument, from, introduced, &mut bindings);
+                }
+                continue;
+            }
             if !mentions(&written, introduced) {
                 continue;
             }
@@ -443,6 +439,54 @@ impl Snapshot {
             unify(&written, &given, introduced, &mut bindings);
         }
         Some(bindings)
+    }
+
+    /// Binds the type parameters the result of the function type `written`
+    /// names, to the result of the function type the `argument` has. The
+    /// result is read from the source of the declaration the argument names,
+    /// since the parser does not tell `() -> Any?` from `(() -> Any)?`; only
+    /// a result written as a plain name, with or without `?`, is bound.
+    fn bind_function_result(
+        &self,
+        written: &str,
+        argument: &Syn,
+        from: &FileView,
+        introduced: &[String],
+        bindings: &mut Bindings,
+    ) {
+        let Some(declaration) = self.declaration_at(&from.uri, argument.start) else {
+            return;
+        };
+        let Some((_, given_text)) = declaration.node.text.rsplit_once("->") else {
+            return;
+        };
+        let Some(given_result) = plain_name(given_text.trim()) else {
+            return;
+        };
+        let Some(given) = self.type_of_expression(argument, from) else {
+            return;
+        };
+        // A suspending argument binds no parameter of a plain function type
+        // (see `bind_function_types`). The shared `Type` drops `suspend`, so
+        // the declaration text tells it.
+        let given_suspends = declared_type_text(declaration.node).is_some_and(is_suspending);
+        if given_suspends && !is_suspending(written) {
+            return;
+        }
+        let (Some((written_parameters, written_result)), Some((given_parameters, _))) =
+            (
+            signature_ignoring_suspend(written),
+            signature_ignoring_suspend(&given.name),
+        )
+        else {
+            return;
+        };
+        if written_parameters.len() != given_parameters.len() {
+            return;
+        }
+        if let Some(written) = plain_name(&written_result) {
+            unify(&written, &given_result, introduced, bindings);
+        }
     }
 
     /// `given` as the supertype of it that the parameter type `written`
@@ -704,6 +748,10 @@ impl Snapshot {
     /// `instanceof` pattern is the type it tests for, and a lambda
     /// parameter the type its functional interface gives it.
     pub(super) fn inferred(&self, declaration: &Found<'_>) -> Option<Type> {
+        inference_guard::guarded(declaration, || self.inferred_uncached(declaration))
+    }
+
+    fn inferred_uncached(&self, declaration: &Found<'_>) -> Option<Type> {
         if declaration.node.kind == "instanceof_expression" {
             return declaration.node.child("right").map(type_of_node);
         }
@@ -1370,22 +1418,19 @@ fn declares_its_own_name(node: &Syn) -> bool {
     )
 }
 
-/// What a branch of a Kotlin `if` evaluates to: its last statement.
-fn branch_value(branch: &Syn) -> Option<&Syn> {
-    if branch.kind != "block" {
-        return Some(branch);
-    }
-    let last = branch.children.iter().rev().find(|child| {
-        !matches!(
-            child.kind.as_str(),
-            "{" | "}" | "comment" | "block_comment" | "line_comment"
-        )
-    })?;
-    if last.kind == "expression_statement" {
-        last.children.first()
-    } else {
-        Some(last)
-    }
+/// The type a written name is, `Any?` as `Any` made nullable, when it is
+/// one plain name; None for anything with arguments, a qualifier or a
+/// projection.
+fn plain_name(text: &str) -> Option<Type> {
+    let (name, nullable) = match text.strip_suffix('?') {
+        Some(name) => (name, true),
+        None => (text, false),
+    };
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        .then(|| Type {
+            nullable,
+            ..Type::named(name)
+        })
 }
 
 #[cfg(test)]

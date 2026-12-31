@@ -1,0 +1,12 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Builder<T>(val subject: T)
+
+fun <T> catching(action: () -> T): Builder<Result<T>> = Builder(runCatching { action() })
+
+fun r$0un(): Int = catching { 1 }.subjectMissing()
+//= expected
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'subjectMissing' on receiver of type 'Builder<Result<Int>>'.","range":{"end":{"character":46,"line":6},"start":{"character":32,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'subjectMissing' on receiver of type 'Builder<Result<Int>>'.","range":{"end":{"character":46,"line":6},"start":{"character":32,"line":6}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

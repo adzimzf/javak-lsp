@@ -1,0 +1,8 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+fun <T> sh$0ow(value: T): T where T : Any? = value
+//= expected
+[]
+//= kotlinlsp
+[]
