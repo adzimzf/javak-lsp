@@ -704,6 +704,27 @@ impl Snapshot {
     /// `instanceof` pattern is the type it tests for, and a lambda
     /// parameter the type its functional interface gives it.
     pub(super) fn inferred(&self, declaration: &Found<'_>) -> Option<Type> {
+        // A declaration whose type is already being inferred is in a cycle
+        // (`val x = x.foo()` through a name that finds itself): it has no
+        // type on the inner visit. The entry is removed on every exit.
+        thread_local! {
+            static INFERRING: std::cell::RefCell<std::collections::HashSet<(String, u32, u32)>> =
+                std::cell::RefCell::new(std::collections::HashSet::new());
+        }
+        let key = (
+            declaration.file.uri.to_string(),
+            declaration.name.start.line,
+            declaration.name.start.column,
+        );
+        if !INFERRING.with(|set| set.borrow_mut().insert(key.clone())) {
+            return None;
+        }
+        let inferred = self.inferred_uncached(declaration);
+        INFERRING.with(|set| set.borrow_mut().remove(&key));
+        inferred
+    }
+
+    fn inferred_uncached(&self, declaration: &Found<'_>) -> Option<Type> {
         if declaration.node.kind == "instanceof_expression" {
             return declaration.node.child("right").map(type_of_node);
         }

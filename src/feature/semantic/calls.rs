@@ -36,7 +36,10 @@ impl Snapshot {
         for ancestor in path.iter().rev() {
             for (declaration, identifier) in locals_of(ancestor) {
                 let before_the_cursor = identifier.start <= at;
-                if identifier.text == name && before_the_cursor {
+                if identifier.text == name
+                    && before_the_cursor
+                    && !in_own_declaration(file, declaration, identifier, at)
+                {
                     return Some(Found {
                         file,
                         node: declaration,
@@ -1416,4 +1419,23 @@ fn hides_members(declaration: &Syn) -> bool {
     declaration
         .first("modifiers")
         .is_some_and(|modifiers| modifiers.text.contains("HidesMembers"))
+}
+
+/// Kotlin (spec, "Property declaration scopes"): a local value or a for-loop
+/// variable is bound only after its own declaration, so a same-named
+/// reference in its initializer, delegate or container expression does not
+/// see it. For a for-loop variable the scope is the body. Java keeps the
+/// old rule: a Java local is in scope in its own initializer.
+fn in_own_declaration(file: &FileView, declaration: &Syn, identifier: &Syn, at: Position) -> bool {
+    if file.language != Language::Kotlin || at <= identifier.end {
+        return false;
+    }
+    let scope_starts = match declaration.kind.as_str() {
+        "local_variable_declaration" => declaration.end,
+        "enhanced_for_statement" => declaration
+            .child("body")
+            .map_or(declaration.end, |body| body.start),
+        _ => return false,
+    };
+    at < scope_starts
 }
