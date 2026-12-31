@@ -34,6 +34,7 @@ pub mod scope;
 mod text;
 mod twin;
 mod unused_receiver;
+mod visibility;
 mod when_exhaustive;
 
 use super::semantic::{FileView, Found, Snapshot};
