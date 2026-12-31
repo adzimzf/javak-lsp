@@ -132,3 +132,32 @@ fn an_extension_has_its_receiver_in_front_of_its_name() {
 fn a_plain_function_has_no_name_of_its_own() {
     assert_eq!(label_name_of("fun add(a: Int): Int {\n    return a\n}\n", "add"), None);
 }
+
+/// The documentation of the declaration named `name`.
+fn documentation_of(source: &str, name: &str) -> Option<String> {
+    with_declaration(source, name, |snapshot, found| {
+        signature(snapshot, found).expect("a Kotlin signature").documentation
+    })
+}
+
+#[test]
+fn a_function_kdoc_is_its_documentation() {
+    // Kotlin spec, KDoc: the comment before a declaration documents it.
+    let source = "/** Adds two numbers. */\nfun add(a: Int): Int {\n    return a\n}\n";
+    assert_eq!(documentation_of(source, "add").as_deref(), Some("Adds two numbers."));
+}
+
+#[test]
+fn a_class_kdoc_is_the_documentation_of_its_primary_constructor() {
+    // Kotlin spec, KDoc: the comment before a class documents the class.
+    let source = "/** A box that holds a value. */\nclass Box(val value: Int)\n";
+    assert_eq!(
+        documentation_of(source, "Box").as_deref(),
+        Some("A box that holds a value.")
+    );
+}
+
+#[test]
+fn a_declaration_without_kdoc_has_no_documentation() {
+    assert_eq!(documentation_of("fun add(a: Int): Int {\n    return a\n}\n", "add"), None);
+}
