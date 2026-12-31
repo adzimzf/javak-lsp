@@ -170,3 +170,15 @@ fn a_field_with_an_anonymous_class_ends_at_its_semicolon() {
     let symbols = outline(source);
     assert_eq!(span(find(&symbols, "task")), ((1, 4), (1, 18)));
 }
+
+#[test]
+fn a_field_before_a_line_comment_and_crlf_ends_before_the_carriage_return() {
+    let symbols = outline("class A {\r\n    int x; // c\r\n    int y;\r\n}\r\n");
+    assert_eq!(span(find(&symbols, "x")), ((1, 4), (1, 15)));
+}
+
+#[test]
+fn a_field_before_a_block_comment_and_crlf_ends_at_the_comment() {
+    let symbols = outline("class A {\r\n    int x; /* c */\r\n    int y;\r\n}\r\n");
+    assert_eq!(span(find(&symbols, "x")), ((1, 4), (1, 18)));
+}

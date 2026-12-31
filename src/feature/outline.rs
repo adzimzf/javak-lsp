@@ -55,7 +55,7 @@ pub fn java(tree: &Syn) -> Vec<Symbol> {
                 if !is_comment(sibling) || !trails(end, sibling) {
                     break;
                 }
-                end = sibling.end;
+                end = comment_end(sibling);
             }
             symbols.push(Symbol {
                 name: name.text.clone(),
@@ -116,7 +116,7 @@ fn members(container: &Syn, header: Option<&Syn>) -> Vec<Symbol> {
                 && previous_end.is_some_and(|end| trails(end, child));
             if trailing {
                 for symbol in &mut symbols[last_made.clone()] {
-                    symbol.end = child.end;
+                    symbol.end = comment_end(child);
                 }
             } else {
                 leading.push(child);
@@ -145,6 +145,17 @@ fn members(container: &Syn, header: Option<&Syn>) -> Vec<Symbol> {
 /// does not trail.
 fn trails(end: Position, comment: &Syn) -> bool {
     !comment.text.starts_with("/**") && end.line == end_line(comment)
+}
+
+/// Where a comment ends. A line comment under CRLF line endings takes the
+/// carriage return into its node, so the end steps back over it: a range
+/// ends after the comment's text, never after a line terminator.
+fn comment_end(comment: &Syn) -> Position {
+    let mut end = comment.end;
+    if comment.text.ends_with('\r') && end.column > 0 {
+        end.column -= 1;
+    }
+    end
 }
 
 /// The line a comment ends on, should its node take the line break.
