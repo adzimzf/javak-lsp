@@ -237,3 +237,49 @@ fn a_lambda_argument_leaves_the_label_as_declared() {
         vec!["step: suspend () -> R"]
     );
 }
+
+#[test]
+fn a_suspend_parameter_binds_a_nullable_result() {
+    // Kotlin spec, Type inference: `R` of `suspend () -> R` given
+    // `suspend () -> Any?` is `Any?`.
+    let source = "fun <R> attempt(step: suspend () -> R): R = TODO()\n\
+                  fun run(step: suspend () -> Any?) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: suspend () -> Any?"]
+    );
+}
+
+#[test]
+fn a_nullable_function_type_keeps_its_parentheses_in_the_label() {
+    let source = "fun <R> attempt(step: (() -> R)?): R = TODO()\n\
+                  fun run(step: (() -> Int)?) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: (() -> Int)?"]
+    );
+}
+
+#[test]
+fn a_nullable_function_type_keeps_the_question_mark_of_its_result() {
+    let source = "fun <R> attempt(step: (() -> R)?): R = TODO()\n\
+                  fun run(step: (() -> Int?)?) {\n    attempt(step";
+    assert_eq!(
+        labelled_parameters(source, "attempt(step"),
+        vec!["step: (() -> Int?)?"]
+    );
+}
+
+#[test]
+fn a_declared_nullable_result_takes_one_question_mark_off() {
+    let source = "fun <R> attempt(step: () -> R?): R? = TODO()\n\
+                  fun run(step: () -> Any) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> Any?"]);
+}
+
+#[test]
+fn a_suspend_function_binds_nothing_for_a_plain_parameter() {
+    let source = "fun <R> attempt(step: () -> R): R = TODO()\n\
+                  fun run(step: suspend () -> Any?) {\n    attempt(step";
+    assert_eq!(labelled_parameters(source, "attempt(step"), vec!["step: () -> R"]);
+}

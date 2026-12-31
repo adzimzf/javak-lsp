@@ -193,6 +193,35 @@ pub fn without_parameter_names(written: &str) -> String {
     text
 }
 
+/// The type written in a declaration (`step: suspend () -> R = ...`): the text
+/// after its first `:`, up to a default value. Unlike the shared `Type` it
+/// keeps `suspend` and the `?` of a function type's result.
+fn declared_type_text(node: &Syn) -> Option<&str> {
+    let (colon, _) = outside_brackets(&node.text).find(|(_, rest)| rest.starts_with(':'))?;
+    let after = &node.text[colon + 1..];
+    let end = outside_brackets(after)
+        .find(|(_, rest)| rest.starts_with('='))
+        .map_or(after.len(), |(at, _)| at);
+    Some(after[..end].trim())
+}
+
+/// `written` without the parentheses and `?` of a nullable function type:
+/// `(() -> R)?` is `() -> R`. A `?` after a bare function type is the one of
+/// its result and stays.
+fn without_nullable_wrapper(written: &str) -> &str {
+    let written = written.trim();
+    match written.strip_suffix('?') {
+        Some(inner)
+            if inner.starts_with('(')
+                && inner.ends_with(')')
+                && outside_brackets(inner).nth(1).is_none() =>
+        {
+            inner
+        }
+        _ => written,
+    }
+}
+
 /// Binds the `introduced` names that the written function type `written`
 /// has to the parts of the given function type `given`. Parameters are
 /// paired by position and the results after them. A plain function may
@@ -204,7 +233,10 @@ fn bind_function_types(
     introduced: &[String],
     bindings: &mut Bindings,
 ) {
-    let (Some(written), Some(given)) = (shape(written), shape(given)) else {
+    let (Some(written), Some(given)) = (
+        shape(without_nullable_wrapper(written)),
+        shape(without_nullable_wrapper(given)),
+    ) else {
         return;
     };
     if given.suspends && !written.suspends || written.parameters.len() != given.parameters.len()
@@ -327,10 +359,10 @@ impl Snapshot {
             {
                 continue;
             }
-            let Some(written) = parameter.child("type").map(type_of_node) else {
+            let Some(written) = parameter.child("type").and(declared_type_text(parameter)) else {
                 continue;
             };
-            if !is_function_type(&written.name) {
+            if !is_function_type(written) {
                 continue;
             }
             let Some(given) = self.type_of_expression(argument, from) else {
@@ -339,7 +371,25 @@ impl Snapshot {
             if !is_function_type(&given.name) {
                 continue;
             }
-            bind_function_types(&written.name, &given.name, &introduced, bindings);
+            // The shared `Type` of a function type keeps neither `suspend`
+            // nor the `?` of its result, so the given text is read from
+            // where the argument is declared.
+            let declared_given = (argument.kind == "identifier")
+                .then(|| self.name_in_scope(&argument.text, from, argument.start))
+                .flatten()
+                .filter(|found| {
+                    found
+                        .node
+                        .child("type")
+                        .is_some_and(|node| type_of_node(node).name == given.name)
+                })
+                .and_then(|found| declared_type_text(found.node).map(str::to_owned));
+            let given_text = match declared_given {
+                Some(text) => text,
+                None if given.nullable => continue,
+                None => given.name.clone(),
+            };
+            bind_function_types(written, &given_text, &introduced, bindings);
         }
     }
 
