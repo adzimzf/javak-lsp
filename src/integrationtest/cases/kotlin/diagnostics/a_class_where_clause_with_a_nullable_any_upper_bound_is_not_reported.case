@@ -1,0 +1,8 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+class Bo$0x<T>(val value: T) where T : Any?
+//= expected
+[]
+//= kotlinlsp
+[]
