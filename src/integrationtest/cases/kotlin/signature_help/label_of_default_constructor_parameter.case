@@ -1,0 +1,14 @@
+//- /com/demo/Options.kt
+package com.demo
+
+class Options(val retries: Int = 3, val label: String? = null)
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        Options(5, $0)
+    }
+}
+//= expected
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"Options(retries: Int = 3, label: String? = null)","parameters":[{"label":[8,24]},{"label":[26,47]}]}]}

@@ -6,7 +6,8 @@
 //! variance of `FunctionN<in P, out R>`, and of `kotlin.Function<R>`; a
 //! suspending function type is unrelated to a non-suspending one.
 
-use super::{FileView, Snapshot, Type};
+use super::{Bindings, FileView, Found, Snapshot, Type, parameters_of, type_of_node, type_parameter_names};
+use crate::parser::Syn;
 
 /// A function type read from its text.
 struct Shape<'t> {
@@ -192,6 +193,100 @@ pub fn without_parameter_names(written: &str) -> String {
     text
 }
 
+/// The type written in a declaration (`step: suspend () -> R = ...`): the text
+/// after its first `:`, up to a default value. Unlike the shared `Type` it
+/// keeps `suspend` and the `?` of a function type's result.
+fn declared_type_text(node: &Syn) -> Option<&str> {
+    let (colon, _) = outside_brackets(&node.text).find(|(_, rest)| rest.starts_with(':'))?;
+    let after = &node.text[colon + 1..];
+    let end = outside_brackets(after)
+        .find(|(_, rest)| rest.starts_with('='))
+        .map_or(after.len(), |(at, _)| at);
+    Some(after[..end].trim())
+}
+
+/// `written` without the parentheses and `?` of a nullable function type:
+/// `(() -> R)?` is `() -> R`. A `?` after a bare function type is the one of
+/// its result and stays.
+fn without_nullable_wrapper(written: &str) -> &str {
+    let written = written.trim();
+    match written.strip_suffix('?') {
+        Some(inner)
+            if inner.starts_with('(')
+                && inner.ends_with(')')
+                && outside_brackets(inner).nth(1).is_none() =>
+        {
+            inner
+        }
+        _ => written,
+    }
+}
+
+/// Binds the `introduced` names that the written function type `written`
+/// has to the parts of the given function type `given`. Parameters are
+/// paired by position and the results after them. A plain function may
+/// stand for a suspending parameter, never the reverse. The parameter count
+/// must match.
+fn bind_function_types(
+    written: &str,
+    given: &str,
+    introduced: &[String],
+    bindings: &mut Bindings,
+) {
+    let (Some(written), Some(given)) = (
+        shape(without_nullable_wrapper(written)),
+        shape(without_nullable_wrapper(given)),
+    ) else {
+        return;
+    };
+    if given.suspends && !written.suspends || written.parameters.len() != given.parameters.len()
+    {
+        return;
+    }
+    let pairs = written
+        .parameters
+        .iter()
+        .copied()
+        .zip(given.parameters.iter().copied())
+        .chain(std::iter::once((written.result, given.result)));
+    for (declared, actual) in pairs {
+        bind_part(declared, actual, introduced, bindings);
+    }
+}
+
+/// Binds one declared part to its given part, where the declared part is
+/// exactly `R` or `R?`. For `R?` one `?` is taken off the given part. A
+/// final `?` of the bound type goes into `Type::nullable`, and the rest of
+/// the text is its name.
+fn bind_part(declared: &str, actual: &str, introduced: &[String], bindings: &mut Bindings) {
+    let declared = declared.trim();
+    let (name, declared_nullable) = match declared.strip_suffix('?') {
+        Some(name) => (name.trim(), true),
+        None => (declared, false),
+    };
+    if !introduced.iter().any(|parameter| parameter == name) || bindings.contains_key(name) {
+        return;
+    }
+    let mut actual = actual.trim();
+    if declared_nullable {
+        actual = actual.strip_suffix('?').unwrap_or(actual).trim_end();
+    }
+    let (text, nullable) = match actual.strip_suffix('?') {
+        Some(text) => (text.trim_end(), true),
+        None => (actual, false),
+    };
+    if text.is_empty() {
+        return;
+    }
+    bindings.insert(
+        name.to_owned(),
+        Type {
+            nullable,
+            ..Type::named(text)
+        },
+    );
+}
+
 /// `List` of `kotlin.collections.List<T>`.
 fn simple_name(written: &str) -> &str {
     let bare = written.split('<').next().unwrap_or(written).trim();
@@ -224,6 +319,78 @@ impl Snapshot {
             .split(|character: char| !character.is_alphanumeric() && character != '_')
             .any(|word| generics.iter().any(|generic| generic == word));
         Some(usize::from(generic))
+    }
+
+    /// Binds the type parameters of `declaration` that a function-type
+    /// argument of `call` fixes: `attempt(step)` with `step: suspend () -> Any?`
+    /// binds `R` of `suspend () -> R` to `Any?` (Kotlin spec, Type inference:
+    /// the result of a function type is a subtype of the declared one). Reads
+    /// the arguments by position as `bound_among` does. Only a declared part
+    /// that is exactly `R` or `R?` binds, and a binding already there stays.
+    pub(crate) fn bound_by_function_arguments(
+        &self,
+        declaration: &Found<'_>,
+        call: &Syn,
+        from: &FileView,
+        bindings: &mut Bindings,
+    ) {
+        if call.first("type_arguments").is_some() {
+            return;
+        }
+        let Some(arguments) = call.child("arguments") else {
+            return;
+        };
+        let passed: Vec<&Syn> = arguments
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .collect();
+        let introduced = type_parameter_names(declaration.node);
+        let parameters = parameters_of(declaration.node);
+        for (index, argument) in passed.iter().enumerate() {
+            let Some(parameter) = parameters.get(index) else {
+                continue;
+            };
+            if parameter.kind == "spread_parameter"
+                || matches!(
+                    argument.kind.as_str(),
+                    "lambda_expression" | "lambda_literal" | "anonymous_function"
+                )
+            {
+                continue;
+            }
+            let Some(written) = parameter.child("type").and(declared_type_text(parameter)) else {
+                continue;
+            };
+            if !is_function_type(written) {
+                continue;
+            }
+            let Some(given) = self.type_of_expression(argument, from) else {
+                continue;
+            };
+            if !is_function_type(&given.name) {
+                continue;
+            }
+            // The shared `Type` of a function type keeps neither `suspend`
+            // nor the `?` of its result, so the given text is read from
+            // where the argument is declared.
+            let declared_given = (argument.kind == "identifier")
+                .then(|| self.name_in_scope(&argument.text, from, argument.start))
+                .flatten()
+                .filter(|found| {
+                    found
+                        .node
+                        .child("type")
+                        .is_some_and(|node| type_of_node(node).name == given.name)
+                })
+                .and_then(|found| declared_type_text(found.node).map(str::to_owned));
+            let given_text = match declared_given {
+                Some(text) => text,
+                None if given.nullable => continue,
+                None => given.name.clone(),
+            };
+            bind_function_types(written, &given_text, &introduced, bindings);
+        }
     }
 
     /// Whether a value of the written type `sub` is one of `sup`. Yes where

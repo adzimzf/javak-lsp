@@ -1,0 +1,16 @@
+//- /com/demo/Loader.kt
+package com.demo
+
+suspend fun fetch(load: suspend (Int) -> String, retries: Int): String {
+    return load(retries)
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    suspend fun run(): String {
+        return fetch({ "" }, 2$0)
+    }
+}
+//= expected
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"fetch(load: suspend (Int) -> String, retries: Int): String","parameters":[{"label":[6,35]},{"label":[37,49]}]}]}

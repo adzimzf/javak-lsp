@@ -1,0 +1,16 @@
+//- /com/demo/Tagger.kt
+package com.demo
+
+fun tag(vararg names: String, tail: String): String {
+    return tail
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        tag("a", $0)
+    }
+}
+//= expected (pending)
+{"activeSignature":0,"signatures":[{"activeParameter":0,"label":"tag(vararg names: String, tail: String): String","parameters":[{"label":[4,24]},{"label":[26,38]}]}]}
