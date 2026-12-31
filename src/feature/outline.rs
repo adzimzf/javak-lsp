@@ -8,6 +8,7 @@
 //! written in.
 
 use crate::parser::{Position, Syn};
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -43,13 +44,26 @@ pub fn java(tree: &Syn) -> Vec<Symbol> {
             .iter()
             .find(|child| matches!(child.kind.as_str(), "scoped_identifier" | "identifier"));
         if let Some(name) = name {
+            // A comment after the package on its line is the package's.
+            let mut end = package.end;
+            let after = tree
+                .children
+                .iter()
+                .skip_while(|child| !std::ptr::eq(*child, package))
+                .skip(1);
+            for sibling in after {
+                if !is_comment(sibling) || !trails(end, sibling) {
+                    break;
+                }
+                end = comment_end(sibling);
+            }
             symbols.push(Symbol {
                 name: name.text.clone(),
                 detail: None,
                 kind: Kind::Package,
                 start: package.start,
-                end: package.end,
-                selection: (package.start, package.end),
+                end,
+                selection: (package.start, end),
                 deprecated: false,
                 children: Vec::new(),
             });
@@ -62,41 +76,88 @@ pub fn java(tree: &Syn) -> Vec<Symbol> {
 /// The declarations among `container`'s children, each with the comments
 /// that lead it. `header` is the record whose body this is, if one is.
 fn members(container: &Syn, header: Option<&Syn>) -> Vec<Symbol> {
-    let mut symbols = Vec::new();
+    let mut symbols: Vec<Symbol> = Vec::new();
     let mut previous_end: Option<Position> = None;
+    let mut previous_kind = "";
+    // The symbols the last declaration made: a trailing comment ends them.
+    let mut last_made: Range<usize> = 0..0;
     let mut leading: Vec<&Syn> = Vec::new();
     // jdtls lists the fields Lombok generates (`@Slf4j`'s `log`), not its
-    // methods or constructors.
-    let listed = container.children.iter().filter(|child| {
-        !child.is_generated()
-            || matches!(
-                child.kind.as_str(),
-                "field_declaration" | "class_declaration"
-            )
-    });
+    // methods or constructors. The members of an enum after its constants
+    // follow them in the same list, as they do in jdtls's.
+    let listed = container
+        .children
+        .iter()
+        .flat_map(|child| {
+            let inner: &[Syn] = if child.kind == "enum_body_declarations" {
+                &child.children
+            } else {
+                std::slice::from_ref(child)
+            };
+            inner.iter()
+        })
+        .filter(|child| {
+            !child.is_generated()
+                || matches!(
+                    child.kind.as_str(),
+                    "field_declaration" | "class_declaration"
+                )
+        });
     for child in listed {
         if is_comment(child) {
             // A comment on the line the previous declaration or token ends
-            // on is that one's, not the next declaration's — when it is the
-            // first comment after it and not a javadoc.
+            // on is that one's, not the next declaration's — when it is not
+            // a javadoc. An enum constant, or the comma or semicolon after
+            // one, takes no comment: the next member leads with it.
+            let after_constant = container.kind == "enum_body"
+                && matches!(previous_kind, "enum_constant" | "," | ";");
             let trailing = leading.is_empty()
-                && !child.text.starts_with("/**")
-                && previous_end.is_some_and(|end| end.line == end_line(child));
-            if !trailing {
+                && !after_constant
+                && previous_end.is_some_and(|end| trails(end, child));
+            if trailing {
+                for symbol in &mut symbols[last_made.clone()] {
+                    symbol.end = comment_end(child);
+                }
+            } else {
                 leading.push(child);
             }
             continue;
         }
-        if child.kind == "enum_body_declarations" {
-            symbols.extend(members(child, None));
+        let before = symbols.len();
+        symbols.extend(declared(child, &leading, header));
+        // An enum constant keeps its own range.
+        last_made = if child.kind == "enum_constant" {
+            symbols.len()..symbols.len()
         } else {
-            symbols.extend(declared(child, &leading, header));
-        }
+            before..symbols.len()
+        };
         leading.clear();
         previous_end = Some(child.end);
+        previous_kind = child.kind.as_str();
     }
     symbols.sort_by_key(|symbol| symbol.start);
     symbols
+}
+
+/// Whether a comment after a declaration that ends at `end` is that
+/// declaration's trailing comment: it ends on the line `end` is on, and it
+/// is not a javadoc. A comment that spans lines ends on a later line, so it
+/// does not trail.
+fn trails(end: Position, comment: &Syn) -> bool {
+    !comment.text.starts_with("/**") && end.line == end_line(comment)
+}
+
+/// Where a comment ends. A line comment under CRLF line endings takes the
+/// carriage return into its node, so the end steps back over it: a range
+/// ends after the comment's text, never after a line terminator.
+/// Limit: a lone CR (no LF after it) does not end a line comment in the
+/// parser, so this function cannot fix that case.
+fn comment_end(comment: &Syn) -> Position {
+    let mut end = comment.end;
+    if comment.text.ends_with('\r') && end.column > 0 {
+        end.column -= 1;
+    }
+    end
 }
 
 /// The line a comment ends on, should its node take the line break.
@@ -219,9 +280,18 @@ fn declared(node: &Syn, leading: &[&Syn], header: Option<&Syn>) -> Vec<Symbol> {
             };
             let mut children = Vec::new();
             if let Some(body) = node.child("body") {
-                let mut class = symbol("{...}".to_owned(), Kind::Enum, named, members(body, None));
-                class.deprecated = false;
-                children.push(class);
+                // The body is the constant's own range, without the comments
+                // that lead the constant.
+                children.push(Symbol {
+                    name: "{...}".to_owned(),
+                    detail: None,
+                    kind: Kind::Enum,
+                    start: node.start,
+                    end: node.end,
+                    selection: (named.start, named.end),
+                    deprecated: false,
+                    children: members(body, None),
+                });
             }
             vec![symbol(
                 named.text.clone(),
@@ -239,24 +309,34 @@ fn components(record: &Syn) -> Vec<Symbol> {
     let Some(parameters) = record.child("parameters") else {
         return Vec::new();
     };
-    parameters
-        .children
-        .iter()
-        .filter(|child| child.kind == "formal_parameter")
-        .filter_map(|component| {
-            let named = component.child("name")?;
-            Some(Symbol {
-                name: named.text.clone(),
-                detail: None,
-                kind: Kind::Field,
-                start: component.start,
-                end: component.end,
-                selection: (named.start, named.end),
-                deprecated: deprecated_by(component, None),
-                children: Vec::new(),
-            })
-        })
-        .collect()
+    // A comment before a component leads it, as a comment leads a member.
+    // A comment after a component's comma is not the component's to end.
+    let mut leading: Option<Position> = None;
+    let mut found = Vec::new();
+    for child in &parameters.children {
+        if is_comment(child) {
+            leading.get_or_insert(child.start);
+            continue;
+        }
+        if child.kind != "formal_parameter" {
+            continue;
+        }
+        let start = leading.take().unwrap_or(child.start);
+        let Some(named) = child.child("name") else {
+            continue;
+        };
+        found.push(Symbol {
+            name: named.text.clone(),
+            detail: None,
+            kind: Kind::Field,
+            start,
+            end: child.end,
+            selection: (named.start, named.end),
+            deprecated: deprecated_by(child, None),
+            children: Vec::new(),
+        });
+    }
+    found
 }
 
 /// The classes written inside a member — anonymous ones and local ones —
@@ -466,3 +546,7 @@ fn simple_type(node: &Syn) -> String {
         _ => even_spaces(&node.text),
     }
 }
+
+#[cfg(test)]
+#[path = "outline_tests.rs"]
+mod tests;
