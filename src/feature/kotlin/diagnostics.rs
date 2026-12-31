@@ -11,6 +11,7 @@ use super::if_then_elvis::{UPDATE_FILE_TEXT, offset, stamp};
 use super::inference::kotlin_written;
 use super::java_calls;
 use super::redeclared;
+use super::redundant_upper_bound;
 use super::unused_receiver;
 use super::when_exhaustive;
 use crate::feature::Problem;
@@ -152,6 +153,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .chain(if_empty::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .chain(if_then_elvis::problems(file))
+        .chain(redundant_upper_bound::problems(file))
         .collect();
     // The Kotlin LSP runs this inspection only on a file with an error.
     if found.iter().any(|problem| !problem.warning) || abstract_members::has_error(&file.tree) {

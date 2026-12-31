@@ -30,6 +30,7 @@ mod overloads;
 mod ranking;
 mod receiver_values;
 mod redeclared;
+mod redundant_upper_bound;
 pub mod scope;
 mod text;
 mod twin;
