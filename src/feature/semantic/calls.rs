@@ -347,7 +347,25 @@ impl Snapshot {
                 }
             }
         }
-        let candidates = self.functions_named(&name.text, file, None);
+        let mut candidates = self.functions_named(&name.text, file, None);
+        // Kotlin specification, overload resolution: a member of an implicit
+        // receiver comes before a top-level function. A receiver with no
+        // declaration here has members nothing tells, so a function that
+        // cannot take the arguments is not the answer.
+        if let Some(given) = given
+            && !candidates.is_empty()
+            && implicit
+                .iter()
+                .any(|receiver| self.members_holder(receiver, file, name.start).is_none())
+        {
+            candidates.retain(|candidate| {
+                let parameters = parameters_of(candidate.node);
+                given <= parameters.len()
+                    || parameters
+                        .iter()
+                        .any(|parameter| parameter.kind == "spread_parameter")
+            });
+        }
         if let Some(function) = self.chosen(candidates, arguments, file) {
             return Some(function);
         }

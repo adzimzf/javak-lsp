@@ -233,6 +233,10 @@ fn is_gap(node: Node, text: &str) -> bool {
     if !node.is_error() {
         return false;
     }
+    // `Object @Ann ... args`: an annotation between the type and `...`.
+    if named(node.parent(), "formal_parameters") && annotated_varargs(node, text) {
+        return true;
+    }
     // `case A a, B b`.
     if named(node.parent(), "switch_label") {
         let mut cursor = node.walk();
@@ -274,6 +278,54 @@ fn is_gap(node: Node, text: &str) -> bool {
                     .child((statement.child_count().saturating_sub(1)) as u32)
                     .is_some_and(|last| last.kind() == ";")
         })
+}
+
+/// The error of a varargs parameter with an annotation before its `...`,
+/// as [`super::gaps`] puts it in a spread parameter: an optional comma and
+/// modifiers, one type, and one annotation that ends at the name.
+// JLS 8.4.1: VariableArityParameter: {VariableModifier} UnannType {Annotation} ... Identifier
+fn annotated_varargs(error: Node, text: &str) -> bool {
+    let Ok(written) = error.utf8_text(text.as_bytes()) else {
+        return false;
+    };
+    let Some((_, name)) = written.rsplit_once("...") else {
+        return false;
+    };
+    let name = name.trim();
+    let mut cursor = error.walk();
+    let parts: Vec<Node> = error
+        .children(&mut cursor)
+        .filter(|child| child.kind() != ",")
+        .collect();
+    let [types @ .., annotation] = parts.as_slice() else {
+        return false;
+    };
+    let types: Vec<&Node> = types
+        .iter()
+        .filter(|child| child.kind() != "modifiers")
+        .collect();
+    let Ok(annotated) = annotation.utf8_text(text.as_bytes()) else {
+        return false;
+    };
+    let annotation_name = annotated
+        .split("...")
+        .next()
+        .and_then(|head| head.trim_end().strip_prefix('@'));
+    matches!(annotation.kind(), "marker_annotation" | "annotation")
+        && annotated.contains("...")
+        && annotation_name.is_some_and(|dotted| {
+            !dotted.is_empty()
+                && dotted.split('.').all(|part| {
+                    !part.is_empty()
+                        && part.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+                })
+        })
+        && matches!(types.as_slice(), [only] if !matches!(
+            only.kind(),
+            "ERROR" | "marker_annotation" | "annotation"
+        ))
+        && !name.is_empty()
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')
 }
 
 fn collect(node: Node, text: &str, findings: &mut Vec<Finding>) {
@@ -1145,6 +1197,8 @@ mod gap_tests {
             "class A { void f(Object o) { if (o instanceof static String s) { } } }",
             "class A { record R(int a) {} void f(Object o) { if (o instanceof R[] (int a)) { } } }",
             "class A { A(int a) {} void f() { this(1); } }",
+            "class A { void f(int x, Object @Ann ... args) {} }",
+            "class A { void f(final Object @p.Ann ... args) {} }",
         ] {
             assert_eq!(syntax_errors(text), Vec::new(), "{text}");
         }
