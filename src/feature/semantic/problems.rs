@@ -4,6 +4,7 @@
 //! a gap in what is read is a missing report, never a false one.
 
 use super::*;
+use super::function_types::receiver_function;
 use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
 mod implicit_it;
@@ -42,6 +43,10 @@ pub enum CallProblem {
     CannotInferType { parameter: String },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
+    /// `block()` where `block` is of a function type with a receiver
+    /// (`T.() -> R`): the receiver, `p1`, is the one value nothing passes.
+    /// `receiver` is that type, `ExpectationBuilder`.
+    MissingReceiver { receiver: String },
     /// A call left open before a `->` passes one argument too many.
     TooManyArguments { signature: String },
 }
@@ -302,6 +307,17 @@ impl Snapshot {
                 })
                 .count() as u32;
             if call.child("object").is_none() {
+                if self.invoked(call, file).is_none()
+                    && let Some(problem) = self.missing_receiver(call, file)
+                {
+                    reported.push(ReportedCall {
+                        at: name.start,
+                        end: name.end,
+                        name: name.text.clone(),
+                        problem,
+                    });
+                    continue;
+                }
                 if written == here
                     && name.text.starts_with(char::is_lowercase)
                     && !words.in_libraries(&name.text)
@@ -368,6 +384,29 @@ impl Snapshot {
             }
         }
         reported
+    }
+
+    /// `block()` where `block` is a value of a function type with a receiver
+    /// and no parameter but the receiver (`T.() -> R`), and the call passes
+    /// nothing. Kotlin spec, function types: the receiver is the first
+    /// parameter of the function type, and only an implicit receiver can
+    /// stand for it. Judged only where no type, lambda or receiver around the
+    /// call can be one (`without_implicit_receivers`), so a legal call is
+    /// never reported.
+    fn missing_receiver(&self, call: &Syn, file: &FileView) -> Option<CallProblem> {
+        let name = call.child("name")?;
+        if passed_by_position(call)? != 0 || !without_implicit_receivers(call, file) {
+            return None;
+        }
+        let declaration = self.name_in_scope(&name.text, file, name.start)?;
+        let written = self.type_of_declaration(&declaration)?;
+        let function = receiver_function(&written.name)?;
+        if written.dimensions > 0 || !function.parameters.is_empty() {
+            return None;
+        }
+        Some(CallProblem::MissingReceiver {
+            receiver: function.receiver,
+        })
     }
 
     /// `value.let { … name(…) }` (or `use`) where the call to `name` that is unresolved
