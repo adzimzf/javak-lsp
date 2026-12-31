@@ -64,7 +64,8 @@ fn problem(file: &FileView, node: &Syn, above: &[&Syn]) -> Option<Problem> {
     let [value, test, written] = condition.children.as_slice() else {
         return None;
     };
-    if value.kind != "identifier" || written.kind != "type_identifier" {
+    // A type with type arguments (`Chain<T>`) is a `generic_type`.
+    if value.kind != "identifier" || !matches!(written.kind.as_str(), "type_identifier" | "generic_type") {
         return None;
     }
     // The branch that gives the checked value, and the one that gives another.
@@ -80,7 +81,7 @@ fn problem(file: &FileView, node: &Syn, above: &[&Syn]) -> Option<Problem> {
         || instead.text.contains('\n')
         || instead.text.contains("//")
         || instead.text.contains("/*")
-        || !is_parameter(&value.text, above)
+        || !(is_parameter(&value.text, above) || is_val_member(&value.text, above))
     {
         return None;
     }
@@ -131,6 +132,50 @@ fn single_expression(branch: &Syn) -> Option<&Syn> {
 /// Whether `name` is a parameter of the function around, declared once.
 fn is_parameter(name: &str, above: &[&Syn]) -> bool {
     matches!(parameter_type(name, above), Some(Written::Type(_)))
+}
+
+/// Whether `name` is a `val` that the primary constructor of the class around
+/// declares, and nothing else in that class declares the same name. A `val`
+/// that is not `open` or `override` is stable, as a parameter is, so a check
+/// on it can be folded to `as?`. (A `val` in the class body is not judged.)
+fn is_val_member(name: &str, above: &[&Syn]) -> bool {
+    let Some(class) = above
+        .iter()
+        .rev()
+        .find(|node| node.kind == "class_declaration")
+    else {
+        return false;
+    };
+    let declared = class
+        .walk()
+        .into_iter()
+        .filter(|node| {
+            matches!(
+                node.kind.as_str(),
+                "formal_parameter" | "variable_declarator" | "variable_declaration" | "parameter"
+            ) && node
+                .children
+                .iter()
+                .any(|part| part.kind == "identifier" && part.text == name)
+        })
+        .count();
+    declared == 1
+        && class.first("formal_parameters").is_some_and(|list| {
+            list.all("formal_parameter").any(|parameter| {
+                parameter
+                    .children
+                    .iter()
+                    .any(|part| part.kind == "identifier" && part.text == name)
+                    && parameter.first("val").is_some()
+                    && parameter.first("var").is_none()
+                    && !parameter.first("modifiers").is_some_and(|modifiers| {
+                        modifiers
+                            .text
+                            .split_whitespace()
+                            .any(|word| word == "open" || word == "override")
+                    })
+            })
+        })
 }
 
 fn has_error(node: &Syn) -> bool {
