@@ -930,6 +930,59 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
         );
     }
 
+    const BUILDER: &str = "package demo\n\nclass Ctx<T>\n\nclass Builder<T>(val context: Ctx<T>, val mode: String)\n\nclass Strategy\n\n";
+
+    #[test]
+    fn a_constructor_of_an_unresolved_val_and_its_apply_cannot_infer_the_type() {
+        let found = problems_of(&format!(
+            "{BUILDER}fun run(strategy: Strategy) {{\n    val composed = strategy.appendMissing(1)\n    Builder(composed, \"x\").apply {{ }}\n}}\n"
+        ));
+        let uninferred = uninferred_at(&found);
+        for expected in [
+            ("Cannot infer type for type parameter 'T' (of 'class Builder<T>'). Specify it explicitly.", 10, 4),
+            ("Cannot infer type for type parameter 'T' (of 'fun <T> T.apply'). Specify it explicitly.", 10, 27),
+            ("Cannot infer type for type parameter 'T' (of 'fun <T> T.apply'). Specify it explicitly.", 10, 33),
+        ] {
+            let (message, line, column) = expected;
+            assert!(
+                uninferred
+                    .iter()
+                    .any(|(found, l, c)| found == message && *l == line && *c == column),
+                "{uninferred:?}"
+            );
+        }
+        assert_eq!(uninferred.len(), 3, "{uninferred:?}");
+    }
+
+    #[test]
+    fn a_constructor_with_a_typed_argument_or_a_resolved_receiver_is_left_alone() {
+        let typed = problems_of(&format!(
+            "{BUILDER}fun run(strategy: Strategy) {{\n    val composed: Ctx<Int> = Ctx()\n    Builder(composed, \"x\").apply {{ }}\n}}\n"
+        ));
+        assert!(uninferred_at(&typed).is_empty(), "{typed:?}");
+        let resolved = problems_of(&format!(
+            "{BUILDER}fun run(strategy: Strategy) {{\n    val composed = strategy.appendMissing(1)\n    Builder(Ctx<Int>(), \"x\").apply {{ }}\n}}\n"
+        ));
+        assert!(uninferred_at(&resolved).is_empty(), "{resolved:?}");
+    }
+
+    #[test]
+    fn a_workspace_apply_or_a_class_without_a_type_parameter_is_left_alone() {
+        let own_apply = problems_of(&format!(
+            "{BUILDER}fun <T> T.apply(block: T.() -> Unit): T = this\n\nfun run(strategy: Strategy) {{\n    val composed = strategy.appendMissing(1)\n    Builder(composed, \"x\").apply {{ }}\n}}\n"
+        ));
+        assert!(
+            uninferred_at(&own_apply)
+                .iter()
+                .all(|(message, ..)| !message.contains("T.apply")),
+            "{own_apply:?}"
+        );
+        let plain = problems_of(
+            "package demo\n\nclass Ctx<T>\n\nclass Plain(val context: Ctx<Int>)\n\nclass Strategy\n\nfun run(strategy: Strategy) {\n    val composed = strategy.appendMissing(1)\n    Plain(composed).apply { }\n}\n",
+        );
+        assert!(uninferred_at(&plain).is_empty(), "{plain:?}");
+    }
+
     #[test]
     fn a_let_of_a_workspace_function_is_left_alone() {
         let found = problems_of(
