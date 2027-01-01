@@ -421,6 +421,10 @@ fn trailing_end(parent: &Syn, index: usize, end: Position) -> (Position, usize) 
     let mut end = end;
     let mut next = index + 1;
     for (at, sibling) in parent.children.iter().enumerate().skip(index + 1) {
+        // The `,` after an enum entry is a node of its own, so it is passed over.
+        if sibling.kind == "," && sibling.start.line == end.line {
+            continue;
+        }
         if !is_comment(sibling) || is_kdoc(sibling) || sibling.start.line != end.line {
             break;
         }
@@ -813,6 +817,37 @@ mod tests {
         assert_eq!(names(&op.children[0].children), [("apply".to_owned(), Kind::Method)]);
         assert_eq!(op.children[0].end, at(2, 54));
         assert_eq!(op.children[1].end, at(2, 58));
+    }
+
+    #[test]
+    fn trailing_comment_after_an_enum_entry_comma_is_in_its_range() {
+        let symbols = outline("enum class E {\n    A, // trailing\n    B\n}");
+        let entries = &symbols[0].children;
+        assert_eq!(entries[0].end, at(3, 18));
+        assert_eq!(entries[1].start, at(4, 4));
+        assert_eq!(entries[1].end, at(4, 5));
+    }
+
+    #[test]
+    fn enum_entry_with_arguments_and_body_and_comma_ends_after_the_comment() {
+        let symbols = outline("enum class E {\n    A(1) { override fun f() = 1 }, /* c */\n    B\n}");
+        let entries = &symbols[0].children;
+        assert_eq!(entries[0].end, at(3, 42));
+        assert_eq!(entries[1].start, at(4, 4));
+    }
+
+    #[test]
+    fn last_enum_entry_with_semicolon_ends_after_the_semicolon() {
+        let symbols = outline("enum class E {\n    A, B;\n    fun f() = 1\n}");
+        assert_eq!(
+            names(&symbols[0].children),
+            [
+                ("A".to_owned(), Kind::EnumMember),
+                ("B".to_owned(), Kind::EnumMember),
+                ("f".to_owned(), Kind::Method),
+            ]
+        );
+        assert_eq!(symbols[0].children[1].end, at(3, 9));
     }
 
     #[test]
