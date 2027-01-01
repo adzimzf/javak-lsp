@@ -9,7 +9,7 @@ class Main {
         return total
     }
 }
-//= expected (pending)
+//= expected
 []
 //= kotlinlsp
 []

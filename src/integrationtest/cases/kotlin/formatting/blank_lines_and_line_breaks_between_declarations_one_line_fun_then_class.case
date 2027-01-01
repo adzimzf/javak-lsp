@@ -5,7 +5,7 @@ fun one() = 1
 class Two {
     val value: Int = 2
 }
-//= expected (pending)
+//= expected
 []
 //= kotlinlsp
 []
