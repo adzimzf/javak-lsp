@@ -298,3 +298,31 @@ async fn a_kotlin_override_of_a_workspace_member_keeps_its_override_and_renames_
     // Sq.kt keeps `override`: no edit starts at its line start.
     assert!(edits["Sq.kt"].iter().all(|edit| edit.range.start.character >= 17));
 }
+
+#[tokio::test]
+async fn a_kotlin_override_of_tostring_renames_alone_past_a_workspace_interface_that_overrides_any() {
+    // Issue 228, case 1: `KoBaseDeclaration` declares `override fun toString()`
+    // (an override of `Any`), and `KoTypeArgumentDeclarationCore` overrides it
+    // through a sub-interface. The Kotlin LSP renames only the class's method.
+    let directory = tempfile::tempdir().unwrap();
+    let service = server_with(
+        directory.path(),
+        &[
+            ("Base.kt", "interface Base {\n\n    override fun toString(): String\n}\n"),
+            ("Sub.kt", "interface Sub : Base\n"),
+            ("C.kt", "class C : Sub {\n    override fun toString(): String = \"c\"\n}\n"),
+            ("Use.kt", "fun use(sub: Sub) = sub.toString()\n"),
+        ],
+    );
+    let edit = rename_as(&service, directory.path(), "C.kt", (1, 17), "toStringRenamed").await;
+    let edits = edits_by_name(&edit);
+    assert!(!edits.contains_key("Base.kt"), "interface member renamed: {edits:?}");
+    assert!(!edits.contains_key("Use.kt"), "call through the interface renamed: {edits:?}");
+    let c = &edits["C.kt"];
+    assert_eq!(c.len(), 2, "{c:?}");
+    assert_eq!(c[0].range.start, tower_lsp::lsp_types::Position::new(1, 4));
+    assert_eq!(c[0].range.end, tower_lsp::lsp_types::Position::new(1, 13));
+    assert_eq!(c[0].new_text, "");
+    assert_eq!(c[1].range.start, tower_lsp::lsp_types::Position::new(1, 25));
+    assert_eq!(c[1].new_text, "Renamed");
+}
