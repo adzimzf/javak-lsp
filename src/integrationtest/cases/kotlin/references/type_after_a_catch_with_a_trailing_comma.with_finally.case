@@ -1,0 +1,25 @@
+//- /com/demo/Report.kt
+package com.demo
+
+class Rep$0ort {
+    fun text(): String {
+        return "report"
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+fun load() {
+    try {
+    } catch (
+        @Suppress("x") e: Exception,
+    ) {
+    } finally {}
+}
+
+fun show(report: Report) {
+}
+//= expected (pending)
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Report.kt"},{"range":{"end":{"character":23,"line":10},"start":{"character":17,"line":10}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}},"uri":"file:///com/demo/Report.kt"},{"range":{"end":{"character":23,"line":10},"start":{"character":17,"line":10}},"uri":"file:///com/demo/Main.kt"}]
