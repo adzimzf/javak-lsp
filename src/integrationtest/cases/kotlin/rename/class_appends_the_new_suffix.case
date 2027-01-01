@@ -1,0 +1,11 @@
+//- /com/demo/Rename.kt
+package com.demo
+
+class Rename$0
+//- /com/demo/User.kt
+package com.demo
+
+class User {
+    val r = Rename()
+    val t: Rename? = null
+}
