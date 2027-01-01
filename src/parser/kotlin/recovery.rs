@@ -16,6 +16,11 @@
 //! space or a tab, so every position stays where it is. The grammar also
 //! accepts a `;` before a `}` in a function, a lambda and a `when`.
 //!
+//! Two members on one line (`class C { val x = 1 fun f() {} }`) are a second
+//! root cause: the grammar reads the keyword of the second member as the name
+//! of an infix function. The same `;` is written before that keyword, and the
+//! text is parsed again (see [`split_infix`]).
+//!
 //! A file whose tree has no `ERROR` node is never repaired. A repair is kept
 //! only when its `ERROR` nodes cover fewer bytes than before. The text of
 //! each node that holds a repaired place is read from the file as written, so
@@ -26,14 +31,15 @@ use crate::parser::{Position, Syn};
 
 /// The tree of `text` with its misread declarations and its repairs; `parse`
 /// reads a text into a tree. The repairs run in this order: the annotated
-/// declarations ([`unannotated`]), the object without a body ([`objectless`]),
-/// then the `;` before a `}`. Each repair works on the text and the tree of the
-/// one before it. The tree that comes out has the positions and the text of
-/// `text`, so every node reads as written.
+/// declarations ([`unannotated`]), the members on one line ([`split_infix`]),
+/// the object without a body ([`objectless`]), then the `;` before a `}`. Each
+/// repair works on the text and the tree of the one before it. The tree that
+/// comes out has the positions and the text of `text`, so every node reads as
+/// written.
 pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn> {
     let tree = parse(text)?;
     let plan = Plan::of(&tree);
-    if !has_error(&tree) && plan.parts.is_empty() {
+    if !has_error(&tree) && plan.parts.is_empty() && plan.keywords.is_empty() {
         return Some(tree);
     }
     let mut changed: Vec<Position> = Vec::new();
@@ -45,8 +51,17 @@ pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn>
             changed.extend(spans);
             (blanked_text, fixed, plan)
         }
-        Err(tree) => (text.to_owned(), tree, Plan::default()),
+        Err(tree) => {
+            let keywords = plan.keywords.clone();
+            (text.to_owned(), tree, Plan { keywords, ..Plan::default() })
+        }
     };
+    if !plan.keywords.is_empty() {
+        let (written, fixed, places) = split_infix(&current, tree, &plan, &parse);
+        changed.extend(places);
+        current = written;
+        tree = fixed;
+    }
     let mut inserts: Vec<Position> = Vec::new();
     if has_error(&tree)
         && let Some((written, fixed, added)) = objectless(&current, &tree, &plan, &parse)
@@ -255,14 +270,33 @@ struct Misread<'a> {
     annotations: Vec<&'a Syn>,
 }
 
-/// The misread declarations of `tree` (see [`HARD_KEYWORDS`]).
-fn misread(tree: &Syn) -> Vec<Misread<'_>> {
+/// The misread declarations of `tree` (see [`HARD_KEYWORDS`]), and the start of
+/// each keyword that reads as the name of an infix function between two
+/// members on one line.
+fn misread(tree: &Syn) -> (Vec<Misread<'_>>, Vec<Position>) {
     let mut found = Vec::new();
-    collect_misread(tree, &mut Vec::new(), &mut found);
-    found
+    let mut keywords = Vec::new();
+    collect_misread(tree, &mut Vec::new(), &mut found, &mut keywords);
+    (found, keywords)
 }
 
-fn collect_misread<'a>(node: &'a Syn, open: &mut Vec<&'a Syn>, found: &mut Vec<Misread<'a>>) {
+fn collect_misread<'a>(
+    node: &'a Syn,
+    open: &mut Vec<&'a Syn>,
+    found: &mut Vec<Misread<'a>>,
+    keywords: &mut Vec<Position>,
+) {
+    // Outside an annotated expression (repair R1 handles those), a keyword as
+    // the second child of an infix expression is a member the grammar took
+    // in: `val x = 1 fun f() {}` reads `fun` as the name of an infix function.
+    if node.kind == "infix_expression"
+        && open.is_empty()
+        && let Some(name) = node.children.get(1)
+        && name.kind == "identifier"
+        && HARD_KEYWORDS.contains(&name.text.as_str())
+    {
+        keywords.push(name.start);
+    }
     if node.kind == "identifier"
         && HARD_KEYWORDS.contains(&node.text.as_str())
         && let Some(innermost) = open.last()
@@ -283,7 +317,7 @@ fn collect_misread<'a>(node: &'a Syn, open: &mut Vec<&'a Syn>, found: &mut Vec<M
         open.push(node);
     }
     for child in &node.children {
-        collect_misread(child, open, found);
+        collect_misread(child, open, found, keywords);
     }
     if annotated {
         open.pop();
@@ -297,12 +331,16 @@ fn collect_misread<'a>(node: &'a Syn, open: &mut Vec<&'a Syn>, found: &mut Vec<M
 struct Plan {
     spans: Vec<(Position, Position)>,
     parts: Vec<(Position, Syn)>,
+    /// The keywords that read as infix names (see [`split_infix`]).
+    keywords: Vec<Position>,
 }
 
 impl Plan {
     fn of(tree: &Syn) -> Plan {
         let mut plan = Plan::default();
-        for found in misread(tree) {
+        let (found_all, keywords) = misread(tree);
+        plan.keywords = keywords;
+        for found in found_all {
             for annotation in found.annotations {
                 if plan.spans.iter().any(|(start, _)| *start == annotation.start) {
                     continue;
@@ -313,6 +351,62 @@ impl Plan {
         }
         plan
     }
+}
+
+/// The most rounds of [`split_infix`]: a member can show only after the one
+/// before it is split.
+const MAX_INFIX_ROUNDS: usize = 8;
+
+/// Repair R3: a `;` is written over the space or tab just before each keyword
+/// that reads as an infix name (`val x = 1 fun f() {}`), so the next member
+/// starts as a declaration. The keyword is never an infix name, so the `;`
+/// stays valid Kotlin (the separator between members is optional). The text
+/// keeps its length, so every position stays. A place with another byte before
+/// the keyword is skipped. Each round parses the text again and looks for the
+/// keywords of the new tree, up to [`MAX_INFIX_ROUNDS`]. Returns the written
+/// text, the tree and the changed places, in the positions of `text`.
+fn split_infix(
+    text: &str,
+    tree: Syn,
+    plan: &Plan,
+    parse: &impl Fn(&str) -> Option<Syn>,
+) -> (String, Syn, Vec<Position>) {
+    let mut current = text.to_owned();
+    let mut tree = tree;
+    let mut changed: Vec<Position> = Vec::new();
+    for _ in 0..MAX_INFIX_ROUNDS {
+        let mut bytes = current.as_bytes().to_vec();
+        let mut round: Vec<Position> = Vec::new();
+        for keyword in misread(&tree).1 {
+            let Some(at) = offset_of(&current, keyword) else {
+                continue;
+            };
+            if at == 0 || !matches!(bytes[at - 1], b' ' | b'\t') {
+                continue;
+            }
+            bytes[at - 1] = b';';
+            round.push(Position {
+                line: keyword.line,
+                column: keyword.column - 1,
+            });
+        }
+        if round.is_empty() {
+            break;
+        }
+        let Ok(written) = String::from_utf8(bytes) else {
+            break;
+        };
+        let Some(mut fixed) = parse(&written) else {
+            break;
+        };
+        if !plan.parts.is_empty() && place(&mut fixed, &plan.parts).is_none() {
+            break;
+        }
+        changed.extend(round);
+        current = written;
+        tree = fixed;
+    }
+    (current, tree, changed)
 }
 
 /// Repair R1: the annotations of a misread declaration are written over with
@@ -560,6 +654,40 @@ mod tests {
     fn a_brace_after_a_tab_gets_the_semicolon_too() {
         let repaired = separated("class A {\tfun f() = 1\t}").expect("a repair");
         assert_eq!(repaired, "class A {\tfun f() = 1;}");
+    }
+
+    #[test]
+    fn members_on_one_line_have_no_error_after_the_repair() {
+        for text in [
+            "class C { val x = 1 fun f() {} }",
+            "class C { val x = 1 val y = 2 }",
+            "class C { val x = 1 val y = 2 val z = 3 }",
+            "class C { fun f() = 1 fun g() = 2 }",
+        ] {
+            let tree = placed_tree(text).expect("parsed");
+            assert!(!has_error(&tree), "{text}");
+        }
+    }
+
+    #[test]
+    fn members_on_one_line_keep_the_text_of_each_member_as_written() {
+        let tree = placed_tree("class C { val x = 1 val y = 2 val z = 3 }").expect("parsed");
+        let texts: Vec<&str> = tree
+            .walk()
+            .into_iter()
+            .filter(|node| node.kind == "property_declaration")
+            .map(|node| node.text.as_str())
+            .collect();
+        assert_eq!(texts, ["val x = 1", "val y = 2", "val z = 3"]);
+    }
+
+    #[test]
+    fn an_infix_call_with_an_ordinary_name_is_not_changed() {
+        let tree = placed_tree("val k = a to X::class.java").expect("parsed");
+        let property = child(&tree, "property_declaration");
+        assert_eq!(property.text, "val k = a to X::class.java");
+        let tree = placed_tree("val k = a to b").expect("parsed");
+        assert_eq!(child(&tree, "property_declaration").text, "val k = a to b");
     }
 
     #[test]

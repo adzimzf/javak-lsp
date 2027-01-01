@@ -748,6 +748,51 @@ mod tests {
     }
 
     #[test]
+    fn three_properties_on_one_line_are_each_listed_with_their_range() {
+        let symbols = outline("class C { val x = 1 val y = 2 val z = 3 }");
+        let members: Vec<(&str, Position, Position)> = symbols[0]
+            .children
+            .iter()
+            .map(|member| (member.name.as_str(), member.start, member.end))
+            .collect();
+        assert_eq!(
+            members,
+            vec![
+                ("x", at(2, 10), at(2, 19)),
+                ("y", at(2, 20), at(2, 29)),
+                ("z", at(2, 30), at(2, 39)),
+            ]
+        );
+    }
+
+    #[test]
+    fn two_functions_on_one_line_are_each_listed_with_their_range() {
+        let symbols = outline("class C { fun f() = 1 fun g() = 2 }");
+        let members: Vec<(&str, Position, Position)> = symbols[0]
+            .children
+            .iter()
+            .map(|member| (member.name.as_str(), member.start, member.end))
+            .collect();
+        assert_eq!(
+            members,
+            vec![("f", at(2, 10), at(2, 21)), ("g", at(2, 22), at(2, 33))]
+        );
+    }
+
+    #[test]
+    fn two_top_level_properties_on_one_line_are_each_listed() {
+        let symbols = outline("val x = 1 val y = 2");
+        let names: Vec<(&str, Position, Position)> = symbols
+            .iter()
+            .map(|symbol| (symbol.name.as_str(), symbol.start, symbol.end))
+            .collect();
+        assert_eq!(
+            names,
+            vec![("x", at(2, 0), at(2, 9)), ("y", at(2, 10), at(2, 19))]
+        );
+    }
+
+    #[test]
     fn enum_entries_include_their_comma_and_hold_their_body() {
         let symbols = outline("enum class Op { ADD { override fun apply(): Int = 1 }, SUB }");
         let op = &symbols[0];
