@@ -53,10 +53,12 @@ impl LanguageFeatures for Kotlin {
     fn format(
         &self,
         text: &str,
-        _options: Options,
+        options: Options,
         range: Option<(Position, Position)>,
     ) -> Option<Vec<Edit>> {
-        range.is_none().then(|| layout::format(text))
+        range
+            .is_none()
+            .then(|| layout::format(text, options.max_line_length))
     }
 
     /// `fun area(): Double`; a function returning nothing writes no type.

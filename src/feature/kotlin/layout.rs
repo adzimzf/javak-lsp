@@ -43,7 +43,9 @@ const CONTAINERS: &[&str] = &[
     "when_expression",
 ];
 
-pub fn format(text: &str) -> Vec<Edit> {
+/// The edits that format `text`. `max_columns` is the longest line, in
+/// characters, that keeps a function's expression body on its `=` line.
+pub fn format(text: &str, max_columns: usize) -> Vec<Edit> {
     let Some(tree) = GRAMMAR.parse(text) else {
         return Vec::new();
     };
@@ -57,9 +59,10 @@ pub fn format(text: &str) -> Vec<Edit> {
         text,
         indents: Vec::new(),
         changes: Vec::new(),
+        max_columns,
     };
     let mut end = 0;
-    for token in tokens {
+    for token in tokens.iter().copied() {
         let gap = &text[end..token.start_byte()];
         match gap.rfind('\n') {
             Some(at) => {
@@ -70,6 +73,10 @@ pub fn format(text: &str) -> Vec<Edit> {
             None => layout.space(end, token),
         }
         end = token.end_byte();
+    }
+    // The line width is checked after the spacing above, so it runs last.
+    for token in tokens.iter().copied() {
+        layout.break_expression_body(token);
     }
     let lines = Lines::of(text);
     layout
@@ -102,6 +109,8 @@ struct Layout<'a> {
     /// and after formatting.
     indents: Vec<(usize, usize, usize)>,
     changes: Vec<(usize, usize, String)>,
+    /// The longest line that keeps an expression body.
+    max_columns: usize,
 }
 
 impl Layout<'_> {
@@ -217,6 +226,77 @@ impl Layout<'_> {
         self.replace(from, old, &new);
         self.indents.push((from, 0, indent));
         true
+    }
+
+    /// Breaks a function with an expression body after its `=` when the line
+    /// of the `=` is longer than `MAX_COLUMNS` once the spacing is fixed. The
+    /// body goes on its own line, four spaces past the line of the declaration.
+    fn break_expression_body(&mut self, token: Node) {
+        if token.kind() != "=" {
+            return;
+        }
+        let text = self.text;
+        let (Some(body), Some(expression)) = (token.parent(), token.next_sibling()) else {
+            return;
+        };
+        let Some(declaration) = body.parent() else {
+            return;
+        };
+        if body.kind() != "function_body" || declaration.kind() != "function_declaration" {
+            return;
+        }
+        let (from, to) = (token.end_byte(), expression.start_byte());
+        let gap = &text[from..to];
+        // A comment or a line break in the gap keeps the body where it is.
+        if !gap.chars().all(|c| c == ' ' || c == '\t') {
+            return;
+        }
+        let at = token.start_byte();
+        let line_start = text[..at].rfind('\n').map_or(0, |at| at + 1);
+        let line_end = text[at..].find('\n').map_or(text.len(), |end| at + end);
+        if self.spaced_width(line_start, line_end) <= self.max_columns {
+            return;
+        }
+        let indent = self.line_of(declaration.start_byte()).1 + INDENT;
+        self.changes
+            .retain(|(start, end, _)| *start < from || *end > to);
+        if gap == " " {
+            // The space stays: it is the first of the indentation.
+            self.changes.push((from, from, "\n".to_owned()));
+            self.changes.push((to, to, " ".repeat(indent - 1)));
+        } else {
+            self.replace(from, gap, &format!("\n{}", " ".repeat(indent)));
+        }
+    }
+
+    /// The width in characters of the line `start..end` once the changes
+    /// made so far are applied. A line break inserted inside the line starts
+    /// a new line, so only the text after it counts.
+    fn spaced_width(&self, start: usize, end: usize) -> usize {
+        let mut changes: Vec<&(usize, usize, String)> = self
+            .changes
+            .iter()
+            .filter(|(from, to, _)| *from >= start && *to <= end)
+            .collect();
+        changes.sort_by_key(|(from, _, _)| *from);
+        let mut line = String::new();
+        let mut at = start;
+        for (from, to, text) in changes {
+            if *from < at {
+                continue;
+            }
+            line.push_str(&self.text[at..*from]);
+            match text.rfind('\n') {
+                Some(last) => {
+                    line.clear();
+                    line.push_str(&text[last + 1..]);
+                }
+                None => line.push_str(text),
+            }
+            at = *to;
+        }
+        line.push_str(&self.text[at..end]);
+        line.chars().count()
     }
 
     /// The indentation of the line a body's owner starts on.

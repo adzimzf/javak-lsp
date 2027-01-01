@@ -66,6 +66,9 @@ const COMMENT_LENGTH: usize = 80;
 pub struct Options {
     pub tab_size: usize,
     pub insert_spaces: bool,
+    /// The longest line, in characters, that a formatter may keep. Java
+    /// does not read it.
+    pub max_line_length: usize,
 }
 
 /// One replacement, in the positions of the text as it was.
