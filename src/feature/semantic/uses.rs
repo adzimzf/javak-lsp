@@ -67,6 +67,55 @@ impl Snapshot {
         places
     }
 
+    /// [`Self::uses_of`] for several declarations of one name at once (a
+    /// method and those it overrides or is overridden by): each workspace
+    /// file is read once, and each use says which of `declarations` it means.
+    pub fn uses_of_any<'a>(
+        &'a self,
+        declarations: &[&Found<'_>],
+    ) -> Vec<(&'a Url, Position, usize)> {
+        let Some(first) = declarations.first() else {
+            return Vec::new();
+        };
+        let name = first.name.text.as_str();
+        let wanted: Vec<(&Url, Position)> = declarations
+            .iter()
+            .map(|declaration| (&declaration.file.uri, declaration.selection()))
+            .collect();
+        let files: Vec<&'a FileView> = self
+            .files
+            .iter()
+            .filter(|file| !file.library && file.text.contains(name))
+            .collect();
+        let threads = std::thread::available_parallelism()
+            .map_or(4, std::num::NonZero::get)
+            .min(files.len().max(1));
+        let chunk = files.len().div_ceil(threads).max(1);
+        let wanted = &wanted;
+        let mut places: Vec<(&'a Url, Position, usize)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = files
+                .chunks(chunk)
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .flat_map(|file| self.uses_in_file_any(file, name, wanted))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| worker.join().unwrap_or_default())
+                .collect()
+        });
+        places.sort_by(|left, right| {
+            (left.0.as_str(), left.1, left.2).cmp(&(right.0.as_str(), right.1, right.2))
+        });
+        places.dedup();
+        places
+    }
+
     /// [`Self::uses_of`] in the libraries' sources: where they write the
     /// name meaning the declaration.
     pub fn library_uses_of<'a>(&'a self, declaration: &Found<'_>) -> Vec<(&'a Url, Position)> {

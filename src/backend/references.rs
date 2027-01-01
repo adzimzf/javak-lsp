@@ -49,16 +49,14 @@ pub(super) fn references_now(
     // jdtls lists those calls too — but not `super.m()`, which runs the
     // one it names, unless the language lists those calls too.
     let super_calls = overrides.super_calls_of_overrides_are_references();
-    for related in &related {
-        let declared = (&related.file.uri, related.selection());
-        uses.extend(
-            snapshot
-                .uses_of(related)
-                .into_iter()
-                .filter(|(uri, at)| {
-                    (*uri, *at) != declared && (super_calls || !is_super_call(&snapshot, uri, *at))
-                }),
-        );
+    // One search for the whole family: each file is read once, not once
+    // per overrider. Each use says which overrider it means.
+    let related_refs: Vec<&Found<'_>> = related.iter().collect();
+    for (uri, at, index) in snapshot.uses_of_any(&related_refs) {
+        let declared = (&related[index].file.uri, related[index].selection());
+        if (uri, at) != declared && (super_calls || !is_super_call(&snapshot, uri, at)) {
+            uses.push((uri, at));
+        }
     }
     if java {
         let mut family: Vec<&Found<'_>> = vec![&found];
