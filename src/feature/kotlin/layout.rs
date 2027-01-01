@@ -1,12 +1,16 @@
 //! Kotlin formatting as kotlin-lsp formats: IntelliJ's Kotlin official
 //! style.
 //!
-//! Only whitespace changes, and no line break is added or removed, because
-//! a Kotlin line break can end a statement. Two things are laid out:
+//! Only whitespace changes: no token changes, and a line break is added
+//! only where it cannot end a statement. Laid out:
 //!
 //! - **Indentation**: a statement, a member and a closing brace are four
 //!   spaces past the line of their `{`. A continuation line moves as far as
 //!   the first line of its statement does.
+//! - **Blank lines**: at most two in a row; one after the package and the
+//!   last import, and one after a declaration with a `{ }` body.
+//! - **Breaks**: a one-line `{ }` body of a class, function or `if` gets
+//!   its own lines. A lambda is never broken.
 //! - **Spaces** where the style decides them; other gaps stay as they are.
 //!
 //! A file with a syntax error is left as it is.
@@ -17,6 +21,8 @@ use crate::feature::format::{Edit, Lines};
 use crate::parser::kotlin::GRAMMAR;
 
 const INDENT: usize = 4;
+/// The most blank lines in a row that are kept.
+const MAX_BLANK_LINES: usize = 2;
 
 /// Nodes taken whole: their insides are not code.
 const ATOMIC: &[&str] = &[
@@ -56,7 +62,10 @@ pub fn format(text: &str) -> Vec<Edit> {
     for token in tokens {
         let gap = &text[end..token.start_byte()];
         match gap.rfind('\n') {
-            Some(at) => layout.indent(token, end + at + 1),
+            Some(at) => {
+                layout.blank_lines(token, end, end + at + 1);
+                layout.indent(token, end + at + 1);
+            }
             None if end == 0 => layout.indents.push((0, gap.len(), gap.len())),
             None => layout.space(end, token),
         }
@@ -104,6 +113,26 @@ impl Layout<'_> {
             .map_or((0, 0), |at| (self.indents[at].1, self.indents[at].2))
     }
 
+    /// Lays out the blank lines before `token`, which starts the line at
+    /// `line`. The gap from `from` holds the line breaks before it. At most
+    /// `MAX_BLANK_LINES` are kept, and one is added where a rule asks for it.
+    fn blank_lines(&mut self, token: Node, from: usize, line: usize) {
+        let breaks: Vec<usize> = self.text[from..line]
+            .match_indices('\n')
+            .map(|(at, _)| from + at)
+            .collect();
+        let have = breaks.len() - 1;
+        let keep = have.min(MAX_BLANK_LINES).max(blank_wanted(token));
+        if keep > have {
+            self.changes.push((line, line, "\n".repeat(keep - have)));
+        } else if keep < have {
+            // Remove the last blank lines: from the line break that ends the
+            // kept ones, up to the line `token` starts on.
+            let first = breaks[breaks.len() - 1 - (have - keep)] + 1;
+            self.changes.push((first, line, String::new()));
+        }
+    }
+
     /// Lays out the indentation of the line `token` starts.
     fn indent(&mut self, token: Node, line: usize) {
         let old = &self.text[line..token.start_byte()];
@@ -133,23 +162,21 @@ impl Layout<'_> {
         {
             return self.line_of(anchor).1;
         }
-        let mut node = token;
-        while let Some(parent) = node.parent() {
-            if CONTAINERS.contains(&parent.kind()) && is_item(parent, node) {
+        match item_of(token) {
+            Some((parent, node)) => {
                 if node.start_byte() < token.start_byte() {
                     // A continuation line moves with its statement.
                     let (old, new) = self.line_of(node.start_byte());
                     return (width + new).saturating_sub(old);
                 }
-                return match anchor(parent) {
+                match anchor(parent) {
                     Some(anchor) => self.line_of(anchor).1 + INDENT,
                     None if parent.kind() == "source_file" => 0,
                     None => width,
-                };
+                }
             }
-            node = parent;
+            None => width,
         }
-        width
     }
 
     /// Lays out the space before `token`, on the line of the one before.
@@ -157,6 +184,9 @@ impl Layout<'_> {
         let Some(previous) = previous_leaf(token) else {
             return;
         };
+        if self.break_body(from, previous, token) {
+            return;
+        }
         let Some(space) = space_between(previous, token) else {
             return;
         };
@@ -165,6 +195,34 @@ impl Layout<'_> {
         if old != new {
             self.replace(from, old, new);
         }
+    }
+
+    /// Breaks a one-line body: the `{` of a class, function or `if` body
+    /// goes onto its own line when a statement follows it on its line, and
+    /// its `}` when a statement precedes it. The body's lines are indented
+    /// one level past its owner. Returns whether the gap was broken.
+    fn break_body(&mut self, from: usize, previous: Node, token: Node) -> bool {
+        if is_comment(previous) || is_comment(token) {
+            return false;
+        }
+        let indent = if previous.kind() == "{" && token.kind() != "}" && body_brace(previous) {
+            self.body_indent(previous.parent()) + INDENT
+        } else if token.kind() == "}" && previous.kind() != "{" && body_brace(token) {
+            self.body_indent(token.parent())
+        } else {
+            return false;
+        };
+        let old = &self.text[from..token.start_byte()];
+        let new = format!("\n{}", " ".repeat(indent));
+        self.replace(from, old, &new);
+        self.indents.push((from, 0, indent));
+        true
+    }
+
+    /// The indentation of the line a body's owner starts on.
+    fn body_indent(&self, body: Option<Node>) -> usize {
+        body.and_then(anchor)
+            .map_or(0, |offset| self.line_of(offset).1)
     }
 
     /// The change from `old`, which starts at `from`, to `new`, keeping what
@@ -203,6 +261,59 @@ fn anchor(container: Node) -> Option<usize> {
         _ => None,
     };
     Some(owner.unwrap_or(open).start_byte())
+}
+
+/// The container that holds the statement or member `token` starts, and
+/// that item itself.
+fn item_of(token: Node) -> Option<(Node, Node)> {
+    let mut node = token;
+    while let Some(parent) = node.parent() {
+        if CONTAINERS.contains(&parent.kind()) && is_item(parent, node) {
+            return Some((parent, node));
+        }
+        node = parent;
+    }
+    None
+}
+
+/// The blank lines wanted before `token`, which starts a line: one after
+/// the package and after the last import, and one after a declaration that
+/// has a `{ }` body. No other rule asks for one.
+fn blank_wanted(token: Node) -> usize {
+    let Some((_, item)) = item_of(token) else {
+        return 0;
+    };
+    if item.start_byte() != token.start_byte() || is_comment(item) || item.kind() == "}" {
+        return 0;
+    }
+    let Some(previous) = item.prev_named_sibling() else {
+        return 0;
+    };
+    if is_comment(previous) {
+        return 0;
+    }
+    match previous.kind() {
+        "package_header" => 1,
+        "import" => usize::from(item.kind() != "import"),
+        _ => usize::from(has_body(previous)),
+    }
+}
+
+/// Whether a declaration has a `{ }` body: a class, an object or a function
+/// with a block.
+fn has_body(item: Node) -> bool {
+    let mut cursor = item.walk();
+    item.children(&mut cursor).any(|child| match child.kind() {
+        "class_body" | "enum_class_body" => true,
+        "function_body" => child
+            .named_child(0)
+            .is_some_and(|body| body.kind() == "block"),
+        _ => false,
+    })
+}
+
+fn is_comment(node: Node) -> bool {
+    matches!(node.kind(), "line_comment" | "block_comment")
 }
 
 /// Whether `child` of a container is a statement or a member of it, or a
@@ -318,3 +429,19 @@ fn braces(brace: Node) -> bool {
         .parent()
         .is_some_and(|parent| CONTAINERS.contains(&parent.kind()))
 }
+
+/// Whether a brace opens or closes a class, a function or an `if` body. A
+/// lambda's or a `when`'s brace is not one of these.
+fn body_brace(brace: Node) -> bool {
+    brace.parent().is_some_and(|parent| match parent.kind() {
+        "class_body" | "enum_class_body" => true,
+        "block" => parent
+            .parent()
+            .is_some_and(|owner| matches!(owner.kind(), "function_body" | "if_expression")),
+        _ => false,
+    })
+}
+
+#[cfg(test)]
+#[path = "layout_tests.rs"]
+mod tests;
