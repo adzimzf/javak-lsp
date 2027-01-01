@@ -12,7 +12,7 @@ fun other(): Int {
     val rename = 2
     return rename
 }
-//= expected (pending)
+//= expected
 {"changes":{},"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":14,"line":3},"start":{"character":14,"line":3}}},{"newText":"d","range":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}},{"newText":"d","range":{"end":{"character":18,"line":5},"start":{"character":18,"line":5}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
 //= kotlinlsp
 {"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":14,"line":3},"start":{"character":14,"line":3}}},{"newText":"d","range":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}},{"newText":"d","range":{"end":{"character":18,"line":5},"start":{"character":18,"line":5}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}

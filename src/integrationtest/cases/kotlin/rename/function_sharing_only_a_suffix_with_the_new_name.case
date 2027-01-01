@@ -4,7 +4,7 @@ package com.demo
 fun named$0(): Int = 1
 
 fun caller(): Int = named() + named()
-//= expected (pending)
+//= expected
 {"documentChanges":[{"edits":[{"newText":"re","range":{"end":{"character":4,"line":2},"start":{"character":4,"line":2}}},{"newText":"re","range":{"end":{"character":20,"line":4},"start":{"character":20,"line":4}}},{"newText":"re","range":{"end":{"character":30,"line":4},"start":{"character":30,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
 //= kotlinlsp
 {"documentChanges":[{"edits":[{"newText":"re","range":{"end":{"character":4,"line":2},"start":{"character":4,"line":2}}},{"newText":"re","range":{"end":{"character":20,"line":4},"start":{"character":20,"line":4}}},{"newText":"re","range":{"end":{"character":30,"line":4},"start":{"character":30,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
