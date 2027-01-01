@@ -57,14 +57,14 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
             && leads_declaration(parent, index)
         {
             lead.get_or_insert_with(|| {
-                lead_start(parent, index, taken, within).unwrap_or(child.start)
+                lead_start(parent, index, taken).unwrap_or(child.start)
             });
             pending.extend(found);
             continue;
         }
         let start = lead
             .take()
-            .unwrap_or_else(|| lead_start(parent, index, taken, within).unwrap_or(child.start));
+            .unwrap_or_else(|| lead_start(parent, index, taken).unwrap_or(child.start));
         let annotations = std::mem::take(&mut pending);
         let annotated_deprecated = annotations
             .iter()
@@ -383,9 +383,9 @@ fn leads_declaration(parent: &Syn, index: usize) -> bool {
 /// The comments are read back to `taken`, the first comment not taken by the
 /// declaration before. A KDoc starts the range (rule C2), blank lines do not
 /// matter. Otherwise a plain comment that starts its own line starts it (rule
-/// C3), but only up to a blank line. A local declaration (`Within::Body`) has
-/// no C3. `None` when no comment is in the range.
-fn lead_start(parent: &Syn, index: usize, taken: usize, within: Within) -> Option<Position> {
+/// C3), but only up to a blank line. This holds for a local declaration too.
+/// `None` when no comment is in the range.
+fn lead_start(parent: &Syn, index: usize, taken: usize) -> Option<Position> {
     let children = &parent.children;
     // The comments before the item, nearest first.
     let mut run: Vec<usize> = Vec::new();
@@ -396,9 +396,6 @@ fn lead_start(parent: &Syn, index: usize, taken: usize, within: Within) -> Optio
     }
     if let Some(&kdoc) = run.iter().find(|&&at| is_kdoc(&children[at])) {
         return Some(children[kdoc].start);
-    }
-    if within == Within::Body {
-        return None;
     }
     let mut start = None;
     let mut below = children[index].start;
@@ -736,9 +733,21 @@ mod tests {
     }
 
     #[test]
-    fn plain_comment_before_a_local_function_is_not_in_its_range() {
+    fn plain_comment_before_a_local_function_starts_its_range() {
         let symbols = outline("fun outer() {\n    // plain\n    fun inner(): Int = 1\n}");
-        assert_eq!(symbols[0].children[0].start, at(4, 4));
+        assert_eq!(symbols[0].children[0].start, at(3, 4));
+    }
+
+    #[test]
+    fn block_comment_before_a_local_function_starts_its_range() {
+        let symbols = outline("fun outer() {\n    /* plain */\n    fun inner(): Int = 1\n}");
+        assert_eq!(symbols[0].children[0].start, at(3, 4));
+    }
+
+    #[test]
+    fn plain_comment_before_a_blank_line_in_a_body_is_not_in_the_range() {
+        let symbols = outline("fun outer() {\n    // plain\n\n    fun inner(): Int = 1\n}");
+        assert_eq!(symbols[0].children[0].start, at(5, 4));
     }
 
     #[test]
