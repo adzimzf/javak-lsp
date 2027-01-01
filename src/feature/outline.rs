@@ -14,6 +14,10 @@ use std::ops::Range;
 pub enum Kind {
     Package,
     Class,
+    /// A Kotlin `data class`.
+    Struct,
+    /// A Kotlin `operator` function that is not a member.
+    Operator,
     Interface,
     Enum,
     EnumMember,
@@ -21,6 +25,10 @@ pub enum Kind {
     Constant,
     Method,
     Constructor,
+    Property,
+    Variable,
+    Function,
+    Object,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

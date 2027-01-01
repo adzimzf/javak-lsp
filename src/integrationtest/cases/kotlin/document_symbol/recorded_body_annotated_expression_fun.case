@@ -1,0 +1,26 @@
+//- /com/demo/recorded_body_annotated_expression_fun.kt
+package com.demo
+
+fun first$0(): Int = 1
+
+fun run() {
+    /** Doc. */
+    @Suppress("x") (a)
+    fun e(): Int = 1
+}
+
+fun after(): Int = 2
+//- /com/demo/Types.kt
+package com.demo
+
+class V
+interface A
+interface B<T>
+open class Base<T>(val n: T, val s: String)
+interface A3
+open class Base3(val v: Any?)
+val a: A = object : A {}
+//= expected
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"deprecated":false,"detail":"(): Int","kind":12,"name":"e","range":{"end":{"character":20,"line":7},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":9,"line":7},"start":{"character":8,"line":7}}}],"deprecated":false,"detail":"(): Unit","kind":12,"name":"run","range":{"end":{"character":1,"line":8},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":7,"line":4},"start":{"character":4,"line":4}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":10},"start":{"character":0,"line":10}},"selectionRange":{"end":{"character":9,"line":10},"start":{"character":4,"line":10}}}]
+//= kotlinlsp
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"deprecated":false,"detail":"(): Int","kind":12,"name":"e","range":{"end":{"character":20,"line":7},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":9,"line":7},"start":{"character":8,"line":7}}}],"deprecated":false,"detail":"(): Unit","kind":12,"name":"run","range":{"end":{"character":1,"line":8},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":7,"line":4},"start":{"character":4,"line":4}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":10},"start":{"character":0,"line":10}},"selectionRange":{"end":{"character":9,"line":10},"start":{"character":4,"line":10}}}]

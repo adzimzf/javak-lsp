@@ -1,0 +1,10 @@
+//- /com/demo/Function.kt
+package com.demo
+
+fun log$0(message: String) {
+    println(message)
+}
+//= expected
+[{"deprecated":false,"detail":"(String): Unit","kind":12,"name":"log","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":2},"start":{"character":4,"line":2}}}]
+//= kotlinlsp
+[{"deprecated":false,"detail":"(String): Unit","kind":12,"name":"log","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":2},"start":{"character":4,"line":2}}}]

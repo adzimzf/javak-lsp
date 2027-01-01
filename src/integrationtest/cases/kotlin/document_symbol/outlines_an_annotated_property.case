@@ -1,0 +1,10 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box$0 {
+    @Deprecated("x") val a = 1
+    var b: Int = 0
+        @JvmName("g") get() = field
+}
+//= expected
+[{"children":[{"deprecated":true,"kind":7,"name":"a","range":{"end":{"character":30,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":26,"line":3},"start":{"character":25,"line":3}},"tags":[1]},{"children":[{"deprecated":false,"kind":6,"name":"get","range":{"end":{"character":35,"line":5},"start":{"character":8,"line":5}},"selectionRange":{"end":{"character":35,"line":5},"start":{"character":8,"line":5}}}],"deprecated":false,"detail":": Int","kind":7,"name":"b","range":{"end":{"character":35,"line":5},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":9,"line":4},"start":{"character":8,"line":4}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

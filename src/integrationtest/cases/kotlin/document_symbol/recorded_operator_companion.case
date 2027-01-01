@@ -1,0 +1,26 @@
+//- /com/demo/recorded_operator_companion.kt
+package com.demo
+
+fun first$0(): Int = 1
+
+class C {
+    companion object {
+        operator fun get(i: Int): Int = i
+    }
+}
+
+fun after(): Int = 2
+//- /com/demo/Types.kt
+package com.demo
+
+class V
+interface A
+interface B<T>
+open class Base<T>(val n: T, val s: String)
+interface A3
+open class Base3(val v: Any?)
+val a: A = object : A {}
+//= expected
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"children":[{"deprecated":false,"detail":"(Int): Int","kind":6,"name":"get","range":{"end":{"character":41,"line":6},"start":{"character":8,"line":6}},"selectionRange":{"end":{"character":24,"line":6},"start":{"character":21,"line":6}}}],"deprecated":false,"kind":19,"name":"Companion","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}}}],"deprecated":false,"kind":5,"name":"C","range":{"end":{"character":1,"line":8},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":7,"line":4},"start":{"character":6,"line":4}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":10},"start":{"character":0,"line":10}},"selectionRange":{"end":{"character":9,"line":10},"start":{"character":4,"line":10}}}]
+//= kotlinlsp
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"children":[{"deprecated":false,"detail":"(Int): Int","kind":6,"name":"get","range":{"end":{"character":41,"line":6},"start":{"character":8,"line":6}},"selectionRange":{"end":{"character":24,"line":6},"start":{"character":21,"line":6}}}],"deprecated":false,"kind":19,"name":"Companion","range":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":5,"line":7},"start":{"character":4,"line":5}}}],"deprecated":false,"kind":5,"name":"C","range":{"end":{"character":1,"line":8},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":7,"line":4},"start":{"character":6,"line":4}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":10},"start":{"character":0,"line":10}},"selectionRange":{"end":{"character":9,"line":10},"start":{"character":4,"line":10}}}]

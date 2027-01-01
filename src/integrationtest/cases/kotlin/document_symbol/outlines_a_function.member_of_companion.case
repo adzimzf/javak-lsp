@@ -1,0 +1,12 @@
+//- /com/demo/Function.kt
+package com.demo
+
+class Factory {
+    companion object {
+        fun make$0(): Factory = Factory()
+    }
+}
+//= expected
+[{"children":[{"children":[{"deprecated":false,"detail":"(): Factory","kind":6,"name":"make","range":{"end":{"character":39,"line":4},"start":{"character":8,"line":4}},"selectionRange":{"end":{"character":16,"line":4},"start":{"character":12,"line":4}}}],"deprecated":false,"kind":19,"name":"Companion","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}}}],"deprecated":false,"kind":5,"name":"Factory","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}}}]
+//= kotlinlsp
+[{"children":[{"children":[{"deprecated":false,"detail":"(): Factory","kind":6,"name":"make","range":{"end":{"character":39,"line":4},"start":{"character":8,"line":4}},"selectionRange":{"end":{"character":16,"line":4},"start":{"character":12,"line":4}}}],"deprecated":false,"kind":19,"name":"Companion","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}}}],"deprecated":false,"kind":5,"name":"Factory","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}}}]

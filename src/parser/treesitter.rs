@@ -382,7 +382,7 @@ fn close(run: Option<(u32, u32)>, kind: FoldKind, folds: &mut Vec<Fold>) {
 }
 
 /// The byte offset of a UTF-16 position.
-fn offset_of(text: &str, at: Position) -> Option<usize> {
+pub(super) fn offset_of(text: &str, at: Position) -> Option<usize> {
     let mut line = 0;
     let mut column = 0;
     for (offset, character) in text.char_indices() {

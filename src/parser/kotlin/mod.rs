@@ -5,6 +5,7 @@
 mod errors;
 mod lower;
 mod outline;
+mod recovery;
 
 use super::treesitter::{FoldKinds, Grammar, empty_tree};
 use super::{Finding, Fold, Name, Outline, Position, Syn, Syntax};
@@ -40,6 +41,12 @@ pub static GRAMMAR: Grammar = Grammar {
 /// kept: it moves up onto the class's header line ([`constructor_lines`]).
 pub fn raw_tree(text: &str) -> Option<Syn> {
     GRAMMAR.snapshot(&readable(text, true))
+}
+
+/// The file as the grammar parses it, with the rewrites of [`readable`] but
+/// not lowered, for the outline a Kotlin file's document symbols list.
+pub fn placed_tree(text: &str) -> Option<Syn> {
+    recovery::recovered(&readable(text, false), |text| GRAMMAR.snapshot(text))
 }
 
 impl Syntax for Kotlin {

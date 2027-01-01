@@ -1,0 +1,9 @@
+//- /com/demo/Function.kt
+package com.demo
+
+@Deprecated("use plus")
+fun add$0(a: Int, b: Int): Int = a + b
+//= expected
+[{"deprecated":true,"detail":"(Int, Int): Int","kind":12,"name":"add","range":{"end":{"character":36,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"tags":[1]}]
+//= kotlinlsp
+[{"deprecated":true,"detail":"(Int, Int): Int","kind":12,"name":"add","range":{"end":{"character":36,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"tags":[1]}]

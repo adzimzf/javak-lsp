@@ -1,0 +1,8 @@
+//- /com/demo/Function.kt
+package com.demo
+
+external fun native$0(): Int
+//= expected
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"native","range":{"end":{"character":26,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}}}]
+//= kotlinlsp
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"native","range":{"end":{"character":26,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}}}]

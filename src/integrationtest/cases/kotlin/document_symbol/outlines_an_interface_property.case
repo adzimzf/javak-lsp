@@ -1,0 +1,9 @@
+//- /com/demo/Box.kt
+package com.demo
+
+interface Shape$0 {
+    val size: Int
+    val label: String get() = "shape"
+}
+//= expected
+[{"children":[{"deprecated":false,"detail":": Int","kind":7,"name":"size","range":{"end":{"character":17,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}}},{"children":[{"deprecated":false,"kind":6,"name":"get","range":{"end":{"character":37,"line":4},"start":{"character":22,"line":4}},"selectionRange":{"end":{"character":37,"line":4},"start":{"character":22,"line":4}}}],"deprecated":false,"detail":": String","kind":7,"name":"label","range":{"end":{"character":37,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}}}],"deprecated":false,"kind":11,"name":"Shape","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}}}]

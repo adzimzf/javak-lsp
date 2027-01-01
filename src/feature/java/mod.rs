@@ -10,6 +10,12 @@ use crate::parser::{Position, Syn};
 pub struct Java;
 
 impl LanguageFeatures for Java {
+    /// The package, then each type as a tree of its members, as jdtls lists them.
+    fn document_symbols(&self, text: &str) -> Vec<crate::feature::outline::Symbol> {
+        use crate::parser::Syntax;
+        crate::feature::outline::java(&crate::parser::java::Java.tree(text))
+    }
+
     fn format(
         &self,
         text: &str,

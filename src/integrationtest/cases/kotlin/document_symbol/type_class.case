@@ -1,0 +1,6 @@
+//- /com/demo/Plain.kt
+package com.demo
+
+class Plain$0
+//= expected
+[{"deprecated":false,"kind":5,"name":"Plain","range":{"end":{"character":11,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}}]

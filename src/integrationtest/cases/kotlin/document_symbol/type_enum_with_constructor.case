@@ -1,0 +1,6 @@
+//- /com/demo/Length.kt
+package com.demo
+
+enum class Length$0(val symbol: Char) { METRE('m'), FOOT('f') }
+//= expected
+[{"children":[{"deprecated":false,"detail":": Char","kind":13,"name":"symbol","range":{"end":{"character":34,"line":2},"start":{"character":18,"line":2}},"selectionRange":{"end":{"character":28,"line":2},"start":{"character":22,"line":2}}},{"deprecated":false,"detail":"(Char)","kind":9,"name":"Length","range":{"end":{"character":35,"line":2},"start":{"character":17,"line":2}},"selectionRange":{"end":{"character":35,"line":2},"start":{"character":17,"line":2}}},{"deprecated":false,"kind":22,"name":"METRE","range":{"end":{"character":49,"line":2},"start":{"character":38,"line":2}},"selectionRange":{"end":{"character":43,"line":2},"start":{"character":38,"line":2}}},{"deprecated":false,"kind":22,"name":"FOOT","range":{"end":{"character":59,"line":2},"start":{"character":50,"line":2}},"selectionRange":{"end":{"character":54,"line":2},"start":{"character":50,"line":2}}}],"deprecated":false,"kind":10,"name":"Length","range":{"end":{"character":61,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":11,"line":2}}}]

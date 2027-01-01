@@ -52,33 +52,21 @@ pub(super) fn folding_range(fold: Fold) -> FoldingRange {
     }
 }
 
+/// A document symbol with its children. `always_says_deprecated` sends
+/// `deprecated` on every symbol (false included) and the `Deprecated` tag on
+/// every deprecated one, whatever the client declares, as the Kotlin LSP does.
 #[allow(deprecated)]
-pub(super) fn symbol_of(entry: Outline) -> DocumentSymbol {
-    let selection = Range {
-        start: lsp_position(entry.selection),
-        end: lsp_position(entry.selection),
-    };
-    DocumentSymbol {
-        name: entry.name,
-        detail: None,
-        kind: symbol_kind(entry.kind),
-        tags: None,
-        deprecated: None,
-        range: Range {
-            start: lsp_position(entry.start),
-            end: lsp_position(entry.end),
-        },
-        selection_range: selection,
-        children: None,
-    }
-}
-
-#[allow(deprecated)]
-pub(super) fn java_symbol(symbol: crate::feature::outline::Symbol, tags: bool) -> DocumentSymbol {
+pub(super) fn nested_symbol(
+    symbol: crate::feature::outline::Symbol,
+    tags: bool,
+    always_says_deprecated: bool,
+) -> DocumentSymbol {
     use crate::feature::outline::Kind as Outlined;
     let kind = match symbol.kind {
         Outlined::Package => SymbolKind::PACKAGE,
         Outlined::Class => SymbolKind::CLASS,
+        Outlined::Struct => SymbolKind::STRUCT,
+        Outlined::Operator => SymbolKind::OPERATOR,
         Outlined::Interface => SymbolKind::INTERFACE,
         Outlined::Enum => SymbolKind::ENUM,
         Outlined::EnumMember => SymbolKind::ENUM_MEMBER,
@@ -86,18 +74,30 @@ pub(super) fn java_symbol(symbol: crate::feature::outline::Symbol, tags: bool) -
         Outlined::Constant => SymbolKind::CONSTANT,
         Outlined::Method => SymbolKind::METHOD,
         Outlined::Constructor => SymbolKind::CONSTRUCTOR,
+        Outlined::Property => SymbolKind::PROPERTY,
+        Outlined::Variable => SymbolKind::VARIABLE,
+        Outlined::Function => SymbolKind::FUNCTION,
+        Outlined::Object => SymbolKind::OBJECT,
     };
     let children: Vec<DocumentSymbol> = symbol
         .children
         .into_iter()
-        .map(|child| java_symbol(child, tags))
+        .map(|child| nested_symbol(child, tags, always_says_deprecated))
         .collect();
     DocumentSymbol {
         name: symbol.name,
         detail: symbol.detail,
         kind,
-        tags: (symbol.deprecated && tags).then(|| vec![SymbolTag::DEPRECATED]),
-        deprecated: (symbol.deprecated && !tags).then_some(true),
+        tags: if always_says_deprecated {
+            symbol.deprecated.then(|| vec![SymbolTag::DEPRECATED])
+        } else {
+            (symbol.deprecated && tags).then(|| vec![SymbolTag::DEPRECATED])
+        },
+        deprecated: if always_says_deprecated {
+            Some(symbol.deprecated)
+        } else {
+            (symbol.deprecated && !tags).then_some(true)
+        },
         range: Range {
             start: lsp_position(symbol.start),
             end: lsp_position(symbol.end),
@@ -176,21 +176,12 @@ impl Backend {
             return Ok(None);
         };
         let language = self.indexer.language(&uri).unwrap_or(FALLBACK_LANGUAGE);
-        if protocol(language).follows_jdtls() {
-            let tree = self.indexer.syntax(language).tree(&text);
-            let tags = self.symbol_tags.load(Ordering::Relaxed);
-            let symbols = crate::feature::outline::java(&tree)
-                .into_iter()
-                .map(|symbol| java_symbol(symbol, tags))
-                .collect();
-            return Ok(Some(DocumentSymbolResponse::Nested(symbols)));
-        }
-        let symbols: Vec<DocumentSymbol> = self
-            .indexer
-            .syntax(language)
-            .outline(&text)
+        let tags = self.symbol_tags.load(Ordering::Relaxed);
+        let always = protocol(language).always_says_deprecated();
+        let symbols = features(language)
+            .document_symbols(&text)
             .into_iter()
-            .map(symbol_of)
+            .map(|symbol| nested_symbol(symbol, tags, always))
             .collect();
         Ok(Some(DocumentSymbolResponse::Nested(symbols)))
     }

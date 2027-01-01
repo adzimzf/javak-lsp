@@ -2,6 +2,7 @@
 //! answer of the reference server they were taken from, this follows it.
 
 pub mod completion;
+pub mod outline;
 mod completion_docs;
 mod abstract_members;
 mod aliases;
@@ -49,6 +50,12 @@ use super::semantic::Type;
 pub struct Kotlin;
 
 impl LanguageFeatures for Kotlin {
+    /// The declarations as the Kotlin LSP lists them, each with what it holds.
+    fn document_symbols(&self, text: &str) -> Vec<crate::feature::outline::Symbol> {
+        crate::parser::kotlin::placed_tree(text)
+            .map_or_else(Vec::new, |tree| outline::kotlin(&tree))
+    }
+
     /// A range is not formatted yet.
     fn format(
         &self,

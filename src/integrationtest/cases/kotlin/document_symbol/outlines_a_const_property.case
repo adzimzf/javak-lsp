@@ -1,0 +1,10 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box$0 {
+    companion object {
+        const val SIZE: Int = 1
+    }
+}
+//= expected
+[{"children":[{"children":[{"deprecated":false,"detail":": Int","kind":14,"name":"SIZE","range":{"end":{"character":31,"line":4},"start":{"character":8,"line":4}},"selectionRange":{"end":{"character":22,"line":4},"start":{"character":18,"line":4}}}],"deprecated":false,"kind":19,"name":"Companion","range":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":5,"line":5},"start":{"character":4,"line":3}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

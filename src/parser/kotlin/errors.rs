@@ -22,9 +22,9 @@ enum Kind {
 pub(super) struct Token {
     kind: Kind,
     pub(super) start: usize,
-    end: usize,
+    pub(super) end: usize,
     /// A line break lies between this token and the one before it.
-    after_newline: bool,
+    pub(super) after_newline: bool,
 }
 
 /// The errors of a file whose call parentheses are left open, or none where
