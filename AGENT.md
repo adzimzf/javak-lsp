@@ -26,8 +26,10 @@ No ambiguity. Never answer with "likely", "maybe", "possibly". Always validate a
 
 For a bug or a test about a language construct, find the rule in the Java Language Specification or the Kotlin specification first, and handle every case of that rule. Developer and QA start the `spec-reader` agent for this. Only `spec-reader` uses the skill in `.skills/language-spec/`.
 
-## Simple English
-Every role writes in simple English (ASD-STE100 style): in answers to the user, and in docs, PRs, issues, commit messages, code comments and READMEs. Use the skill in `.skills/simple-english/` (`SKILL.md`). Short sentences. Active voice. One word, one meaning. Put the answer first. Keep every fact of the source and add none. Use strict STE only when the user asks for it.
+## Voice
+Every role uses the skill in `.agents/skills/caveman/` (`SKILL.md`) for every answer to the user. Answer first. Drop filler. Keep every technical fact. Caveman stays on until the user says "stop caveman" or "normal mode".
+
+Written artifacts (docs, PRs, issues, commit messages, code comments, READMEs) use simple English (ASD-STE100 style) from `.skills/simple-english/` (`SKILL.md`). Short sentences. Active voice. One word, one meaning. Keep every fact of the source and add none. Use strict STE only when the user asks for it.
 
 ## Architecture
 The rules for where language-specific and cross-language code lives are in `ARCHITECTURE.md`. Every role follows them. `just lint` checks them and must pass before any role finishes.
