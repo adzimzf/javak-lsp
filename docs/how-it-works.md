@@ -117,6 +117,17 @@ jdtls formats it with its default settings, Eclipse's built-in profile
 line, the line breaks the source has where a line may wrap, lines wrapped at
 120 columns and comments at 80. The indentation is the client's (`tabSize`,
 `insertSpaces`). A member that does not parse is left as it is, and so is
-anything between `@formatter:off` and `@formatter:on`. Kotlin files are not
-formatted.
+anything between `@formatter:off` and `@formatter:on`.
+
+A Kotlin file is formatted only in its whitespace, in the style of kotlin-lsp
+(IntelliJ's Kotlin official style): indentation, spacing, blank lines and
+one-line bodies. A one-line `{ }` body of a class, a function or an `if` gets
+its own lines; a lambda is never broken. A function with an expression body
+goes onto the line after its `=` when the line is longer than
+`max_line_length` in `.editorconfig` (default 120; `off` means never). The
+length is measured after the spacing is fixed. Other long lines stay as they
+are. The indentation is always 4 spaces, even when the client asks for tabs. A
+file with a syntax error is not changed. The one exception is a missing
+separator between class members before a `}`, which is still formatted. Range
+formatting is not done for Kotlin files.
 
