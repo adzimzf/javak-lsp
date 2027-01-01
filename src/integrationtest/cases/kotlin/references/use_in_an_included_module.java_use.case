@@ -1,0 +1,45 @@
+//- /settings.gradle.kts (not open)
+rootProject.name = "compat"
+include("core", "extra")
+//- /core/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+//- /extra/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation(project(":core"))
+}
+//- /core/src/main/kotlin/com/demo/core/Greeter.kt
+package com.demo.core
+
+class Gree$0ter {
+    fun greet(): String {
+        return "hi"
+    }
+}
+//- /extra/src/main/java/com/demo/extra/Main.java
+package com.demo.extra;
+
+import com.demo.core.Greeter;
+
+class Main {
+    String run(Greeter greeter) {
+        return greeter.greet();
+    }
+}
+//= expected
+[{"range":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}},"uri":"file:///core/src/main/kotlin/com/demo/core/Greeter.kt"},{"range":{"end":{"character":28,"line":2},"start":{"character":21,"line":2}},"uri":"file:///extra/src/main/java/com/demo/extra/Main.java"},{"range":{"end":{"character":22,"line":5},"start":{"character":15,"line":5}},"uri":"file:///extra/src/main/java/com/demo/extra/Main.java"}]
+//= kotlinlsp
+[{"range":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}},"uri":"file:///core/src/main/kotlin/com/demo/core/Greeter.kt"},{"range":{"end":{"character":28,"line":2},"start":{"character":21,"line":2}},"uri":"file:///extra/src/main/java/com/demo/extra/Main.java"},{"range":{"end":{"character":22,"line":5},"start":{"character":15,"line":5}},"uri":"file:///extra/src/main/java/com/demo/extra/Main.java"}]

@@ -134,8 +134,76 @@ fn readable(text: &str, keep_annotation: bool) -> std::borrow::Cow<'_, str> {
 }
 
 /// The text as the grammar reads it before the other rewrites:
-/// [`when_guards`], [`square_destructuring`], then [`catch_blocks`].
+/// [`catch_trailing_commas`], then [`catch_rewrites`].
 fn catch_lines(text: &str) -> std::borrow::Cow<'_, str> {
+    match catch_trailing_commas(text) {
+        std::borrow::Cow::Borrowed(text) => catch_rewrites(text),
+        std::borrow::Cow::Owned(text) => std::borrow::Cow::Owned(catch_rewrites(&text).into_owned()),
+    }
+}
+
+/// The text with the optional trailing comma of a `catch` parameter list
+/// blanked (`catch (e: Exception,)` becomes `catch (e: Exception )`). The
+/// grammar allows one `,` before the `)`, possibly on its own line, and
+/// reads it as an error that takes the rest of the file with it. A space
+/// keeps every byte in its line and column. Only the comma that is the last
+/// token before the closing `)` is blanked: `e: Exception,,` stays invalid.
+fn catch_trailing_commas(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("catch") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let bytes = text.as_bytes();
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut commas: Vec<usize> = Vec::new();
+    for (start, _) in text.match_indices("catch") {
+        let end = start + "catch".len();
+        if (start > 0 && is_word(bytes[start - 1])) || bytes.get(end).is_some_and(|&b| is_word(b)) {
+            continue;
+        }
+        let Some(open) = (end..bytes.len()).find(|&i| !bytes[i].is_ascii_whitespace()) else {
+            continue;
+        };
+        if bytes[open] != b'(' {
+            continue;
+        }
+        let mut depth = 0usize;
+        let mut close = None;
+        for (i, &b) in bytes.iter().enumerate().skip(open) {
+            match b {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else {
+            continue;
+        };
+        let last = (open + 1..close).rev().find(|&i| !bytes[i].is_ascii_whitespace());
+        if let Some(last) = last
+            && bytes[last] == b','
+        {
+            commas.push(last);
+        }
+    }
+    if commas.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut written = bytes.to_vec();
+    for comma in commas {
+        written[comma] = b' ';
+    }
+    std::borrow::Cow::Owned(String::from_utf8(written).unwrap_or_else(|_| text.to_owned()))
+}
+
+/// The text with the grammar's rewrites of `when` guards, square
+/// destructuring and `catch` blocks, in that order.
+fn catch_rewrites(text: &str) -> std::borrow::Cow<'_, str> {
     match when_guards(text) {
         std::borrow::Cow::Borrowed(text) => match square_destructuring(text) {
             std::borrow::Cow::Borrowed(text) => catch_blocks(text),
@@ -880,6 +948,27 @@ mod tests {
         assert_eq!(read, "  }/*\n*/catch (e: Y) {\n");
         assert_eq!(read.len(), text.len() + 2);
         assert!(matches!(catch_lines("fun f() {}\n"), std::borrow::Cow::Borrowed(_)));
+    }
+
+    /// The valid forms of a `catch` parameter with a trailing comma (Kotlin
+    /// grammar: `catchBlock`, `[{NL} ',']`). Each one is followed by a
+    /// function whose parameter type must still be read.
+    #[test]
+    fn a_catch_parameter_with_a_trailing_comma_keeps_the_declarations_below() {
+        let forms = [
+            "try { } catch (e: Exception,) { }",
+            "try { } catch (\n    @Suppress(\"x\")\n    e: Exception,\n) { }",
+            "try { } catch (e: Exception\n    ,\n) { }",
+            "try { } catch (@A @B e: Exception,) { }",
+            "try { } catch (e: @A Exception,) { }",
+            "try { } catch (e: Exception,) { } finally { }",
+        ];
+        for form in forms {
+            let text = format!("fun a() {{\n    {form}\n}}\n\nfun target(x: Target) {{}}\n");
+            let names: Vec<String> = Kotlin.outline(&text).into_iter().map(|e| e.name).collect();
+            assert!(names.contains(&"target".to_owned()), "{form}: {names:?}");
+            assert!(Kotlin.syntax_errors(&text).is_empty(), "{form}");
+        }
     }
 
     #[test]

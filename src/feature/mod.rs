@@ -24,6 +24,7 @@ pub mod type_hierarchy;
 use crate::language::Language;
 use crate::parser::{Position, Syn};
 use semantic::{FileView, Found, Snapshot};
+use tower_lsp::lsp_types::Url;
 
 /// One parameter of a declaration, as the source writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +105,15 @@ pub trait LanguageFeatures: Send + Sync {
     /// Declarations whose uses are listed among the references of `found`
     /// besides its own.
     fn also_referenced<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>>;
+    /// The places where documentation links name `found`, at the name: the
+    /// references of `found` list them. Hover and completion do not read them.
+    fn documentation_link_uses<'a>(
+        &self,
+        _snapshot: &'a Snapshot,
+        _found: &Found<'_>,
+    ) -> Vec<(&'a Url, Position)> {
+        Vec::new()
+    }
     /// The packages every file imports without saying so, in the order a
     /// name is looked for in them.
     fn implicit_packages(&self) -> &'static [&'static str];
@@ -222,6 +232,18 @@ pub trait LanguageFeatures: Send + Sync {
 
     /// Whether renaming a method renames every method an override ties it to, however far.
     fn renames_overriders_together(&self) -> bool {
+        false
+    }
+
+    /// The methods whose calls may run `found` and so count among its
+    /// references: the ones an override ties it to. None by default.
+    fn override_family<'a>(&self, _snapshot: &'a Snapshot, _found: &Found<'a>) -> Vec<Found<'a>> {
+        Vec::new()
+    }
+
+    /// Whether a `super.m()` call of a method in the override family is one
+    /// of the references too.
+    fn super_calls_of_overrides_are_references(&self) -> bool {
         false
     }
 

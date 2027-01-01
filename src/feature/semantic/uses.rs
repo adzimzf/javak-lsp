@@ -2,6 +2,44 @@
 
 use super::*;
 
+/// `search` of each item on a core of its own share, the results in the
+/// order of `items`. Each item is taken by whichever core is free, so a
+/// few slow ones do not hold up one core.
+pub(crate) fn across_cores<I: Sync, T: Send>(
+    items: &[I],
+    search: impl Fn(&I) -> Vec<T> + Sync,
+) -> Vec<T> {
+    let threads = std::thread::available_parallelism()
+        .map_or(4, std::num::NonZero::get)
+        .min(items.len());
+    if threads <= 1 {
+        return items.iter().flat_map(search).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut results: Vec<(usize, Vec<T>)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut results = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(index) else {
+                            break results;
+                        };
+                        results.push((index, search(item)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap_or_default())
+            .collect()
+    });
+    results.sort_unstable_by_key(|(index, _)| *index);
+    results.into_iter().flat_map(|(_, found)| found).collect()
+}
+
 /// Where a declaration is used: every identifier of the workspace that
 /// means the same declaration. A use is found by resolving it, so a
 /// comment, a string and a name of something else are left out by
@@ -29,40 +67,41 @@ impl Snapshot {
             .filter(|file| !file.library && only.is_none_or(|only| file.uri == *only))
             .filter(|file| file.text.contains(name))
             .collect();
-        let uses_in_file = |file: &&'a FileView| self.uses_in_file(file, name, wanted);
-        // The largest files first, each taken by whichever core is free:
-        // a few files hold most of the uses.
+        // The largest files first: a few files hold most of the uses.
         let mut files = files;
         files.sort_by_key(|file| std::cmp::Reverse(file.text.len()));
-        let threads = std::thread::available_parallelism()
-            .map_or(4, std::num::NonZero::get)
-            .min(files.len());
-        let mut places: Vec<(&'a Url, Position)> = if threads <= 1 {
-            files.iter().flat_map(uses_in_file).collect()
-        } else {
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            std::thread::scope(|scope| {
-                let searches: Vec<_> = (0..threads)
-                    .map(|_| {
-                        scope.spawn(|| {
-                            let mut places = Vec::new();
-                            loop {
-                                let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                let Some(file) = files.get(index) else {
-                                    break places;
-                                };
-                                places.extend(uses_in_file(file));
-                            }
-                        })
-                    })
-                    .collect();
-                searches
-                    .into_iter()
-                    .flat_map(|search| search.join().unwrap_or_default())
-                    .collect()
-            })
-        };
+        let mut places = across_cores(&files, |file| self.uses_in_file(file, name, wanted));
         places.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
+        places.dedup();
+        places
+    }
+
+    /// [`Self::uses_of`] for several declarations of one name at once (a
+    /// method and those it overrides or is overridden by): each workspace
+    /// file is read once, and each use says which of `declarations` it means.
+    pub fn uses_of_any<'a>(
+        &'a self,
+        declarations: &[&Found<'_>],
+    ) -> Vec<(&'a Url, Position, usize)> {
+        let Some(first) = declarations.first() else {
+            return Vec::new();
+        };
+        let name = first.name.text.as_str();
+        let wanted: Vec<(&Url, Position)> = declarations
+            .iter()
+            .map(|declaration| (&declaration.file.uri, declaration.selection()))
+            .collect();
+        let mut files: Vec<&'a FileView> = self
+            .files
+            .iter()
+            .filter(|file| !file.library && file.text.contains(name))
+            .collect();
+        files.sort_by_key(|file| std::cmp::Reverse(file.text.len()));
+        let mut places =
+            across_cores(&files, |file| self.uses_in_file_any(file, name, &wanted));
+        places.sort_by(|left, right| {
+            (left.0.as_str(), left.1, left.2).cmp(&(right.0.as_str(), right.1, right.2))
+        });
         places.dedup();
         places
     }

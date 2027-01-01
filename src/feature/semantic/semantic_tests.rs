@@ -380,6 +380,36 @@ mod vararg_overloads {
         assert_eq!(pick("  void one() { pick(\"a\"); } }"), 2);
         assert_eq!(pick("  void two() { pick(\"a\", \"b\"); } }"), 1);
     }
+
+    /// Kotlin spec, Function declaration: a `vararg` that is not last takes
+    /// the arguments from its position on. The parameters after it take a
+    /// name, a default value or the trailing lambda. Both declaration orders.
+    #[test]
+    fn a_kotlin_vararg_that_is_not_last_takes_the_rest_by_position() {
+        let vararg = "fun pick(name: String, vararg names: String, flag: Boolean = false) {}\n";
+        let collection = "fun pick(names: Collection<String>) {}\n";
+        let calls = [
+            ("pick(\"a\")", true),
+            ("pick(\"a\", \"b\")", true),
+            ("pick(\"a\", flag = true)", true),
+            ("pick(\"a\", \"b\", flag = true)", true),
+            ("pick(name = \"a\")", true),
+            ("pick(\"a\", *arrayOf(\"b\"))", true),
+            ("pick(listOf(\"a\"))", false),
+            ("pick(names = listOf(\"a\"))", false),
+        ];
+        for (declarations, vararg_line, collection_line) in [
+            (format!("{vararg}{collection}"), 0, 1),
+            (format!("{collection}{vararg}"), 1, 0),
+        ] {
+            for (call, vararg_wins) in calls {
+                let source_call = format!("fun run_it() {{ {call} }}");
+                let line = declared_line("Pick.kt", &declarations, &source_call);
+                let expected = if vararg_wins { vararg_line } else { collection_line };
+                assert_eq!(line, expected, "{call} with {declarations}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1242,5 +1272,65 @@ mod inferred_type_cycle {
     fn properties_that_infer_each_other_have_no_type() {
         let source = "package demo\n\nclass Other {\n    val first = second.pick()\n    val second = first.pick()\n    fun use() = $first\n}\n\nfun Other.pick() = this\n";
         assert_eq!(identifier_type(source), Some("var".to_owned()));
+    }
+}
+
+#[cfg(test)]
+mod lambda_receiver_from_expected_type {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    const LIB: &str = "package lib\n\nclass Scope\nclass Stub<T, B>\ninfix fun <T, B> Stub<T, B>.returns(v: T): Unit {}\ninline fun <reified T : Any> mockk(name: String? = null, relaxed: Boolean = false, vararg more: Any, block: T.() -> Unit = {}): T = TODO()\nfun <T> every(stubBlock: Scope.() -> T): Stub<T, T> = TODO()\ninterface P { fun x(): Boolean\n fun y(): P? }\n";
+
+    /// The name of the declaration that the `$` before `x` in `body` resolves
+    /// to, with `lib.*` imported. None when it does not resolve.
+    fn resolved(body: &str) -> Option<String> {
+        let source = format!("package demo\n\nimport lib.*\n\n{body}\n");
+        let at = source.find('$').expect("a `$` before the call");
+        let before = &source[..at];
+        let line = before.matches('\n').count() as u32;
+        let column = (before.len() - before.rfind('\n').map_or(0, |n| n + 1)) as u32;
+        let text = source.replacen('$', "", 1);
+        let indexer = Indexer::new();
+        indexer.open(Url::parse("file:///lib/Lib.kt").unwrap(), LIB.to_owned(), Language::Kotlin);
+        let uri = Url::parse("file:///demo/Main.kt").unwrap();
+        indexer.open(uri.clone(), text, Language::Kotlin);
+        indexer
+            .snapshot()
+            .definition_at(&uri, Position { line, column })
+            .map(|found| found.name.text.clone())
+    }
+
+    /// The receiver of `mockk` is bound by the expected type, so `x` resolves.
+    #[test]
+    fn the_expected_type_binds_the_receiver_of_a_lambda() {
+        for body in [
+            "fun f() { val p: P = mockk { $x() } }",
+            "class C { val p: P = mockk { $x() } }",
+            "fun f() { val p: P? = mockk { this?.$x() } }",
+            "fun f(): P = mockk { $x() }",
+            "fun f(): P { return mockk { $x() } }",
+            "fun g(p: P) {}\nfun f() { g(mockk { $x() }) }",
+            "fun f() { val p: P = mockk(relaxed = true) { $x() } }",
+            "fun f() { val p: P = mockk { every { $x() } returns true } }",
+            "fun g(p: P) {}\nfun g(s: String) {}\nfun f() { g(mockk { $x() }) }",
+        ] {
+            assert_eq!(resolved(body).as_deref(), Some("x"), "{body}");
+        }
+    }
+
+    /// Without an expected type, or when a plain type parameter is the only
+    /// binding, the receiver stays unknown.
+    #[test]
+    fn no_expected_type_leaves_the_receiver_unknown() {
+        for body in [
+            "fun f() { mockk { $x() } }",
+            "fun <T> g(t: T) {}\nfun f() { g(mockk { $x() }) }",
+        ] {
+            assert_eq!(resolved(body), None, "{body}");
+        }
     }
 }

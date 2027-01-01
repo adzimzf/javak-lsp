@@ -169,6 +169,28 @@ impl LanguageFeatures for Kotlin {
         Vec::new()
     }
 
+    /// A call of a method that overrides it or is overridden by it may run
+    /// it: the Kotlin LSP lists those calls among the references too. Only
+    /// the overrides below it count, not the methods above it.
+    fn override_family<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>> {
+        snapshot.overriders_in_subtypes(found)
+    }
+
+    /// The Kotlin LSP lists `super<X>.m()` calls among the references.
+    fn super_calls_of_overrides_are_references(&self) -> bool {
+        true
+    }
+
+    /// The KDoc links that name `found`: the Kotlin LSP lists them among
+    /// the references.
+    fn documentation_link_uses<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+        found: &Found<'_>,
+    ) -> Vec<(&'a tower_lsp::lsp_types::Url, Position)> {
+        kdoc::link_uses(snapshot, found)
+    }
+
     /// Kotlin's default imports on the JVM; `kotlin.String` before
     /// `java.lang.String`.
     fn implicit_packages(&self) -> &'static [&'static str] {

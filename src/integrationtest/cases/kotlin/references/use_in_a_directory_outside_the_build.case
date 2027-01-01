@@ -1,0 +1,31 @@
+//- /settings.gradle.kts (not open)
+rootProject.name = "compat"
+include("core")
+//- /core/build.gradle.kts (not open)
+plugins {
+    kotlin("jvm") version "2.2.20"
+}
+
+repositories {
+    mavenCentral()
+}
+//- /core/src/main/kotlin/com/demo/core/Greeter.kt
+package com.demo.core
+
+class Gree$0ter {
+    fun greet(): String {
+        return "hi"
+    }
+}
+//- /extra/src/main/kotlin/com/demo/extra/Main.kt
+package com.demo.extra
+
+import com.demo.core.Greeter
+
+fun run(greeter: Greeter): String {
+    return greeter.greet()
+}
+//= expected
+[{"range":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}},"uri":"file:///core/src/main/kotlin/com/demo/core/Greeter.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}},"uri":"file:///core/src/main/kotlin/com/demo/core/Greeter.kt"}]
