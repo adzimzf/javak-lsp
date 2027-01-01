@@ -2,13 +2,23 @@
 
 pub(crate) mod view_place;
 
+use super::format::{self, Edit, Options};
 use super::semantic::{Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 
 pub struct Java;
 
 impl LanguageFeatures for Java {
+    fn format(
+        &self,
+        text: &str,
+        options: Options,
+        range: Option<(Position, Position)>,
+    ) -> Option<Vec<Edit>> {
+        Some(format::java(text, options, range))
+    }
+
     /// `<T> T unwrap(T value) throws Failure`, as jdtls words it.
     fn method_signature(&self, method: &MethodShape) -> String {
         let introduced = if method.type_parameters.is_empty() {

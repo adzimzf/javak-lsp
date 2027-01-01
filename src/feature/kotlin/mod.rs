@@ -23,6 +23,7 @@ mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+mod layout;
 mod extension_bounds;
 mod named_parameters;
 mod nested_names;
@@ -39,14 +40,25 @@ mod unused_receiver;
 mod visibility;
 mod when_exhaustive;
 
+use super::format::{Edit, Options};
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 use super::semantic::Type;
 
 pub struct Kotlin;
 
 impl LanguageFeatures for Kotlin {
+    /// A range is not formatted yet.
+    fn format(
+        &self,
+        text: &str,
+        _options: Options,
+        range: Option<(Position, Position)>,
+    ) -> Option<Vec<Edit>> {
+        range.is_none().then(|| layout::format(text))
+    }
+
     /// `fun area(): Double`; a function returning nothing writes no type.
     fn method_signature(&self, method: &MethodShape) -> String {
         let introduced = if method.type_parameters.is_empty() {

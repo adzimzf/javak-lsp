@@ -314,8 +314,7 @@ impl Backend {
         ))
     }
 
-    /// The edits that format a Java file, or the lines `range` touches.
-    /// Other files are not formatted.
+    /// The edits that format a file, or the lines `range` touches.
     fn formatted(
         &self,
         uri: &Url,
@@ -323,14 +322,13 @@ impl Backend {
         range: Option<(Position, Position)>,
     ) -> Option<Vec<TextEdit>> {
         let text = self.indexer.text(uri)?;
-        if !protocol(self.indexer.language(uri)?).follows_jdtls() {
-            return None;
-        }
+        let language = self.indexer.language(uri)?;
         let options = format::Options {
             tab_size: options.tab_size.max(1) as usize,
             insert_spaces: options.insert_spaces,
         };
-        let edits = format::java(&text, options, range)
+        let edits = features(language)
+            .format(&text, options, range)?
             .into_iter()
             .map(|edit| TextEdit {
                 range: span_range((edit.start, edit.end)),
