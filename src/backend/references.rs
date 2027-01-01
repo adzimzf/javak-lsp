@@ -5,7 +5,7 @@ pub(super) fn references_now(
     params: ReferenceParams,
 ) -> Result<Option<Vec<Location>>> {
     let at = params.text_document_position;
-    let snapshot = indexer.snapshot();
+    let snapshot = indexer.snapshot_for_references(&at.text_document.uri);
     // An array's `length` is a field no type declares: jdtls answers
     // with the members that read one.
     if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {

@@ -50,6 +50,10 @@ impl SourceLayout for Kotlin {
         true
     }
 
+    fn loses_uses_in_other_build(&self) -> bool {
+        true
+    }
+
     /// A Kotlin file may declare any number of types, whatever its name:
     /// every `class`, `interface` and `object` written at the start of a
     /// line counts.
