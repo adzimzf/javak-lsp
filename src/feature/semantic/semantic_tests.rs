@@ -380,6 +380,36 @@ mod vararg_overloads {
         assert_eq!(pick("  void one() { pick(\"a\"); } }"), 2);
         assert_eq!(pick("  void two() { pick(\"a\", \"b\"); } }"), 1);
     }
+
+    /// Kotlin spec, Function declaration: a `vararg` that is not last takes
+    /// the arguments from its position on. The parameters after it take a
+    /// name, a default value or the trailing lambda. Both declaration orders.
+    #[test]
+    fn a_kotlin_vararg_that_is_not_last_takes_the_rest_by_position() {
+        let vararg = "fun pick(name: String, vararg names: String, flag: Boolean = false) {}\n";
+        let collection = "fun pick(names: Collection<String>) {}\n";
+        let calls = [
+            ("pick(\"a\")", true),
+            ("pick(\"a\", \"b\")", true),
+            ("pick(\"a\", flag = true)", true),
+            ("pick(\"a\", \"b\", flag = true)", true),
+            ("pick(name = \"a\")", true),
+            ("pick(\"a\", *arrayOf(\"b\"))", true),
+            ("pick(listOf(\"a\"))", false),
+            ("pick(names = listOf(\"a\"))", false),
+        ];
+        for (declarations, vararg_line, collection_line) in [
+            (format!("{vararg}{collection}"), 0, 1),
+            (format!("{collection}{vararg}"), 1, 0),
+        ] {
+            for (call, vararg_wins) in calls {
+                let source_call = format!("fun run_it() {{ {call} }}");
+                let line = declared_line("Pick.kt", &declarations, &source_call);
+                let expected = if vararg_wins { vararg_line } else { collection_line };
+                assert_eq!(line, expected, "{call} with {declarations}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

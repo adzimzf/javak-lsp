@@ -1014,9 +1014,13 @@ impl Snapshot {
         } else {
             candidates
         };
+        // A vararg that is not last takes its arguments only in `spread`.
         let mut same_count: Vec<&Found<'a>> = candidates
             .iter()
-            .filter(|candidate| parameters_of(candidate.node).len() == passed.len())
+            .filter(|candidate| {
+                parameters_of(candidate.node).len() == passed.len()
+                    && !vararg_not_last(candidate.node)
+            })
             .collect();
         // Where Kotlin has no overload of that many parameters, one whose
         // other parameters have default values takes the call: `fail()` is
@@ -1025,6 +1029,9 @@ impl Snapshot {
             same_count = candidates
                 .iter()
                 .filter(|candidate| {
+                    if vararg_not_last(candidate.node) {
+                        return false;
+                    }
                     let defaulted = defaulted_parameters(candidate.node);
                     defaulted.len() > passed.len()
                         && defaulted[passed.len()..].iter().all(|defaulted| *defaulted)
@@ -1132,12 +1139,51 @@ impl Snapshot {
                 .iter()
                 .filter(|candidate| {
                     let parameters = parameters_of(candidate.node);
-                    let Some(last) = parameters.last().filter(|_| is_variadic(candidate.node))
-                    else {
+                    let Some(at) = vararg_index(candidate.node) else {
                         return false;
                     };
-                    let fixed = parameters.len() - 1;
-                    let fixed_fit = passed.len() >= fixed
+                    let last = parameters[at];
+                    let fixed = at;
+                    let not_last = vararg_not_last(candidate.node);
+                    let defaulted = defaulted_parameters(candidate.node);
+                    let named_as = |parameter: &Syn| {
+                        parameter
+                            .child("name")
+                            .is_some_and(|name| named.contains(&name.text.as_str()))
+                    };
+                    let trailing_lambda = passed
+                        .last()
+                        .is_some_and(|argument| argument.kind == "annotated_lambda");
+                    let positional = passed
+                        .iter()
+                        .filter(|argument| {
+                            !matches!(argument.kind.as_str(), "named_argument" | "annotated_lambda")
+                        })
+                        .count();
+                    // Kotlin: a spread `*array` goes only to the vararg, and
+                    // each parameter after it is named, defaulted, or the
+                    // trailing lambda's.
+                    let after_fit = !not_last
+                        || (passed.iter().take(fixed).all(|argument| {
+                            argument.kind != "spread_expression"
+                        }) && parameters[fixed + 1..]
+                            .iter()
+                            .enumerate()
+                            .all(|(offset, parameter)| {
+                                let index = fixed + 1 + offset;
+                                named_as(parameter)
+                                    || defaulted.get(index) == Some(&true)
+                                    || (index == parameters.len() - 1 && trailing_lambda)
+                            }));
+                    let fixed_fit = (if not_last {
+                        (0..fixed).all(|index| {
+                            index < positional
+                                || named_as(parameters[index])
+                                || defaulted.get(index) == Some(&true)
+                        })
+                    } else {
+                        passed.len() >= fixed
+                    }) && after_fit
                         && wanted(candidate).iter().take(fixed).enumerate().all(
                             |(index, wanted)| {
                                 let Some(wanted) = wanted else {
@@ -1148,9 +1194,22 @@ impl Snapshot {
                             },
                         );
                     // What is passed for the varargs is of their element type,
-                    // or is their array itself.
+                    // or is their array itself. Named and trailing-lambda
+                    // arguments are not varargs when parameters follow.
                     let element = spread_element_type(last);
-                    let rest_fit = (fixed..passed.len()).all(|index| {
+                    let rest_end = if not_last {
+                        passed
+                            .iter()
+                            .enumerate()
+                            .skip(fixed)
+                            .find(|(_, argument)| {
+                                matches!(argument.kind.as_str(), "named_argument" | "annotated_lambda")
+                            })
+                            .map_or(passed.len(), |(index, _)| index)
+                    } else {
+                        passed.len()
+                    };
+                    let rest_fit = (fixed..rest_end).all(|index| {
                         let (Some(element), Some(given)) = (element.as_ref(), given_at(index))
                         else {
                             return true;
@@ -1221,11 +1280,50 @@ impl Snapshot {
     }
 }
 
-/// Whether the last parameter takes the rest of the arguments.
+/// Whether a parameter takes the rest of the arguments: in Kotlin any
+/// position (`vararg names: String` before `flag: Boolean`), in Java the last.
 fn is_variadic(declaration: &Syn) -> bool {
+    vararg_index(declaration).is_some()
+}
+
+/// The position of the parameter that takes the rest of the arguments.
+pub(super) fn vararg_index(declaration: &Syn) -> Option<usize> {
     parameters_of(declaration)
-        .last()
-        .is_some_and(|last| last.kind == "spread_parameter")
+        .iter()
+        .position(|parameter| parameter.kind == "spread_parameter")
+}
+
+/// The index of the parameter that the argument at `index` fills. Kotlin: a
+/// named argument fills the parameter it names, a trailing lambda the last
+/// one, and a `vararg` takes the arguments from its position on.
+pub(super) fn argument_parameter(
+    parameters: &[&Syn],
+    argument: &Syn,
+    index: usize,
+) -> Option<usize> {
+    let last = parameters.len().saturating_sub(1);
+    if argument.kind == "named_argument" {
+        let key = argument.child("key")?;
+        return parameters.iter().position(|parameter| {
+            parameter.child("name").is_some_and(|name| name.text == key.text)
+        });
+    }
+    let vararg = parameters
+        .iter()
+        .position(|parameter| parameter.kind == "spread_parameter");
+    match vararg {
+        Some(at) if at < last && argument.kind == "annotated_lambda" => Some(last),
+        Some(at) if at < last => Some(index.min(at)),
+        // The arguments past the last parameter go to its varargs.
+        _ => Some(index.min(last)),
+    }
+}
+
+/// Whether the vararg is followed by more parameters. Kotlin spec,
+/// Function declaration: the parameters after a `vararg` take their
+/// arguments by name, by a default value, or by a trailing lambda.
+pub(super) fn vararg_not_last(declaration: &Syn) -> bool {
+    vararg_index(declaration).is_some_and(|at| at + 1 < parameters_of(declaration).len())
 }
 
 /// What a call passes: the arguments in its parentheses, then a lambda

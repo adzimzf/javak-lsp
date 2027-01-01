@@ -2,6 +2,7 @@
 
 use super::*;
 use super::branch_value::branch_value;
+use super::lookup::argument_parameter;
 use super::function_types::{
     declared_type_text, is_function_type, is_suspending, signature_ignoring_suspend,
 };
@@ -388,15 +389,22 @@ impl Snapshot {
         let mut bindings = Bindings::new();
         let parameters = parameters_of(method.node);
         for (index, argument) in passed.iter().enumerate() {
-            // The arguments past the last parameter go to its varargs.
-            let Some(parameter) = parameters.get(index.min(parameters.len().saturating_sub(1)))
-            else {
+            let Some(position) = argument_parameter(&parameters, argument, index) else {
+                continue;
+            };
+            let Some(parameter) = parameters.get(position) else {
                 continue;
             };
             let spread = parameter.kind == "spread_parameter";
-            if index >= parameters.len() && !spread {
+            if argument.kind != "named_argument" && index >= parameters.len() && !spread {
                 continue;
             }
+            // A named argument binds through its value.
+            let argument: &Syn = if argument.kind == "named_argument" {
+                argument.child("value").unwrap_or(*argument)
+            } else {
+                argument
+            };
             let written = if spread {
                 spread_element_type(parameter)
             } else {
