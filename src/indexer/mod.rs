@@ -39,6 +39,11 @@ pub trait SourceLayout: Send + Sync {
     fn loses_modules_outside_build(&self) -> bool {
         false
     }
+    /// Whether the references of a file of this language leave out the
+    /// workspace files in another build ([`project::Projects::in_other_build`]).
+    fn loses_uses_in_other_build(&self) -> bool {
+        false
+    }
     /// The types a source file of a library declares, by its file name and,
     /// where [`Self::reads_library_text`], its text.
     fn library_types(&self, file_stem: &str, text: &str) -> Vec<String>;
@@ -524,6 +529,35 @@ impl Indexer {
             .get(&module.dir)
             .filter(|jars| !jars.is_empty())
             .cloned()
+    }
+
+    /// [`Self::snapshot`] for the references of the file at `uri`. Where the
+    /// file's language drops other builds, the workspace files in another
+    /// build are left out, unless `uri` is in another build itself. Each
+    /// directory is checked once per call.
+    pub fn snapshot_for_references(&self, uri: &Url) -> Snapshot {
+        let mut snapshot = self.snapshot();
+        let Some(language) = self.language(uri) else {
+            return snapshot;
+        };
+        if !layout(language).loses_uses_in_other_build() {
+            return snapshot;
+        }
+        let (Ok(from), Ok(projects)) = (uri.to_file_path(), self.projects.read()) else {
+            return snapshot;
+        };
+        let mut nested = HashMap::new();
+        if projects.in_other_build(&from, &mut nested) {
+            return snapshot;
+        }
+        snapshot.files.retain(|file| {
+            file.library
+                || file
+                    .uri
+                    .to_file_path()
+                    .map_or(true, |path| !projects.in_other_build(&path, &mut nested))
+        });
+        snapshot
     }
 
     /// [`Self::snapshot`] with the workspace files that `uri` can see.
