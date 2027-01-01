@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+open class Base
+class Child:Base()
+//= expected
+[{"newText":" ","range":{"end":{"character":11,"line":3},"start":{"character":11,"line":3}}},{"newText":" ","range":{"end":{"character":12,"line":3},"start":{"character":12,"line":3}}}]
+//= kotlinlsp
+[{"newText":" ","range":{"end":{"character":11,"line":3},"start":{"character":11,"line":3}}},{"newText":" ","range":{"end":{"character":12,"line":3},"start":{"character":12,"line":3}}}]

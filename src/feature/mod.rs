@@ -22,7 +22,7 @@ pub mod signature;
 pub mod type_hierarchy;
 
 use crate::language::Language;
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 use semantic::{FileView, Found, Snapshot};
 
 /// One parameter of a declaration, as the source writes it.
@@ -63,6 +63,14 @@ pub struct ForeignSignature {
 
 /// What a language does its own way.
 pub trait LanguageFeatures: Send + Sync {
+    /// The edits that format `text`, or only the lines `range` touches.
+    /// `None` where this is not answered.
+    fn format(
+        &self,
+        text: &str,
+        options: format::Options,
+        range: Option<(Position, Position)>,
+    ) -> Option<Vec<format::Edit>>;
     /// A method as hover shows it.
     fn method_signature(&self, method: &MethodShape) -> String;
     /// A parameter as hover and signature help show it.

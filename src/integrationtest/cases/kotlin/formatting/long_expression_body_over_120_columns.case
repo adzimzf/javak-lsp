@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+$0package com.lemonappdev.konsist.api.ext.list
+
+fun <T : KoClassAndInterfaceAndObjectProvider> List<T>.classesAndInterfacesAndObjects(
+    includeNested: Boolean = true,
+    includeLocal: Boolean = true,
+): List<KoClassAndInterfaceAndObjectDeclaration> = flatMap { it.classesAndInterfacesAndObjects(includeNested, includeLocal) }
+//= expected
+[{"newText":"\n","range":{"end":{"character":50,"line":5},"start":{"character":50,"line":5}}},{"newText":"   ","range":{"end":{"character":51,"line":5},"start":{"character":51,"line":5}}}]
+//= kotlinlsp
+[{"newText":"\n","range":{"end":{"character":50,"line":5},"start":{"character":50,"line":5}}},{"newText":"   ","range":{"end":{"character":51,"line":5},"start":{"character":51,"line":5}}}]

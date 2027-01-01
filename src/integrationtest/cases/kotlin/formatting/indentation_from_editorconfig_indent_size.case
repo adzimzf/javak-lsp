@@ -1,0 +1,17 @@
+//- /.editorconfig
+root = true
+
+[*.{kt,kts}]
+indent_size = 2
+//- /com/demo/Main.kt
+$0package com.demo
+
+class Main {
+        val name: String = "a"
+     fun run(count: Int): Int {
+   val total = count + 1
+        return total
+  }
+}
+//= expected
+[{"newText":"","range":{"end":{"character":8,"line":3},"start":{"character":2,"line":3}}},{"newText":"","range":{"end":{"character":5,"line":4},"start":{"character":2,"line":4}}},{"newText":" ","range":{"end":{"character":3,"line":5},"start":{"character":3,"line":5}}},{"newText":"","range":{"end":{"character":8,"line":6},"start":{"character":4,"line":6}}}]
