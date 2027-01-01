@@ -12,6 +12,7 @@ fun describe(code: Int): String {
         else -> "other"
     }
 }
-//= expected (pending)
+//= expected
+[{"newText":"\n","range":{"end":{"character":0,"line":9},"start":{"character":0,"line":9}}}]
 //= kotlinlsp
 [{"newText":"\n","range":{"end":{"character":0,"line":9},"start":{"character":0,"line":9}}}]
