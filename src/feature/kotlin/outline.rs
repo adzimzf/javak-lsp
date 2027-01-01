@@ -40,24 +40,31 @@ pub fn kotlin(tree: &Syn) -> Vec<Symbol> {
 /// that lead it. `owner` is the name of the class whose body or header these
 /// children are, which names its constructors.
 fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>) {
-    // The first comment of the run of comments just before a declaration.
+    // Where the range of the next declaration starts. Set at its first
+    // leading part, so that the comments after that part do not move it.
     let mut lead: Option<Position> = None;
+    // The comments before this index are the trailing comments of a
+    // declaration before them (see `trailing_end`), so they are not read again.
+    let mut taken = 0;
     // The annotations and modifier words the grammar read as statements,
     // which belong to the declaration after them (see `leading_parts`).
     let mut pending: Vec<&Syn> = Vec::new();
     for (index, child) in parent.children.iter().enumerate() {
-        if is_comment(child) {
-            lead.get_or_insert(child.start);
+        if index < taken || is_comment(child) {
             continue;
         }
         if let Some(found) = leading_parts(child)
             && leads_declaration(parent, index)
         {
-            lead.get_or_insert(child.start);
+            lead.get_or_insert_with(|| {
+                lead_start(parent, index, taken, within).unwrap_or(child.start)
+            });
             pending.extend(found);
             continue;
         }
-        let start = lead.take().unwrap_or(child.start);
+        let start = lead
+            .take()
+            .unwrap_or_else(|| lead_start(parent, index, taken, within).unwrap_or(child.start));
         let annotations = std::mem::take(&mut pending);
         let annotated_deprecated = annotations
             .iter()
@@ -67,6 +74,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 let Some(name) = child.first("identifier") else {
                     continue;
                 };
+                let (end, next) = trailing_end(parent, index, child.end);
+                taken = next;
                 let is_enum = has_modifier(child, &annotations, "enum");
                 let is_data = has_modifier(child, &annotations, "data");
                 let kind = if child.first("interface").is_some() {
@@ -87,7 +96,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                     detail: None,
                     kind,
                     start,
-                    end: child.end,
+                    end,
                     selection: (name.start, name.end),
                     deprecated: is_deprecated(child) || annotated_deprecated,
                     children,
@@ -95,7 +104,9 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
             }
             "type_alias" => {
                 if let Some(name) = child.first("identifier") {
-                    out.push(named(name, Kind::Class, start, child.end, Vec::new()));
+                    let (end, next) = trailing_end(parent, index, child.end);
+                    taken = next;
+                    out.push(named(name, Kind::Class, start, end, Vec::new()));
                 }
             }
             "companion_object" => {
@@ -105,12 +116,14 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                     Some(name) => (name.text.clone(), (name.start, name.end)),
                     None => ("Companion".to_owned(), (child.start, child.end)),
                 };
+                let (end, next) = trailing_end(parent, index, child.end);
+                taken = next;
                 out.push(Symbol {
                     name,
                     detail: None,
                     kind: Kind::Object,
                     start,
-                    end: child.end,
+                    end,
                     selection,
                     deprecated: false,
                     children,
@@ -120,12 +133,15 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 if let Some(name) = child.first("identifier") {
                     let mut children = Vec::new();
                     scan(child, Within::Type, None, &mut children);
+                    let (end, next) =
+                        trailing_end(parent, index, ends_with_separator(parent, child.end));
+                    taken = next;
                     out.push(Symbol {
                         name: name.text.clone(),
                         detail: None,
                         kind: Kind::EnumMember,
                         start,
-                        end: ends_with_separator(parent, child.end),
+                        end,
                         selection: (name.start, name.end),
                         deprecated: is_deprecated(child),
                         children,
@@ -143,6 +159,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 } else {
                     Kind::Function
                 };
+                let (end, next) = trailing_end(parent, index, child.end);
+                taken = next;
                 let mut children = Vec::new();
                 scan(child, Within::Body, None, &mut children);
                 out.push(Symbol {
@@ -150,7 +168,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                     detail: Some(function_detail(child)),
                     kind,
                     start,
-                    end: child.end,
+                    end,
                     selection: (name.start, name.end),
                     deprecated: is_deprecated(child) || annotated_deprecated,
                     children,
@@ -167,6 +185,9 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                         } else {
                             Kind::Property
                         };
+                        let (end, next) =
+                            trailing_end(parent, index, ends_with_separator(parent, child.end));
+                        taken = next;
                         let mut children = Vec::new();
                         scan(child, Within::Body, None, &mut children);
                         out.push(Symbol {
@@ -176,7 +197,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                             }),
                             kind,
                             start,
-                            end: ends_with_separator(parent, child.end),
+                            end,
                             selection: (name.start, name.end),
                             deprecated: is_deprecated(child) || annotated_deprecated,
                             children,
@@ -201,6 +222,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 });
             }
             "secondary_constructor" => {
+                let (end, next) = trailing_end(parent, index, child.end);
+                taken = next;
                 let mut children = Vec::new();
                 scan(child, Within::Body, None, &mut children);
                 out.push(Symbol {
@@ -208,8 +231,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                     detail: Some(parameter_list(child.first("function_value_parameters"), "parameter")),
                     kind: Kind::Constructor,
                     start,
-                    end: child.end,
-                    selection: (start, child.end),
+                    end,
+                    selection: (start, end),
                     deprecated: false,
                     children,
                 });
@@ -242,6 +265,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 }
             }
             "anonymous_initializer" => {
+                let (end, next) = trailing_end(parent, index, child.end);
+                taken = next;
                 let mut children = Vec::new();
                 scan(child, Within::Body, None, &mut children);
                 out.push(Symbol {
@@ -249,8 +274,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                     detail: None,
                     kind: Kind::Constructor,
                     start,
-                    end: child.end,
-                    selection: (start, child.end),
+                    end,
+                    selection: (start, end),
                     deprecated: false,
                     children,
                 });
@@ -352,6 +377,65 @@ fn leads_declaration(parent: &Syn, index: usize) -> bool {
                     | "property_declaration"
             )
         })
+}
+
+/// Where the range of the item at `index` starts, from the comments before it.
+/// The comments are read back to `taken`, the first comment not taken by the
+/// declaration before. A KDoc starts the range (rule C2), blank lines do not
+/// matter. Otherwise a plain comment that starts its own line starts it (rule
+/// C3), but only up to a blank line. A local declaration (`Within::Body`) has
+/// no C3. `None` when no comment is in the range.
+fn lead_start(parent: &Syn, index: usize, taken: usize, within: Within) -> Option<Position> {
+    let children = &parent.children;
+    // The comments before the item, nearest first.
+    let mut run: Vec<usize> = Vec::new();
+    let mut at = index;
+    while at > taken && is_comment(&children[at - 1]) {
+        at -= 1;
+        run.push(at);
+    }
+    if let Some(&kdoc) = run.iter().find(|&&at| is_kdoc(&children[at])) {
+        return Some(children[kdoc].start);
+    }
+    if within == Within::Body {
+        return None;
+    }
+    let mut start = None;
+    let mut below = children[index].start;
+    for &at in &run {
+        let comment = &children[at];
+        if below.line.saturating_sub(comment.end.line) >= 2 {
+            break;
+        }
+        let own_line = at == 0 || children[at - 1].end.line < comment.start.line;
+        if own_line {
+            start = Some(comment.start);
+        }
+        below = comment.start;
+    }
+    start
+}
+
+/// Where a declaration ends once the comments on its last line are taken
+/// (rule C1): each line or block comment after it that starts on the same
+/// line, up to a KDoc or a line break. Returns that end, and the index after
+/// the last comment taken, so that the next declaration does not take it.
+fn trailing_end(parent: &Syn, index: usize, end: Position) -> (Position, usize) {
+    let mut end = end;
+    let mut next = index + 1;
+    for (at, sibling) in parent.children.iter().enumerate().skip(index + 1) {
+        if !is_comment(sibling) || is_kdoc(sibling) || sibling.start.line != end.line {
+            break;
+        }
+        end = sibling.end;
+        next = at + 1;
+    }
+    (end, next)
+}
+
+/// Whether a comment is a KDoc: it starts with `/**`, and is not `/**/`.
+fn is_kdoc(comment: &Syn) -> bool {
+    comment.text.starts_with("/**") && comment.text != "/**/"
 }
 
 /// A function's detail as the Kotlin LSP writes it: `Receiver.(parameter
@@ -630,6 +714,37 @@ mod tests {
         let symbols = outline("// adds two numbers\nfun add(a: Int): Int = a");
         assert_eq!(symbols[0].start, at(2, 0));
         assert_eq!(symbols[0].selection, (at(3, 4), at(3, 7)));
+    }
+
+    #[test]
+    fn plain_comment_before_a_blank_line_is_not_in_the_range() {
+        let symbols = outline("// note\n\nfun f(): Int = 1");
+        assert_eq!(symbols[0].start, at(4, 0));
+    }
+
+    #[test]
+    fn kdoc_starts_the_range_and_comments_before_it_are_left_out() {
+        let symbols = outline("/* one */\n/** Doc. */\nfun f(): Int = 1");
+        assert_eq!(symbols[0].start, at(3, 0));
+    }
+
+    #[test]
+    fn trailing_comment_ends_the_function_and_the_next_one_starts_on_its_line() {
+        let symbols = outline("fun a(): Int = 1 // t\nfun b(): Int = 2");
+        assert_eq!(symbols[0].end, at(2, 21));
+        assert_eq!(symbols[1].start, at(3, 0));
+    }
+
+    #[test]
+    fn plain_comment_before_a_local_function_is_not_in_its_range() {
+        let symbols = outline("fun outer() {\n    // plain\n    fun inner(): Int = 1\n}");
+        assert_eq!(symbols[0].children[0].start, at(4, 4));
+    }
+
+    #[test]
+    fn comment_on_the_brace_line_is_not_in_the_first_member_range() {
+        let symbols = outline("class C { // c\n    val x = 1\n}");
+        assert_eq!(symbols[0].children[0].start, at(3, 4));
     }
 
     #[test]
