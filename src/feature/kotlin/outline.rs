@@ -46,10 +46,15 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 let is_enum = child
                     .first("modifiers")
                     .is_some_and(|modifiers| has_word(modifiers, "enum"));
+                let is_data = child
+                    .first("modifiers")
+                    .is_some_and(|modifiers| has_word(modifiers, "data"));
                 let kind = if child.first("interface").is_some() {
                     Kind::Interface
                 } else if is_enum {
                     Kind::Enum
+                } else if child.kind == "class_declaration" && is_data {
+                    Kind::Struct
                 } else if child.kind == "object_declaration" {
                     Kind::Object
                 } else {
@@ -674,5 +679,81 @@ mod tests {
         let symbols = outline("class Parsed(val a: Int) { constructor(s: String) : this(s.toInt()) }");
         assert_eq!(symbols[0].children[1].detail.as_deref(), Some("(Int)"));
         assert_eq!(symbols[0].children[2].detail.as_deref(), Some("(String)"));
+    }
+
+    #[test]
+    fn companion_in_one_line_interface_is_read_as_recorded() {
+        let symbols = outline("interface Maker { companion object { fun build() {} } }");
+        assert_eq!(names(&symbols), [("Maker".to_owned(), Kind::Interface)]);
+        assert_eq!(names(&symbols[0].children), [("Companion".to_owned(), Kind::Object)]);
+        assert_eq!(
+            names(&symbols[0].children[0].children),
+            [("build".to_owned(), Kind::Method)]
+        );
+        assert_eq!(symbols[0].children[0].children[0].detail.as_deref(), Some("(): Unit"));
+    }
+
+    #[test]
+    fn unnamed_and_named_companions_in_one_line_classes_are_read_as_recorded() {
+        let symbols = outline("class Factory { companion object { fun make(): Factory = Factory() } }");
+        assert_eq!(names(&symbols), [("Factory".to_owned(), Kind::Class)]);
+        assert_eq!(names(&symbols[0].children), [("Companion".to_owned(), Kind::Object)]);
+        assert_eq!(
+            names(&symbols[0].children[0].children),
+            [("make".to_owned(), Kind::Method)]
+        );
+        let symbols = outline("class Registry { companion object Lookup { fun find() {} } }");
+        assert_eq!(names(&symbols[0].children), [("Lookup".to_owned(), Kind::Object)]);
+        assert_eq!(
+            names(&symbols[0].children[0].children),
+            [("find".to_owned(), Kind::Method)]
+        );
+    }
+
+    #[test]
+    fn enum_entries_with_bodies_in_one_line_are_read_as_recorded() {
+        let symbols = outline(
+            "enum class Op { ADD { override fun apply(): Int = 1 }, SUB { override fun apply(): Int = 2 }; abstract fun apply(): Int }",
+        );
+        assert_eq!(names(&symbols), [("Op".to_owned(), Kind::Enum)]);
+        assert_eq!(
+            names(&symbols[0].children),
+            [
+                ("ADD".to_owned(), Kind::EnumMember),
+                ("SUB".to_owned(), Kind::EnumMember),
+                ("apply".to_owned(), Kind::Method),
+            ]
+        );
+        assert_eq!(names(&symbols[0].children[0].children), [("apply".to_owned(), Kind::Method)]);
+        assert_eq!(names(&symbols[0].children[1].children), [("apply".to_owned(), Kind::Method)]);
+    }
+
+    #[test]
+    fn a_property_on_a_one_line_body_ends_before_the_space_and_brace() {
+        let symbols = outline("class A { val x = 1 }");
+        let property = &symbols[0].children[0];
+        assert_eq!(property.name, "x");
+        assert_eq!(property.end, at(2, 19));
+    }
+
+    #[test]
+    fn the_last_entry_of_a_one_line_enum_keeps_its_range_beside_a_one_line_companion() {
+        let symbols = outline("enum class E { A, B }\nclass C { companion object { fun f() {} } }");
+        assert_eq!(names(&symbols), [("E".to_owned(), Kind::Enum), ("C".to_owned(), Kind::Class)]);
+        assert_eq!(symbols[0].children[1].end, at(2, 19));
+        assert_eq!(names(&symbols[1].children), [("Companion".to_owned(), Kind::Object)]);
+    }
+
+    #[test]
+    fn a_data_class_is_a_struct_and_a_data_object_is_not() {
+        let symbols = outline("data class D(val x: Int)\ndata object O\nclass C");
+        assert_eq!(
+            names(&symbols),
+            [
+                ("D".to_owned(), Kind::Struct),
+                ("O".to_owned(), Kind::Object),
+                ("C".to_owned(), Kind::Class),
+            ]
+        );
     }
 }

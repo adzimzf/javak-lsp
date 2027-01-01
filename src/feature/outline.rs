@@ -14,6 +14,8 @@ use std::ops::Range;
 pub enum Kind {
     Package,
     Class,
+    /// A Kotlin `data class`.
+    Struct,
     Interface,
     Enum,
     EnumMember,

@@ -65,6 +65,7 @@ pub(super) fn nested_symbol(
     let kind = match symbol.kind {
         Outlined::Package => SymbolKind::PACKAGE,
         Outlined::Class => SymbolKind::CLASS,
+        Outlined::Struct => SymbolKind::STRUCT,
         Outlined::Interface => SymbolKind::INTERFACE,
         Outlined::Enum => SymbolKind::ENUM,
         Outlined::EnumMember => SymbolKind::ENUM_MEMBER,
