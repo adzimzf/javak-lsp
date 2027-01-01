@@ -16,6 +16,8 @@ pub enum Kind {
     Class,
     /// A Kotlin `data class`.
     Struct,
+    /// A Kotlin `operator` function that is not a member.
+    Operator,
     Interface,
     Enum,
     EnumMember,

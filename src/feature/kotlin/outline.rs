@@ -32,12 +32,27 @@ pub fn kotlin(tree: &Syn) -> Vec<Symbol> {
 fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>) {
     // The first comment of the run of comments just before a declaration.
     let mut lead: Option<Position> = None;
-    for child in &parent.children {
+    // The annotations the grammar read as a statement, which belong to the
+    // declaration after them (see `leading_annotations`).
+    let mut pending: Vec<&Syn> = Vec::new();
+    for (index, child) in parent.children.iter().enumerate() {
         if is_comment(child) {
             lead.get_or_insert(child.start);
             continue;
         }
+        if child.kind == "annotated_expression"
+            && let Some(found) = leading_annotations(child)
+            && leads_declaration(parent, index)
+        {
+            lead.get_or_insert(child.start);
+            pending.extend(found);
+            continue;
+        }
         let start = lead.take().unwrap_or(child.start);
+        let annotations = std::mem::take(&mut pending);
+        let annotated_deprecated = annotations
+            .iter()
+            .any(|annotation| annotation_name(annotation) == Some("Deprecated"));
         match child.kind.as_str() {
             "class_declaration" | "object_declaration" => {
                 let Some(name) = child.first("identifier") else {
@@ -69,7 +84,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                     start,
                     end: child.end,
                     selection: (name.start, name.end),
-                    deprecated: is_deprecated(child),
+                    deprecated: is_deprecated(child) || annotated_deprecated,
                     children,
                 });
             }
@@ -118,6 +133,11 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 };
                 let kind = if within == Within::Type {
                     Kind::Method
+                } else if child
+                    .first("modifiers")
+                    .is_some_and(|modifiers| has_word(modifiers, "operator"))
+                {
+                    Kind::Operator
                 } else {
                     Kind::Function
                 };
@@ -130,7 +150,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                     start,
                     end: child.end,
                     selection: (name.start, name.end),
-                    deprecated: is_deprecated(child),
+                    deprecated: is_deprecated(child) || annotated_deprecated,
                     children,
                 });
             }
@@ -158,7 +178,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                             start,
                             end: ends_with_separator(parent, child.end),
                             selection: (name.start, name.end),
-                            deprecated: is_deprecated(child),
+                            deprecated: is_deprecated(child) || annotated_deprecated,
                             children,
                         });
                     }
@@ -239,8 +259,14 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 let keyword = child.first("object");
                 let mut children = Vec::new();
                 scan(child, Within::Type, None, &mut children);
+                // The Kotlin LSP names an object by its supertype list as
+                // written, with CRLF as LF (`object : A, B<Int>`).
+                let name = child.first("delegation_specifiers").map_or_else(
+                    || "object".to_owned(),
+                    |supertypes| format!("object : {}", supertypes.text.replace("\r\n", "\n")),
+                );
                 out.push(Symbol {
-                    name: "object".to_owned(),
+                    name,
                     detail: None,
                     kind: Kind::Object,
                     start: child.start,
@@ -253,9 +279,63 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 });
             }
             "class_body" | "enum_class_body" => scan(child, Within::Type, owner, out),
+            // The Kotlin LSP lists nothing in a supertype list, so an object
+            // or a function written in one (`Base(object : A {})`) is skipped.
+            "delegation_specifiers" => {}
             _ => scan(child, within, owner, out),
         }
     }
+}
+
+/// The annotations of an annotated expression that the grammar reads as the
+/// annotations of the declaration after it. Without comments, such a node is
+/// one or more `annotation` nodes and then a last node: a parenthesized
+/// expression, when the annotation before it has no arguments of its own
+/// (`@Foo("x")` is an annotation and then `("x")`), or another such node.
+/// Any other form is a real expression (`@Suppress("x") (a)`).
+fn leading_annotations(node: &Syn) -> Option<Vec<&Syn>> {
+    let parts: Vec<&Syn> = node
+        .children
+        .iter()
+        .filter(|child| !is_comment(child))
+        .collect();
+    let (last, before) = parts.split_last()?;
+    if before.is_empty() || !before.iter().all(|part| part.kind == "annotation") {
+        return None;
+    }
+    match last.kind.as_str() {
+        "parenthesized_expression" => {
+            let own_arguments = before.last()?.first("constructor_invocation").is_some();
+            (!own_arguments).then(|| before.to_vec())
+        }
+        "annotated_expression" => {
+            let mut found = before.to_vec();
+            found.extend(leading_annotations(last)?);
+            Some(found)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the next sibling after `index` that is not a comment or another
+/// leading annotation is a declaration that takes those annotations.
+fn leads_declaration(parent: &Syn, index: usize) -> bool {
+    parent.children[index + 1..]
+        .iter()
+        .filter(|sibling| !is_comment(sibling))
+        .find(|sibling| {
+            !(sibling.kind == "annotated_expression" && leading_annotations(sibling).is_some())
+        })
+        .is_some_and(|sibling| {
+            matches!(
+                sibling.kind.as_str(),
+                "class_declaration"
+                    | "object_declaration"
+                    | "type_alias"
+                    | "function_declaration"
+                    | "property_declaration"
+            )
+        })
 }
 
 /// A function's detail as the Kotlin LSP writes it: `Receiver.(parameter
@@ -755,5 +835,194 @@ mod tests {
                 ("C".to_owned(), Kind::Class),
             ]
         );
+    }
+
+    /// The object literal of a function's first property (`val a = TEXT`).
+    fn object_in_function(text: &str) -> Symbol {
+        let symbols = outline(&format!("fun run() {{\n    val a = {text}\n}}"));
+        symbols[0].children[0].clone()
+    }
+
+    #[test]
+    fn kdoc_then_annotation_with_arguments_starts_the_range() {
+        let symbols = outline("/** Doc. */\n@JvmName(\"x\")\nfun second(): Int = 1");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert!(!symbols[0].deprecated);
+        assert_eq!(symbols[0].selection, (at(4, 4), at(4, 10)));
+    }
+
+    #[test]
+    fn deprecated_annotation_with_arguments_before_a_function() {
+        let symbols = outline("@Deprecated(\"x\")\nfun third(): Int = 1");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert!(symbols[0].deprecated);
+    }
+
+    #[test]
+    fn kdoc_and_two_annotations_before_a_private_function() {
+        let symbols = outline("/** Doc. */\n@Deprecated(\"x\")\n@JvmName(\"y\")\nprivate fun fourth(): Int = 1");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert!(symbols[0].deprecated);
+    }
+
+    #[test]
+    fn annotation_then_kdoc_keeps_the_annotation_as_start() {
+        let symbols = outline("@JvmName(\"z\")\n/** Doc. */\nfun fifth(): Int = 1");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert!(!symbols[0].deprecated);
+    }
+
+    #[test]
+    fn comment_after_annotation_does_not_move_the_start() {
+        let symbols = outline("/** Doc. */\n@Suppress(\"x\")\n// note\nfun noted(): Int = 1");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(symbols[0].selection, (at(5, 4), at(5, 9)));
+    }
+
+    #[test]
+    fn blank_line_and_another_annotation_keep_the_start() {
+        let symbols = outline("/** Doc. */\n@Suppress(\"x\")\n\n@Suppress(\"y\")\nfun gap(): Int = 1");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(names(&symbols), [("gap".to_owned(), Kind::Function)]);
+    }
+
+    #[test]
+    fn annotated_class_and_object_keep_the_kdoc_start() {
+        let symbols = outline("/** Doc. */\n@Suppress(\"x\")\nclass Sixth");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(symbols[0].kind, Kind::Class);
+        let symbols = outline("@Suppress(\"x\")\nobject Obj");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(symbols[0].kind, Kind::Object);
+    }
+
+    #[test]
+    fn space_before_the_arguments_still_makes_an_annotation() {
+        let symbols = outline("@Suppress (\"x\")\nfun spaced(): Int = 1");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(names(&symbols), [("spaced".to_owned(), Kind::Function)]);
+    }
+
+    #[test]
+    fn deprecated_operator_with_kdoc_is_an_operator_from_its_start() {
+        let symbols = outline("/** Doc. */\n@Deprecated(\"x\")\noperator fun V.get(i: Int): Int = i");
+        assert_eq!(symbols[0].kind, Kind::Operator);
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert!(symbols[0].deprecated);
+    }
+
+    #[test]
+    fn annotated_function_body_keeps_kdoc_and_deprecation() {
+        let symbols = outline("fun run() {\n    /** Doc. */\n    @Suppress(\"x\")\n    @Deprecated(\"y\")\n    fun d(): Int = 1\n}");
+        let local = &symbols[0].children[0];
+        assert_eq!(local.name, "d");
+        assert_eq!(local.start, at(3, 4));
+        assert!(local.deprecated);
+    }
+
+    #[test]
+    fn annotated_expression_in_a_body_drops_the_comment_start() {
+        let symbols = outline("fun run() {\n    /** Doc. */\n    @Suppress(\"x\") (a)\n    fun e(): Int = 1\n}");
+        let local = &symbols[0].children[0];
+        assert_eq!(local.name, "e");
+        assert_eq!(local.start, at(5, 4));
+        assert!(!local.deprecated);
+    }
+
+    #[test]
+    fn operator_kind_for_a_function_that_is_not_a_member() {
+        let symbols = outline("operator fun V.plus(o: V): V = o");
+        assert_eq!(names(&symbols), [("plus".to_owned(), Kind::Operator)]);
+        let symbols = outline("fun run() {\n    operator fun V.minus(o: V): V = o\n}");
+        assert_eq!(names(&symbols[0].children), [("minus".to_owned(), Kind::Operator)]);
+        let symbols = outline("operator fun V.custom(): V = this");
+        assert_eq!(symbols[0].kind, Kind::Operator);
+    }
+
+    #[test]
+    fn operator_kind_for_modifier_combinations() {
+        let symbols = outline("operator infix fun V.add2(o: V): V = o");
+        assert_eq!(symbols[0].kind, Kind::Operator);
+        let symbols = outline("private operator fun V.neg(): V = this");
+        assert_eq!(symbols[0].kind, Kind::Operator);
+        let symbols = outline("@Suppress(\"x\") operator fun V.inc2(): V = this");
+        assert_eq!(symbols[0].kind, Kind::Operator);
+    }
+
+    #[test]
+    fn operator_member_stays_a_method() {
+        let symbols = outline("class C {\n    operator fun get(i: Int): Int = i\n    operator fun V.set2(i: Int): Int = i\n}");
+        assert_eq!(
+            names(&symbols[0].children),
+            [("get".to_owned(), Kind::Method), ("set2".to_owned(), Kind::Method)]
+        );
+        let symbols = outline("interface I {\n    operator fun get(i: Int): Int\n}");
+        assert_eq!(names(&symbols[0].children), [("get".to_owned(), Kind::Method)]);
+        let symbols = outline("class C {\n    companion object {\n        operator fun get(i: Int): Int = i\n    }\n}");
+        assert_eq!(names(&symbols[0].children[0].children), [("get".to_owned(), Kind::Method)]);
+        let symbols = outline("fun run() {\n    val a = object {\n        operator fun get(i: Int): Int = i\n    }\n}");
+        assert_eq!(names(&symbols[0].children[0].children), [("get".to_owned(), Kind::Method)]);
+    }
+
+    #[test]
+    fn function_without_operator_modifier_is_not_an_operator() {
+        let symbols = outline("infix fun V.to2(o: V): V = o");
+        assert_eq!(symbols[0].kind, Kind::Function);
+        let symbols = outline("fun V.get(i: Int): Int = i\nfun plus(): Int = 1");
+        assert_eq!(names(&symbols), [("get".to_owned(), Kind::Function), ("plus".to_owned(), Kind::Function)]);
+    }
+
+    #[test]
+    fn anonymous_object_without_supertype_is_named_object() {
+        let symbols = object_in_function("object { val z = 1 }");
+        assert_eq!(symbols.name, "object");
+        assert_eq!(symbols.kind, Kind::Object);
+        assert_eq!(symbols.selection, (at(3, 12), at(3, 18)));
+    }
+
+    #[test]
+    fn object_name_is_its_supertype_list_as_written() {
+        let cases = [
+            ("object : A { val z = 1 }", "object : A"),
+            ("object:A{ val z = 1 }", "object : A"),
+            ("object   :   A   { }", "object : A"),
+            ("object : A, B<Int> { }", "object : A, B<Int>"),
+            ("object : Base<Int>(1, \"x\") { }", "object : Base<Int>(1, \"x\")"),
+            ("object : A by a {}", "object : A by a"),
+            ("object : A /* note */ { }", "object : A"),
+            ("object /* note */ : A { }", "object : A"),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(object_in_function(text).name, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn object_name_keeps_line_breaks_and_inner_comments() {
+        let symbols = object_in_function("object : Base<Int>(\n      1,\n      \"x\"\n    ) { }");
+        assert_eq!(symbols.name, "object : Base<Int>(\n      1,\n      \"x\"\n    )");
+        let symbols = object_in_function("object :\n    A,\n    B<Int> {\n}");
+        assert_eq!(symbols.name, "object : A,\n    B<Int>");
+        let symbols = object_in_function("object : A, // first\n    B<Int> { }");
+        assert_eq!(symbols.name, "object : A, // first\n    B<Int>");
+    }
+
+    #[test]
+    fn object_name_turns_crlf_into_lf() {
+        let symbols = object_in_function("object : A,\r\n    B<Int> { }");
+        assert_eq!(symbols.name, "object : A,\n    B<Int>");
+    }
+
+    #[test]
+    fn nothing_in_a_supertype_list_is_listed() {
+        let symbols = object_in_function("object : Base3({ object : A3 {} }) { val z = 1 }");
+        assert_eq!(names(&symbols.children), [("z".to_owned(), Kind::Property)]);
+        let symbols = object_in_function("object : Base3(run { fun g(): Int = 1; g() }) {}");
+        assert!(symbols.children.is_empty());
+        let symbols = object_in_function("object : A3 by object : A3 {} {}");
+        assert_eq!(symbols.name, "object : A3 by object : A3 {}");
+        assert!(symbols.children.is_empty());
+        let symbols = outline("class X : Base3(object : A3 {})");
+        assert!(symbols[0].children.is_empty());
     }
 }
