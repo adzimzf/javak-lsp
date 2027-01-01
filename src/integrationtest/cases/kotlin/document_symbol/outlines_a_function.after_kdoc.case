@@ -6,5 +6,6 @@ package com.demo
  */
 fun add$0(a: Int, b: Int): Int = a + b
 //= expected (pending)
+[{"deprecated":false,"detail":"(Int, Int): Int","kind":12,"name":"add","range":{"end":{"character":36,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":5},"start":{"character":4,"line":5}}}]
 //= kotlinlsp
 [{"deprecated":false,"detail":"(Int, Int): Int","kind":12,"name":"add","range":{"end":{"character":36,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":5},"start":{"character":4,"line":5}}}]

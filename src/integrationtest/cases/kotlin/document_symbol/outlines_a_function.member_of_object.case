@@ -1,0 +1,10 @@
+//- /com/demo/Function.kt
+package com.demo
+
+object Util {
+    fun twice$0(x: Int): Int = x * 2
+}
+//= expected (pending)
+[{"children":[{"deprecated":false,"detail":"(Int): Int","kind":6,"name":"twice","range":{"end":{"character":34,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":19,"name":"Util","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":7,"line":2}}}]
+//= kotlinlsp
+[{"children":[{"deprecated":false,"detail":"(Int): Int","kind":6,"name":"twice","range":{"end":{"character":34,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":19,"name":"Util","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":7,"line":2}}}]

@@ -6,5 +6,6 @@ fun outer() {
     inner()
 }
 //= expected (pending)
+[{"children":[{"deprecated":false,"detail":"(): Int","kind":12,"name":"inner","range":{"end":{"character":24,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"detail":"(): Unit","kind":12,"name":"outer","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}}]
 //= kotlinlsp
 [{"children":[{"deprecated":false,"detail":"(): Int","kind":12,"name":"inner","range":{"end":{"character":24,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"detail":"(): Unit","kind":12,"name":"outer","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}}]
