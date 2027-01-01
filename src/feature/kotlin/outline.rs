@@ -1112,4 +1112,50 @@ mod tests {
         assert_eq!(names(&f.children), [("g".to_owned(), Kind::Function)]);
         assert_eq!(f.children[0].start, at(4, 4));
     }
+
+    #[test]
+    fn annotated_enum_class_is_an_enum_with_its_entries() {
+        let symbols = outline("@Foo enum class E { A }");
+        assert_eq!(names(&symbols), [("E".to_owned(), Kind::Enum)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(names(&symbols[0].children), [("A".to_owned(), Kind::EnumMember)]);
+    }
+
+    #[test]
+    fn annotated_annotation_class_is_a_class_from_its_annotation() {
+        let symbols = outline("@Foo annotation class M");
+        assert_eq!(names(&symbols), [("M".to_owned(), Kind::Class)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+    }
+
+    #[test]
+    fn annotated_data_object_is_an_object_with_its_property() {
+        let symbols = outline("@Foo data object O { val x = 1 }");
+        assert_eq!(names(&symbols), [("O".to_owned(), Kind::Object)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(names(&symbols[0].children), [("x".to_owned(), Kind::Property)]);
+    }
+
+    #[test]
+    fn annotations_on_their_own_lines_before_a_private_function() {
+        let symbols = outline("@Foo(\"x\")\n@Bar\nprivate fun f() = 1");
+        assert_eq!(names(&symbols), [("f".to_owned(), Kind::Function)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+    }
+
+    #[test]
+    fn deprecated_annotation_before_a_private_class_sets_the_flag() {
+        let symbols = outline("@Deprecated(\"x\")\n@Bar\nprivate class C");
+        assert_eq!(names(&symbols), [("C".to_owned(), Kind::Class)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert!(symbols[0].deprecated);
+    }
+
+    #[test]
+    fn annotation_argument_with_a_non_ascii_character_keeps_the_positions() {
+        let symbols = outline("@Foo(\"\u{e9}\") private class C");
+        assert_eq!(names(&symbols), [("C".to_owned(), Kind::Class)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(symbols[0].selection, (at(2, 24), at(2, 25)));
+    }
 }

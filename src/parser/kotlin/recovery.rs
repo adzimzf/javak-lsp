@@ -24,25 +24,199 @@
 use crate::parser::treesitter::offset_of;
 use crate::parser::{Position, Syn};
 
-/// The tree of `text` with the same-line `}` repaired where it left an
-/// `ERROR` node; `parse` reads a text into a tree.
+/// The tree of `text` with its misread declarations and its same-line `}`
+/// repaired; `parse` reads a text into a tree. The repairs run in this order:
+/// the annotated declarations ([`unannotated`]), then the `;` before a `}`.
+/// Each repair works on the text and the tree of the one before it, and every
+/// node keeps its position and text as written in `text`.
 pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn> {
     let tree = parse(text)?;
+    let plan = Plan::of(&tree);
+    if !has_error(&tree) && plan.parts.is_empty() {
+        return Some(tree);
+    }
+    let (repaired_text, tree, mut changed, plan) = match unannotated(text, tree, &plan, &parse) {
+        Ok(done) => (done.0, done.1, done.2, plan),
+        Err(tree) => (text.to_owned(), tree, Vec::new(), Plan::default()),
+    };
     if !has_error(&tree) {
         return Some(tree);
     }
-    let Some(repaired) = separated(text) else {
+    let Some(repaired) = separated(&repaired_text) else {
         return Some(tree);
     };
     let Some(mut fixed) = parse(&repaired) else {
         return Some(tree);
     };
+    if !plan.parts.is_empty() && place(&mut fixed, &plan.parts).is_none() {
+        return Some(tree);
+    }
     if error_bytes(&fixed) >= error_bytes(&tree) {
         return Some(tree);
     }
-    let changed = changed_places(text, &repaired);
+    changed.extend(changed_places(&repaired_text, &repaired));
     restore(&mut fixed, text, &changed);
     Some(fixed)
+}
+
+/// The keywords of a declaration that the grammar never reads as a name. An
+/// `identifier` with one of these words inside an annotated expression is a
+/// declaration that the grammar misread (`@Foo enum class E`: `class` is an
+/// identifier, and the declaration becomes an infix expression).
+const HARD_KEYWORDS: &[&str] = &[
+    "class",
+    "interface",
+    "object",
+    "fun",
+    "val",
+    "var",
+    "typealias",
+];
+
+/// One misread declaration: the position where its declaration starts, and
+/// the annotations of the annotated expressions above the misread word.
+struct Misread<'a> {
+    target: Position,
+    annotations: Vec<&'a Syn>,
+}
+
+/// The misread declarations of `tree` (see [`HARD_KEYWORDS`]).
+fn misread(tree: &Syn) -> Vec<Misread<'_>> {
+    let mut found = Vec::new();
+    collect_misread(tree, &mut Vec::new(), &mut found);
+    found
+}
+
+fn collect_misread<'a>(node: &'a Syn, open: &mut Vec<&'a Syn>, found: &mut Vec<Misread<'a>>) {
+    if node.kind == "identifier"
+        && HARD_KEYWORDS.contains(&node.text.as_str())
+        && let Some(innermost) = open.last()
+        && let Some(declaration) = innermost.children.last()
+    {
+        found.push(Misread {
+            target: declaration.start,
+            annotations: open
+                .iter()
+                .flat_map(|outer| outer.children.iter())
+                .filter(|child| child.kind == "annotation")
+                .collect(),
+        });
+        return;
+    }
+    let annotated = node.kind == "annotated_expression";
+    if annotated {
+        open.push(node);
+    }
+    for child in &node.children {
+        collect_misread(child, open, found);
+    }
+    if annotated {
+        open.pop();
+    }
+}
+
+/// The annotations of the misread declarations of one tree: the spans to write
+/// over, and each annotation node with the position of the declaration it
+/// goes before.
+#[derive(Default)]
+struct Plan {
+    spans: Vec<(Position, Position)>,
+    parts: Vec<(Position, Syn)>,
+}
+
+impl Plan {
+    fn of(tree: &Syn) -> Plan {
+        let mut plan = Plan::default();
+        for found in misread(tree) {
+            for annotation in found.annotations {
+                if plan.spans.iter().any(|(start, _)| *start == annotation.start) {
+                    continue;
+                }
+                plan.spans.push((annotation.start, annotation.end));
+                plan.parts.push((found.target, annotation.clone()));
+            }
+        }
+        plan
+    }
+}
+
+/// Repair R1: the annotations of a misread declaration are written over with
+/// spaces (each character as many spaces as it has UTF-16 units, line breaks
+/// kept), so the declaration parses as written. The annotation nodes are then
+/// put back as siblings just before the declaration (see [`place`]). Returns
+/// the blanked text, the tree and the changed places; `Err` gives `tree` back
+/// when there is nothing to do, or when the repair does not parse or does not
+/// find a place for each annotation. The repair is kept whatever `ERROR` nodes
+/// the blanked text has: the `;` repair comes after it.
+fn unannotated(
+    text: &str,
+    tree: Syn,
+    plan: &Plan,
+    parse: &impl Fn(&str) -> Option<Syn>,
+) -> Result<(String, Syn, Vec<Position>), Syn> {
+    if plan.parts.is_empty() {
+        return Err(tree);
+    }
+    let Some(blanked) = blanked(text, &plan.spans) else {
+        return Err(tree);
+    };
+    let Some(mut fixed) = parse(&blanked) else {
+        return Err(tree);
+    };
+    if place(&mut fixed, &plan.parts).is_none() {
+        return Err(tree);
+    }
+    let changed: Vec<Position> = plan.spans.iter().map(|(start, _)| *start).collect();
+    restore(&mut fixed, text, &changed);
+    Ok((blanked, fixed, changed))
+}
+
+/// Puts each annotation of `parts` before its declaration in `tree`. `None`
+/// when a declaration is not found.
+fn place(tree: &mut Syn, parts: &[(Position, Syn)]) -> Option<()> {
+    for (target, part) in parts {
+        insert_before(tree, *target, part.clone())?;
+    }
+    Some(())
+}
+
+/// `text` with the bytes of each span written over with spaces: a character
+/// becomes as many spaces as it has UTF-16 units, and a line break stays.
+/// `None` when a position is not in the text.
+fn blanked(text: &str, spans: &[(Position, Position)]) -> Option<String> {
+    let ranges: Vec<(usize, usize)> = spans
+        .iter()
+        .map(|(start, end)| Some((offset_of(text, *start)?, offset_of(text, *end)?)))
+        .collect::<Option<_>>()?;
+    let mut written = String::with_capacity(text.len());
+    for (at, character) in text.char_indices() {
+        let inside = ranges.iter().any(|(start, end)| *start <= at && at < *end);
+        if inside && character != '\n' {
+            written.extend(std::iter::repeat_n(' ', character.len_utf16()));
+        } else {
+            written.push(character);
+        }
+    }
+    Some(written)
+}
+
+/// Puts `part` as a sibling just before the first node that starts at
+/// `target` (the outermost one), after the siblings that start before `part`.
+/// `None` when no node starts at `target`.
+fn insert_before(node: &mut Syn, target: Position, part: Syn) -> Option<()> {
+    if let Some(at) = node.children.iter().position(|child| child.start == target) {
+        let before = node.children[..at]
+            .iter()
+            .position(|child| child.start > part.start)
+            .unwrap_or(at);
+        node.children.insert(before, part);
+        return Some(());
+    }
+    let child = node
+        .children
+        .iter_mut()
+        .find(|child| child.start <= target && target < child.end)?;
+    insert_before(child, target, part)
 }
 
 /// Whether a node or one below it is an `ERROR` node.
@@ -126,6 +300,46 @@ fn restore(node: &mut Syn, text: &str, changed: &[Position]) {
 mod tests {
     use super::{has_error, separated};
     use crate::parser::kotlin::placed_tree;
+    use crate::parser::{Position, Syn};
+
+    fn child<'a>(tree: &'a Syn, kind: &str) -> &'a Syn {
+        tree.children
+            .iter()
+            .find(|child| child.kind == kind)
+            .expect("a child of that kind")
+    }
+
+    fn at(line: u32, column: u32) -> Position {
+        Position { line, column }
+    }
+
+    #[test]
+    fn an_annotated_misread_class_has_no_error_and_its_annotation_is_a_sibling() {
+        let tree = placed_tree("@Foo enum class E { A }").expect("parsed");
+        assert!(!has_error(&tree));
+        let annotation = child(&tree, "annotation");
+        assert_eq!(annotation.text, "@Foo");
+        assert_eq!(annotation.start, at(0, 0));
+        let class = child(&tree, "class_declaration");
+        assert_eq!(class.start, at(0, 5));
+        assert_eq!(class.text, "enum class E { A }");
+    }
+
+    #[test]
+    fn a_non_ascii_annotation_argument_keeps_the_declaration_position() {
+        let tree = placed_tree("@Foo(\"\u{e9}\") enum class E { A }").expect("parsed");
+        assert!(!has_error(&tree));
+        let class = child(&tree, "class_declaration");
+        assert_eq!(class.start, at(0, 10));
+        assert_eq!(class.text, "enum class E { A }");
+        assert_eq!(child(&tree, "annotation").text, "@Foo(\"\u{e9}\")");
+    }
+
+    #[test]
+    fn a_real_annotated_infix_expression_is_not_changed() {
+        let tree = placed_tree("@Suppress(\"x\") a to b").expect("parsed");
+        assert!(child(&tree, "annotated_expression").children.len() >= 2);
+    }
 
     #[test]
     fn a_one_line_companion_has_no_error_after_the_repair() {
