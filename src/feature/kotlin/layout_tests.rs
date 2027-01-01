@@ -146,3 +146,17 @@ fn long_line_that_already_ends_in_equals_is_left_alone() {
     let text = format!("fun {name}(): Int =\n    1\n");
     assert_eq!(formatted(&text), text);
 }
+
+#[test]
+fn one_line_class_body_breaks() {
+    assert_eq!(
+        formatted("class Box{val size:Int=0}\n"),
+        "class Box {\n    val size: Int = 0\n}\n"
+    );
+}
+
+#[test]
+fn missing_member_separator_with_another_syntax_error_is_left_alone() {
+    let text = "class Box{val size:Int=0}\nfun f( =\n";
+    assert!(format(text, 120).is_empty());
+}
