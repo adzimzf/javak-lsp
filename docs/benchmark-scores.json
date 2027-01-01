@@ -67,9 +67,9 @@
       "priority": "P1"
     },
     "rename": {
-      "date": "2026-12-28",
+      "date": "2027-01-01",
       "lsp": "textDocument/rename",
-      "percent": 97.6,
+      "percent": 97.7,
       "priority": "P1"
     },
     "selectionRange": {
@@ -183,9 +183,9 @@
       "priority": "P2"
     },
     "signatureHelp": {
-      "date": "2026-12-31",
+      "date": "2027-01-01",
       "lsp": "textDocument/signatureHelp",
-      "percent": 28.6,
+      "percent": 36.8,
       "priority": "P1"
     },
     "typeDefinition": {
