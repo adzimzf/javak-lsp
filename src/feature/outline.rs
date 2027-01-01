@@ -21,6 +21,10 @@ pub enum Kind {
     Constant,
     Method,
     Constructor,
+    Property,
+    Variable,
+    Function,
+    Object,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

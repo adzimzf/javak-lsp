@@ -91,6 +91,9 @@ pub trait LanguageFeatures: Send + Sync {
     fn member_keywords(&self) -> &'static [&'static str];
     /// The keywords offered where a top-level declaration can start.
     fn file_keywords(&self) -> &'static [&'static str];
+    /// The document symbols of a file of this language, as the language's
+    /// server lists them: a tree of its declarations. Detail is not filled.
+    fn document_symbols(&self, text: &str) -> Vec<outline::Symbol>;
     /// Whether `textDocument/typeDefinition` is answered.
     fn answers_type_definition(&self) -> bool;
     /// Declarations whose uses are listed among the references of `found`

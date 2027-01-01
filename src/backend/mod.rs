@@ -38,7 +38,7 @@ use crate::feature::highlight;
 use crate::feature::semantic::{Found, Snapshot, compiler};
 use crate::indexer::Indexer;
 use crate::language::Language;
-use crate::parser::{Finding, Fold, FoldKind, Kind, Outline, Position};
+use crate::parser::{Finding, Fold, FoldKind, Kind, Position};
 use dependencies::DependencySync;
 use tower_lsp::lsp_types::Position as Position2;
 
@@ -59,6 +59,10 @@ pub trait LanguageProtocol: Send + Sync {
     /// type hierarchy, formatting, signature help, outline and the other
     /// requests only the Java server answers.
     fn follows_jdtls(&self) -> bool {
+        false
+    }
+    /// Whether document symbols send `deprecated` on every symbol, false included.
+    fn always_says_deprecated(&self) -> bool {
         false
     }
     /// Whether renaming a top-level type moves the file named after it.

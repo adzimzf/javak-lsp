@@ -1,0 +1,490 @@
+//! A Kotlin file's `textDocument/documentSymbol` answer, as the Kotlin LSP
+//! builds it: a tree of what each declaration holds. A class lists its
+//! `val` and `var` constructor parameters, then its primary constructor,
+//! then its members. A `fun` in a class is a method, elsewhere a function.
+//! A property inside a function is not listed, but an object literal in it
+//! is a child of that function. Read off the Kotlin tree as the grammar
+//! parses it ([`crate::parser::kotlin::placed_tree`]).
+
+use crate::feature::outline::{Kind, Symbol};
+use crate::parser::{Position, Syn};
+
+/// What a node's children are: the top of a file, the body of a type (its
+/// members), or the inside of a function, initializer or accessor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Within {
+    File,
+    Type,
+    Body,
+}
+
+/// The outline of a Kotlin file's tree.
+pub fn kotlin(tree: &Syn) -> Vec<Symbol> {
+    let mut symbols = Vec::new();
+    scan(tree, Within::File, None, &mut symbols);
+    symbols
+}
+
+/// The declarations among the children of `parent`, each with the comments
+/// that lead it. `owner` is the name of the class whose body or header these
+/// children are, which names its constructors.
+fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>) {
+    // The first comment of the run of comments just before a declaration.
+    let mut lead: Option<Position> = None;
+    for child in &parent.children {
+        if is_comment(child) {
+            lead.get_or_insert(child.start);
+            continue;
+        }
+        let start = lead.take().unwrap_or(child.start);
+        match child.kind.as_str() {
+            "class_declaration" | "object_declaration" => {
+                let Some(name) = child.first("identifier") else {
+                    continue;
+                };
+                let is_enum = child
+                    .first("modifiers")
+                    .is_some_and(|modifiers| has_word(modifiers, "enum"));
+                let kind = if child.first("interface").is_some() {
+                    Kind::Interface
+                } else if is_enum {
+                    Kind::Enum
+                } else if child.kind == "object_declaration" {
+                    Kind::Object
+                } else {
+                    Kind::Class
+                };
+                let mut children = Vec::new();
+                scan(child, Within::Type, Some(&name.text), &mut children);
+                out.push(Symbol {
+                    name: name.text.clone(),
+                    detail: None,
+                    kind,
+                    start,
+                    end: child.end,
+                    selection: (name.start, name.end),
+                    deprecated: is_deprecated(child),
+                    children,
+                });
+            }
+            "type_alias" => {
+                if let Some(name) = child.first("identifier") {
+                    out.push(named(name, Kind::Class, start, child.end, Vec::new()));
+                }
+            }
+            "companion_object" => {
+                let mut children = Vec::new();
+                scan(child, Within::Type, None, &mut children);
+                let (name, selection) = match child.first("identifier") {
+                    Some(name) => (name.text.clone(), (name.start, name.end)),
+                    None => ("Companion".to_owned(), (child.start, child.end)),
+                };
+                out.push(Symbol {
+                    name,
+                    detail: None,
+                    kind: Kind::Object,
+                    start,
+                    end: child.end,
+                    selection,
+                    deprecated: false,
+                    children,
+                });
+            }
+            "enum_entry" => {
+                if let Some(name) = child.first("identifier") {
+                    let mut children = Vec::new();
+                    scan(child, Within::Type, None, &mut children);
+                    out.push(Symbol {
+                        name: name.text.clone(),
+                        detail: None,
+                        kind: Kind::EnumMember,
+                        start,
+                        end: ends_with_separator(parent, child.end),
+                        selection: (name.start, name.end),
+                        deprecated: is_deprecated(child),
+                        children,
+                    });
+                }
+            }
+            "function_declaration" => {
+                let Some(name) = child.child("name").or_else(|| child.first("identifier")) else {
+                    continue;
+                };
+                let kind = if within == Within::Type {
+                    Kind::Method
+                } else {
+                    Kind::Function
+                };
+                let mut children = Vec::new();
+                scan(child, Within::Body, None, &mut children);
+                out.push(Symbol {
+                    name: name.text.clone(),
+                    detail: None,
+                    kind,
+                    start,
+                    end: child.end,
+                    selection: (name.start, name.end),
+                    deprecated: is_deprecated(child),
+                    children,
+                });
+            }
+            "property_declaration" => {
+                let name = child
+                    .first("variable_declaration")
+                    .and_then(|declaration| declaration.first("identifier"));
+                let listed = within != Within::Body;
+                match name {
+                    Some(name) if listed => {
+                        let kind = if child.first("modifiers").is_some_and(|modifiers| {
+                            has_word(modifiers, "const")
+                        }) {
+                            Kind::Constant
+                        } else {
+                            Kind::Property
+                        };
+                        let mut children = Vec::new();
+                        scan(child, Within::Body, None, &mut children);
+                        out.push(Symbol {
+                            name: name.text.clone(),
+                            detail: None,
+                            kind,
+                            start,
+                            end: ends_with_separator(parent, child.end),
+                            selection: (name.start, name.end),
+                            deprecated: is_deprecated(child),
+                            children,
+                        });
+                    }
+                    _ => scan(child, Within::Body, None, out),
+                }
+            }
+            "getter" | "setter" => {
+                let name = if child.kind == "getter" { "get" } else { "set" };
+                let mut children = Vec::new();
+                scan(child, Within::Body, None, &mut children);
+                out.push(Symbol {
+                    name: name.to_owned(),
+                    detail: None,
+                    kind: Kind::Method,
+                    start: child.start,
+                    end: child.end,
+                    selection: (child.start, child.end),
+                    deprecated: false,
+                    children,
+                });
+            }
+            "secondary_constructor" => {
+                let mut children = Vec::new();
+                scan(child, Within::Body, None, &mut children);
+                out.push(Symbol {
+                    name: owner.unwrap_or_default().to_owned(),
+                    detail: None,
+                    kind: Kind::Constructor,
+                    start,
+                    end: child.end,
+                    selection: (start, child.end),
+                    deprecated: false,
+                    children,
+                });
+            }
+            "primary_constructor" => {
+                // The `val` and `var` parameters come before the constructor.
+                scan(child, within, owner, out);
+                out.push(Symbol {
+                    name: owner.unwrap_or_default().to_owned(),
+                    detail: None,
+                    kind: Kind::Constructor,
+                    start: child.start,
+                    end: child.end,
+                    selection: (child.start, child.end),
+                    deprecated: false,
+                    children: Vec::new(),
+                });
+            }
+            "class_parameter" => {
+                let is_property =
+                    child.first("val").is_some() || child.first("var").is_some();
+                if let Some(name) = child.first("identifier").filter(|_| is_property) {
+                    out.push(named(name, Kind::Variable, child.start, child.end, Vec::new()));
+                }
+            }
+            "anonymous_initializer" => {
+                let mut children = Vec::new();
+                scan(child, Within::Body, None, &mut children);
+                out.push(Symbol {
+                    name: "<class initializer>".to_owned(),
+                    detail: None,
+                    kind: Kind::Constructor,
+                    start,
+                    end: child.end,
+                    selection: (start, child.end),
+                    deprecated: false,
+                    children,
+                });
+            }
+            "object_literal" => {
+                let keyword = child.first("object");
+                let mut children = Vec::new();
+                scan(child, Within::Type, None, &mut children);
+                out.push(Symbol {
+                    name: "object".to_owned(),
+                    detail: None,
+                    kind: Kind::Object,
+                    start: child.start,
+                    end: child.end,
+                    selection: keyword.map_or((child.start, child.end), |word| {
+                        (word.start, word.end)
+                    }),
+                    deprecated: false,
+                    children,
+                });
+            }
+            "class_body" | "enum_class_body" => scan(child, Within::Type, owner, out),
+            _ => scan(child, within, owner, out),
+        }
+    }
+}
+
+/// A symbol named by `name`, with no children.
+fn named(name: &Syn, kind: Kind, start: Position, end: Position, children: Vec<Symbol>) -> Symbol {
+    Symbol {
+        name: name.text.clone(),
+        detail: None,
+        kind,
+        start,
+        end,
+        selection: (name.start, name.end),
+        deprecated: false,
+        children,
+    }
+}
+
+/// Where a declaration ends: after the `,` or `;` written right after it.
+/// The grammar keeps no node for a `;` after a property, so the text of
+/// `parent` is read.
+fn ends_with_separator(parent: &Syn, end: Position) -> Position {
+    let Some(line) = parent
+        .text
+        .split('\n')
+        .nth(end.line.saturating_sub(parent.start.line) as usize)
+    else {
+        return end;
+    };
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let base = if end.line == parent.start.line {
+        parent.start.column
+    } else {
+        0
+    };
+    let mut at = end.column.saturating_sub(base) as usize;
+    while let Some(&unit) = units.get(at) {
+        match char::from_u32(unit as u32) {
+            Some(' ' | '\t' | '\r') => at += 1,
+            Some(';' | ',') => {
+                return Position {
+                    line: end.line,
+                    column: base + at as u32 + 1,
+                };
+            }
+            _ => break,
+        }
+    }
+    end
+}
+
+fn is_comment(node: &Syn) -> bool {
+    matches!(node.kind.as_str(), "line_comment" | "block_comment" | "multiline_comment")
+}
+
+/// Whether the modifiers hold a word of this kind (`enum`, `const`).
+fn has_word(modifiers: &Syn, kind: &str) -> bool {
+    modifiers.walk().iter().any(|word| word.kind == kind)
+}
+
+/// Whether a declaration is annotated `@Deprecated`.
+fn is_deprecated(node: &Syn) -> bool {
+    node.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .children
+            .iter()
+            .filter(|child| matches!(child.kind.as_str(), "annotation" | "marker_annotation"))
+            .filter_map(annotation_name)
+            .any(|name| name == "Deprecated")
+    })
+}
+
+/// The name an annotation gives: the first identifier it starts with.
+fn annotation_name(annotation: &Syn) -> Option<&str> {
+    let mut at = annotation;
+    loop {
+        if at.kind == "identifier" {
+            return Some(&at.text);
+        }
+        at = at.children.iter().find(|child| child.kind != "@")?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kotlin;
+    use crate::feature::outline::{Kind, Symbol};
+    use crate::parser::{Position, kotlin::placed_tree};
+
+    /// The outline of a file in package `p`, whose text follows the package line.
+    fn outline(source: &str) -> Vec<Symbol> {
+        let tree = placed_tree(&format!("package p\n\n{source}")).expect("parsed");
+        kotlin(&tree)
+    }
+
+    fn at(line: u32, column: u32) -> Position {
+        Position { line, column }
+    }
+
+    /// Name, kind and selection start of each symbol, in order.
+    fn names(symbols: &[Symbol]) -> Vec<(String, Kind)> {
+        symbols
+            .iter()
+            .map(|symbol| (symbol.name.clone(), symbol.kind))
+            .collect()
+    }
+
+    #[test]
+    fn class_with_no_members_is_a_class_named_by_its_name() {
+        let symbols = outline("class Plain");
+        assert_eq!(names(&symbols), [("Plain".to_owned(), Kind::Class)]);
+        let plain = &symbols[0];
+        assert_eq!(plain.start, at(2, 0));
+        assert_eq!(plain.end, at(2, 11));
+        assert_eq!(plain.selection, (at(2, 6), at(2, 11)));
+        assert!(plain.children.is_empty());
+        assert!(!plain.deprecated);
+    }
+
+    #[test]
+    fn primary_constructor_lists_val_parameters_then_itself() {
+        let symbols = outline("class Box(val a: Int, var b: String, c: Int)");
+        let box_symbol = &symbols[0];
+        assert_eq!(
+            names(&box_symbol.children),
+            [
+                ("a".to_owned(), Kind::Variable),
+                ("b".to_owned(), Kind::Variable),
+                ("Box".to_owned(), Kind::Constructor),
+            ]
+        );
+        let constructor = &box_symbol.children[2];
+        assert_eq!(constructor.start, at(2, 9));
+        assert_eq!(constructor.end, at(2, 44));
+        assert_eq!(constructor.selection, (at(2, 9), at(2, 44)));
+        assert_eq!(box_symbol.children[0].start, at(2, 10));
+        assert_eq!(box_symbol.children[0].selection, (at(2, 14), at(2, 15)));
+    }
+
+    #[test]
+    fn annotated_constructor_on_its_own_line_starts_at_the_annotation() {
+        let symbols = outline("class Secret\n    @Inject constructor(val a: Int)");
+        let secret = &symbols[0];
+        assert_eq!(
+            names(&secret.children),
+            [("a".to_owned(), Kind::Variable), ("Secret".to_owned(), Kind::Constructor)]
+        );
+        let constructor = &secret.children[1];
+        assert_eq!(constructor.start, at(3, 4));
+        assert_eq!(constructor.selection, (constructor.start, constructor.end));
+    }
+
+    #[test]
+    fn member_function_is_a_method_and_local_function_a_function() {
+        let symbols = outline("class C {\n    fun m() {\n        fun inner(): Int = 1\n    }\n}\nfun top() {}");
+        assert_eq!(
+            names(&symbols),
+            [("C".to_owned(), Kind::Class), ("top".to_owned(), Kind::Function)]
+        );
+        let method = &symbols[0].children[0];
+        assert_eq!(method.kind, Kind::Method);
+        assert_eq!(names(&method.children), [("inner".to_owned(), Kind::Function)]);
+    }
+
+    #[test]
+    fn property_inside_a_function_is_not_listed_but_its_object_is() {
+        let symbols = outline("fun run() {\n    val anonymous = object {\n        val z = 1\n    }\n}");
+        let run = &symbols[0];
+        assert_eq!(names(&run.children), [("object".to_owned(), Kind::Object)]);
+        let object = &run.children[0];
+        assert_eq!(object.selection, (at(3, 20), at(3, 26)));
+        assert_eq!(names(&object.children), [("z".to_owned(), Kind::Property)]);
+    }
+
+    #[test]
+    fn kdoc_before_a_declaration_starts_its_range() {
+        let symbols = outline("/** A documented class. */ class Documented");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(symbols[0].selection, (at(2, 33), at(2, 43)));
+    }
+
+    #[test]
+    fn line_comment_before_a_function_starts_its_range() {
+        let symbols = outline("// adds two numbers\nfun add(a: Int): Int = a");
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(symbols[0].selection, (at(3, 4), at(3, 7)));
+    }
+
+    #[test]
+    fn enum_entries_include_their_comma_and_hold_their_body() {
+        let symbols = outline("enum class Op { ADD { override fun apply(): Int = 1 }, SUB }");
+        let op = &symbols[0];
+        assert_eq!(op.kind, Kind::Enum);
+        assert_eq!(
+            names(&op.children),
+            [("ADD".to_owned(), Kind::EnumMember), ("SUB".to_owned(), Kind::EnumMember)]
+        );
+        assert_eq!(names(&op.children[0].children), [("apply".to_owned(), Kind::Method)]);
+        assert_eq!(op.children[0].end, at(2, 54));
+        assert_eq!(op.children[1].end, at(2, 58));
+    }
+
+    #[test]
+    fn enum_has_no_synthetic_entries() {
+        let symbols = outline("enum class Color { RED, GREEN }");
+        assert_eq!(symbols[0].children.len(), 2);
+    }
+
+    #[test]
+    fn unnamed_companion_is_named_companion_with_full_selection() {
+        let symbols = outline("class Factory {\n    companion object {\n        fun make(): Factory = Factory()\n    }\n}");
+        let companion = &symbols[0].children[0];
+        assert_eq!(companion.name, "Companion");
+        assert_eq!(companion.start, at(3, 4));
+        assert_eq!(companion.kind, Kind::Object);
+        assert_eq!(companion.selection, (companion.start, companion.end));
+    }
+
+    #[test]
+    fn init_block_is_a_class_initializer_with_full_selection() {
+        let symbols = outline("class Starter { init { println(\"start\") } }");
+        let init = &symbols[0].children[0];
+        assert_eq!(init.name, "<class initializer>");
+        assert_eq!(init.kind, Kind::Constructor);
+        assert_eq!(init.start, at(2, 16));
+        assert_eq!(init.selection, (init.start, init.end));
+    }
+
+    #[test]
+    fn property_accessors_are_methods_under_the_property() {
+        let symbols = outline("class Box {\n    var size: Int = 1\n        get() {\n            return field\n        }\n        set(value) {\n            field = value\n        }\n}");
+        let size = &symbols[0].children[0];
+        assert_eq!(size.kind, Kind::Property);
+        assert_eq!(
+            names(&size.children),
+            [("get".to_owned(), Kind::Method), ("set".to_owned(), Kind::Method)]
+        );
+        assert_eq!(size.children[0].selection, (size.children[0].start, size.children[0].end));
+    }
+
+    #[test]
+    fn deprecated_annotation_sets_the_flag() {
+        let symbols = outline("@Deprecated(\"old\") class Old");
+        assert!(symbols[0].deprecated);
+        assert_eq!(symbols[0].start, at(2, 0));
+    }
+}

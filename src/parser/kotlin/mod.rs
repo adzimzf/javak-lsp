@@ -42,6 +42,12 @@ pub fn raw_tree(text: &str) -> Option<Syn> {
     GRAMMAR.snapshot(&readable(text, true))
 }
 
+/// The file as the grammar parses it, with the rewrites of [`readable`] but
+/// not lowered, for the outline a Kotlin file's document symbols list.
+pub fn placed_tree(text: &str) -> Option<Syn> {
+    GRAMMAR.snapshot(&readable(text, false))
+}
+
 impl Syntax for Kotlin {
     fn lists_members_in_workspace_symbols(&self) -> bool {
         true
