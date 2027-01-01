@@ -1158,4 +1158,40 @@ mod tests {
         assert_eq!(symbols[0].start, at(2, 0));
         assert_eq!(symbols[0].selection, (at(2, 24), at(2, 25)));
     }
+
+    #[test]
+    fn object_without_a_body_is_an_object_named_by_its_supertype_and_the_next_declaration_stays() {
+        let symbols = outline("val a = object : A\nfun after(): Int = 2");
+        assert_eq!(
+            names(&symbols),
+            [("a".to_owned(), Kind::Property), ("after".to_owned(), Kind::Function)]
+        );
+        assert_eq!(
+            names(&symbols[0].children),
+            [("object : A".to_owned(), Kind::Object)]
+        );
+        assert_eq!(symbols[0].children[0].start, at(2, 8));
+    }
+
+    #[test]
+    fn objects_without_a_body_in_a_function_body_are_children_of_the_function() {
+        let symbols = outline(
+            "fun run() {\n    val a = object : Base(1)\n    fun h(): Int = 1\n    use(object : A)\n}",
+        );
+        let run = &symbols[0];
+        assert_eq!(
+            names(&run.children),
+            [
+                ("object : Base(1)".to_owned(), Kind::Object),
+                ("h".to_owned(), Kind::Function),
+                ("object : A".to_owned(), Kind::Object),
+            ]
+        );
+    }
+
+    #[test]
+    fn object_without_a_body_keeps_the_line_break_of_its_supertype_list() {
+        let symbols = outline("val a = object : A,\n    B by b");
+        assert_eq!(names(&symbols[0].children), [("object : A,\n    B by b".to_owned(), Kind::Object)]);
+    }
 }

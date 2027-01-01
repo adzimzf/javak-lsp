@@ -24,39 +24,188 @@
 use crate::parser::treesitter::offset_of;
 use crate::parser::{Position, Syn};
 
-/// The tree of `text` with its misread declarations and its same-line `}`
-/// repaired; `parse` reads a text into a tree. The repairs run in this order:
-/// the annotated declarations ([`unannotated`]), then the `;` before a `}`.
-/// Each repair works on the text and the tree of the one before it, and every
-/// node keeps its position and text as written in `text`.
+/// The tree of `text` with its misread declarations and its repairs; `parse`
+/// reads a text into a tree. The repairs run in this order: the annotated
+/// declarations ([`unannotated`]), the object without a body ([`objectless`]),
+/// then the `;` before a `}`. Each repair works on the text and the tree of the
+/// one before it. The tree that comes out has the positions and the text of
+/// `text`, so every node reads as written.
 pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn> {
     let tree = parse(text)?;
     let plan = Plan::of(&tree);
     if !has_error(&tree) && plan.parts.is_empty() {
         return Some(tree);
     }
-    let (repaired_text, tree, mut changed, plan) = match unannotated(text, tree, &plan, &parse) {
-        Ok(done) => (done.0, done.1, done.2, plan),
-        Err(tree) => (text.to_owned(), tree, Vec::new(), Plan::default()),
+    let mut changed: Vec<Position> = Vec::new();
+    // `tree` has the positions of `text` (the repairs keep them, see `back`).
+    // `current` is the text that `tree` was read from, and `inserts` the
+    // places where `current` has ` {}` that `text` does not have.
+    let (mut current, mut tree, plan) = match unannotated(text, tree, &plan, &parse) {
+        Ok((blanked_text, fixed, spans)) => {
+            changed.extend(spans);
+            (blanked_text, fixed, plan)
+        }
+        Err(tree) => (text.to_owned(), tree, Plan::default()),
     };
-    if !has_error(&tree) {
-        return Some(tree);
+    let mut inserts: Vec<Position> = Vec::new();
+    if has_error(&tree)
+        && let Some((written, fixed, added)) = objectless(&current, &tree, &plan, &parse)
+    {
+        changed.extend(added.iter().map(|at| back(*at, &added)));
+        current = written;
+        tree = fixed;
+        inserts = added;
     }
-    let Some(repaired) = separated(&repaired_text) else {
-        return Some(tree);
-    };
-    let Some(mut fixed) = parse(&repaired) else {
-        return Some(tree);
-    };
-    if !plan.parts.is_empty() && place(&mut fixed, &plan.parts).is_none() {
-        return Some(tree);
+    if has_error(&tree)
+        && let Some(repaired) = separated(&current)
+        && let Some(mut fixed) = parse(&repaired)
+    {
+        map_tree(&mut fixed, &inserts);
+        if (plan.parts.is_empty() || place(&mut fixed, &plan.parts).is_some())
+            && error_bytes(&fixed) < error_bytes(&tree)
+        {
+            changed.extend(
+                changed_places(&current, &repaired)
+                    .into_iter()
+                    .map(|at| back(at, &inserts)),
+            );
+            tree = fixed;
+        }
     }
-    if error_bytes(&fixed) >= error_bytes(&tree) {
-        return Some(tree);
+    restore(&mut tree, text, &changed);
+    Some(tree)
+}
+
+/// The column that ` {}` adds to a line.
+const INSERTED_UNITS: u32 = 3;
+
+/// Repair R2: a `object : A` with no body, which the grammar reads as an
+/// expression that takes in the next declaration. ` {}` is put after the
+/// supertype list of each such object, where the list has no body. The text
+/// with the inserts is parsed again and is kept only when its `ERROR` nodes
+/// cover fewer bytes. Returns the written text, the tree with the positions
+/// of `text` (and the annotations of `plan` in place) and the inserts, each
+/// at its position in the written text.
+fn objectless(
+    text: &str,
+    tree: &Syn,
+    plan: &Plan,
+    parse: &impl Fn(&str) -> Option<Syn>,
+) -> Option<(String, Syn, Vec<Position>)> {
+    let tokens = super::errors::tokens(text)?;
+    let word = |index: usize| &text[tokens[index].start..tokens[index].end];
+    let mut ends: Vec<usize> = Vec::new();
+    for index in 0..tokens.len() {
+        if index + 1 >= tokens.len() || word(index) != "object" || word(index + 1) != ":" {
+            continue;
+        }
+        if index > 0 && word(index - 1) == "companion" {
+            continue;
+        }
+        if let Some(last) = supertypes_end(text, &tokens, index + 2) {
+            ends.push(tokens[last].end);
+        }
     }
-    changed.extend(changed_places(&repaired_text, &repaired));
-    restore(&mut fixed, text, &changed);
-    Some(fixed)
+    if ends.is_empty() {
+        return None;
+    }
+    let mut written = String::with_capacity(text.len() + INSERTED_UNITS as usize * ends.len());
+    let mut inserts: Vec<Position> = Vec::new();
+    let mut from = 0;
+    for end in ends {
+        let at = position_at(text, end);
+        let before = inserts.iter().filter(|insert| insert.line == at.line).count() as u32;
+        inserts.push(Position {
+            line: at.line,
+            column: at.column + INSERTED_UNITS * before,
+        });
+        written.push_str(&text[from..end]);
+        written.push_str(" {}");
+        from = end;
+    }
+    written.push_str(&text[from..]);
+    let parsed = parse(&written)?;
+    if error_bytes(&parsed) >= error_bytes(tree) {
+        return None;
+    }
+    let mut fixed = parsed;
+    map_tree(&mut fixed, &inserts);
+    if !plan.parts.is_empty() {
+        place(&mut fixed, &plan.parts)?;
+    }
+    Some((written, fixed, inserts))
+}
+
+/// The last token of the supertype list that starts at `first` (the token
+/// after the `:` of an object), or `None` when a body `{` at bracket depth 0
+/// follows the list, so that nothing needs repair. The list ends before a
+/// closing bracket it did not open, before a `;`, and at a token after a line
+/// break, unless the token before the break is `,`, `:`, `<`, `.` or `by`, or
+/// the token after it is `,`, `.`, `{` or `by`.
+fn supertypes_end(text: &str, tokens: &[super::errors::Token], first: usize) -> Option<usize> {
+    let word = |index: usize| &text[tokens[index].start..tokens[index].end];
+    let mut depth = 0usize;
+    let mut last = None;
+    for (index, token) in tokens.iter().enumerate().skip(first) {
+        let current = word(index);
+        if index > first && token.after_newline {
+            let before = word(index - 1);
+            let continued = matches!(before, "," | ":" | "<" | "." | "by")
+                || matches!(current, "," | "." | "{" | "by");
+            if !continued {
+                break;
+            }
+        }
+        match current {
+            "{" if depth == 0 => return None,
+            "(" | "<" | "[" | "{" => depth += 1,
+            ")" | ">" | "]" | "}" if depth == 0 => break,
+            ")" | ">" | "]" | "}" => depth -= 1,
+            ";" => break,
+            _ => {}
+        }
+        last = Some(index);
+    }
+    last
+}
+
+/// The position of a byte offset: its line and its column in UTF-16 units.
+fn position_at(text: &str, byte: usize) -> Position {
+    let before = &text[..byte];
+    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+    Position {
+        line: before.matches('\n').count() as u32,
+        column: before[line_start..].encode_utf16().count() as u32,
+    }
+}
+
+/// The position in `text` of a place in the text written with `inserts` (each
+/// at its position in the written text, in order). Every insert removes
+/// `INSERTED_UNITS` columns again; a place inside an insert moves to its start.
+fn back(mut at: Position, inserts: &[Position]) -> Position {
+    for insert in inserts.iter().rev() {
+        if at.line != insert.line {
+            continue;
+        }
+        if at.column >= insert.column + INSERTED_UNITS {
+            at.column -= INSERTED_UNITS;
+        } else if at.column > insert.column {
+            at.column = insert.column;
+        }
+    }
+    at
+}
+
+/// Moves every node position of `node` back over `inserts` (see [`back`]).
+fn map_tree(node: &mut Syn, inserts: &[Position]) {
+    if inserts.is_empty() {
+        return;
+    }
+    node.start = back(node.start, inserts);
+    node.end = back(node.end, inserts);
+    for child in &mut node.children {
+        map_tree(child, inserts);
+    }
 }
 
 /// The keywords of a declaration that the grammar never reads as a name. An
@@ -285,7 +434,7 @@ fn changed_places(text: &str, repaired: &str) -> Vec<Position> {
 fn restore(node: &mut Syn, text: &str, changed: &[Position]) {
     if changed
         .iter()
-        .any(|place| node.start <= *place && *place < node.end)
+        .any(|place| node.start <= *place && *place <= node.end)
         && let (Some(start), Some(end)) = (offset_of(text, node.start), offset_of(text, node.end))
         && let Some(written) = text.get(start..end)
     {
@@ -385,5 +534,17 @@ mod tests {
     fn a_brace_after_a_tab_gets_the_semicolon_too() {
         let repaired = separated("class A {\tfun f() = 1\t}").expect("a repair");
         assert_eq!(repaired, "class A {\tfun f() = 1;}");
+    }
+
+    #[test]
+    fn an_object_without_a_body_has_no_error_and_keeps_its_positions() {
+        let tree = placed_tree("val a = object : A\nfun after(): Int = 2").expect("parsed");
+        assert!(!has_error(&tree));
+        let function = child(&tree, "function_declaration");
+        assert_eq!(function.start, at(1, 0));
+        assert_eq!(function.text, "fun after(): Int = 2");
+        let property = child(&tree, "property_declaration");
+        assert_eq!(property.text, "val a = object : A");
+        assert_eq!(property.end, at(0, 18));
     }
 }
