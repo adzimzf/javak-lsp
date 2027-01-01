@@ -1,0 +1,17 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+fun describe(code: Int): String {
+    return when (code) {
+        1 -> "one"
+        2 -> {
+            val label = "two"
+            label
+        }
+        3 -> "three"
+        else -> "other"
+    }
+}
+//= expected (pending)
+//= kotlinlsp
+[{"newText":"\n","range":{"end":{"character":0,"line":9},"start":{"character":0,"line":9}}}]
