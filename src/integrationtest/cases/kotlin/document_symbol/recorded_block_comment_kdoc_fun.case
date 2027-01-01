@@ -18,7 +18,7 @@ open class Base<T>(val n: T, val s: String)
 interface A3
 open class Base3(val v: Any?)
 val a: A = object : A {}
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"second","range":{"end":{"character":21,"line":6},"start":{"character":0,"line":5}},"selectionRange":{"end":{"character":10,"line":6},"start":{"character":4,"line":6}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":8},"start":{"character":0,"line":8}},"selectionRange":{"end":{"character":9,"line":8},"start":{"character":4,"line":8}}}]
 //= kotlinlsp
 [{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"second","range":{"end":{"character":21,"line":6},"start":{"character":0,"line":5}},"selectionRange":{"end":{"character":10,"line":6},"start":{"character":4,"line":6}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":8},"start":{"character":0,"line":8}},"selectionRange":{"end":{"character":9,"line":8},"start":{"character":4,"line":8}}}]
