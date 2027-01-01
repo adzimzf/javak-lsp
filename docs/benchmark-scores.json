@@ -43,9 +43,9 @@
       "priority": "P2"
     },
     "hover": {
-      "date": "2026-12-29",
+      "date": "2027-01-01",
       "lsp": "textDocument/hover",
-      "percent": 95.6,
+      "percent": 96.0,
       "priority": "P0"
     },
     "implementation": {
@@ -153,9 +153,9 @@
       "priority": "P0"
     },
     "implementation": {
-      "date": "2026-12-30",
+      "date": "2027-01-01",
       "lsp": "textDocument/implementation",
-      "percent": 57.4,
+      "percent": 58.5,
       "priority": "P2"
     },
     "prepareRename": {
@@ -185,7 +185,7 @@
     "signatureHelp": {
       "date": "2027-01-01",
       "lsp": "textDocument/signatureHelp",
-      "percent": 36.8,
+      "percent": 40.0,
       "priority": "P1"
     },
     "typeDefinition": {
