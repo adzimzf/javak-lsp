@@ -17,6 +17,8 @@ use crate::feature::format::{Edit, Lines};
 use crate::parser::kotlin::GRAMMAR;
 
 const INDENT: usize = 4;
+/// The most blank lines in a row that are kept.
+const MAX_BLANK_LINES: usize = 2;
 
 /// Nodes taken whole: their insides are not code.
 const ATOMIC: &[&str] = &[
@@ -56,7 +58,10 @@ pub fn format(text: &str) -> Vec<Edit> {
     for token in tokens {
         let gap = &text[end..token.start_byte()];
         match gap.rfind('\n') {
-            Some(at) => layout.indent(token, end + at + 1),
+            Some(at) => {
+                layout.blank_lines(token, end, end + at + 1);
+                layout.indent(token, end + at + 1);
+            }
             None if end == 0 => layout.indents.push((0, gap.len(), gap.len())),
             None => layout.space(end, token),
         }
@@ -104,6 +109,26 @@ impl Layout<'_> {
             .map_or((0, 0), |at| (self.indents[at].1, self.indents[at].2))
     }
 
+    /// Lays out the blank lines before `token`, which starts the line at
+    /// `line`. The gap from `from` holds the line breaks before it. At most
+    /// `MAX_BLANK_LINES` are kept, and one is added where a rule asks for it.
+    fn blank_lines(&mut self, token: Node, from: usize, line: usize) {
+        let breaks: Vec<usize> = self.text[from..line]
+            .match_indices('\n')
+            .map(|(at, _)| from + at)
+            .collect();
+        let have = breaks.len() - 1;
+        let keep = have.min(MAX_BLANK_LINES).max(blank_wanted(token));
+        if keep > have {
+            self.changes.push((line, line, "\n".repeat(keep - have)));
+        } else if keep < have {
+            // Remove the last blank lines: from the line break that ends the
+            // kept ones, up to the line `token` starts on.
+            let first = breaks[breaks.len() - 1 - (have - keep)] + 1;
+            self.changes.push((first, line, String::new()));
+        }
+    }
+
     /// Lays out the indentation of the line `token` starts.
     fn indent(&mut self, token: Node, line: usize) {
         let old = &self.text[line..token.start_byte()];
@@ -133,23 +158,21 @@ impl Layout<'_> {
         {
             return self.line_of(anchor).1;
         }
-        let mut node = token;
-        while let Some(parent) = node.parent() {
-            if CONTAINERS.contains(&parent.kind()) && is_item(parent, node) {
+        match item_of(token) {
+            Some((parent, node)) => {
                 if node.start_byte() < token.start_byte() {
                     // A continuation line moves with its statement.
                     let (old, new) = self.line_of(node.start_byte());
                     return (width + new).saturating_sub(old);
                 }
-                return match anchor(parent) {
+                match anchor(parent) {
                     Some(anchor) => self.line_of(anchor).1 + INDENT,
                     None if parent.kind() == "source_file" => 0,
                     None => width,
-                };
+                }
             }
-            node = parent;
+            None => width,
         }
-        width
     }
 
     /// Lays out the space before `token`, on the line of the one before.
@@ -203,6 +226,59 @@ fn anchor(container: Node) -> Option<usize> {
         _ => None,
     };
     Some(owner.unwrap_or(open).start_byte())
+}
+
+/// The container that holds the statement or member `token` starts, and
+/// that item itself.
+fn item_of(token: Node) -> Option<(Node, Node)> {
+    let mut node = token;
+    while let Some(parent) = node.parent() {
+        if CONTAINERS.contains(&parent.kind()) && is_item(parent, node) {
+            return Some((parent, node));
+        }
+        node = parent;
+    }
+    None
+}
+
+/// The blank lines wanted before `token`, which starts a line: one after
+/// the package and after the last import, and one after a declaration that
+/// has a `{ }` body. No other rule asks for one.
+fn blank_wanted(token: Node) -> usize {
+    let Some((_, item)) = item_of(token) else {
+        return 0;
+    };
+    if item.start_byte() != token.start_byte() || is_comment(item) || item.kind() == "}" {
+        return 0;
+    }
+    let Some(previous) = item.prev_named_sibling() else {
+        return 0;
+    };
+    if is_comment(previous) {
+        return 0;
+    }
+    match previous.kind() {
+        "package_header" => 1,
+        "import" => usize::from(item.kind() != "import"),
+        _ => usize::from(has_body(previous)),
+    }
+}
+
+/// Whether a declaration has a `{ }` body: a class, an object or a function
+/// with a block.
+fn has_body(item: Node) -> bool {
+    let mut cursor = item.walk();
+    item.children(&mut cursor).any(|child| match child.kind() {
+        "class_body" | "enum_class_body" => true,
+        "function_body" => child
+            .named_child(0)
+            .is_some_and(|body| body.kind() == "block"),
+        _ => false,
+    })
+}
+
+fn is_comment(node: Node) -> bool {
+    matches!(node.kind(), "line_comment" | "block_comment")
 }
 
 /// Whether `child` of a container is a statement or a member of it, or a
@@ -318,3 +394,7 @@ fn braces(brace: Node) -> bool {
         .parent()
         .is_some_and(|parent| CONTAINERS.contains(&parent.kind()))
 }
+
+#[cfg(test)]
+#[path = "layout_tests.rs"]
+mod tests;
