@@ -1,0 +1,18 @@
+//- /com/demo/Holder.kt
+package com.demo
+
+class Holder {
+    var rename$0: Int = 1
+
+    fun write() {
+        rename = 2
+    }
+}
+//- /com/demo/User.kt
+package com.demo
+
+class User {
+    fun read(holder: Holder): Int {
+        return holder.rename
+    }
+}
