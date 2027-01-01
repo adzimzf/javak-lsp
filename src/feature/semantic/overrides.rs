@@ -309,21 +309,35 @@ impl Snapshot {
     }
 
     /// Whether a method marked `override` overrides only members that no
-    /// workspace file declares: `Any.toString()` of a Kotlin class (`Object`
-    /// of the JDK), or a member of a library supertype. Such a method
-    /// overrides nothing the workspace declares, so a rename changes it alone.
-    /// False when a supertype of the workspace declares the member, or when
-    /// neither `Object` nor a library supertype has it (the old behaviour).
+    /// workspace file declares, or members that are themselves such
+    /// overrides: `Any.toString()` of a Kotlin class (`Object` of the JDK), a
+    /// member of a library supertype, or a workspace interface's
+    /// `override fun toString()`. Such a method overrides nothing the
+    /// workspace renames with it, so a rename changes it alone. False when a
+    /// supertype declares the member without `override` of an outside
+    /// member, or when neither `Object` nor a library supertype has it (the
+    /// old behaviour).
     pub fn overrides_only_outside_the_workspace<'a>(&'a self, method: &Found<'a>) -> bool {
+        self.overrides_only_outside_within(method, 0)
+    }
+
+    /// [`Self::overrides_only_outside_the_workspace`] at `depth` levels up.
+    /// A workspace member above counts as outside when it overrides only
+    /// outside members itself: a workspace interface's `override fun
+    /// toString()` overrides `Any`, so a class overriding it too overrides
+    /// nothing the workspace renames with it (Issue 228, case 1).
+    fn overrides_only_outside_within<'a>(&'a self, method: &Found<'a>, depth: usize) -> bool {
         let marked = method
             .node
             .first("modifiers")
             .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "override"));
-        if !marked || method.file.library {
+        if !marked || method.file.library || depth > 64 {
             return false;
         }
         let above = self.dispatching(method, false);
-        if above.iter().any(|member| !member.file.library) {
+        if above.iter().any(|member| {
+            !member.file.library && !self.overrides_only_outside_within(member, depth + 1)
+        }) {
             return false;
         }
         !above.is_empty() || self.object_method_overridden(method).is_some()
