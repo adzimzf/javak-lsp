@@ -1,0 +1,6 @@
+//- /com/demo/Literal.kt
+package com.demo
+
+val o$0 = object { fun f() {} }
+//= expected (pending)
+[{"children":[{"children":[{"deprecated":false,"detail":"(): Unit","kind":6,"name":"f","range":{"end":{"character":27,"line":2},"start":{"character":17,"line":2}},"selectionRange":{"end":{"character":22,"line":2},"start":{"character":21,"line":2}}}],"deprecated":false,"kind":19,"name":"object","range":{"end":{"character":29,"line":2},"start":{"character":8,"line":2}},"selectionRange":{"end":{"character":14,"line":2},"start":{"character":8,"line":2}}}],"deprecated":false,"kind":7,"name":"o","range":{"end":{"character":29,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":5,"line":2},"start":{"character":4,"line":2}}}]

@@ -1,0 +1,6 @@
+//- /com/demo/Marker.kt
+package com.demo
+
+annotation class Marker$0(val x: Int = 1)
+//= expected (pending)
+[{"children":[{"deprecated":false,"detail":": Int","kind":13,"name":"x","range":{"end":{"character":38,"line":2},"start":{"character":24,"line":2}},"selectionRange":{"end":{"character":29,"line":2},"start":{"character":28,"line":2}}},{"deprecated":false,"detail":"(Int)","kind":9,"name":"Marker","range":{"end":{"character":39,"line":2},"start":{"character":23,"line":2}},"selectionRange":{"end":{"character":39,"line":2},"start":{"character":23,"line":2}}}],"deprecated":false,"kind":5,"name":"Marker","range":{"end":{"character":39,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":23,"line":2},"start":{"character":17,"line":2}}}]

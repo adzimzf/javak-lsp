@@ -1,0 +1,6 @@
+//- /com/demo/Secret.kt
+package com.demo
+
+class Secret$0 private constructor(val a: Int)
+//= expected (pending)
+[{"children":[{"deprecated":false,"detail":": Int","kind":13,"name":"a","range":{"end":{"character":43,"line":2},"start":{"character":33,"line":2}},"selectionRange":{"end":{"character":38,"line":2},"start":{"character":37,"line":2}}},{"deprecated":false,"detail":"(Int)","kind":9,"name":"Secret","range":{"end":{"character":44,"line":2},"start":{"character":13,"line":2}},"selectionRange":{"end":{"character":44,"line":2},"start":{"character":13,"line":2}}}],"deprecated":false,"kind":5,"name":"Secret","range":{"end":{"character":44,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]
