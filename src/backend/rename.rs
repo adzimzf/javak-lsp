@@ -1,5 +1,9 @@
 use super::*;
 
+/// A place a rename edit writes: the file, the chars the old name takes,
+/// the text written and the chars kept at its start and its end.
+type Place<'a> = (&'a Url, usize, &'a str, (usize, usize));
+
 impl Backend {
     pub(super) async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
         let at = params.text_document_position;
@@ -22,7 +26,15 @@ impl Backend {
             return Ok(None);
         }
         let follows_jdtls = protocol(found.file.language).follows_jdtls();
-        let tied = snapshot.tied_to(&found);
+        // An override of a library's member is renamed alone (Kotlin spec,
+        // Overriding: a new name overrides nothing, so `override` goes).
+        let alone = protocol(found.file.language).renames_override_of_library_alone()
+            && snapshot.overrides_only_outside_the_workspace(&found);
+        let tied = if alone {
+            vec![found.clone()]
+        } else {
+            snapshot.tied_to(&found)
+        };
         // A method overriding a library's cannot be renamed alone, and the
         // library's is not the workspace's to rename: jdtls refuses.
         if protocol(found.file.language).follows_jdtls()
@@ -59,10 +71,8 @@ impl Backend {
         // accessor takes the name of a getter where its component is renamed.
         // The last value is the chars kept at the start and at the end of the
         // old name (see `kept_chars`).
-        let mut places: std::collections::BTreeMap<
-            (&str, Position),
-            (&Url, usize, &str, (usize, usize)),
-        > = std::collections::BTreeMap::new();
+        let mut places: std::collections::BTreeMap<(&str, Position), Place<'_>> =
+            std::collections::BTreeMap::new();
         let smallest_edits = protocol(found.file.language).sends_smallest_rename_edits();
         let accessor_name;
         // Where Java calls a renamed Kotlin property's getter or setter:
@@ -117,6 +127,13 @@ impl Backend {
                 places.insert(
                     (uri.as_str(), *at),
                     (*uri, *length, written.as_str(), (0, 0)),
+                );
+            }
+            // The `override` modifier goes with the name it overrode.
+            if alone && let Some((at, length)) = override_modifier_place(&found) {
+                places.insert(
+                    (found.file.uri.as_str(), at),
+                    (&found.file.uri, length, "", (0, 0)),
                 );
             }
             for (uri, at) in snapshot.javadoc_tags_of(&found) {
@@ -304,6 +321,48 @@ fn is_header_or_comment(node: &crate::parser::Syn) -> bool {
         node.kind.as_str(),
         "package_declaration" | "import_declaration" | "line_comment" | "block_comment"
     )
+}
+
+/// Where the `override` modifier of a method is written, and how many chars
+/// it takes with the spaces or tabs after it (`override ` is 9).
+fn override_modifier_place(
+    found: &crate::feature::semantic::Found<'_>,
+) -> Option<(crate::parser::Position, usize)> {
+    let modifiers = found.node.first("modifiers")?;
+    let text = modifiers.text.as_str();
+    let word = "override";
+    let offset = text.match_indices(word).map(|(at, _)| at).find(|&at| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        !before.is_some_and(is_word) && !after.is_some_and(is_word)
+    })?;
+    let at_end = offset + word.len();
+    let start = position_after(modifiers.start, &text[..offset]);
+    let end = position_after(modifiers.start, &text[..at_end]);
+    let after = found.file.text_between(end, found.node.end);
+    let spaces = after
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .count();
+    Some((start, word.len() + spaces))
+}
+
+/// The position after `text`, written from `from`, with UTF-16 columns.
+fn position_after(from: crate::parser::Position, text: &str) -> crate::parser::Position {
+    text.chars().fold(from, |at, c| {
+        if c == '\n' {
+            crate::parser::Position {
+                line: at.line + 1,
+                column: 0,
+            }
+        } else {
+            crate::parser::Position {
+                line: at.line,
+                column: at.column + c.len_utf16() as u32,
+            }
+        }
+    })
 }
 
 /// The chars of an old name that a rename edit leaves out: the common prefix
