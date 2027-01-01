@@ -1,0 +1,6 @@
+//- /com/demo/Box.kt
+package com.demo
+
+const val SIZE$0: Int = 1
+//= expected (pending)
+[{"deprecated":false,"detail":": Int","kind":14,"name":"SIZE","range":{"end":{"character":23,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":14,"line":2},"start":{"character":10,"line":2}}}]

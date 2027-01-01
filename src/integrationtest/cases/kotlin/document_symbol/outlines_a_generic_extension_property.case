@@ -1,0 +1,7 @@
+//- /com/demo/Box.kt
+package com.demo
+
+val <T> List<T>.second$0: T
+    get() = this[1]
+//= expected (pending)
+[{"children":[{"deprecated":false,"kind":6,"name":"get","range":{"end":{"character":19,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":19,"line":3},"start":{"character":4,"line":3}}}],"deprecated":false,"detail":"List<T>.: T","kind":7,"name":"second","range":{"end":{"character":19,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":22,"line":2},"start":{"character":16,"line":2}}}]

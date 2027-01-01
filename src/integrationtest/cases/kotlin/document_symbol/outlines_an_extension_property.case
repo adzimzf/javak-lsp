@@ -1,0 +1,9 @@
+//- /com/demo/Box.kt
+package com.demo
+
+val String.lastChar: Char
+    get() = this[length - 1]
+
+class Box$0
+//= expected (pending)
+[{"children":[{"deprecated":false,"kind":6,"name":"get","range":{"end":{"character":28,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":28,"line":3},"start":{"character":4,"line":3}}}],"deprecated":false,"detail":"String.: Char","kind":7,"name":"lastChar","range":{"end":{"character":28,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":19,"line":2},"start":{"character":11,"line":2}}},{"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":9,"line":5},"start":{"character":0,"line":5}},"selectionRange":{"end":{"character":9,"line":5},"start":{"character":6,"line":5}}}]

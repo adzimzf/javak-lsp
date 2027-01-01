@@ -1,0 +1,9 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box$0 {
+    var size: Int = 1
+        private set
+}
+//= expected (pending)
+[{"children":[{"children":[{"deprecated":false,"kind":6,"name":"set","range":{"end":{"character":19,"line":4},"start":{"character":8,"line":4}},"selectionRange":{"end":{"character":19,"line":4},"start":{"character":8,"line":4}}}],"deprecated":false,"detail":": Int","kind":7,"name":"size","range":{"end":{"character":19,"line":4},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

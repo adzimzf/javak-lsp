@@ -1,0 +1,8 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box$0 {
+    val len: Int get() = 3
+}
+//= expected (pending)
+[{"children":[{"children":[{"deprecated":false,"kind":6,"name":"get","range":{"end":{"character":26,"line":3},"start":{"character":17,"line":3}},"selectionRange":{"end":{"character":26,"line":3},"start":{"character":17,"line":3}}}],"deprecated":false,"detail":": Int","kind":7,"name":"len","range":{"end":{"character":26,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]
