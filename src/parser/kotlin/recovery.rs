@@ -19,7 +19,12 @@
 //! Two members on one line (`class C { val x = 1 fun f() {} }`) are a second
 //! root cause: the grammar reads the keyword of the second member as the name
 //! of an infix function. The same `;` is written before that keyword, and the
-//! text is parsed again (see [`split_infix`]).
+//! text is parsed again (see [`split_infix`]). A second member that starts
+//! with a modifier word or an annotation (`class C { val x = 1 private val y
+//! = 2 }`) is a third one: the grammar has no rule for a modifier after an
+//! expression, so the `ERROR` node starts there. The `;` goes before the
+//! modifier run too (see [`split_modifiers`]), and is kept only when it lowers
+//! the `ERROR` bytes.
 //!
 //! A file whose tree has no `ERROR` node is never repaired. A repair is kept
 //! only when its `ERROR` nodes cover fewer bytes than before. The text of
@@ -39,7 +44,8 @@ use crate::parser::{Position, Syn};
 pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn> {
     let tree = parse(text)?;
     let plan = Plan::of(&tree);
-    if !has_error(&tree) && plan.parts.is_empty() && plan.keywords.is_empty() {
+    let erroneous = has_error(&tree);
+    if !erroneous && plan.parts.is_empty() && plan.keywords.is_empty() {
         return Some(tree);
     }
     let mut changed: Vec<Position> = Vec::new();
@@ -58,6 +64,12 @@ pub fn recovered(text: &str, parse: impl Fn(&str) -> Option<Syn>) -> Option<Syn>
     };
     if !plan.keywords.is_empty() {
         let (written, fixed, places) = split_infix(&current, tree, &plan, &parse);
+        changed.extend(places);
+        current = written;
+        tree = fixed;
+    }
+    if erroneous {
+        let (written, fixed, places) = split_modifiers(&current, tree, &plan, &parse);
         changed.extend(places);
         current = written;
         tree = fixed;
@@ -371,13 +383,46 @@ fn split_infix(
     plan: &Plan,
     parse: &impl Fn(&str) -> Option<Syn>,
 ) -> (String, Syn, Vec<Position>) {
+    split_before(text, tree, plan, parse, |_, tree| misread(tree).1, |_, _| true)
+}
+
+/// Repair R3b: the same `;` for a member that starts with a modifier word or
+/// an annotation, after an expression on the same line (see
+/// [`modifier_starts`]). Only a `;` that lowers the `ERROR` bytes is kept.
+fn split_modifiers(
+    text: &str,
+    tree: Syn,
+    plan: &Plan,
+    parse: &impl Fn(&str) -> Option<Syn>,
+) -> (String, Syn, Vec<Position>) {
+    split_before(
+        text,
+        tree,
+        plan,
+        parse,
+        |text, _| modifier_starts(text),
+        |old, new| error_bytes(new) < error_bytes(old),
+    )
+}
+
+/// The rounds of the `;` repairs: `candidates` gives the start of each member
+/// to split from the text and its tree, and `accept` tells whether the parse
+/// of a round (the old tree, the new tree) is kept.
+fn split_before(
+    text: &str,
+    tree: Syn,
+    plan: &Plan,
+    parse: &impl Fn(&str) -> Option<Syn>,
+    candidates: impl Fn(&str, &Syn) -> Vec<Position>,
+    accept: impl Fn(&Syn, &Syn) -> bool,
+) -> (String, Syn, Vec<Position>) {
     let mut current = text.to_owned();
     let mut tree = tree;
     let mut changed: Vec<Position> = Vec::new();
     for _ in 0..MAX_INFIX_ROUNDS {
         let mut bytes = current.as_bytes().to_vec();
         let mut round: Vec<Position> = Vec::new();
-        for keyword in misread(&tree).1 {
+        for keyword in candidates(&current, &tree) {
             let Some(at) = offset_of(&current, keyword) else {
                 continue;
             };
@@ -402,11 +447,161 @@ fn split_infix(
         if !plan.parts.is_empty() && place(&mut fixed, &plan.parts).is_none() {
             break;
         }
+        if !accept(&tree, &fixed) {
+            break;
+        }
         changed.extend(round);
         current = written;
         tree = fixed;
     }
     (current, tree, changed)
+}
+
+/// The modifier words of the grammar (`modifiers` in tree-sitter-kotlin-ng
+/// 1.1.0, `grammar.js`): class, function, property, visibility, inheritance,
+/// member, parameter and platform modifiers. `companion` is not one of them.
+const MODIFIER_WORDS: &[&str] = &[
+    "enum",
+    "sealed",
+    "annotation",
+    "data",
+    "inner",
+    "value",
+    "tailrec",
+    "operator",
+    "infix",
+    "inline",
+    "external",
+    "suspend",
+    "const",
+    "public",
+    "private",
+    "protected",
+    "internal",
+    "abstract",
+    "final",
+    "open",
+    "override",
+    "lateinit",
+    "vararg",
+    "noinline",
+    "crossinline",
+    "expect",
+    "actual",
+];
+
+/// The starts of members that the grammar reads as part of the member before
+/// them on one line: a run of modifier words and annotations after the end of
+/// an expression, with a space before it, and the keyword of a declaration
+/// right after the run (`class C { val x = 1 private val y = 2 }`). The
+/// start is the first word of the run, so the `;` goes over the space before
+/// it. `fun` and `object` count only with a name after them, because `fun (`
+/// and `object :` start an expression. A modifier word used as a name has no
+/// declaration keyword after it (`val a = b infix c`), so it is no start.
+///
+/// Kotlin LSP drops the second member in this case. javak keeps it, so each
+/// member has its own range (a justified difference, see issue 224).
+fn modifier_starts(text: &str) -> Vec<Position> {
+    let Some(tokens) = super::errors::tokens(text) else {
+        return Vec::new();
+    };
+    let word = |index: usize| &text[tokens[index].start..tokens[index].end];
+    let mut starts = Vec::new();
+    let mut index = 1;
+    while index < tokens.len() {
+        let current = word(index);
+        let begins = (current == "@" || MODIFIER_WORDS.contains(&current))
+            && !tokens[index].after_newline
+            && follows_expression(text, &tokens[index - 1], &tokens[index]);
+        if begins && let Some(keyword) = declaration_keyword(text, &tokens, index) {
+            starts.push(position_at(text, tokens[index].start));
+            index = keyword;
+        } else {
+            index += 1;
+        }
+    }
+    starts
+}
+
+/// Whether `next` starts on the line of `before`, with only spaces or tabs
+/// between them, and `before` ends an expression (a name, a number, a closing
+/// bracket or a string).
+fn follows_expression(text: &str, before: &super::errors::Token, next: &super::errors::Token) -> bool {
+    let between = &text[before.end..next.start];
+    if between.is_empty() || !between.bytes().all(|byte| matches!(byte, b' ' | b'\t')) {
+        return false;
+    }
+    let last = text.as_bytes()[before.end - 1];
+    last.is_ascii_alphanumeric()
+        || last >= 0x80
+        || matches!(last, b'_' | b')' | b']' | b'}' | b'"' | b'\'')
+}
+
+/// The index of the declaration keyword that ends the run of modifiers and
+/// annotations starting at `from`, when it is on the same line. `None` when
+/// the run is not followed by a declaration.
+fn declaration_keyword(
+    text: &str,
+    tokens: &[super::errors::Token],
+    from: usize,
+) -> Option<usize> {
+    let word = |index: usize| &text[tokens[index].start..tokens[index].end];
+    let is_name = |name: &str| {
+        name.bytes().next().is_some_and(|byte| {
+            byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'`') || byte >= 0x80
+        })
+    };
+    let mut index = from;
+    while index < tokens.len() {
+        if word(index) == "@" {
+            // An annotation: `@`, a name with `.` parts, and optional arguments.
+            let mut at = index + 1;
+            if at >= tokens.len() || !is_name(word(at)) {
+                return None;
+            }
+            at += 1;
+            while at + 1 < tokens.len() && word(at) == "." && is_name(word(at + 1)) {
+                at += 2;
+            }
+            if at < tokens.len() && word(at) == "(" && !tokens[at].after_newline {
+                let mut depth = 0usize;
+                loop {
+                    if at >= tokens.len() {
+                        return None;
+                    }
+                    match word(at) {
+                        "(" => depth += 1,
+                        ")" => {
+                            depth -= 1;
+                            if depth == 0 {
+                                at += 1;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    at += 1;
+                }
+            }
+            index = at;
+        } else if MODIFIER_WORDS.contains(&word(index))
+            && (index == from || !tokens[index].after_newline)
+        {
+            index += 1;
+        } else {
+            break;
+        }
+    }
+    if index == from || index >= tokens.len() || tokens[index].after_newline {
+        return None;
+    }
+    let keyword = word(index);
+    let keyword_ok = match keyword {
+        "val" | "var" | "class" | "interface" | "typealias" => true,
+        "fun" | "object" => index + 1 < tokens.len() && is_name(word(index + 1)),
+        _ => false,
+    };
+    keyword_ok.then_some(index)
 }
 
 /// Repair R1: the annotations of a misread declaration are written over with
@@ -567,7 +762,7 @@ fn restore(node: &mut Syn, text: &str, changed: &[Position]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_error, separated};
+    use super::{has_error, modifier_starts, separated};
     use crate::parser::kotlin::placed_tree;
     use crate::parser::{Position, Syn};
 
@@ -699,5 +894,150 @@ mod tests {
         assert_eq!(function.text, "fun after(): Int = 2");
         let property = child(&tree, "property_declaration");
         assert_eq!(property.end, at(1, 0));
+    }
+
+    /// The declarations of a tree in source order: kind, start, end and text.
+    fn declarations(tree: &Syn) -> Vec<(String, Position, Position, String)> {
+        tree.walk()
+            .into_iter()
+            .filter(|node| {
+                matches!(
+                    node.kind.as_str(),
+                    "function_declaration" | "property_declaration" | "class_declaration"
+                )
+            })
+            .map(|node| (node.kind.clone(), node.start, node.end, node.text.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_modifier_member_after_a_property_on_one_line_is_split() {
+        let tree = placed_tree("class C { val x = 1 private val y = 2 }").expect("parsed");
+        assert!(!has_error(&tree));
+        let declared = declarations(&tree);
+        assert!(declared.contains(&(
+            "property_declaration".to_owned(),
+            at(0, 10),
+            at(0, 19),
+            "val x = 1".to_owned(),
+        )));
+        assert!(declared.contains(&(
+            "property_declaration".to_owned(),
+            at(0, 20),
+            at(0, 37),
+            "private val y = 2".to_owned(),
+        )));
+    }
+
+    #[test]
+    fn a_public_function_after_a_property_on_one_line_is_split() {
+        let tree = placed_tree("class C { val x = 1 public fun f() {} }").expect("parsed");
+        assert!(!has_error(&tree));
+        let function = declarations(&tree)
+            .into_iter()
+            .find(|(kind, ..)| kind == "function_declaration")
+            .expect("a function");
+        assert_eq!(function.1, at(0, 20));
+        assert_eq!(function.3, "public fun f() {}");
+    }
+
+    #[test]
+    fn a_modifier_member_with_an_annotation_is_split_and_keeps_the_annotation() {
+        let tree = placed_tree("class C { val x = 1 @Foo private val y = 2 }").expect("parsed");
+        assert!(!has_error(&tree));
+        let property = declarations(&tree)
+            .into_iter()
+            .find(|(kind, start, ..)| kind == "property_declaration" && *start == at(0, 20))
+            .expect("a property from the annotation");
+        assert_eq!(property.3, "@Foo private val y = 2");
+    }
+
+    #[test]
+    fn the_same_modifier_split_works_at_the_top_level_and_for_each_modifier() {
+        for word in [
+            "private",
+            "public",
+            "protected",
+            "internal",
+            "override",
+            "open",
+            "abstract",
+            "final",
+            "const",
+            "lateinit",
+            "data",
+            "sealed",
+            "inline",
+            "suspend",
+            "operator",
+            "infix",
+            "external",
+            "vararg",
+            "annotation",
+        ] {
+            for text in [
+                format!("class C {{ val x = 1 {word} val y = 2 }}"),
+                format!("class C {{ val x = 1 {word} fun f() {{}} }}"),
+                format!("val x = 1 {word} val y = 2"),
+            ] {
+                let tree = placed_tree(&text).expect("parsed");
+                assert!(!has_error(&tree), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_target_text_keeps_every_member_of_the_class_and_the_function_after_it() {
+        let text = "fun first() {}\nclass C { val x = 1 private val y = 2 }\nfun after() {}";
+        let tree = placed_tree(text).expect("parsed");
+        assert!(!has_error(&tree));
+        let declared = declarations(&tree);
+        let names: Vec<(&str, Position, Position)> = declared
+            .iter()
+            .map(|(kind, start, end, _)| (kind.as_str(), *start, *end))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("function_declaration", at(0, 0), at(0, 14)),
+                ("class_declaration", at(1, 0), at(1, 39)),
+                ("property_declaration", at(1, 10), at(1, 19)),
+                ("property_declaration", at(1, 20), at(1, 37)),
+                ("function_declaration", at(2, 0), at(2, 14)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_modifier_word_used_as_an_infix_name_or_a_name_is_not_a_split_point() {
+        assert!(modifier_starts("val a = b infix c").is_empty());
+        assert!(modifier_starts("val a = b infix fun(x: Int) = x").is_empty());
+        assert!(modifier_starts("val k = a to b").is_empty());
+        assert!(modifier_starts("val open = 1 val data = 2").is_empty());
+        assert!(modifier_starts("val k = open").is_empty());
+    }
+
+    #[test]
+    fn a_modifier_split_point_is_the_first_word_of_the_member() {
+        assert_eq!(
+            modifier_starts("class C { val x = 1 private val y = 2 }"),
+            [at(0, 20)]
+        );
+        assert_eq!(
+            modifier_starts("class C { val x = 1 @Foo private val y = 2 }"),
+            [at(0, 20)]
+        );
+    }
+
+    #[test]
+    fn a_class_member_after_a_brace_on_one_line_is_not_split_and_keeps_its_range() {
+        let tree = placed_tree("class A { fun f() {} private val y = 2 }").expect("parsed");
+        assert!(!has_error(&tree));
+        let property = declarations(&tree)
+            .into_iter()
+            .find(|(kind, ..)| kind == "property_declaration")
+            .expect("a property");
+        assert_eq!(property.1, at(0, 21));
+        assert_eq!(property.3, "private val y = 2");
     }
 }
