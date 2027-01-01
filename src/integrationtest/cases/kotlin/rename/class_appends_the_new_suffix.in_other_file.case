@@ -9,7 +9,7 @@ class User {
     val r = Rename()
     val t: Rename? = null
 }
-//= expected (pending)
+//= expected
 {"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":12,"line":2},"start":{"character":12,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Other.kt","version":1}},{"edits":[{"newText":"d","range":{"end":{"character":18,"line":3},"start":{"character":18,"line":3}}},{"newText":"d","range":{"end":{"character":17,"line":4},"start":{"character":17,"line":4}}}],"textDocument":{"uri":"file:///com/demo/User.kt","version":1}}]}
 //= kotlinlsp
 {"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":12,"line":2},"start":{"character":12,"line":2}}}],"textDocument":{"uri":"file:///com/demo/Other.kt","version":1}},{"edits":[{"newText":"d","range":{"end":{"character":18,"line":3},"start":{"character":18,"line":3}}},{"newText":"d","range":{"end":{"character":17,"line":4},"start":{"character":17,"line":4}}}],"textDocument":{"uri":"file:///com/demo/User.kt","version":1}}]}
