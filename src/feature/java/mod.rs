@@ -228,6 +228,11 @@ impl LanguageFeatures for Java {
         true
     }
 
+    /// jdtls lists the calls of the methods an override ties a method to.
+    fn override_family<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>> {
+        snapshot.dispatching_to(found)
+    }
+
     /// Whether a name after a dot may mean a local or a parameter of that name, not only a type.
     fn name_after_dot_may_be_local(&self) -> bool {
         true
