@@ -1,0 +1,29 @@
+//- /com/demo/recorded_modifiers_own_line_in_body.kt
+package com.demo
+
+fun first$0(): Int = 1
+
+fun run() {
+    val u = 1
+    data
+    class D(val x: Int)
+    operator
+    fun V.neg(): Int = 1
+}
+
+fun after(): Int = 2
+//- /com/demo/Types.kt
+package com.demo
+
+annotation class Foo(val v: String = "")
+annotation class Bar
+class V
+open class Base(val n: Int)
+interface A
+interface B
+val b: B = object : B {}
+fun use(a: Any) {}
+//= expected
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"children":[{"deprecated":false,"detail":": Int","kind":13,"name":"x","range":{"end":{"character":22,"line":7},"start":{"character":12,"line":7}},"selectionRange":{"end":{"character":17,"line":7},"start":{"character":16,"line":7}}},{"deprecated":false,"detail":"(Int)","kind":9,"name":"D","range":{"end":{"character":23,"line":7},"start":{"character":11,"line":7}},"selectionRange":{"end":{"character":23,"line":7},"start":{"character":11,"line":7}}}],"deprecated":false,"kind":23,"name":"D","range":{"end":{"character":23,"line":7},"start":{"character":4,"line":6}},"selectionRange":{"end":{"character":11,"line":7},"start":{"character":10,"line":7}}},{"deprecated":false,"detail":"V.(): Int","kind":25,"name":"neg","range":{"end":{"character":24,"line":9},"start":{"character":4,"line":8}},"selectionRange":{"end":{"character":13,"line":9},"start":{"character":10,"line":9}}}],"deprecated":false,"detail":"(): Unit","kind":12,"name":"run","range":{"end":{"character":1,"line":10},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":7,"line":4},"start":{"character":4,"line":4}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":12},"start":{"character":0,"line":12}},"selectionRange":{"end":{"character":9,"line":12},"start":{"character":4,"line":12}}}]
+//= kotlinlsp
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"children":[{"deprecated":false,"detail":": Int","kind":13,"name":"x","range":{"end":{"character":22,"line":7},"start":{"character":12,"line":7}},"selectionRange":{"end":{"character":17,"line":7},"start":{"character":16,"line":7}}},{"deprecated":false,"detail":"(Int)","kind":9,"name":"D","range":{"end":{"character":23,"line":7},"start":{"character":11,"line":7}},"selectionRange":{"end":{"character":23,"line":7},"start":{"character":11,"line":7}}}],"deprecated":false,"kind":23,"name":"D","range":{"end":{"character":23,"line":7},"start":{"character":4,"line":6}},"selectionRange":{"end":{"character":11,"line":7},"start":{"character":10,"line":7}}},{"deprecated":false,"detail":"V.(): Int","kind":25,"name":"neg","range":{"end":{"character":24,"line":9},"start":{"character":4,"line":8}},"selectionRange":{"end":{"character":13,"line":9},"start":{"character":10,"line":9}}}],"deprecated":false,"detail":"(): Unit","kind":12,"name":"run","range":{"end":{"character":1,"line":10},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":7,"line":4},"start":{"character":4,"line":4}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":12},"start":{"character":0,"line":12}},"selectionRange":{"end":{"character":9,"line":12},"start":{"character":4,"line":12}}}]

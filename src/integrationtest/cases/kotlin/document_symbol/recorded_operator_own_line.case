@@ -1,0 +1,24 @@
+//- /com/demo/recorded_operator_own_line.kt
+package com.demo
+
+fun first$0(): Int = 1
+
+operator
+fun V.rem(): Int = 1
+
+fun after(): Int = 2
+//- /com/demo/Types.kt
+package com.demo
+
+annotation class Foo(val v: String = "")
+annotation class Bar
+class V
+open class Base(val n: Int)
+interface A
+interface B
+val b: B = object : B {}
+fun use(a: Any) {}
+//= expected
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"deprecated":false,"detail":"V.(): Int","kind":25,"name":"rem","range":{"end":{"character":20,"line":5},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":9,"line":5},"start":{"character":6,"line":5}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":7},"start":{"character":0,"line":7}},"selectionRange":{"end":{"character":9,"line":7},"start":{"character":4,"line":7}}}]
+//= kotlinlsp
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"deprecated":false,"detail":"V.(): Int","kind":25,"name":"rem","range":{"end":{"character":20,"line":5},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":9,"line":5},"start":{"character":6,"line":5}}},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":7},"start":{"character":0,"line":7}},"selectionRange":{"end":{"character":9,"line":7},"start":{"character":4,"line":7}}}]
