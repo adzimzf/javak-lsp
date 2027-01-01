@@ -16,3 +16,6 @@ class User {
         return holder.rename
     }
 }
+//= expected
+//= kotlinlsp
+{"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":14,"line":3},"start":{"character":14,"line":3}}},{"newText":"d","range":{"end":{"character":14,"line":6},"start":{"character":14,"line":6}}}],"textDocument":{"uri":"file:///com/demo/Holder.kt","version":1}},{"edits":[{"newText":"d","range":{"end":{"character":28,"line":4},"start":{"character":28,"line":4}}}],"textDocument":{"uri":"file:///com/demo/User.kt","version":1}}]}
