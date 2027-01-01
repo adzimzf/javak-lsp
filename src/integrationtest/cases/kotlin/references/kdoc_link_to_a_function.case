@@ -9,5 +9,5 @@ package com.demo
 /** Runs [show]. */
 fun run() {
 }
-//= expected (pending)
+//= expected
 [{"range":{"end":{"character":8,"line":2},"start":{"character":4,"line":2}},"uri":"file:///com/demo/Show.kt"},{"range":{"end":{"character":14,"line":2},"start":{"character":10,"line":2}},"uri":"file:///com/demo/Main.kt"}]
