@@ -12,3 +12,5 @@ $0package com.demo
 fun List<String>.things(includeNested: Boolean = true): List<String> = filter { includeNested || it.isNotEmpty() }
 //= expected (pending)
 []
+//= kotlinlsp
+[]

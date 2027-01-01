@@ -7,3 +7,5 @@ fun <T : Any> List<T>.firstOrDefaultOf(
 ): T = firstOrNull(predicate) ?: fallback
 //= expected (pending)
 []
+//= kotlinlsp
+[]
