@@ -19,6 +19,16 @@ enum Within {
     Body,
 }
 
+/// The Kotlin modifier words (the `modifier` rule of the grammar). Read on a
+/// line of its own, the grammar takes one as a name, so it is a leading part of
+/// the declaration after it.
+const MODIFIER_WORDS: &[&str] = &[
+    "abstract", "actual", "annotation", "const", "crossinline", "data", "enum", "expect",
+    "external", "final", "infix", "inline", "inner", "internal", "lateinit", "noinline", "open",
+    "operator", "override", "private", "protected", "public", "sealed", "suspend", "tailrec",
+    "value", "vararg",
+];
+
 /// The outline of a Kotlin file's tree.
 pub fn kotlin(tree: &Syn) -> Vec<Symbol> {
     let mut symbols = Vec::new();
@@ -32,16 +42,15 @@ pub fn kotlin(tree: &Syn) -> Vec<Symbol> {
 fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>) {
     // The first comment of the run of comments just before a declaration.
     let mut lead: Option<Position> = None;
-    // The annotations the grammar read as a statement, which belong to the
-    // declaration after them (see `leading_annotations`).
+    // The annotations and modifier words the grammar read as statements,
+    // which belong to the declaration after them (see `leading_parts`).
     let mut pending: Vec<&Syn> = Vec::new();
     for (index, child) in parent.children.iter().enumerate() {
         if is_comment(child) {
             lead.get_or_insert(child.start);
             continue;
         }
-        if child.kind == "annotated_expression"
-            && let Some(found) = leading_annotations(child)
+        if let Some(found) = leading_parts(child)
             && leads_declaration(parent, index)
         {
             lead.get_or_insert(child.start);
@@ -58,12 +67,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 let Some(name) = child.first("identifier") else {
                     continue;
                 };
-                let is_enum = child
-                    .first("modifiers")
-                    .is_some_and(|modifiers| has_word(modifiers, "enum"));
-                let is_data = child
-                    .first("modifiers")
-                    .is_some_and(|modifiers| has_word(modifiers, "data"));
+                let is_enum = has_modifier(child, &annotations, "enum");
+                let is_data = has_modifier(child, &annotations, "data");
                 let kind = if child.first("interface").is_some() {
                     Kind::Interface
                 } else if is_enum {
@@ -133,10 +138,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 };
                 let kind = if within == Within::Type {
                     Kind::Method
-                } else if child
-                    .first("modifiers")
-                    .is_some_and(|modifiers| has_word(modifiers, "operator"))
-                {
+                } else if has_modifier(child, &annotations, "operator") {
                     Kind::Operator
                 } else {
                     Kind::Function
@@ -160,9 +162,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 let listed = within != Within::Body;
                 match name {
                     Some(name) if listed => {
-                        let kind = if child.first("modifiers").is_some_and(|modifiers| {
-                            has_word(modifiers, "const")
-                        }) {
+                        let kind = if has_modifier(child, &annotations, "const") {
                             Kind::Constant
                         } else {
                             Kind::Property
@@ -287,13 +287,26 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
     }
 }
 
-/// The annotations of an annotated expression that the grammar reads as the
-/// annotations of the declaration after it. Without comments, such a node is
-/// one or more `annotation` nodes and then a last node: a parenthesized
-/// expression, when the annotation before it has no arguments of its own
-/// (`@Foo("x")` is an annotation and then `("x")`), or another such node.
-/// Any other form is a real expression (`@Suppress("x") (a)`).
-fn leading_annotations(node: &Syn) -> Option<Vec<&Syn>> {
+/// The parts that the grammar reads as statements before a declaration, which
+/// belong to that declaration: an `annotation` node, a modifier word that is
+/// an `identifier` (`operator` on its own line), or an annotated expression
+/// made of those (see [`leading_parts_of_annotated`]). `None` for any other node.
+fn leading_parts(node: &Syn) -> Option<Vec<&Syn>> {
+    match node.kind.as_str() {
+        "annotation" => Some(vec![node]),
+        "identifier" => is_modifier_word(&node.text).then(|| vec![node]),
+        "annotated_expression" => leading_parts_of_annotated(node),
+        _ => None,
+    }
+}
+
+/// The parts of an annotated expression that the grammar reads as the parts of
+/// the declaration after it. Without comments, such a node is one or more
+/// `annotation` nodes and then a last node: a parenthesized expression, when
+/// the annotation before it has no arguments of its own (`@Foo("x")` is an
+/// annotation and then `("x")`), a modifier word (`operator`), or another such
+/// node. Any other form is a real expression (`@Suppress("x") (a)`).
+fn leading_parts_of_annotated(node: &Syn) -> Option<Vec<&Syn>> {
     let parts: Vec<&Syn> = node
         .children
         .iter()
@@ -308,9 +321,14 @@ fn leading_annotations(node: &Syn) -> Option<Vec<&Syn>> {
             let own_arguments = before.last()?.first("constructor_invocation").is_some();
             (!own_arguments).then(|| before.to_vec())
         }
+        "identifier" if is_modifier_word(&last.text) => {
+            let mut found = before.to_vec();
+            found.push(last);
+            Some(found)
+        }
         "annotated_expression" => {
             let mut found = before.to_vec();
-            found.extend(leading_annotations(last)?);
+            found.extend(leading_parts_of_annotated(last)?);
             Some(found)
         }
         _ => None,
@@ -318,14 +336,12 @@ fn leading_annotations(node: &Syn) -> Option<Vec<&Syn>> {
 }
 
 /// Whether the next sibling after `index` that is not a comment or another
-/// leading annotation is a declaration that takes those annotations.
+/// leading part is a declaration that takes those parts.
 fn leads_declaration(parent: &Syn, index: usize) -> bool {
     parent.children[index + 1..]
         .iter()
         .filter(|sibling| !is_comment(sibling))
-        .find(|sibling| {
-            !(sibling.kind == "annotated_expression" && leading_annotations(sibling).is_some())
-        })
+        .find(|sibling| leading_parts(sibling).is_none())
         .is_some_and(|sibling| {
             matches!(
                 sibling.kind.as_str(),
@@ -471,6 +487,21 @@ fn is_comment(node: &Syn) -> bool {
 /// Whether the modifiers hold a word of this kind (`enum`, `const`).
 fn has_word(modifiers: &Syn, kind: &str) -> bool {
     modifiers.walk().iter().any(|word| word.kind == kind)
+}
+
+/// Whether a declaration has the modifier word `word`: in its `modifiers`, or
+/// as a pending identifier before it (`operator` on a line of its own).
+fn has_modifier(declaration: &Syn, pending: &[&Syn], word: &str) -> bool {
+    declaration
+        .first("modifiers")
+        .is_some_and(|modifiers| has_word(modifiers, word))
+        || pending
+            .iter()
+            .any(|part| part.kind == "identifier" && part.text == word)
+}
+
+fn is_modifier_word(text: &str) -> bool {
+    MODIFIER_WORDS.contains(&text)
 }
 
 /// Whether a declaration is annotated `@Deprecated`.
@@ -1024,5 +1055,61 @@ mod tests {
         assert!(symbols.children.is_empty());
         let symbols = outline("class X : Base3(object : A3 {})");
         assert!(symbols[0].children.is_empty());
+    }
+
+    #[test]
+    fn operator_on_its_own_line_makes_the_next_function_an_operator() {
+        let symbols = outline("operator\nfun V.rem(): Int = 1");
+        assert_eq!(names(&symbols), [("rem".to_owned(), Kind::Operator)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+        assert_eq!(symbols[0].selection, (at(3, 6), at(3, 9)));
+    }
+
+    #[test]
+    fn const_on_its_own_line_makes_the_next_property_a_constant() {
+        let symbols = outline("const\nval X = 1");
+        assert_eq!(names(&symbols), [("X".to_owned(), Kind::Constant)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+    }
+
+    #[test]
+    fn enum_on_its_own_line_makes_the_next_class_an_enum() {
+        let symbols = outline("enum\nclass E { A }");
+        assert_eq!(names(&symbols), [("E".to_owned(), Kind::Enum)]);
+        assert_eq!(symbols[0].start, at(2, 0));
+    }
+
+    #[test]
+    fn modifiers_on_their_own_lines_in_a_body_start_their_declarations() {
+        let symbols = outline("fun run() {\n    val u = 1\n    data\n    class D(val x: Int)\n    operator\n    fun V.neg(): Int = 1\n}");
+        let run = &symbols[0];
+        assert_eq!(
+            names(&run.children),
+            [("D".to_owned(), Kind::Struct), ("neg".to_owned(), Kind::Operator)]
+        );
+        assert_eq!(run.children[0].start, at(4, 4));
+        assert_eq!(run.children[1].start, at(6, 4));
+    }
+
+    #[test]
+    fn a_lone_modifier_word_with_no_declaration_after_it_changes_nothing() {
+        let symbols = outline("val x = 1\noperator\n");
+        assert_eq!(names(&symbols), [("x".to_owned(), Kind::Property)]);
+    }
+
+    #[test]
+    fn annotated_parenthesized_expression_before_a_local_function_changes_nothing() {
+        let symbols = outline("fun f() {\n    @Suppress(\"x\") (a)\n    fun g() = 1\n}");
+        let f = &symbols[0];
+        assert_eq!(names(&f.children), [("g".to_owned(), Kind::Function)]);
+        assert_eq!(f.children[0].start, at(4, 4));
+    }
+
+    #[test]
+    fn annotated_infix_expression_before_a_local_function_changes_nothing() {
+        let symbols = outline("fun f() {\n    @Suppress(\"x\") a to b\n    fun g() = 1\n}");
+        let f = &symbols[0];
+        assert_eq!(names(&f.children), [("g".to_owned(), Kind::Function)]);
+        assert_eq!(f.children[0].start, at(4, 4));
     }
 }
