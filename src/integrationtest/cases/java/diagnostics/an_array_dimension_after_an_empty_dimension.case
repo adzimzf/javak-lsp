@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int[][] values = new int[][2];
+}
+//= expected
+[{"code":"536871114","message":"Cannot specify an array dimension after an empty dimension","range":{"end":{"character":32,"line":3},"start":{"character":31,"line":3}},"severity":1,"source":"Java"}]

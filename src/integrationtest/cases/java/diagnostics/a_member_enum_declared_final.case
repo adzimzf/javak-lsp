@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    final enum Color { RED }
+}
+//= expected
+[{"code":"16777969","message":"Illegal modifier for the member enum Color; only public, protected, private & static are permitted","range":{"end":{"character":20,"line":3},"start":{"character":15,"line":3}},"severity":1,"source":"Java"}]

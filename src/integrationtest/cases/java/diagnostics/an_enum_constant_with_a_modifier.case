@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Main {
+    public ONE
+}
+//= expected
+[{"code":"33555183","message":"Illegal modifier for the enum constant ONE; no modifier is allowed","range":{"end":{"character":14,"line":3},"start":{"character":11,"line":3}},"severity":1,"source":"Java"}]

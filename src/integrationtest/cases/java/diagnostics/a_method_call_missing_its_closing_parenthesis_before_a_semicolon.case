@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(int value) {
+        if (value > 0 {
+        }
+    }
+}
+//= expected
+[{"code":"1610612976","message":"Syntax error, insert \") Statement\" to complete BlockStatements","range":{"end":{"character":21,"line":4},"start":{"character":20,"line":4}},"severity":1,"source":"Java"}]

@@ -1,0 +1,18 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.io.IOException;
+
+class Main {
+    void read() throws IOException {}
+
+    void run() {
+        try {
+            read();
+        } catch (IOException | RuntimeException e) {
+            e = null;
+        }
+    }
+}
+//= expected
+[{"code":"536871782","message":"The parameter e of a multi-catch block cannot be assigned","range":{"end":{"character":13,"line":11},"start":{"character":12,"line":11}},"severity":1,"source":"Java"}]

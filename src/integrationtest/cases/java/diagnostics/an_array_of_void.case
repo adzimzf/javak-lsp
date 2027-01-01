@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void[] nothing() {
+        return null;
+    }
+}
+//= expected
+[{"code":"536870966","message":"void[] is an invalid type","range":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

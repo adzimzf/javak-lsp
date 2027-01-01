@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface First {
+    default void run() {}
+}
+
+interface Second {
+    default void run() {}
+}
+
+class Main implements First, Second {}
+//= expected
+[{"code":"67109917","message":"Duplicate default methods named run with the parameters () and () are inherited from the types Second and First","range":{"end":{"character":10,"line":10},"start":{"character":6,"line":10}},"severity":1,"source":"Java"}]

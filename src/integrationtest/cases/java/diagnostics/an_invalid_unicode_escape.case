@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    String value = "\u00G1";
+}
+//= expected
+[{"code":"1610612992","message":"Invalid unicode","range":{"end":{"character":25,"line":3},"start":{"character":20,"line":3}},"severity":1,"source":"Java"}]

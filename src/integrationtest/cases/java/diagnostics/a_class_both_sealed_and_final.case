@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+sealed final class Main permits Main.Sub {
+    static final class Sub extends Main {}
+}
+//= expected
+[{"code":"16777550","message":"The type Main may have only one modifier out of sealed, non-sealed, and final","range":{"end":{"character":23,"line":2},"start":{"character":19,"line":2}},"severity":1,"source":"Java"}]

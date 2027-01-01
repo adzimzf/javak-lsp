@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    public private int count;
+}
+//= expected
+[{"code":"33554776","message":"The field count can only set one of public / protected / private","range":{"end":{"character":28,"line":3},"start":{"character":23,"line":3}},"severity":1,"source":"Java"}]

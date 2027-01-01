@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int[] values = new int[2] { 1, 2 };
+}
+//= expected
+[{"code":"536871070","message":"Cannot define dimension expressions when an array initializer is provided","range":{"end":{"character":38,"line":3},"start":{"character":19,"line":3}},"severity":1,"source":"Java"}]

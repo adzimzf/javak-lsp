@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    {
+    }
+}
+//= expected
+[{"code":"16778957","message":"Instance Initializer is not allowed in a record declaration","range":{"end":{"character":11,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Main {
+    private default void run() {}
+}
+//= expected
+[{"code":"67109934","message":"Illegal combination of modifiers for the private interface method run; additionally only one of static and strictfp is permitted","range":{"end":{"character":30,"line":3},"start":{"character":25,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    String value = """
+        open
+        ;
+}
+//= expected
+[{"code":"2097424","message":"Text block is not properly closed with the delimiter","range":{"end":{"character":23,"line":3},"start":{"character":19,"line":3}},"severity":1,"source":"Java"}]

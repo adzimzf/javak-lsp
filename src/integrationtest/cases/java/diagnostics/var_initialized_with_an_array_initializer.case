@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        var values = { 1, 2 };
+    }
+}
+//= expected
+[{"code":"16778722","message":"Array initializer needs an explicit target-type","range":{"end":{"character":18,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"}]

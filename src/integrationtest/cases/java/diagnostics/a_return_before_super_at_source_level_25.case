@@ -1,0 +1,14 @@
+//- source-level: 25
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Main(int count) {
+        if (count < 0) {
+            return;
+        }
+        super();
+    }
+}
+//= expected
+[{"code":"2099175","message":"return; statement not allowed in an early construction context","range":{"end":{"character":19,"line":5},"start":{"character":12,"line":5}},"severity":1,"source":"Java"}]

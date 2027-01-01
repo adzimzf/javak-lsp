@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+abstract final class Main {}
+//= expected
+[{"code":"16777524","message":"The class Main can be either abstract or final, not both","range":{"end":{"character":25,"line":2},"start":{"character":21,"line":2}},"severity":1,"source":"Java"}]

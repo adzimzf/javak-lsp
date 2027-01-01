@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Main {
+    default String name() {
+        return super.toString();
+    }
+}
+//= expected
+[{"code":"1610612962","message":"super reference is illegal in interface context","range":{"end":{"character":20,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"}]

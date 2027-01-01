@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+abstract class Shape {
+    abstract int area();
+}
+
+class Main extends Shape {
+    int area() {
+        return super.area();
+    }
+}
+//= expected
+[{"code":"67108968","message":"Cannot directly invoke the abstract method area() for the type Shape","range":{"end":{"character":27,"line":8},"start":{"character":15,"line":8}},"severity":1,"source":"Java"}]

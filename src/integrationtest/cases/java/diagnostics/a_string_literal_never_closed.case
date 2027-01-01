@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    String value = "open;
+}
+//= expected
+[{"code":"1610612995","message":"String literal is not properly closed by a double-quote","range":{"end":{"character":25,"line":3},"start":{"character":19,"line":3}},"severity":1,"source":"Java"}]

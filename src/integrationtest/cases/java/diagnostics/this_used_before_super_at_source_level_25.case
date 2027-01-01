@@ -1,0 +1,16 @@
+//- source-level: 25
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    Base(Object owner) {}
+}
+
+class Main extends Base {
+    Main() {
+        Object self = this;
+        super(self);
+    }
+}
+//= expected
+[{"code":"2099174","message":"Cannot use 'this' in an early construction context","range":{"end":{"character":26,"line":8},"start":{"character":22,"line":8}},"severity":1,"source":"Java"}]

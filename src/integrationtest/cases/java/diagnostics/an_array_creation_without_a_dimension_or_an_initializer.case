@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int[] values = new int[];
+}
+//= expected
+[{"code":"536871071","message":"Variable must provide either dimension expressions or an array initializer","range":{"end":{"character":28,"line":3},"start":{"character":19,"line":3}},"severity":1,"source":"Java"}]

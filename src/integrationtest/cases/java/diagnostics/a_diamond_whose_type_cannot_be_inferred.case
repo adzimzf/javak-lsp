@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box<T extends Number> {}
+
+class Main {
+    void run() {
+        Box<String> box = new Box<>();
+    }
+}
+//= expected
+[{"code":"16777742","message":"Bound mismatch: The type String is not a valid substitute for the bounded parameter <T extends Number> of the type Box<T>","range":{"end":{"character":18,"line":6},"start":{"character":12,"line":6}},"severity":1,"source":"Java"},{"code":"16778094","message":"Cannot infer type arguments for Box<>","range":{"end":{"character":37,"line":6},"start":{"character":26,"line":6}},"severity":1,"source":"Java"}]

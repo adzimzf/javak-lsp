@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Object run(Object value) {
+        return (Runnable & Runnable) value;
+    }
+}
+//= expected
+[{"code":"16778110","message":"Duplicate type in intersection cast operator","range":{"end":{"character":35,"line":4},"start":{"character":27,"line":4}},"severity":1,"source":"Java"}]

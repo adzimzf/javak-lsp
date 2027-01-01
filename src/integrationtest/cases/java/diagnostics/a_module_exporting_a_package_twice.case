@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+public class Main {}
+//- /src/main/java/module-info.java
+$0module com.demo {
+    exports com.demo;
+    exports com.demo;
+}
+//= expected
+[{"code":"8389910","message":"Duplicate exports entry: com.demo","range":{"end":{"character":20,"line":2},"start":{"character":12,"line":2}},"severity":1,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    abstract int count;
+}
+//= expected
+[{"code":"33554774","message":"Illegal modifier for the field count; only public, protected, private, static, final, transient & volatile are permitted","range":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}},"severity":1,"source":"Java"}]

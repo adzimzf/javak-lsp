@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void Main() {}
+}
+//= expected
+[{"code":"67108974","message":"This method has a constructor name","range":{"end":{"character":15,"line":3},"start":{"character":9,"line":3}},"severity":2,"source":"Java"}]

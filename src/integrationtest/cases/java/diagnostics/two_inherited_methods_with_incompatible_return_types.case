@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Named {
+    String name();
+}
+
+interface Numbered {
+    int name();
+}
+
+abstract class Main implements Named, Numbered {}
+//= expected
+[{"code":"67109283","message":"The return types are incompatible for the inherited methods Named.name(), Numbered.name()","range":{"end":{"character":19,"line":10},"start":{"character":15,"line":10}},"severity":1,"source":"Java"}]

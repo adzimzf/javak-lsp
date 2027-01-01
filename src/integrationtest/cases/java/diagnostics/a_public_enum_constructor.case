@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Main {
+    ONE;
+
+    public Main() {}
+}
+//= expected
+[{"code":"67109624","message":"Illegal modifier for the enum constructor; only private is permitted.","range":{"end":{"character":17,"line":5},"start":{"character":11,"line":5}},"severity":1,"source":"Java"}]

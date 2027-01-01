@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    int count() {
+        return count;
+    }
+}
+//= expected
+[{"code":"16778961","message":"The accessor method must be declared public","range":{"end":{"character":15,"line":3},"start":{"character":8,"line":3}},"severity":1,"source":"Java"}]

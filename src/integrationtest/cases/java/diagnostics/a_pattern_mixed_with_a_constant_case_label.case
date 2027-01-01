@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int run(Integer value) {
+        return switch (value) {
+            case 1, Integer number -> 0;
+        };
+    }
+}
+//= expected
+[{"code":"2099053","message":"Cannot mix pattern with other case labels","range":{"end":{"character":34,"line":5},"start":{"character":20,"line":5}},"severity":1,"source":"Java"}]

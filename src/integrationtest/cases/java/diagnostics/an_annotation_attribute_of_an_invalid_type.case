@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.List;
+
+@interface Main {
+    List<String> names();
+}
+//= expected
+[{"code":"16777821","message":"Invalid type List<String> for the annotation attribute Main.names; only primitive type, String, Class, annotation, enumeration are permitted or 1-dimensional arrays thereof","range":{"end":{"character":8,"line":5},"start":{"character":4,"line":5}},"severity":1,"source":"Java"}]

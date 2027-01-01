@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        else {
+        }
+    }
+}
+//= expected
+[{"code":"1610612968","message":"Syntax error on token \"else\", delete this token","range":{"end":{"character":12,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

@@ -1,0 +1,16 @@
+//- source-level: 25
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int size() {
+        return 0;
+    }
+
+    Main() {
+        int size = size();
+        super();
+    }
+}
+//= expected
+[{"code":"2099179","message":"Cannot invoke method size() in an early construction context","range":{"end":{"character":25,"line":8},"start":{"character":19,"line":8}},"severity":1,"source":"Java"}]

@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<T, T> {}
+//= expected
+[{"code":"536871432","message":"Duplicate type parameter T","range":{"end":{"character":15,"line":2},"start":{"character":14,"line":2}},"severity":1,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    default void run() {}
+}
+//= expected
+[{"code":"67109922","message":"Default methods are allowed only in interfaces.","range":{"end":{"character":22,"line":3},"start":{"character":17,"line":3}},"severity":1,"source":"Java"}]

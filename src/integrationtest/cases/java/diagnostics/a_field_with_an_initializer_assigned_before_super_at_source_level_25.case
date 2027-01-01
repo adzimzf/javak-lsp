@@ -1,0 +1,14 @@
+//- source-level: 25
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int count = 1;
+
+    Main() {
+        count = 2;
+        super();
+    }
+}
+//= expected
+[{"code":"2099182","message":"Cannot assign field 'count' in an early construction context, because it has an initializer","range":{"end":{"character":13,"line":6},"start":{"character":8,"line":6}},"severity":1,"source":"Java"}]

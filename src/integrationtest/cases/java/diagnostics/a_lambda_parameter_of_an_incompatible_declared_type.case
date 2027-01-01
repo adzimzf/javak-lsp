@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Function;
+
+class Main {
+    Function<String, Integer> size = (Integer text) -> 0;
+}
+//= expected
+[{"code":"553648785","message":"Lambda expression's parameter text is expected to be of type String","range":{"end":{"character":45,"line":5},"start":{"character":38,"line":5}},"severity":1,"source":"Java"}]

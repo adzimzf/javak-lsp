@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    Main {
+        return;
+    }
+}
+//= expected
+[{"code":"16778954","message":"The body of a compact constructor must not contain a return statement","range":{"end":{"character":15,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

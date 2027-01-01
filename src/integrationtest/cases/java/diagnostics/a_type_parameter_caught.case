@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<T extends Exception> {
+    void run() {
+        try {
+            run();
+        } catch (T e) {
+        }
+    }
+}
+//= expected
+[{"code":"16777749","message":"Cannot use the type parameter T in a catch block","range":{"end":{"character":20,"line":6},"start":{"character":19,"line":6}},"severity":1,"source":"Java"}]

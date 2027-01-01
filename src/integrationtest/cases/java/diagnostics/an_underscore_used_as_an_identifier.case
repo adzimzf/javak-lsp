@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        int _ = 1;
+        int other = _;
+    }
+}
+//= expected
+[{"code":"1610613181","message":"'_' is a keyword from source level 9 onwards, cannot be used as identifier","range":{"end":{"character":13,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"},{"code":"1610613181","message":"'_' is a keyword from source level 9 onwards, cannot be used as identifier","range":{"end":{"character":21,"line":5},"start":{"character":20,"line":5}},"severity":1,"source":"Java"}]

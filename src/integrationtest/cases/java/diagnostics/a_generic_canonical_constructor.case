@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    <T> Main(int count) {
+        this.count = count;
+    }
+}
+//= expected
+[{"code":"16778962","message":"Canonical constructor Main of a record declaration should not be generic","range":{"end":{"character":23,"line":3},"start":{"character":8,"line":3}},"severity":1,"source":"Java"}]

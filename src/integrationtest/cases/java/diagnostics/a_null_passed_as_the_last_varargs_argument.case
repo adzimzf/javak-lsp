@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(String... values) {}
+
+    void start() {
+        run(null);
+    }
+}
+//= expected
+[{"code":"67109665","message":"Type null of the last argument to method run(String...) doesn't exactly match the vararg parameter type. Cast to String[] to confirm the non-varargs invocation, or pass individual arguments of type String for a varargs invocation.","range":{"end":{"character":17,"line":6},"start":{"character":8,"line":6}},"severity":2,"source":"Java"}]

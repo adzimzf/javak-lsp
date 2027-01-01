@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Base {
+    Base() throws Exception {}
+}
+
+class Main extends Base {
+}
+//= expected
+[{"code":"16777362","message":"Default constructor cannot handle exception type Exception thrown by implicit super constructor. Must define an explicit constructor","range":{"end":{"character":10,"line":6},"start":{"character":6,"line":6}},"severity":1,"source":"Java"}]

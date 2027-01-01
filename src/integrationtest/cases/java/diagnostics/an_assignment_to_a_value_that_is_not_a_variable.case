@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(int value) {
+        value + 1 = 2;
+    }
+}
+//= expected
+[{"code":"1610612971","message":"Syntax error on token \"+\", invalid AssignmentOperator","range":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}},"severity":1,"source":"Java"},{"code":"1610612959","message":"The left-hand side of an assignment must be a variable","range":{"end":{"character":17,"line":4},"start":{"character":16,"line":4}},"severity":1,"source":"Java"}]

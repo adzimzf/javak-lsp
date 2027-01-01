@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<T extends Runnable & Runnable> {}
+//= expected
+[{"code":"16777783","message":"Duplicate bound Runnable","range":{"end":{"character":40,"line":2},"start":{"character":32,"line":2}},"severity":1,"source":"Java"}]

@@ -1,0 +1,9 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Main {
+    {
+    }
+}
+//= expected
+[{"code":"16777516","message":"The interface Main cannot define an initializer","range":{"end":{"character":11,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

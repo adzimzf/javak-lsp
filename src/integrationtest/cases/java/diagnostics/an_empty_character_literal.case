@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    char value = '';
+}
+//= expected
+[{"code":"1610612989","message":"Invalid character constant","range":{"end":{"character":19,"line":3},"start":{"character":17,"line":3}},"severity":1,"source":"Java"}]

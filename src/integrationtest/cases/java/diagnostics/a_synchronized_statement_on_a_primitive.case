@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(int lock) {
+        synchronized (lock) {
+        }
+    }
+}
+//= expected
+[{"code":"536871087","message":"int is not a valid type's argument for the synchronized statement","range":{"end":{"character":26,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

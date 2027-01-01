@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        var<String> text = "a";
+    }
+}
+//= expected
+[{"code":"1073743337","message":"'var' cannot be used with type arguments","range":{"end":{"character":11,"line":4},"start":{"character":8,"line":4}},"severity":1,"source":"Java"}]

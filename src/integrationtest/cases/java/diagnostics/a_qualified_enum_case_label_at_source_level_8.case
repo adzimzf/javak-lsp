@@ -1,0 +1,18 @@
+//- source-level: 8
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Color { RED, BLUE }
+
+class Main {
+    int pick(Color color) {
+        switch (color) {
+            case Color.RED:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+}
+//= expected
+[{"code":"33555187","message":"The qualified case label Color.RED must be replaced with the unqualified enum constant RED","range":{"end":{"character":26,"line":7},"start":{"character":17,"line":7}},"severity":1,"source":"Java"}]

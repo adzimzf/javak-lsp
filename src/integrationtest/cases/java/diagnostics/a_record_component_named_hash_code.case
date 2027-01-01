@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int hashCode) {}
+//= expected
+[{"code":"16778948","message":"Illegal component name hashCode in record Main;","range":{"end":{"character":24,"line":2},"start":{"character":16,"line":2}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        public class Local {}
+    }
+}
+//= expected
+[{"code":"16777522","message":"Illegal modifier for the local class Local; only abstract or final is permitted","range":{"end":{"character":26,"line":4},"start":{"character":21,"line":4}},"severity":1,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Main {
+    ONE {
+        abstract void stop();
+    };
+}
+//= expected
+[{"code":"67109628","message":"The enum constant ONE cannot define abstract methods","range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"},{"code":"67109629","message":"The method stop cannot be abstract in the enum constant ONE","range":{"end":{"character":28,"line":4},"start":{"character":22,"line":4}},"severity":1,"source":"Java"}]

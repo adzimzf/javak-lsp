@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+abstract class Main {
+    abstract final void run();
+}
+//= expected
+[{"code":"67109226","message":"The abstract method run in type Main can only set a visibility modifier, one of public or protected","range":{"end":{"character":29,"line":3},"start":{"character":24,"line":3}},"severity":1,"source":"Java"}]

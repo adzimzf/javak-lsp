@@ -1,0 +1,18 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int run(int value) {
+        for (int i = 0; i < 3; i++) {
+            int result = switch (value) {
+                case 1 -> {
+                    break;
+                }
+                default -> 0;
+            };
+        }
+        return 0;
+    }
+}
+//= expected
+[{"code":"1073743546","message":"Breaking out of switch expressions not permitted","range":{"end":{"character":26,"line":7},"start":{"character":20,"line":7}},"severity":1,"source":"Java"},{"code":"536872615","message":"A switch labeled block in a switch expression must yield a value or throw an an exception","range":{"end":{"character":17,"line":8},"start":{"character":15,"line":8}},"severity":1,"source":"Java"}]

@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Service.java
+package com.demo;
+
+public interface Service {}
+//- /src/main/java/com/demo/Impl.java
+package com.demo;
+
+public abstract class Impl implements Service {}
+//- /src/main/java/module-info.java
+$0module com.demo {
+    provides com.demo.Service with com.demo.Impl;
+}
+//= expected
+[{"code":"16778522","message":"Invalid service implementation, the type com.demo.Impl is abstract","range":{"end":{"character":48,"line":1},"start":{"character":35,"line":1}},"severity":1,"source":"Java"}]

@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.ArrayList;
+import java.util.List;
+
+class Main {
+    List<?> make() {
+        return new ArrayList<?>();
+    }
+}
+//= expected
+[{"code":"16777373","message":"Cannot instantiate the type ArrayList<?>","range":{"end":{"character":28,"line":7},"start":{"character":19,"line":7}},"severity":1,"source":"Java"}]

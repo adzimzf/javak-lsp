@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    private Main(int count) {}
+
+    Main() {}
+}
+//= expected
+[{"code":"603979910","message":"The constructor Main(int) is never used locally","range":{"end":{"character":27,"line":3},"start":{"character":12,"line":3}},"severity":2,"source":"Java"}]

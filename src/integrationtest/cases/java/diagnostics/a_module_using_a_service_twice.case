@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Service.java
+package com.demo;
+
+public interface Service {}
+//- /src/main/java/module-info.java
+$0module com.demo {
+    uses com.demo.Service;
+    uses com.demo.Service;
+}
+//= expected
+[{"code":"8389911","message":"Duplicate uses entry: com.demo.Service","range":{"end":{"character":25,"line":2},"start":{"character":9,"line":2}},"severity":1,"source":"Java"}]

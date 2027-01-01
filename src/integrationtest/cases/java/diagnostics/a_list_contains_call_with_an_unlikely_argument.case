@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.List;
+
+class Main {
+    boolean has(List<String> texts, Integer number) {
+        return texts.contains(number);
+    }
+}
+//= expected
+[{"code":"1200","message":"Unlikely argument type Integer for contains(Object) on a Collection<String>","range":{"end":{"character":36,"line":6},"start":{"character":30,"line":6}},"severity":2,"source":"Java"}]

@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Holder<T> {}
+
+class Base implements Holder<String> {}
+
+class Main extends Base implements Holder<Integer> {}
+//= expected
+[{"code":"16777755","message":"The interface Holder cannot be implemented more than once with different arguments: Holder<String> and Holder<Integer>","range":{"end":{"character":10,"line":6},"start":{"character":6,"line":6}},"severity":1,"source":"Java"}]

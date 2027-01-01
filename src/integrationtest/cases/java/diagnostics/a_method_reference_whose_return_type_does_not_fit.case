@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Supplier;
+
+class Main {
+    static String name() {
+        return "";
+    }
+
+    Supplier<Integer> supply = Main::name;
+}
+//= expected
+[{"code":"603979904","message":"The type of name() from the type Main is String, this is incompatible with the descriptor's return type: Integer","range":{"end":{"character":41,"line":9},"start":{"character":31,"line":9}},"severity":1,"source":"Java"}]

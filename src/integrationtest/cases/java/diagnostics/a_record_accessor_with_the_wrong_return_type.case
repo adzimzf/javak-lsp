@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    public long count() {
+        return count;
+    }
+}
+//= expected
+[{"code":"16778959","message":"Illegal return type of accessor; should be the same as the declared type int of the record component","range":{"end":{"character":15,"line":3},"start":{"character":11,"line":3}},"severity":1,"source":"Java"}]

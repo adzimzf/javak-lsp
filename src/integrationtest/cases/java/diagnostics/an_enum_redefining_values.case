@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Main {
+    ONE;
+
+    public static Main[] values() {
+        return null;
+    }
+}
+//= expected
+[{"code":"67109618","message":"The enum Main already defines the method values() implicitly","range":{"end":{"character":33,"line":5},"start":{"character":25,"line":5}},"severity":1,"source":"Java"}]

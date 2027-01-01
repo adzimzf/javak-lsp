@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Main {
+    ONE;
+
+    static int count;
+
+    Main() {
+        count++;
+    }
+}
+//= expected
+[{"code":"33555194","message":"Cannot refer to the static enum field Main.count within an initializer","range":{"end":{"character":13,"line":8},"start":{"character":8,"line":8}},"severity":1,"source":"Java"}]

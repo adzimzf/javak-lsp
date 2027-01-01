@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Box<T> {
+    <U> Box(U value) {}
+}
+
+class Main {
+    Box<String> make() {
+        return new <Integer>Box<>(1);
+    }
+}
+//= expected
+[{"code":"16778095","message":"Explicit type arguments cannot be used with '<>' in an allocation expression","range":{"end":{"character":27,"line":8},"start":{"character":20,"line":8}},"severity":1,"source":"Java"}]

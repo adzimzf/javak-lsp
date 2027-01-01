@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.io.IOException;
+
+class Main {
+    void read() throws IOException {}
+
+    void run() {
+        try {
+            read();
+        } catch (IOException | Exception e) {
+        }
+    }
+}
+//= expected
+[{"code":"553649001","message":"The exception IOException is already caught by the alternative Exception","range":{"end":{"character":28,"line":10},"start":{"character":17,"line":10}},"severity":1,"source":"Java"}]

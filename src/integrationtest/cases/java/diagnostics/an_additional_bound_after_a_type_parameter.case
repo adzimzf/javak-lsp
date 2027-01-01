@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<U, T extends U & Runnable> {}
+//= expected
+[{"code":"16777789","message":"Cannot specify any additional bound Runnable when first bound is a type parameter","range":{"end":{"character":36,"line":2},"start":{"character":28,"line":2}},"severity":1,"source":"Java"}]

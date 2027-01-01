@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    public <T> int count() {
+        return count;
+    }
+}
+//= expected
+[{"code":"16778960","message":"The accessor method must not be generic","range":{"end":{"character":26,"line":3},"start":{"character":19,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Box.java
+package com.demo;
+
+class Box {
+    @Deprecated(forRemoval = true)
+    static int size;
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int size() {
+        return Box.size;
+    }
+}
+//= expected
+[{"code":"33555835","message":"The field Box.size has been deprecated and marked for removal","range":{"end":{"character":23,"line":4},"start":{"character":19,"line":4}},"severity":2,"source":"Java"}]

@@ -1,0 +1,14 @@
+//- source-level: 25
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Main(int count) {}
+
+    Main() {
+        this(1);
+        this(2);
+    }
+}
+//= expected
+[{"code":"2099180","message":"Constructor cannot have more than one explicit constructor call","range":{"end":{"character":16,"line":7},"start":{"character":8,"line":7}},"severity":1,"source":"Java"}]

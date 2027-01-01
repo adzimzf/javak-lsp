@@ -1,0 +1,21 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Color { RED, BLUE }
+
+class Main {
+    int pick(Color color) {
+        int value;
+        switch (color) {
+            case RED:
+                value = 1;
+                break;
+            case BLUE:
+                value = 2;
+                break;
+        }
+        return value;
+    }
+}
+//= expected
+[{"code":"536871681","message":"The local variable value may not have been initialized. Note that a problem regarding missing 'default:' on 'switch' has been suppressed, which is perhaps related to this problem","range":{"end":{"character":20,"line":15},"start":{"character":15,"line":15}},"severity":1,"source":"Java"}]

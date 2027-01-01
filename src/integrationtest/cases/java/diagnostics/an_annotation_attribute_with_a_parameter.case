@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+@interface Main {
+    String value(int index);
+}
+//= expected
+[{"code":"1610613353","message":"Annotation attributes cannot have parameters","range":{"end":{"character":27,"line":3},"start":{"character":11,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.List;
+
+class Main {
+    void take(List<String> texts) {}
+    void take(List<Integer> numbers) {}
+}
+//= expected
+[{"code":"16777743","message":"Erasure of method take(List<String>) is the same as another method in type Main","range":{"end":{"character":33,"line":5},"start":{"character":9,"line":5}},"severity":1,"source":"Java"},{"code":"16777743","message":"Erasure of method take(List<Integer>) is the same as another method in type Main","range":{"end":{"character":36,"line":6},"start":{"character":9,"line":6}},"severity":1,"source":"Java"}]

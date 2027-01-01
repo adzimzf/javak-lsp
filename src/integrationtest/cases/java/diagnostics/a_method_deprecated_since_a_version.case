@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Box.java
+package com.demo;
+
+class Box {
+    @Deprecated(since = "2")
+    void open() {}
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(Box box) {
+        box.open();
+    }
+}
+//= expected
+[{"code":"67110270","message":"The method open() from the type Box is deprecated since version 2","range":{"end":{"character":16,"line":4},"start":{"character":12,"line":4}},"severity":2,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int value = 0b102;
+}
+//= expected
+[{"code":"1610612968","message":"Syntax error on token \"2\", delete this token","range":{"end":{"character":21,"line":3},"start":{"character":20,"line":3}},"severity":1,"source":"Java"}]

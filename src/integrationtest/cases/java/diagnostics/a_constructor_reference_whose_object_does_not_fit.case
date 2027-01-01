@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.function.Supplier;
+
+class Main {
+    Supplier<String> make = Main::new;
+}
+//= expected
+[{"code":"553648793","message":"The constructed object of type Main is incompatible with the descriptor's return type: String","range":{"end":{"character":37,"line":5},"start":{"character":28,"line":5}},"severity":1,"source":"Java"}]

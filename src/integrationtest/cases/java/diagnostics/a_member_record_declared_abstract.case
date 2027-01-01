@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    abstract record Point(int x) {}
+}
+//= expected
+[{"code":"16778946","message":"Illegal modifier for the record Point; only public, private, protected, static, final and strictfp are permitted","range":{"end":{"character":25,"line":3},"start":{"character":20,"line":3}},"severity":1,"source":"Java"}]

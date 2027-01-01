@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(void nothing) {}
+//= expected
+[{"code":"536870964","message":"void is an invalid type for the variable nothing","range":{"end":{"character":24,"line":2},"start":{"character":17,"line":2}},"severity":1,"source":"Java"}]

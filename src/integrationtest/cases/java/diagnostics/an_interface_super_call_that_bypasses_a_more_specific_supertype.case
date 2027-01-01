@@ -1,0 +1,18 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Top {
+    default void run() {}
+}
+
+interface Middle extends Top {
+    default void run() {}
+}
+
+class Main implements Middle, Top {
+    public void run() {
+        Top.super.run();
+    }
+}
+//= expected
+[{"code":"16777547","message":"Redundant superinterface Top for the type Main, already defined by Middle","range":{"end":{"character":33,"line":10},"start":{"character":30,"line":10}},"severity":2,"source":"Java"},{"code":"16778270","message":"Illegal reference to super type Top, cannot bypass the more specific direct super type com.demo.Middle","range":{"end":{"character":17,"line":12},"start":{"character":8,"line":12}},"severity":1,"source":"Java"}]

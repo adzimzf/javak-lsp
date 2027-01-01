@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        var value = value + 1;
+    }
+}
+//= expected
+[{"code":"1073743326","message":"Declaration using 'var' may not contain references to itself","range":{"end":{"character":25,"line":4},"start":{"character":20,"line":4}},"severity":1,"source":"Java"}]

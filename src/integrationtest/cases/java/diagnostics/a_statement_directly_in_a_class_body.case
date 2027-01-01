@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    System.out.println("hi");
+}
+//= expected
+[{"code":"1610612967","message":"Syntax error on token \".\", @ expected after this token","range":{"end":{"character":15,"line":3},"start":{"character":14,"line":3}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \"SimpleName\" to complete QualifiedName","range":{"end":{"character":28,"line":3},"start":{"character":27,"line":3}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \"Identifier (\" to complete MethodHeaderName","range":{"end":{"character":28,"line":3},"start":{"character":27,"line":3}},"severity":1,"source":"Java"},{"code":"1610612976","message":"Syntax error, insert \")\" to complete MethodDeclaration","range":{"end":{"character":28,"line":3},"start":{"character":27,"line":3}},"severity":1,"source":"Java"}]

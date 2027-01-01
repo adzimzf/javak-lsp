@@ -1,0 +1,6 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main<T> extends T {}
+//= expected
+[{"code":"536871433","message":"Cannot refer to the type parameter T as a supertype","range":{"end":{"character":23,"line":2},"start":{"character":22,"line":2}},"severity":1,"source":"Java"}]

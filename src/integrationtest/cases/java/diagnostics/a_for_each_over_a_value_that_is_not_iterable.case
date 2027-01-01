@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(String text) {
+        for (char letter : text) {
+        }
+    }
+}
+//= expected
+[{"code":"536871493","message":"Can only iterate over an array or an instance of java.lang.Iterable","range":{"end":{"character":31,"line":4},"start":{"character":27,"line":4}},"severity":1,"source":"Java"}]

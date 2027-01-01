@@ -1,0 +1,21 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Color {
+    RED;
+
+    static final Color FAVOURITE = RED;
+}
+
+class Main {
+    int pick(Color color) {
+        switch (color) {
+            case FAVOURITE:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+}
+//= expected
+[{"code":"33555191","message":"The field Color.FAVOURITE cannot be referenced from an enum case label; only enum constants can be used in enum switch","range":{"end":{"character":26,"line":11},"start":{"character":17,"line":11}},"severity":1,"source":"Java"}]

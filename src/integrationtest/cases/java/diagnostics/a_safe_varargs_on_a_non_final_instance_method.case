@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.List;
+
+class Main {
+    @SafeVarargs
+    void run(List<String>... values) {}
+}
+//= expected
+[{"code":"67109669","message":"@SafeVarargs annotation cannot be applied to non-final instance method run","range":{"end":{"character":36,"line":6},"start":{"character":9,"line":6}},"severity":1,"source":"Java"}]

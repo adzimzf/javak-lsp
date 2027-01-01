@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run(int... values[]) {}
+}
+//= expected
+[{"code":"1610613536","message":"Extended dimensions are illegal for a variable argument","range":{"end":{"character":26,"line":3},"start":{"character":20,"line":3}},"severity":1,"source":"Java"}]

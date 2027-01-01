@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Resource implements AutoCloseable {
+    public void close() {}
+}
+
+class Main {
+    void run() {
+        try (Resource resource = new Resource()) {
+            resource = null;
+        }
+    }
+}
+//= expected
+[{"code":"536871784","message":"The resource resource of a try-with-resources statement cannot be assigned","range":{"end":{"character":20,"line":9},"start":{"character":12,"line":9}},"severity":1,"source":"Java"}]

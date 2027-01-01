@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    boolean same(int a, int b) {
+        return a = = b;
+    }
+}
+//= expected
+[{"code":"1610612970","message":"Syntax error on tokens, they can be merged to form ==","range":{"end":{"character":20,"line":4},"start":{"character":17,"line":4}},"severity":1,"source":"Java"}]

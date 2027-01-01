@@ -1,0 +1,16 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+enum Color { RED, BLUE }
+
+class Main {
+    int pick(Color color) {
+        switch (color) {
+            case RED:
+                return 1;
+        }
+        return 0;
+    }
+}
+//= expected
+[{"code":"33555193","message":"The enum constant BLUE needs a corresponding case label in this enum switch on Color","range":{"end":{"character":21,"line":6},"start":{"character":16,"line":6}},"severity":2,"source":"Java"}]

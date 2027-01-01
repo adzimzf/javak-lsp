@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int run(boolean empty) {
+        Integer value = null;
+        return value;
+    }
+}
+//= expected
+[{"code":"536871373","message":"Null pointer access: This expression of type Integer is null but requires auto-unboxing","range":{"end":{"character":20,"line":5},"start":{"character":15,"line":5}},"severity":2,"source":"Java"}]

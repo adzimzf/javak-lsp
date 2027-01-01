@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    int value = 0x;
+}
+//= expected
+[{"code":"1610612987","message":"Invalid hex literal number","range":{"end":{"character":18,"line":3},"start":{"character":16,"line":3}},"severity":1,"source":"Java"}]

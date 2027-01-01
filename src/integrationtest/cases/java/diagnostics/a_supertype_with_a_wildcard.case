@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+import java.util.ArrayList;
+
+class Main extends ArrayList<?> {}
+//= expected
+[{"code":"16777772","message":"The type Main cannot extend or implement ArrayList<?>. A supertype may not specify any wildcard","range":{"end":{"character":28,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"}]

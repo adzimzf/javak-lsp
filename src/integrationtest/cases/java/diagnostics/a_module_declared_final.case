@@ -1,0 +1,5 @@
+//- /src/main/java/module-info.java
+$0final module com.demo {
+}
+//= expected
+[{"code":"8389926","message":"Illegal modifier for module com.demo; only open is permitted","range":{"end":{"character":21,"line":0},"start":{"character":13,"line":0}},"severity":1,"source":"Java"}]

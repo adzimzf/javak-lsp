@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+interface Joiner {
+    String join(String first, String second);
+}
+
+class Main {
+    Joiner join = (var first, String second) -> first + second;
+}
+//= expected
+[{"code":"1073743336","message":"'var' cannot be mixed with non-var parameters","range":{"end":{"character":28,"line":7},"start":{"character":23,"line":7}},"severity":1,"source":"Java"}]

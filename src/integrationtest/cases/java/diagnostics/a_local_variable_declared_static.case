@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    void run() {
+        static int count = 1;
+    }
+}
+//= expected
+[{"code":"67109220","message":"Illegal modifier for parameter count; only final is permitted","range":{"end":{"character":24,"line":4},"start":{"character":19,"line":4}},"severity":1,"source":"Java"}]

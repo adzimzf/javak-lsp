@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main implements Runnable, Runnable {
+    public void run() {}
+}
+//= expected
+[{"code":"16777530","message":"Duplicate interface Runnable for the type Main","range":{"end":{"character":40,"line":2},"start":{"character":32,"line":2}},"severity":1,"source":"Java"}]

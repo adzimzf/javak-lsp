@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    /* never closed
+}
+//= expected
+[{"code":"1610612996","message":"Unexpected end of comment","range":{"end":{"character":22,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]

@@ -1,0 +1,8 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main extends Main.Inner {
+    static class Inner {}
+}
+//= expected
+[{"code":"16777532","message":"Cycle detected: the type Main cannot extend/implement itself or one of its own member types","range":{"end":{"character":29,"line":2},"start":{"character":19,"line":2}},"severity":1,"source":"Java"}]

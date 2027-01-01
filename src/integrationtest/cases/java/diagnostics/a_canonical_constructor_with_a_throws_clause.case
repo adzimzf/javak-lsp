@@ -1,0 +1,10 @@
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+record Main(int count) {
+    public Main(int count) throws Exception {
+        this.count = count;
+    }
+}
+//= expected
+[{"code":"16778951","message":"Throws clause not allowed for canonical constructor Main","range":{"end":{"character":43,"line":3},"start":{"character":11,"line":3}},"severity":1,"source":"Java"}]

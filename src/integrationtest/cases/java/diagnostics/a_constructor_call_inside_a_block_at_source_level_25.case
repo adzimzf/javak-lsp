@@ -1,0 +1,13 @@
+//- source-level: 25
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main {
+    Main(int count) {
+        if (count > 0) {
+            super();
+        }
+    }
+}
+//= expected
+[{"code":"2099183","message":"Constructor call is not allowed here","range":{"end":{"character":20,"line":5},"start":{"character":12,"line":5}},"severity":1,"source":"Java"}]

@@ -1,0 +1,17 @@
+//- /src/main/java/com/demo/Base.java
+package com.demo;
+
+class Base {
+    private Base() {}
+
+    Base(int count) {}
+}
+//- /src/main/java/com/demo/Main.java
+$0package com.demo;
+
+class Main extends Base {
+    Main() {
+    }
+}
+//= expected
+[{"code":"134217872","message":"Implicit super constructor Base() is not visible. Must explicitly invoke another constructor","range":{"end":{"character":10,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"Java"}]
