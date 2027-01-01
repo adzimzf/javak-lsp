@@ -1,0 +1,17 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun total(rename$0: Int): Int {
+    val a = rename + 1
+    println(rename)
+    return a
+}
+
+fun other(): Int {
+    val rename = 2
+    return rename
+}
+//= expected (pending)
+{"changes":{},"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":16,"line":2},"start":{"character":16,"line":2}}},{"newText":"d","range":{"end":{"character":18,"line":3},"start":{"character":18,"line":3}}},{"newText":"d","range":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
+//= kotlinlsp
+{"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":16,"line":2},"start":{"character":16,"line":2}}},{"newText":"d","range":{"end":{"character":18,"line":3},"start":{"character":18,"line":3}}},{"newText":"d","range":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
