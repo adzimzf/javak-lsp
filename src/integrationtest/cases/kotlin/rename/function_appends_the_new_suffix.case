@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun rename$0(x: Int): Int = x + 1
+
+fun use(): Int = rename(1) + rename(2)
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":10,"line":2},"start":{"character":10,"line":2}}},{"newText":"d","range":{"end":{"character":23,"line":4},"start":{"character":23,"line":4}}},{"newText":"d","range":{"end":{"character":35,"line":4},"start":{"character":35,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
+//= kotlinlsp
+{"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":10,"line":2},"start":{"character":10,"line":2}}},{"newText":"d","range":{"end":{"character":23,"line":4},"start":{"character":23,"line":4}}},{"newText":"d","range":{"end":{"character":35,"line":4},"start":{"character":35,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
