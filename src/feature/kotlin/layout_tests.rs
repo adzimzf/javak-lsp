@@ -202,3 +202,90 @@ fn expression_body_break_inside_a_class_uses_the_indent_size() {
         format!("class A {{\n  fun run(): Int =\n    {body}\n}}\n")
     );
 }
+
+#[test]
+fn blank_after_a_multi_line_when_entry() {
+    let text = "fun f(n: Int) {\n    when (n) {\n        1 -> println(\n            1)\n        2 -> println(2)\n    }\n}\n";
+    assert_eq!(
+        formatted(text),
+        "fun f(n: Int) {\n    when (n) {\n        1 -> println(\n            1)\n\n        2 -> println(2)\n    }\n}\n"
+    );
+}
+
+#[test]
+fn no_blank_after_a_single_line_when_entry() {
+    let text = "fun f(n: Int) {\n    when (n) {\n        1 -> println(1)\n        2 -> println(\n            2)\n    }\n}\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn no_blank_between_single_line_when_entries() {
+    let text = "fun f(n: Int) {\n    when (n) {\n        1 -> println(1)\n        2 -> println(2)\n    }\n}\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn blank_after_a_when_entry_with_a_multi_line_condition() {
+    let text = "fun f(n: Int) {\n    when (n) {\n        1 ||\n        2 -> println(1)\n        else -> println(2)\n    }\n}\n";
+    assert_eq!(
+        formatted(text),
+        "fun f(n: Int) {\n    when (n) {\n        1 ||\n        2 -> println(1)\n\n        else -> println(2)\n    }\n}\n"
+    );
+}
+
+#[test]
+fn blank_before_else_after_a_multi_line_entry() {
+    let text = "fun f(n: Int) {\n    when (n) {\n        1 -> println(\n            1)\n        else -> println(2)\n    }\n}\n";
+    assert_eq!(
+        formatted(text),
+        "fun f(n: Int) {\n    when (n) {\n        1 -> println(\n            1)\n\n        else -> println(2)\n    }\n}\n"
+    );
+}
+
+#[test]
+fn comment_between_when_entries_gives_no_blank() {
+    let own_line = "fun f(n: Int) {\n    when (n) {\n        1 -> println(\n            1)\n        // two\n        2 -> println(2)\n    }\n}\n";
+    assert_eq!(formatted(own_line), own_line);
+    let trailing = "fun f(n: Int) {\n    when (n) {\n        1 -> println(\n            1) // one\n        2 -> println(2)\n    }\n}\n";
+    assert_eq!(formatted(trailing), trailing);
+}
+
+#[test]
+fn blank_after_a_multi_line_expression_function_before_a_declaration() {
+    assert_eq!(
+        formatted("fun a(): Int =\n    1\nfun b() = 2\nval c = 3\n"),
+        "fun a(): Int =\n    1\n\nfun b() = 2\nval c = 3\n"
+    );
+}
+
+#[test]
+fn no_blank_after_a_multi_line_property() {
+    let text = "val a =\n    1\nfun b() = 2\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn no_blank_after_an_annotated_one_line_function() {
+    let text = "@Suppress(\"x\")\nfun a() = 1\nfun b() = 2\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn blank_after_a_wrapped_function_before_an_indented_declaration() {
+    let (line, body) = expression_body(121);
+    let text = format!("class A {{\n    {line}\n  fun b() = 2\n}}\n");
+    assert_eq!(
+        formatted(&text),
+        format!("class A {{\n    fun run(): Int =\n        {body}\n\n    fun b() = 2\n}}\n")
+    );
+}
+
+#[test]
+fn wrapped_function_keeps_a_blank_line_that_follows_it() {
+    let (line, body) = expression_body(121);
+    let text = format!("class A {{\n    {line}\n\n    fun b() = 2\n}}\n");
+    assert_eq!(
+        formatted(&text),
+        format!("class A {{\n    fun run(): Int =\n        {body}\n\n    fun b() = 2\n}}\n")
+    );
+}

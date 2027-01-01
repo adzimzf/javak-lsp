@@ -81,6 +81,9 @@ pub fn format(text: &str, max_columns: usize, indent: usize) -> Vec<Edit> {
         layout.break_expression_body(token);
     }
     let lines = Lines::of(text);
+    // The changes are made out of order (the line width pass runs last), so
+    // they are sorted; a line break at a line start comes before its indent.
+    layout.changes.sort_by_key(|(start, end, _)| (*start, *end));
     layout
         .changes
         .into_iter()
@@ -154,7 +157,7 @@ impl Layout<'_> {
             .map(|(at, _)| from + at)
             .collect();
         let have = breaks.len() - 1;
-        let keep = have.min(MAX_BLANK_LINES).max(blank_wanted(token));
+        let keep = have.min(MAX_BLANK_LINES).max(self.blank_wanted(token));
         if keep > have {
             self.changes.push((line, line, "\n".repeat(keep - have)));
         } else if keep < have {
@@ -163,6 +166,54 @@ impl Layout<'_> {
             let first = breaks[breaks.len() - 1 - (have - keep)] + 1;
             self.changes.push((first, line, String::new()));
         }
+    }
+
+    /// The blank lines wanted before `token`, which starts a line: one after
+    /// the package and after the last import, one after a declaration that
+    /// has a `{ }` body, one between two `when` entries when the first spans
+    /// lines, and one after a multi-line function before a declaration. No
+    /// other rule asks for one.
+    fn blank_wanted(&self, token: Node) -> usize {
+        let Some((_, item)) = item_of(token) else {
+            return 0;
+        };
+        if item.start_byte() != token.start_byte() || is_comment(item) || item.kind() == "}" {
+            return 0;
+        }
+        let Some(previous) = item.prev_named_sibling() else {
+            return 0;
+        };
+        if is_comment(previous) {
+            return 0;
+        }
+        match previous.kind() {
+            "package_header" => 1,
+            "import" => usize::from(item.kind() != "import"),
+            // A comment may sit inside the entry before it (the grammar nests
+            // it there), so the check looks at the last token of the entry.
+            "when_entry" => usize::from(
+                item.kind() == "when_entry"
+                    && !ends_in_comment(previous)
+                    && self.spans_lines(previous.start_byte(), previous.end_byte()),
+            ),
+            "function_declaration" => usize::from(
+                has_body(previous)
+                    || (is_declaration(item)
+                        && self.spans_lines(after_modifiers(previous), previous.end_byte())),
+            ),
+            _ => usize::from(has_body(previous)),
+        }
+    }
+
+    /// Whether the source of `start..end` spans lines, once the changes made
+    /// so far are applied: a line break in its trimmed source, or a change in
+    /// it that adds one. A change at `start` is before the node, not in it.
+    fn spans_lines(&self, start: usize, end: usize) -> bool {
+        self.text[start..end].trim().contains('\n')
+            || self
+                .changes
+                .iter()
+                .any(|(from, to, text)| *from > start && *to <= end && text.contains('\n'))
     }
 
     /// Lays out the indentation of the line `token` starts.
@@ -290,6 +341,31 @@ impl Layout<'_> {
         } else {
             self.replace(from, gap, &format!("\n{}", " ".repeat(indent)));
         }
+        self.blank_after_wrap(declaration);
+    }
+
+    /// After a wrap, the declaration that follows on its own line gets one
+    /// blank line, when it has none. The wrapped declaration now spans lines
+    /// (`blank_wanted` sees only the source, so it could not add this).
+    fn blank_after_wrap(&mut self, declaration: Node) {
+        let Some(next) = declaration.next_named_sibling() else {
+            return;
+        };
+        if !is_declaration(next) {
+            return;
+        }
+        let start = next.start_byte();
+        let gap = &self.text[declaration.end_byte()..start];
+        let line = self.text[..start].rfind('\n').map_or(0, |at| at + 1);
+        let starts_line = self.text[line..start]
+            .chars()
+            .all(|c| c == ' ' || c == '\t');
+        // Exactly one line break in the gap: the next item starts a line with
+        // no blank line before it.
+        if !starts_line || gap.matches('\n').count() != 1 {
+            return;
+        }
+        self.changes.push((line, line, "\n".to_owned()));
     }
 
     /// The width in characters of the line `start..end` once the changes
@@ -379,27 +455,29 @@ fn item_of(token: Node) -> Option<(Node, Node)> {
     None
 }
 
-/// The blank lines wanted before `token`, which starts a line: one after
-/// the package and after the last import, and one after a declaration that
-/// has a `{ }` body. No other rule asks for one.
-fn blank_wanted(token: Node) -> usize {
-    let Some((_, item)) = item_of(token) else {
-        return 0;
-    };
-    if item.start_byte() != token.start_byte() || is_comment(item) || item.kind() == "}" {
-        return 0;
-    }
-    let Some(previous) = item.prev_named_sibling() else {
-        return 0;
-    };
-    if is_comment(previous) {
-        return 0;
-    }
-    match previous.kind() {
-        "package_header" => 1,
-        "import" => usize::from(item.kind() != "import"),
-        _ => usize::from(has_body(previous)),
-    }
+/// Whether a member or a top-level item declares a named thing or an
+/// initializer that a blank line may separate.
+fn is_declaration(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "function_declaration"
+            | "property_declaration"
+            | "class_declaration"
+            | "object_declaration"
+            | "companion_object"
+            | "secondary_constructor"
+            | "anonymous_initializer"
+    )
+}
+
+/// Where a declaration's head starts: after its modifiers, so that an
+/// annotation on a line of its own does not count as a line of the head.
+fn after_modifiers(declaration: Node) -> usize {
+    let mut cursor = declaration.walk();
+    declaration
+        .children(&mut cursor)
+        .find(|child| child.kind() == "modifiers")
+        .map_or(declaration.start_byte(), |modifiers| modifiers.end_byte())
 }
 
 /// Whether a declaration has a `{ }` body: a class, an object or a function
@@ -417,6 +495,18 @@ fn has_body(item: Node) -> bool {
 
 fn is_comment(node: Node) -> bool {
     matches!(node.kind(), "line_comment" | "block_comment")
+}
+
+/// Whether the last token of `node` is a comment.
+fn ends_in_comment(node: Node) -> bool {
+    let mut last = node;
+    while last.child_count() > 0 {
+        let Some(child) = last.child((last.child_count() - 1) as u32) else {
+            break;
+        };
+        last = child;
+    }
+    is_comment(last)
 }
 
 /// Whether `child` of a container is a statement or a member of it, or a
