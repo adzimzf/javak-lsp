@@ -130,9 +130,8 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 });
             }
             "property_declaration" => {
-                let name = child
-                    .first("variable_declaration")
-                    .and_then(|declaration| declaration.first("identifier"));
+                let declaration = child.first("variable_declaration");
+                let name = declaration.and_then(|declaration| declaration.first("identifier"));
                 let listed = within != Within::Body;
                 match name {
                     Some(name) if listed => {
@@ -147,7 +146,9 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                         scan(child, Within::Body, None, &mut children);
                         out.push(Symbol {
                             name: name.text.clone(),
-                            detail: None,
+                            detail: declaration.and_then(|declaration| {
+                                property_detail(child, declaration)
+                            }),
                             kind,
                             start,
                             end: ends_with_separator(parent, child.end),
@@ -206,7 +207,13 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 let is_property =
                     child.first("val").is_some() || child.first("var").is_some();
                 if let Some(name) = child.first("identifier").filter(|_| is_property) {
-                    out.push(named(name, Kind::Variable, child.start, child.end, Vec::new()));
+                    let mut symbol = named(name, Kind::Variable, child.start, child.end, Vec::new());
+                    symbol.detail = child
+                        .children
+                        .iter()
+                        .find(|part| is_type_node(part))
+                        .map(|written| format!(": {}", type_text(written)));
+                    out.push(symbol);
                 }
             }
             "anonymous_initializer" => {
@@ -275,6 +282,20 @@ fn function_detail(function: &Syn) -> String {
         })
         .unwrap_or_default();
     format!("{receiver}{parameters}{returns}")
+}
+
+/// A property's detail: `Receiver.: Type`, or `: Type` with no receiver. A
+/// property with no written type has no detail (the Kotlin LSP gives none),
+/// whatever its receiver.
+fn property_detail(property: &Syn, declaration: &Syn) -> Option<String> {
+    let written = declaration.children.iter().find(|child| is_type_node(child))?;
+    let receiver = property
+        .children
+        .iter()
+        .take_while(|child| child.kind != "variable_declaration")
+        .find(|child| is_type_node(child))
+        .map_or_else(String::new, |receiver| format!("{}.", type_text(receiver)));
+    Some(format!("{receiver}: {}", type_text(written)))
 }
 
 /// The types of the parameters of `list` (a `function_value_parameters` or
@@ -615,6 +636,37 @@ mod tests {
         assert_eq!(constructor.detail.as_deref(), Some("(String, Int, String)"));
         let symbols = outline("class Box(val a: Double)");
         assert_eq!(symbols[0].children[1].detail.as_deref(), Some("(Double)"));
+    }
+
+    #[test]
+    fn property_detail_is_its_written_type() {
+        let symbols = outline("class Box(private val radius: Double) {\n    val size: Int by lazy { 1 }\n    lateinit var name: String\n}");
+        assert_eq!(symbols[0].children[0].detail.as_deref(), Some(": Double"));
+        assert_eq!(symbols[0].children[1].kind, Kind::Constructor);
+        assert_eq!(
+            details(&symbols[0].children[2..]),
+            [Some(": Int".to_owned()), Some(": String".to_owned())]
+        );
+    }
+
+    #[test]
+    fn property_without_written_type_has_no_detail() {
+        let symbols = outline("class Box {\n    val size = 1\n    const val PI = 3.14\n}");
+        assert_eq!(details(&symbols[0].children), [None, None]);
+    }
+
+    #[test]
+    fn extension_property_detail_writes_the_receiver() {
+        let symbols = outline("val String.lastChar: Char\n    get() = this[0]");
+        assert_eq!(details(&symbols), [Some("String.: Char".to_owned())]);
+        let symbols = outline("val <T> List<T>.second: T\n    get() = this[1]");
+        assert_eq!(details(&symbols), [Some("List<T>.: T".to_owned())]);
+    }
+
+    #[test]
+    fn accessors_have_no_detail() {
+        let symbols = outline("class Box {\n    var size: Int = 1\n        get() = field\n}");
+        assert_eq!(details(&symbols[0].children[0].children), [None]);
     }
 
     #[test]
