@@ -12,6 +12,11 @@ impl LanguageProtocol for Kotlin {
         "kotlin"
     }
 
+    /// The Kotlin LSP answers a rename as documentChanges, versioned for the open file.
+    fn renames_by_document_version(&self) -> bool {
+        true
+    }
+
     /// The Kotlin LSP sends `deprecated` on every document symbol.
     fn always_says_deprecated(&self) -> bool {
         true
