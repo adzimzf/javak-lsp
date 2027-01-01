@@ -1,0 +1,10 @@
+//- /com/demo/Lib.kt
+package com.demo
+
+fun rename(x: Int): Int = x + 1
+//- /com/demo/Main.kt
+package com.demo
+
+fun use(): Int = rename$0(1)
+//= expected (pending)
+(nothing)
