@@ -1,0 +1,33 @@
+{
+  "skills": {
+    "cavecrew": {
+      "commit": "95227c7c981aa64e97c2398cb3d704e2612fe4b7",
+      "computedHash": "55bbb33aeafb1281bb668a9f1372823ab04713b57de4a1f27e39cb84c8cfac63",
+      "skillPath": "skills/cavecrew/SKILL.md",
+      "source": "JuliusBrussee/caveman",
+      "sourceType": "github"
+    },
+    "caveman": {
+      "commit": "95227c7c981aa64e97c2398cb3d704e2612fe4b7",
+      "computedHash": "b51af74aacdadbc3c2d6bb79f05db58dc521854b87f7ffabd48faf286a81ed31",
+      "skillPath": "skills/caveman/SKILL.md",
+      "source": "JuliusBrussee/caveman",
+      "sourceType": "github"
+    },
+    "caveman-learn": {
+      "commit": "95227c7c981aa64e97c2398cb3d704e2612fe4b7",
+      "computedHash": "77e417b4715bd0763897b70ea529d4363845cff02a222a44aa2a3b5ed19d08bb",
+      "skillPath": "skills/caveman-learn/SKILL.md",
+      "source": "JuliusBrussee/caveman",
+      "sourceType": "github"
+    },
+    "investigate-first": {
+      "commit": "95227c7c981aa64e97c2398cb3d704e2612fe4b7",
+      "computedHash": "129b1eba6d106c1d095baefd30578c6303b93119fcd21bd5583ebd34592f3acc",
+      "skillPath": "skills/investigate-first/SKILL.md",
+      "source": "JuliusBrussee/caveman",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
