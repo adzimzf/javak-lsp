@@ -349,6 +349,21 @@ impl Snapshot {
         self.dispatching(method, true)
     }
 
+    /// The methods below `method` that override it: [`Self::dispatching_to`]
+    /// without the ones above it.
+    pub fn overriders_in_subtypes<'a>(&'a self, method: &Found<'a>) -> Vec<Found<'a>> {
+        let above = self.dispatching(method, false);
+        self.dispatching(method, true)
+            .into_iter()
+            .filter(|candidate| {
+                let place = (&candidate.file.uri, candidate.selection());
+                !above
+                    .iter()
+                    .any(|other| (&other.file.uri, other.selection()) == place)
+            })
+            .collect()
+    }
+
     /// [`Self::dispatching_to`], the overriding methods down the subtypes
     /// only where `down` asks for them.
     pub(super) fn dispatching<'a>(&'a self, method: &Found<'a>, down: bool) -> Vec<Found<'a>> {
@@ -697,5 +712,26 @@ mod tests {
         assert_eq!(owner_of_specified(2, 66).as_deref(), Some("Tree"));
         assert_eq!(owner_of_specified(1, 30), None);
         assert_eq!(owner_of_specified(3, 20), None);
+    }
+
+    #[test]
+    fn a_kotlin_method_has_the_overrides_below_it_as_its_family() {
+        // The Kotlin LSP lists `Sub.m` among the references of `Core.m`.
+        let text = "interface Core {\n    fun m()\n}\nclass Sub : Core {\n    override fun m() {}\n}\n";
+        let uri = Url::parse("file:///demo/Main.kt").expect("a url");
+        let file = FileView {
+            uri: uri.clone(),
+            language: Language::Kotlin,
+            text: Arc::new(text.to_owned()),
+            tree: Arc::new(syntax(Language::Kotlin).tree(text)),
+            library: false,
+        };
+        let snapshot = Snapshot::new(vec![file]);
+        let core = snapshot
+            .declaration_at(&uri, crate::parser::Position { line: 1, column: 8 })
+            .expect("Core.m");
+        let overriders = snapshot.overriders_in_subtypes(&core);
+        assert_eq!(overriders.len(), 1);
+        assert_eq!(overriders[0].selection().line, 4);
     }
 }

@@ -235,6 +235,18 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// The methods whose calls may run `found` and so count among its
+    /// references: the ones an override ties it to. None by default.
+    fn override_family<'a>(&self, _snapshot: &'a Snapshot, _found: &Found<'a>) -> Vec<Found<'a>> {
+        Vec::new()
+    }
+
+    /// Whether a `super.m()` call of a method in the override family is one
+    /// of the references too.
+    fn super_calls_of_overrides_are_references(&self) -> bool {
+        false
+    }
+
     /// Whether a name after a dot may mean a local or a parameter of that name, not only a type.
     fn name_after_dot_may_be_local(&self) -> bool {
         false
