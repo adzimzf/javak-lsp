@@ -1,0 +1,22 @@
+//- /com/demo/Holder.kt
+package com.demo
+
+class Holder {
+    val rename$0: Int = 1
+
+    fun read(): Int {
+        return rename
+    }
+}
+//- /com/demo/User.kt
+package com.demo
+
+class User {
+    fun read(holder: Holder): Int {
+        return holder.rename
+    }
+}
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":14,"line":3},"start":{"character":14,"line":3}}},{"newText":"d","range":{"end":{"character":21,"line":6},"start":{"character":21,"line":6}}}],"textDocument":{"uri":"file:///com/demo/Holder.kt","version":1}},{"edits":[{"newText":"d","range":{"end":{"character":28,"line":4},"start":{"character":28,"line":4}}}],"textDocument":{"uri":"file:///com/demo/User.kt","version":1}}]}
+//= kotlinlsp
+{"documentChanges":[{"edits":[{"newText":"d","range":{"end":{"character":14,"line":3},"start":{"character":14,"line":3}}},{"newText":"d","range":{"end":{"character":21,"line":6},"start":{"character":21,"line":6}}}],"textDocument":{"uri":"file:///com/demo/Holder.kt","version":1}},{"edits":[{"newText":"d","range":{"end":{"character":28,"line":4},"start":{"character":28,"line":4}}}],"textDocument":{"uri":"file:///com/demo/User.kt","version":1}}]}
