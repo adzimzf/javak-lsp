@@ -5,6 +5,7 @@ fn formatted(text: &str) -> String {
         tab_size: 4,
         insert_spaces: false,
         max_line_length: 120,
+        indent_size: 4,
     };
     let lines = Lines::of(text);
     let mut edits = java(text, options, None);
@@ -40,6 +41,7 @@ fn formats_only_the_lines_a_range_touches() {
         tab_size: 4,
         insert_spaces: false,
         max_line_length: 120,
+        indent_size: 4,
     };
     let range = (
         Position { line: 2, column: 0 },

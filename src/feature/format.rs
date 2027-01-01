@@ -69,6 +69,9 @@ pub struct Options {
     /// The longest line, in characters, that a formatter may keep. Java
     /// does not read it.
     pub max_line_length: usize,
+    /// The indent of one level, in spaces, from `.editorconfig`. Java does
+    /// not read it; Kotlin indents with it instead of `tab_size`.
+    pub indent_size: usize,
 }
 
 /// One replacement, in the positions of the text as it was.

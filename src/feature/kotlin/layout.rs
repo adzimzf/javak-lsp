@@ -4,9 +4,10 @@
 //! Only whitespace changes: no token changes, and a line break is added
 //! only where it cannot end a statement. Laid out:
 //!
-//! - **Indentation**: a statement, a member and a closing brace are four
-//!   spaces past the line of their `{`. A continuation line moves as far as
-//!   the first line of its statement does.
+//! - **Indentation**: a statement, a member and a closing brace are one
+//!   indent size (from `.editorconfig`, 4 spaces by default) past the line
+//!   of their `{`. A continuation line moves as far as the first line of its
+//!   statement does.
 //! - **Blank lines**: at most two in a row; one after the package and the
 //!   last import, and one after a declaration with a `{ }` body.
 //! - **Breaks**: a one-line `{ }` body of a class, function or `if` gets
@@ -20,7 +21,6 @@ use tree_sitter::Node;
 use crate::feature::format::{Edit, Lines};
 use crate::parser::kotlin::GRAMMAR;
 
-const INDENT: usize = 4;
 /// The most blank lines in a row that are kept.
 const MAX_BLANK_LINES: usize = 2;
 
@@ -45,7 +45,8 @@ const CONTAINERS: &[&str] = &[
 
 /// The edits that format `text`. `max_columns` is the longest line, in
 /// characters, that keeps a function's expression body on its `=` line.
-pub fn format(text: &str, max_columns: usize) -> Vec<Edit> {
+/// `indent` is the spaces of one indentation level.
+pub fn format(text: &str, max_columns: usize, indent: usize) -> Vec<Edit> {
     let Some(tree) = GRAMMAR.parse(text) else {
         return Vec::new();
     };
@@ -60,6 +61,7 @@ pub fn format(text: &str, max_columns: usize) -> Vec<Edit> {
         indents: Vec::new(),
         changes: Vec::new(),
         max_columns,
+        indent,
     };
     let mut end = 0;
     for token in tokens.iter().copied() {
@@ -130,6 +132,8 @@ struct Layout<'a> {
     changes: Vec<(usize, usize, String)>,
     /// The longest line that keeps an expression body.
     max_columns: usize,
+    /// The spaces of one indentation level.
+    indent: usize,
 }
 
 impl Layout<'_> {
@@ -166,7 +170,7 @@ impl Layout<'_> {
         let old = &self.text[line..token.start_byte()];
         let width = old
             .chars()
-            .map(|c| if c == '\t' { INDENT } else { 1 })
+            .map(|c| if c == '\t' { self.indent } else { 1 })
             .sum();
         let comment = token.kind() == "block_comment" && self.source(token).contains('\n');
         // The style keeps a comment in the first column there. The other
@@ -198,7 +202,7 @@ impl Layout<'_> {
                     return (width + new).saturating_sub(old);
                 }
                 match anchor(parent) {
-                    Some(anchor) => self.line_of(anchor).1 + INDENT,
+                    Some(anchor) => self.line_of(anchor).1 + self.indent,
                     None if parent.kind() == "source_file" => 0,
                     None => width,
                 }
@@ -234,7 +238,7 @@ impl Layout<'_> {
             return false;
         }
         let indent = if previous.kind() == "{" && token.kind() != "}" && body_brace(previous) {
-            self.body_indent(previous.parent()) + INDENT
+            self.body_indent(previous.parent()) + self.indent
         } else if token.kind() == "}" && previous.kind() != "{" && body_brace(token) {
             self.body_indent(token.parent())
         } else {
@@ -249,7 +253,7 @@ impl Layout<'_> {
 
     /// Breaks a function with an expression body after its `=` when the line
     /// of the `=` is longer than `MAX_COLUMNS` once the spacing is fixed. The
-    /// body goes on its own line, four spaces past the line of the declaration.
+    /// body goes on its own line, one indent size past the line of the declaration.
     fn break_expression_body(&mut self, token: Node) {
         if token.kind() != "=" {
             return;
@@ -276,7 +280,7 @@ impl Layout<'_> {
         if self.spaced_width(line_start, line_end) <= self.max_columns {
             return;
         }
-        let indent = self.line_of(declaration.start_byte()).1 + INDENT;
+        let indent = self.line_of(declaration.start_byte()).1 + self.indent;
         self.changes
             .retain(|(start, end, _)| *start < from || *end > to);
         if gap == " " {
