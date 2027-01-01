@@ -1,0 +1,35 @@
+//- /com/demo/Core.kt
+package com.demo
+
+interface Core {
+    fun m$0()
+}
+//- /com/demo/Mid.kt
+package com.demo
+
+interface Mid : Core {
+    override fun m() {
+    }
+
+    fun run() {
+        m()
+    }
+}
+//- /com/demo/Leaf.kt
+package com.demo
+
+interface Leaf : Mid {
+    override fun m() {
+        super<Mid>.m()
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun call(leaf: Leaf) {
+        leaf.m()
+    }
+}
+//= expected
+[{"range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}},"uri":"file:///com/demo/Core.kt"},{"range":{"end":{"character":14,"line":4},"start":{"character":13,"line":4}},"uri":"file:///com/demo/Main.kt"},{"range":{"end":{"character":20,"line":4},"start":{"character":19,"line":4}},"uri":"file:///com/demo/Leaf.kt"},{"range":{"end":{"character":9,"line":7},"start":{"character":8,"line":7}},"uri":"file:///com/demo/Mid.kt"}]
