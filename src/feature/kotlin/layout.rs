@@ -1,0 +1,320 @@
+//! Kotlin formatting as kotlin-lsp formats: IntelliJ's Kotlin official
+//! style.
+//!
+//! Only whitespace changes, and no line break is added or removed, because
+//! a Kotlin line break can end a statement. Two things are laid out:
+//!
+//! - **Indentation**: a statement, a member and a closing brace are four
+//!   spaces past the line of their `{`. A continuation line moves as far as
+//!   the first line of its statement does.
+//! - **Spaces** where the style decides them; other gaps stay as they are.
+//!
+//! A file with a syntax error is left as it is.
+
+use tree_sitter::Node;
+
+use crate::feature::format::{Edit, Lines};
+use crate::parser::kotlin::GRAMMAR;
+
+const INDENT: usize = 4;
+
+/// Nodes taken whole: their insides are not code.
+const ATOMIC: &[&str] = &[
+    "string_literal",
+    "multiline_string_literal",
+    "character_literal",
+    "line_comment",
+    "block_comment",
+];
+
+/// Nodes whose children are statements or members.
+const CONTAINERS: &[&str] = &[
+    "source_file",
+    "class_body",
+    "enum_class_body",
+    "block",
+    "lambda_literal",
+    "when_expression",
+];
+
+pub fn format(text: &str) -> Vec<Edit> {
+    let Some(tree) = GRAMMAR.parse(text) else {
+        return Vec::new();
+    };
+    let root = tree.root_node();
+    if root.has_error() {
+        return Vec::new();
+    }
+    let mut tokens = Vec::new();
+    collect_tokens(root, &mut tokens);
+    let mut layout = Layout {
+        text,
+        indents: Vec::new(),
+        changes: Vec::new(),
+    };
+    let mut end = 0;
+    for token in tokens {
+        let gap = &text[end..token.start_byte()];
+        match gap.rfind('\n') {
+            Some(at) => layout.indent(token, end + at + 1),
+            None if end == 0 => layout.indents.push((0, gap.len(), gap.len())),
+            None => layout.space(end, token),
+        }
+        end = token.end_byte();
+    }
+    let lines = Lines::of(text);
+    layout
+        .changes
+        .into_iter()
+        .map(|(start, end, text)| Edit {
+            start: lines.position(start),
+            end: lines.position(end),
+            text,
+        })
+        .collect()
+}
+
+fn collect_tokens<'t>(node: Node<'t>, tokens: &mut Vec<Node<'t>>) {
+    if node.child_count() == 0 || ATOMIC.contains(&node.kind()) {
+        if node.end_byte() > node.start_byte() {
+            tokens.push(node);
+        }
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect_tokens(child, tokens);
+    }
+}
+
+struct Layout<'a> {
+    text: &'a str,
+    /// Each line a token starts: where it starts, and its indentation before
+    /// and after formatting.
+    indents: Vec<(usize, usize, usize)>,
+    changes: Vec<(usize, usize, String)>,
+}
+
+impl Layout<'_> {
+    /// The indentation, before and after, of the line `offset` is on. A line
+    /// inside a string or a comment counts as the one that opens it.
+    fn line_of(&self, offset: usize) -> (usize, usize) {
+        let at = self.indents.partition_point(|line| line.0 <= offset);
+        at.checked_sub(1)
+            .map_or((0, 0), |at| (self.indents[at].1, self.indents[at].2))
+    }
+
+    /// Lays out the indentation of the line `token` starts.
+    fn indent(&mut self, token: Node, line: usize) {
+        let old = &self.text[line..token.start_byte()];
+        let width = old
+            .chars()
+            .map(|c| if c == '\t' { INDENT } else { 1 })
+            .sum();
+        let comment = token.kind() == "block_comment" && self.source(token).contains('\n');
+        // The style keeps a comment in the first column there. The other
+        // lines of a block comment cannot move with its first.
+        let kept = comment || (width == 0 && token.kind() == "line_comment");
+        let new = if kept {
+            width
+        } else {
+            self.wanted(token, width)
+        };
+        self.indents.push((line, width, new));
+        if new != width {
+            self.replace(line, old, &" ".repeat(new));
+        }
+    }
+
+    fn wanted(&self, token: Node, width: usize) -> usize {
+        if token.kind() == "}"
+            && let Some(parent) = token.parent()
+            && let Some(anchor) = anchor(parent)
+        {
+            return self.line_of(anchor).1;
+        }
+        let mut node = token;
+        while let Some(parent) = node.parent() {
+            if CONTAINERS.contains(&parent.kind()) && is_item(parent, node) {
+                if node.start_byte() < token.start_byte() {
+                    // A continuation line moves with its statement.
+                    let (old, new) = self.line_of(node.start_byte());
+                    return (width + new).saturating_sub(old);
+                }
+                return match anchor(parent) {
+                    Some(anchor) => self.line_of(anchor).1 + INDENT,
+                    None if parent.kind() == "source_file" => 0,
+                    None => width,
+                };
+            }
+            node = parent;
+        }
+        width
+    }
+
+    /// Lays out the space before `token`, on the line of the one before.
+    fn space(&mut self, from: usize, token: Node) {
+        let Some(previous) = previous_leaf(token) else {
+            return;
+        };
+        let Some(space) = space_between(previous, token) else {
+            return;
+        };
+        let old = &self.text[from..token.start_byte()];
+        let new = if space { " " } else { "" };
+        if old != new {
+            self.replace(from, old, new);
+        }
+    }
+
+    /// The change from `old`, which starts at `from`, to `new`, keeping what
+    /// they start with.
+    fn replace(&mut self, from: usize, old: &str, new: &str) {
+        let same = old
+            .bytes()
+            .zip(new.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        self.changes
+            .push((from + same, from + old.len(), new[same..].to_owned()));
+    }
+
+    fn source(&self, node: Node) -> &str {
+        &self.text[node.start_byte()..node.end_byte()]
+    }
+}
+
+fn opening_brace(node: Node) -> Option<Node> {
+    let mut cursor = node.walk();
+    node.children(&mut cursor).find(|child| child.kind() == "{")
+}
+
+/// The offset on the line a body's members are indented from: where its
+/// declaration or statement starts, however many lines its head takes, and
+/// for a lambda or a `when` where its `{` is.
+fn anchor(container: Node) -> Option<usize> {
+    let open = opening_brace(container)?;
+    let owner = match container.kind() {
+        "class_body" | "enum_class_body" => container.parent(),
+        "block" => container.parent().and_then(|parent| match parent.kind() {
+            "function_body" => parent.parent(),
+            _ => Some(parent),
+        }),
+        _ => None,
+    };
+    Some(owner.unwrap_or(open).start_byte())
+}
+
+/// Whether `child` of a container is a statement or a member of it, or a
+/// comment among them.
+fn is_item(parent: Node, child: Node) -> bool {
+    match parent.kind() {
+        "when_expression" => matches!(
+            child.kind(),
+            "when_entry" | "line_comment" | "block_comment"
+        ),
+        "source_file" => true,
+        _ => {
+            child.kind() != "lambda_parameters"
+                && (child.is_named() || child.kind() == "}")
+                && opening_brace(parent).is_some_and(|open| open.end_byte() <= child.start_byte())
+        }
+    }
+}
+
+/// The token before `node`.
+fn previous_leaf(node: Node) -> Option<Node> {
+    let mut current = node;
+    let mut previous = loop {
+        match current.prev_sibling() {
+            Some(sibling) if sibling.end_byte() > sibling.start_byte() => break sibling,
+            Some(sibling) => current = sibling,
+            None => current = current.parent()?,
+        }
+    };
+    while !ATOMIC.contains(&previous.kind()) {
+        let Some(last) = previous
+            .child_count()
+            .checked_sub(1)
+            .and_then(|at| previous.child(at as u32))
+        else {
+            break;
+        };
+        previous = last;
+    }
+    Some(previous)
+}
+
+/// Whether one space or none stands between two tokens of a line; `None`
+/// where the source decides.
+fn space_between(previous: Node, token: Node) -> Option<bool> {
+    let (before, after) = (previous.kind(), token.kind());
+    if [before, after]
+        .iter()
+        .any(|kind| matches!(*kind, "line_comment" | "block_comment"))
+    {
+        return None;
+    }
+    let parent_of = |node: Node| node.parent().map_or("", |parent| parent.kind());
+    let operator = |node: Node| {
+        !node.is_named()
+            && matches!(parent_of(node), "binary_expression" | "assignment")
+            && !node.kind().starts_with("..")
+    };
+    match (before, after) {
+        (_, ",") => Some(false),
+        (",", ")" | "]" | ">") => None,
+        (",", _) => Some(true),
+        ("(" | "[", _) | (_, ")" | "]") => Some(false),
+        ("=" | "->", _) | (_, "=" | "->") => Some(true),
+        _ if generic(previous) || generic(token) => None,
+        _ if operator(previous) || operator(token) => Some(true),
+        (_, ":") => match parent_of(token) {
+            "class_declaration"
+            | "object_declaration"
+            | "companion_object"
+            | "object_literal"
+            | "secondary_constructor"
+            | "type_constraint"
+            | "type_parameter" => Some(true),
+            "variable_declaration" | "parameter" | "function_declaration" | "class_parameter" => {
+                Some(false)
+            }
+            _ => None,
+        },
+        (":", _) => match parent_of(previous) {
+            "annotation" | "file_annotation" | "use_site_target" => None,
+            _ => Some(true),
+        },
+        ("if" | "for" | "while" | "when" | "catch", "(") => Some(true),
+        ("{", "}") => None,
+        ("{", _) if braces(previous) => Some(true),
+        (_, "}") if braces(token) => Some(true),
+        (_, "{") if braces(token) && !before.ends_with('@') && before != "label" => Some(true),
+        _ => None,
+    }
+}
+
+/// Whether `node` is a `<` or a `>` of type arguments, which the grammar
+/// reads as two comparisons in a row. No real Kotlin compares twice so.
+fn generic(node: Node) -> bool {
+    let comparison = |node: Node| {
+        node.kind() == "binary_expression"
+            && node
+                .child_by_field_name("operator")
+                .is_some_and(|operator| matches!(operator.kind(), "<" | ">"))
+    };
+    matches!(node.kind(), "<" | ">")
+        && node.parent().is_some_and(|parent| {
+            comparison(parent)
+                && (parent.parent().is_some_and(comparison)
+                    || parent.child_by_field_name("left").is_some_and(comparison))
+        })
+}
+
+/// Whether a brace is one of a body, a block or a lambda.
+fn braces(brace: Node) -> bool {
+    brace
+        .parent()
+        .is_some_and(|parent| CONTAINERS.contains(&parent.kind()))
+}
