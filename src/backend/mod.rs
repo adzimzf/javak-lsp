@@ -31,6 +31,7 @@ use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
 use crate::debugger::commands::{self as debug_commands, CommandOutcome, DebugCommands};
+use crate::editorconfig;
 use crate::feature::call_hierarchy;
 use crate::feature::features;
 use crate::feature::format;
@@ -323,9 +324,14 @@ impl Backend {
     ) -> Option<Vec<TextEdit>> {
         let text = self.indexer.text(uri)?;
         let language = self.indexer.language(uri)?;
+        let max_line_length = uri.to_file_path().map_or(
+            editorconfig::DEFAULT_MAX_LINE_LENGTH,
+            |path| editorconfig::max_line_length(&path),
+        );
         let options = format::Options {
             tab_size: options.tab_size.max(1) as usize,
             insert_spaces: options.insert_spaces,
+            max_line_length,
         };
         let edits = features(language)
             .format(&text, options, range)?

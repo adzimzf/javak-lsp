@@ -16,7 +16,12 @@ fn apply(text: &str, edits: &[Edit]) -> String {
 }
 
 fn formatted(text: &str) -> String {
-    apply(text, &format(text))
+    apply(text, &format(text, 120))
+}
+
+/// Like `formatted`, with the longest line set to `max_columns`.
+fn formatted_within(text: &str, max_columns: usize) -> String {
+    apply(text, &format(text, max_columns))
 }
 
 #[test]
@@ -74,5 +79,70 @@ fn lambda_is_not_broken() {
 #[test]
 fn syntax_error_is_left_alone() {
     let text = "class A {\n}\nfun f( =\n";
-    assert!(format(text).is_empty());
+    assert!(format(text, 120).is_empty());
+}
+
+/// A one-line function whose head is `fun run(): Int = ` and whose body is
+/// `x` repeated so the line is `columns` characters long.
+fn expression_body(columns: usize) -> (String, String) {
+    let head = "fun run(): Int = ";
+    let body = "x".repeat(columns - head.len());
+    (format!("{head}{body}"), body)
+}
+
+#[test]
+fn expression_body_at_120_columns_stays() {
+    let (line, _) = expression_body(120);
+    assert_eq!(line.chars().count(), 120);
+    assert_eq!(formatted(&format!("{line}\n")), format!("{line}\n"));
+}
+
+#[test]
+fn expression_body_over_120_columns_breaks_after_equals() {
+    let (line, body) = expression_body(121);
+    assert_eq!(line.chars().count(), 121);
+    assert_eq!(
+        formatted(&format!("{line}\n")),
+        format!("fun run(): Int =\n    {body}\n")
+    );
+}
+
+#[test]
+fn expression_body_break_indents_past_the_declaration() {
+    let (line, body) = expression_body(121);
+    let text = format!("class A {{\n    {line}\n}}\n");
+    assert_eq!(
+        formatted(&text),
+        format!("class A {{\n    fun run(): Int =\n        {body}\n}}\n")
+    );
+}
+
+#[test]
+fn expression_body_uses_the_given_limit() {
+    let (line, _) = expression_body(140);
+    assert_eq!(
+        formatted_within(&format!("{line}\n"), 140),
+        format!("{line}\n")
+    );
+    let (line, body) = expression_body(141);
+    assert_eq!(
+        formatted_within(&format!("{line}\n"), 140),
+        format!("fun run(): Int =\n    {body}\n")
+    );
+}
+
+#[test]
+fn expression_body_is_not_broken_when_no_limit_is_set() {
+    let (line, _) = expression_body(300);
+    assert_eq!(
+        formatted_within(&format!("{line}\n"), usize::MAX),
+        format!("{line}\n")
+    );
+}
+
+#[test]
+fn long_line_that_already_ends_in_equals_is_left_alone() {
+    let name = "r".repeat(130);
+    let text = format!("fun {name}(): Int =\n    1\n");
+    assert_eq!(formatted(&text), text);
 }
