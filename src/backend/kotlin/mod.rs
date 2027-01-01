@@ -22,6 +22,11 @@ impl LanguageProtocol for Kotlin {
         true
     }
 
+    /// The Kotlin LSP renames an override of a library's member alone and deletes its `override` modifier (Kotlin spec, Overriding).
+    fn renames_override_of_library_alone(&self) -> bool {
+        true
+    }
+
     /// The Kotlin LSP sends `deprecated` on every document symbol.
     fn always_says_deprecated(&self) -> bool {
         true

@@ -308,6 +308,27 @@ impl Snapshot {
         !method.file.library && self.object_method_overridden(method).is_some()
     }
 
+    /// Whether a method marked `override` overrides only members that no
+    /// workspace file declares: `Any.toString()` of a Kotlin class (`Object`
+    /// of the JDK), or a member of a library supertype. Such a method
+    /// overrides nothing the workspace declares, so a rename changes it alone.
+    /// False when a supertype of the workspace declares the member, or when
+    /// neither `Object` nor a library supertype has it (the old behaviour).
+    pub fn overrides_only_outside_the_workspace<'a>(&'a self, method: &Found<'a>) -> bool {
+        let marked = method
+            .node
+            .first("modifiers")
+            .is_some_and(|modifiers| modifiers.text.split_whitespace().any(|word| word == "override"));
+        if !marked || method.file.library {
+            return false;
+        }
+        let above = self.dispatching(method, false);
+        if above.iter().any(|member| !member.file.library) {
+            return false;
+        }
+        !above.is_empty() || self.object_method_overridden(method).is_some()
+    }
+
     /// The method of `Object` a method overrides (`toString()`).
     pub(super) fn object_method_overridden<'a>(&'a self, method: &Found<'a>) -> Option<Found<'a>> {
         if method.node.kind != "method_declaration" {

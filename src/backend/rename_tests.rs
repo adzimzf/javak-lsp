@@ -179,3 +179,122 @@ fn equal_names_and_other_languages_keep_the_whole_name() {
     assert_eq!(kept_chars(true, "renamed", "renamed"), (0, 0));
     assert_eq!(kept_chars(false, "rename", "renamed"), (0, 0));
 }
+
+/// The server with each `(name, text)` open, and the Java `java/lang/Object`
+/// the class of `Any.toString()` is looked up in.
+fn server_with(directory: &Path, files: &[(&str, &str)]) -> LspService<Backend> {
+    let indexer = Indexer::new();
+    let object = "package java.lang;\npublic class Object {\n    public String toString() { return null; }\n}\n";
+    indexer.open(uri(directory, "java/lang/Object.java"), object.to_owned(), Language::Java);
+    for (name, text) in files {
+        let language = if name.ends_with(".java") { Language::Java } else { Language::Kotlin };
+        indexer.open(uri(directory, name), (*text).to_owned(), language);
+    }
+    let (service, _socket) = LspService::new(|client| backend_over(Arc::new(indexer), client));
+    service.inner().edits_by_document.store(true, Ordering::Relaxed);
+    service
+}
+
+/// Renames the declaration at `line`, `column` in `name` to `new_name`.
+async fn rename_as(
+    service: &LspService<Backend>,
+    directory: &Path,
+    name: &str,
+    (line, column): (u32, u32),
+    new_name: &str,
+) -> WorkspaceEdit {
+    let params = RenameParams {
+        text_document_position: TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier { uri: uri(directory, name) },
+            position: tower_lsp::lsp_types::Position::new(line, column),
+        },
+        new_name: new_name.to_owned(),
+        work_done_progress_params: Default::default(),
+    };
+    service.inner().rename(params).await.unwrap().expect("a rename answer")
+}
+
+/// The edits of each file by name, as the `changes` of the answer.
+fn edits_by_name(edit: &WorkspaceEdit) -> HashMap<String, Vec<TextEdit>> {
+    let Some(DocumentChanges::Operations(operations)) = &edit.document_changes else {
+        panic!("no documentChanges operations: {edit:?}");
+    };
+    operations
+        .iter()
+        .filter_map(|operation| match operation {
+            DocumentChangeOperation::Edit(text) => {
+                let name = text.text_document.uri.path().rsplit('/').next().unwrap().to_owned();
+                let edits = text
+                    .edits
+                    .iter()
+                    .map(|edit| match edit {
+                        OneOf::Left(edit) => edit.clone(),
+                        OneOf::Right(annotated) => annotated.text_edit.clone(),
+                    })
+                    .collect();
+                Some((name, edits))
+            }
+            DocumentChangeOperation::Op(_) => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_kotlin_override_of_any_tostring_renames_alone() {
+    let directory = tempfile::tempdir().unwrap();
+    let service = server_with(
+        directory.path(),
+        &[
+            ("A.kt", "class A {\n    override fun toString(): String = \"a\"\n}\n"),
+            ("B.kt", "class B {\n    override fun toString(): String = \"b\"\n}\n"),
+        ],
+    );
+    let edit = rename_as(&service, directory.path(), "A.kt", (1, 17), "toStringRenamed").await;
+    let edits = edits_by_name(&edit);
+    assert!(!edits.contains_key("B.kt"), "sibling renamed: {edits:?}");
+    let a = &edits["A.kt"];
+    assert_eq!(a.len(), 2, "{a:?}");
+    // The `override ` modifier is deleted: chars 4 to 13 of line 1.
+    assert_eq!(a[0].range.start, tower_lsp::lsp_types::Position::new(1, 4));
+    assert_eq!(a[0].range.end, tower_lsp::lsp_types::Position::new(1, 13));
+    assert_eq!(a[0].new_text, "");
+    // The name gets the chars it does not share with the old name at its end.
+    assert_eq!(a[1].range.start, tower_lsp::lsp_types::Position::new(1, 25));
+    assert_eq!(a[1].new_text, "Renamed");
+}
+
+#[tokio::test]
+async fn a_kotlin_override_of_tostring_does_not_rename_siblings_of_a_shared_base() {
+    let directory = tempfile::tempdir().unwrap();
+    let service = server_with(
+        directory.path(),
+        &[
+            ("Base.kt", "open class Base\n"),
+            ("A.kt", "class A : Base() {\n    override fun toString(): String = \"a\"\n}\n"),
+            ("B.kt", "class B : Base() {\n    override fun toString(): String = \"b\"\n}\n"),
+        ],
+    );
+    let edit = rename_as(&service, directory.path(), "A.kt", (1, 17), "toStringRenamed").await;
+    let edits = edits_by_name(&edit);
+    assert!(!edits.contains_key("B.kt"), "sibling renamed: {edits:?}");
+    assert_eq!(edits["A.kt"].len(), 2);
+    assert_eq!(edits["A.kt"][0].new_text, "");
+}
+
+#[tokio::test]
+async fn a_kotlin_override_of_a_workspace_member_keeps_its_override_and_renames_the_interface() {
+    let directory = tempfile::tempdir().unwrap();
+    let service = server_with(
+        directory.path(),
+        &[
+            ("Shape.kt", "interface Shape {\n    fun area(): Int\n}\n"),
+            ("Sq.kt", "class Sq : Shape {\n    override fun area() = 1\n}\n"),
+        ],
+    );
+    let edit = rename_as(&service, directory.path(), "Sq.kt", (1, 17), "renamed").await;
+    let edits = edits_by_name(&edit);
+    // The interface's declaration is renamed with the override.
+    assert!(edits["Shape.kt"].iter().any(|edit| edit.new_text == "renamed"));
+    // Sq.kt keeps `override`: no edit starts at its line start.
+    assert!(edits["Sq.kt"].iter().all(|edit| edit.range.start.character >= 17));
+}

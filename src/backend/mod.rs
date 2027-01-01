@@ -70,6 +70,10 @@ pub trait LanguageProtocol: Send + Sync {
     fn sends_smallest_rename_edits(&self) -> bool {
         false
     }
+    /// Whether renaming an override of a library's member renames that declaration alone and removes its `override` modifier, as the Kotlin LSP does.
+    fn renames_override_of_library_alone(&self) -> bool {
+        false
+    }
     /// Whether document symbols send `deprecated` on every symbol, false included.
     fn always_says_deprecated(&self) -> bool {
         false
