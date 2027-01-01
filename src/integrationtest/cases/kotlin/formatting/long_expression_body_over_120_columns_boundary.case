@@ -3,7 +3,7 @@ $0package com.demo
 
 fun List<Int>.atWidthXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX(): List<Int> = filter { it > 0 }
 fun List<Int>.atWidthXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX(): List<Int> = filter { it > 0 }
-//= expected (pending)
+//= expected
 [{"newText":"\n","range":{"end":{"character":103,"line":3},"start":{"character":103,"line":3}}},{"newText":"   ","range":{"end":{"character":104,"line":3},"start":{"character":104,"line":3}}}]
 //= kotlinlsp
 [{"newText":"\n","range":{"end":{"character":103,"line":3},"start":{"character":103,"line":3}}},{"newText":"   ","range":{"end":{"character":104,"line":3},"start":{"character":104,"line":3}}}]
