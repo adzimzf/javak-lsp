@@ -137,6 +137,21 @@ impl Snapshot {
                 }
             }
         }
+        // Kotlin spec, local type inference: when the callee's result is
+        // one of its own type parameters and nothing else binds it, the
+        // expected type of the call binds it (`val p: P = mockk { … }`
+        // gives `T = P`, so the lambda receiver is `P`). Not used for
+        // `by_result`, which decides the overload by the lambda's result.
+        if !by_result
+            && let Some(returned) = callee.node.child("type").map(type_of_node)
+            && type_parameter_names(callee.node).contains(&returned.name)
+            && !bindings.contains_key(&returned.name)
+            && let Some(wanted) = inference_guard::guarded_at(from, call.start, || {
+                self.expected_type_of(call, from)
+            })
+        {
+            unify(&returned, &wanted, &type_parameter_names(callee.node), &mut bindings);
+        }
         let parameters = parameters_of(callee.node);
         let parameter = match position {
             Some(at) => parameters.get(at)?,
