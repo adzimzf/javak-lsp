@@ -6,6 +6,7 @@
 //! is a child of that function. Read off the Kotlin tree as the grammar
 //! parses it ([`crate::parser::kotlin::placed_tree`]).
 
+use super::hover::{anonymous_function_types, is_type_node, type_text};
 use crate::feature::outline::{Kind, Symbol};
 use crate::parser::{Position, Syn};
 
@@ -119,7 +120,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 scan(child, Within::Body, None, &mut children);
                 out.push(Symbol {
                     name: name.text.clone(),
-                    detail: None,
+                    detail: Some(function_detail(child)),
                     kind,
                     start,
                     end: child.end,
@@ -178,7 +179,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 scan(child, Within::Body, None, &mut children);
                 out.push(Symbol {
                     name: owner.unwrap_or_default().to_owned(),
-                    detail: None,
+                    detail: Some(parameter_list(child.first("function_value_parameters"), "parameter")),
                     kind: Kind::Constructor,
                     start,
                     end: child.end,
@@ -192,7 +193,7 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
                 scan(child, within, owner, out);
                 out.push(Symbol {
                     name: owner.unwrap_or_default().to_owned(),
-                    detail: None,
+                    detail: Some(parameter_list(child.first("class_parameters"), "class_parameter")),
                     kind: Kind::Constructor,
                     start: child.start,
                     end: child.end,
@@ -243,6 +244,71 @@ fn scan(parent: &Syn, within: Within, owner: Option<&str>, out: &mut Vec<Symbol>
             _ => scan(child, within, owner, out),
         }
     }
+}
+
+/// A function's detail as the Kotlin LSP writes it: `Receiver.(parameter
+/// types): ReturnType`. A receiver is written only when there is one. Where
+/// no return type is written, a block body returns `Unit`, and an expression
+/// body gives no return type at all (the Kotlin LSP writes `(Int)` for
+/// `fun double(value: Int) = value * 2`).
+fn function_detail(function: &Syn) -> String {
+    let name = function.child("name").or_else(|| function.first("identifier"));
+    let receiver = function
+        .children
+        .iter()
+        .take_while(|child| Some(child.start) != name.map(|name| name.start))
+        .find(|child| is_type_node(child))
+        .map_or_else(String::new, |receiver| format!("{}.", type_text(receiver)));
+    let parameters = parameter_list(function.first("function_value_parameters"), "parameter");
+    let returns = function
+        .children
+        .iter()
+        .skip_while(|child| child.kind != "function_value_parameters")
+        .skip(1)
+        .find(|child| is_type_node(child))
+        .map(|returned| format!(": {}", type_text(returned)))
+        .or_else(|| {
+            let expression_body = function
+                .first("function_body")
+                .is_some_and(|body| body.first("=").is_some());
+            (!expression_body).then(|| ": Unit".to_owned())
+        })
+        .unwrap_or_default();
+    format!("{receiver}{parameters}{returns}")
+}
+
+/// The types of the parameters of `list` (a `function_value_parameters` or
+/// `class_parameters`; `kind` is the node of one parameter) in parentheses,
+/// as a detail lists them: no names, no defaults, `vararg` kept. A function
+/// type keeps its own `(…) -> R`, but not the names its parameters give.
+/// A `vararg` modifier is a sibling before its parameter, or inside it.
+fn parameter_list(list: Option<&Syn>, kind: &str) -> String {
+    let mut types: Vec<String> = Vec::new();
+    let mut modified_vararg = false;
+    for child in list.into_iter().flat_map(|list| list.children.iter()) {
+        if child.kind == "parameter_modifiers" {
+            modified_vararg |= has_word(child, "vararg");
+            continue;
+        }
+        if child.kind != kind {
+            continue;
+        }
+        let vararg = std::mem::take(&mut modified_vararg) || has_word(child, "vararg");
+        let Some(written) = child.children.iter().find(|part| is_type_node(part)) else {
+            continue;
+        };
+        // The helper reads `name: Type`; the name is cut off again.
+        let named = anonymous_function_types(&format!("p: {}", type_text(written)));
+        let Some(written) = named.strip_prefix("p: ") else {
+            continue;
+        };
+        types.push(if vararg {
+            format!("vararg {written}")
+        } else {
+            written.to_owned()
+        });
+    }
+    format!("({})", types.join(", "))
 }
 
 /// A symbol named by `name`, with no children.
@@ -486,5 +552,75 @@ mod tests {
         let symbols = outline("@Deprecated(\"old\") class Old");
         assert!(symbols[0].deprecated);
         assert_eq!(symbols[0].start, at(2, 0));
+    }
+
+    /// The detail of each symbol of the outline, in order.
+    fn details(symbols: &[Symbol]) -> Vec<Option<String>> {
+        symbols.iter().map(|symbol| symbol.detail.clone()).collect()
+    }
+
+    #[test]
+    fn function_detail_lists_parameter_types_and_return_type() {
+        let symbols = outline("fun add(a: Int, b: Int): Int = a + b\nfun greet(): String { return \"hi\" }");
+        assert_eq!(
+            details(&symbols),
+            [Some("(Int, Int): Int".to_owned()), Some("(): String".to_owned())]
+        );
+    }
+
+    #[test]
+    fn block_body_without_return_type_is_unit() {
+        let symbols = outline("fun log(message: String) {\n    println(message)\n}");
+        assert_eq!(details(&symbols), [Some("(String): Unit".to_owned())]);
+    }
+
+    #[test]
+    fn expression_body_without_return_type_has_no_return_part() {
+        let symbols = outline("fun double(value: Int) = value * 2");
+        assert_eq!(details(&symbols), [Some("(Int)".to_owned())]);
+    }
+
+    #[test]
+    fn defaults_and_parameter_names_are_left_out() {
+        let symbols = outline("fun scale(value: Int, factor: Int = 2): Int { return value * factor }");
+        assert_eq!(details(&symbols), [Some("(Int, Int): Int".to_owned())]);
+    }
+
+    #[test]
+    fn vararg_is_kept_in_the_parameter_list() {
+        let symbols = outline("fun sum(vararg values: Int): Int { return 0 }");
+        assert_eq!(details(&symbols), [Some("(vararg Int): Int".to_owned())]);
+    }
+
+    #[test]
+    fn receiver_is_written_before_the_parameter_list() {
+        let symbols = outline("fun <T> List<T>.second(): T { return this[1] }");
+        assert_eq!(details(&symbols), [Some("List<T>.(): T".to_owned())]);
+        let symbols = outline("fun String.shout(): String { return uppercase() }");
+        assert_eq!(details(&symbols), [Some("String.(): String".to_owned())]);
+    }
+
+    #[test]
+    fn function_type_parameters_keep_their_type_and_drop_names() {
+        let symbols = outline("fun build(block: StringBuilder.() -> Unit): String { return \"\" }");
+        assert_eq!(details(&symbols), [Some("(StringBuilder.() -> Unit): String".to_owned())]);
+        let symbols = outline("fun apply(action: (index: Int, Byte) -> Unit) {}");
+        assert_eq!(details(&symbols), [Some("((Int, Byte) -> Unit): Unit".to_owned())]);
+    }
+
+    #[test]
+    fn primary_constructor_detail_lists_all_parameter_types() {
+        let symbols = outline("class Person(val name: String, var age: Int, city: String)");
+        let constructor = &symbols[0].children[2];
+        assert_eq!(constructor.detail.as_deref(), Some("(String, Int, String)"));
+        let symbols = outline("class Box(val a: Double)");
+        assert_eq!(symbols[0].children[1].detail.as_deref(), Some("(Double)"));
+    }
+
+    #[test]
+    fn secondary_constructor_detail_lists_its_parameter_types() {
+        let symbols = outline("class Parsed(val a: Int) { constructor(s: String) : this(s.toInt()) }");
+        assert_eq!(symbols[0].children[1].detail.as_deref(), Some("(Int)"));
+        assert_eq!(symbols[0].children[2].detail.as_deref(), Some("(String)"));
     }
 }
