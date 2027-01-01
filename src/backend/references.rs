@@ -5,7 +5,7 @@ pub(super) fn references_now(
     params: ReferenceParams,
 ) -> Result<Option<Vec<Location>>> {
     let at = params.text_document_position;
-    let snapshot = indexer.snapshot();
+    let snapshot = indexer.snapshot_for_references(&at.text_document.uri);
     // An array's `length` is a field no type declares: jdtls answers
     // with the members that read one.
     if snapshot.array_length_at(&at.text_document.uri, cursor(at.position)) {
@@ -35,28 +35,32 @@ pub(super) fn references_now(
         }
         uses
     };
-    let mut uses = snapshot.uses_of(&found);
     let also = features(found.file.language).also_referenced(&snapshot, &found);
-    let related = if java && found.node.kind == "method_declaration" {
-        snapshot.dispatching_to(&found)
+    let overrides = features(found.file.language);
+    let related = if found.node.kind == "method_declaration" {
+        overrides.override_family(&snapshot, &found)
     } else {
         Vec::new()
     };
     // A call of a method it overrides or is overridden by may run it:
     // jdtls lists those calls too — but not `super.m()`, which runs the
-    // one it names.
-    for related in &related {
-        let declared = (&related.file.uri, related.selection());
-        uses.extend(
-            snapshot
-                .uses_of(related)
-                .into_iter()
-                .filter(|(uri, at)| (*uri, *at) != declared && !is_super_call(&snapshot, uri, *at)),
-        );
+    // one it names, unless the language lists those calls too.
+    let super_calls = overrides.super_calls_of_overrides_are_references();
+    // One search for the declaration and the whole family: each file is
+    // read once. Each use says which of them it means, 0 the declaration.
+    let mut family: Vec<&Found<'_>> = vec![&found];
+    family.extend(related.iter());
+    let mut uses = Vec::new();
+    for (uri, at, index) in snapshot.uses_of_any(&family) {
+        let declared = (&family[index].file.uri, family[index].selection());
+        if index == 0 || ((uri, at) != declared && (super_calls || !is_super_call(&snapshot, uri, at)))
+        {
+            uses.push((uri, at));
+        }
     }
+    // A KDoc link naming it (`[Name]`) is a use too.
+    uses.extend(features(found.file.language).documentation_link_uses(&snapshot, &found));
     if java {
-        let mut family: Vec<&Found<'_>> = vec![&found];
-        family.extend(related.iter());
         for (uri, at, index) in snapshot.library_uses_of_any(&family) {
             let declared = (&family[index].file.uri, family[index].selection());
             if index == 0 || ((uri, at) != declared && !is_super_call(&snapshot, uri, at)) {
@@ -223,5 +227,59 @@ impl Backend {
         let generated = highlight::generated(&snapshot, file, &found, names_a_type);
         let places = highlight::in_member_order(file, places, generated);
         Ok(Some(places.into_iter().map(highlighted).collect()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tower_lsp::lsp_types::{
+        PartialResultParams, ReferenceContext, TextDocumentIdentifier, TextDocumentPositionParams,
+        WorkDoneProgressParams,
+    };
+
+    /// The (line, character) of each reference of the method at `line`, `column`.
+    fn references_at(source: &str, line: u32, column: u32) -> Vec<(u32, u32)> {
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Core.kt").unwrap();
+        indexer.open(uri.clone(), source.to_owned(), Language::Kotlin);
+        let params = ReferenceParams {
+            text_document_position: TextDocumentPositionParams {
+                text_document: TextDocumentIdentifier { uri },
+                position: tower_lsp::lsp_types::Position { line, character: column },
+            },
+            work_done_progress_params: WorkDoneProgressParams::default(),
+            partial_result_params: PartialResultParams::default(),
+            context: ReferenceContext {
+                include_declaration: true,
+            },
+        };
+        references_now(&indexer, params)
+            .expect("references")
+            .unwrap_or_default()
+            .iter()
+            .map(|location| (location.range.start.line, location.range.start.character))
+            .collect()
+    }
+
+    #[test]
+    fn a_kotlin_method_lists_the_calls_of_its_overrides_and_their_super_calls() {
+        // Core.m is overridden by Mid.m (which calls m() implicitly) and by
+        // Leaf.m (which calls Mid's m with super<Mid>.m()). The override
+        // declarations themselves are not listed.
+        let source = "interface Core {\n\
+                      \x20   fun m()\n\
+                      }\n\
+                      interface Mid : Core {\n\
+                      \x20   override fun m() {}\n\
+                      \x20   fun run() = m()\n\
+                      }\n\
+                      interface Leaf : Mid {\n\
+                      \x20   override fun m() = super<Mid>.m()\n\
+                      }\n";
+        assert_eq!(
+            references_at(source, 1, 8),
+            vec![(1, 8), (5, 16), (8, 34)]
+        );
     }
 }

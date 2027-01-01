@@ -18,7 +18,7 @@
 //! A workspace with no build file at all is one module at its root, with
 //! the default source roots.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::dependency_sync::{ReportedModule, declared_java_version, declared_lowest_java_version};
@@ -54,6 +54,12 @@ pub struct Projects {
     pub modules: Vec<Module>,
     /// The root directories of the Gradle builds that have a settings file.
     settings_dirs: Vec<PathBuf>,
+    /// The settings files with an `include` whose argument is not a string
+    /// literal: the projects [`included`] reads from them are not all.
+    computed_includes: Vec<PathBuf>,
+    /// Whether the build tool named at least one module of the workspace
+    /// ([`Self::apply_reported`]).
+    gradle_reported: bool,
 }
 
 /// One module: a directory its build compiles as a unit.
@@ -106,6 +112,8 @@ impl Projects {
     pub fn single(workspace: &Path) -> Self {
         Self {
             settings_dirs: Vec::new(),
+            computed_includes: Vec::new(),
+            gradle_reported: false,
             modules: vec![Module {
                 name: directory_name(workspace),
                 dir: workspace.to_path_buf(),
@@ -169,6 +177,54 @@ impl Projects {
                 let mut dir = module.dir.clone();
                 dir.extend(&parts[..depth]);
                 GRADLE_SETTINGS.iter().any(|name| dir.join(name).is_file())
+            })
+    }
+
+    /// Whether `path` is in a build other than the one its module is in:
+    /// [`Self::outside_build`] holds, or a directory strictly between the
+    /// module and the file holds a Gradle settings file or a `pom.xml`.
+    /// A file in a source root of its module, a file in `buildSrc`, and a
+    /// file where no build is known are not in another build. `nested`
+    /// caches per directory whether it holds a build file, so a request
+    /// checks each directory once.
+    pub fn in_other_build(&self, path: &Path, nested: &mut HashMap<PathBuf, bool>) -> bool {
+        let Some(module) = self.module_of(path) else {
+            return false;
+        };
+        let known = self.build_dir_of(module).is_some() || has_build_file(&module.dir, nested);
+        if !known {
+            return false;
+        }
+        // Where Gradle's settings file names projects it cannot read, the
+        // directories it includes are not all known: only the nested-build
+        // test is used then.
+        if !self.unread_includes(module) && self.outside_build(path) {
+            return true;
+        }
+        if module.roots.iter().any(|root| path.starts_with(&root.dir)) {
+            return false;
+        }
+        let Ok(below) = path.strip_prefix(&module.dir) else {
+            return false;
+        };
+        // `buildSrc` is a build Gradle adds by itself, so it stays searched.
+        if below.iter().next().is_some_and(|first| first == "buildSrc") {
+            return false;
+        }
+        path.ancestors()
+            .skip(1)
+            .take_while(|dir| *dir != module.dir)
+            .any(|dir| has_build_file(dir, nested))
+    }
+
+    /// Whether the settings file of `module`'s Gradle build has an `include`
+    /// with an argument that is not a literal, and Gradle named no module.
+    fn unread_includes(&self, module: &Module) -> bool {
+        !self.gradle_reported
+            && self.build_dir_of(module).is_some_and(|root| {
+                self.computed_includes
+                    .iter()
+                    .any(|dir| dir.as_path() == root)
             })
     }
 
@@ -288,6 +344,7 @@ impl Projects {
     /// replace those its files suggested, and a project the settings file
     /// hid from the reading (one a plugin adds) joins the modules.
     pub(crate) fn apply_reported(&mut self, reported: &[ReportedModule]) {
+        self.gradle_reported = !reported.is_empty();
         for project in reported {
             let roots: Vec<SourceRoot> = project
                 .java
@@ -385,6 +442,9 @@ impl Projects {
         }
         let settings = settings.unwrap_or_default();
         let settings = settings_without_comments(&settings);
+        if has_computed_include(&settings) {
+            self.computed_includes.push(root.clone());
+        }
         let root_name = root_project_name(&settings).unwrap_or_else(|| directory_name(&root));
         // Each project's directory and its name in the build.
         let mut dirs = vec![(root.clone(), root_name.clone())];
@@ -647,7 +707,48 @@ fn settings_without_comments(text: &str) -> String {
 /// The names one kind of statement includes: `include(":app", ":lib")`,
 /// `include ':app', ':lib'` and the same spread over lines.
 fn included(settings: &str, keyword: &str) -> Vec<String> {
-    let mut names = Vec::new();
+    statements(settings, keyword)
+        .into_iter()
+        .flat_map(string_literals)
+        .collect()
+}
+
+/// Whether an `include` statement of a settings file has an argument that
+/// is not a string literal (`include(*names)`, `include(x + "y")`).
+fn has_computed_include(settings: &str) -> bool {
+    statements(settings, "include").into_iter().any(|statement| {
+        let mut quote: Option<char> = None;
+        statement.chars().any(|c| match (quote, c) {
+            (Some(open), c) if c == open => {
+                quote = None;
+                false
+            }
+            (Some(_), _) => false,
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                false
+            }
+            (None, c) => !(c.is_whitespace() || matches!(c, '(' | ')' | ',')),
+        })
+    })
+}
+
+/// Whether `dir` holds a Gradle settings file or a `pom.xml`, which makes
+/// it a build of its own. The answer is cached in `cache`.
+fn has_build_file(dir: &Path, cache: &mut HashMap<PathBuf, bool>) -> bool {
+    if let Some(known) = cache.get(dir) {
+        return *known;
+    }
+    let known = GRADLE_SETTINGS.iter().any(|name| dir.join(name).is_file())
+        || dir.join(POM).is_file();
+    cache.insert(dir.to_path_buf(), known);
+    known
+}
+
+/// The text of each statement of one kind in a settings file:
+/// `include(...)` up to its `)`, or the rest of its line or lines.
+fn statements<'a>(settings: &'a str, keyword: &str) -> Vec<&'a str> {
+    let mut texts = Vec::new();
     let mut from = 0;
     while let Some(found) = settings[from..].find(keyword) {
         let start = from + found;
@@ -666,9 +767,9 @@ fn included(settings: &str, keyword: &str) -> Vec<String> {
         } else {
             statement_on_its_lines(rest)
         };
-        names.extend(string_literals(statement));
+        texts.push(statement);
     }
-    names
+    texts
 }
 
 /// The text of a statement without parentheses: its line, and the lines

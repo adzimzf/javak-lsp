@@ -60,6 +60,7 @@ pub use self::return_types::ValueMismatch;
 pub use self::shadowing::ShadowedImplicitParameter;
 pub use self::signature::*;
 pub use self::subtypes::*;
+pub(crate) use self::uses::across_cores;
 use self::uses::*;
 
 use std::collections::HashMap;

@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+val add = { a:Int,b:Int->a+b }
+//= expected
+[{"newText":" ","range":{"end":{"character":14,"line":2},"start":{"character":14,"line":2}}},{"newText":" ","range":{"end":{"character":18,"line":2},"start":{"character":18,"line":2}}},{"newText":" ","range":{"end":{"character":20,"line":2},"start":{"character":20,"line":2}}},{"newText":" ","range":{"end":{"character":23,"line":2},"start":{"character":23,"line":2}}},{"newText":" ","range":{"end":{"character":25,"line":2},"start":{"character":25,"line":2}}},{"newText":" ","range":{"end":{"character":26,"line":2},"start":{"character":26,"line":2}}},{"newText":" ","range":{"end":{"character":27,"line":2},"start":{"character":27,"line":2}}}]
+//= kotlinlsp
+[{"newText":" ","range":{"end":{"character":14,"line":2},"start":{"character":14,"line":2}}},{"newText":" ","range":{"end":{"character":18,"line":2},"start":{"character":18,"line":2}}},{"newText":" ","range":{"end":{"character":20,"line":2},"start":{"character":20,"line":2}}},{"newText":" ","range":{"end":{"character":23,"line":2},"start":{"character":23,"line":2}}},{"newText":" ","range":{"end":{"character":25,"line":2},"start":{"character":25,"line":2}}},{"newText":" ","range":{"end":{"character":26,"line":2},"start":{"character":26,"line":2}}},{"newText":" ","range":{"end":{"character":27,"line":2},"start":{"character":27,"line":2}}}]

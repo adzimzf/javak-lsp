@@ -2,9 +2,10 @@
 
 pub(crate) mod view_place;
 
+use super::format::{self, Edit, Options};
 use super::semantic::{Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 
 pub struct Java;
 
@@ -13,6 +14,15 @@ impl LanguageFeatures for Java {
     fn document_symbols(&self, text: &str) -> Vec<crate::feature::outline::Symbol> {
         use crate::parser::Syntax;
         crate::feature::outline::java(&crate::parser::java::Java.tree(text))
+    }
+
+    fn format(
+        &self,
+        text: &str,
+        options: Options,
+        range: Option<(Position, Position)>,
+    ) -> Option<Vec<Edit>> {
+        Some(format::java(text, options, range))
     }
 
     /// `<T> T unwrap(T value) throws Failure`, as jdtls words it.
@@ -222,6 +232,11 @@ impl LanguageFeatures for Java {
     /// Whether renaming a method renames every method an override ties it to, however far.
     fn renames_overriders_together(&self) -> bool {
         true
+    }
+
+    /// jdtls lists the calls of the methods an override ties a method to.
+    fn override_family<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>> {
+        snapshot.dispatching_to(found)
     }
 
     /// Whether a name after a dot may mean a local or a parameter of that name, not only a type.

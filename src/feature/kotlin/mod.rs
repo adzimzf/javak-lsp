@@ -24,6 +24,7 @@ mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+mod layout;
 mod extension_bounds;
 mod named_parameters;
 mod nested_names;
@@ -40,9 +41,10 @@ mod unused_receiver;
 mod visibility;
 mod when_exhaustive;
 
+use super::format::{Edit, Options};
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 use super::semantic::Type;
 
 pub struct Kotlin;
@@ -52,6 +54,18 @@ impl LanguageFeatures for Kotlin {
     fn document_symbols(&self, text: &str) -> Vec<crate::feature::outline::Symbol> {
         crate::parser::kotlin::placed_tree(text)
             .map_or_else(Vec::new, |tree| outline::kotlin(&tree))
+    }
+
+    /// A range is not formatted yet.
+    fn format(
+        &self,
+        text: &str,
+        options: Options,
+        range: Option<(Position, Position)>,
+    ) -> Option<Vec<Edit>> {
+        range
+            .is_none()
+            .then(|| layout::format(text, options.max_line_length, options.indent_size))
     }
 
     /// `fun area(): Double`; a function returning nothing writes no type.
@@ -160,6 +174,28 @@ impl LanguageFeatures for Kotlin {
     /// its name with a property of its class leaves the property out.
     fn also_referenced<'a>(&self, _snapshot: &'a Snapshot, _found: &Found<'a>) -> Vec<Found<'a>> {
         Vec::new()
+    }
+
+    /// A call of a method that overrides it or is overridden by it may run
+    /// it: the Kotlin LSP lists those calls among the references too. Only
+    /// the overrides below it count, not the methods above it.
+    fn override_family<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>> {
+        snapshot.overriders_in_subtypes(found)
+    }
+
+    /// The Kotlin LSP lists `super<X>.m()` calls among the references.
+    fn super_calls_of_overrides_are_references(&self) -> bool {
+        true
+    }
+
+    /// The KDoc links that name `found`: the Kotlin LSP lists them among
+    /// the references.
+    fn documentation_link_uses<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+        found: &Found<'_>,
+    ) -> Vec<(&'a tower_lsp::lsp_types::Url, Position)> {
+        kdoc::link_uses(snapshot, found)
     }
 
     /// Kotlin's default imports on the JVM; `kotlin.String` before
