@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun am$0ed(): Int = 1
+
+fun caller(): Int = amed() + amed()
+//= expected
+//= kotlinlsp
+{"documentChanges":[{"edits":[{"newText":"ren","range":{"end":{"character":4,"line":2},"start":{"character":4,"line":2}}},{"newText":"ren","range":{"end":{"character":20,"line":4},"start":{"character":20,"line":4}}},{"newText":"ren","range":{"end":{"character":29,"line":4},"start":{"character":29,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}

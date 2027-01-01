@@ -148,6 +148,7 @@ suites! {
         hover => Hover,
         signature_help => SignatureHelp,
         prepare_rename => PrepareRename,
+        rename => Rename,
         document_symbol => DocumentSymbol,
         folding_range => FoldingRange,
         workspace_symbol => WorkspaceSymbol,
