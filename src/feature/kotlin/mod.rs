@@ -169,6 +169,16 @@ impl LanguageFeatures for Kotlin {
         Vec::new()
     }
 
+    /// The KDoc links that name `found`: the Kotlin LSP lists them among
+    /// the references.
+    fn documentation_link_uses<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+        found: &Found<'_>,
+    ) -> Vec<(&'a tower_lsp::lsp_types::Url, Position)> {
+        kdoc::link_uses(snapshot, found)
+    }
+
     /// Kotlin's default imports on the JVM; `kotlin.String` before
     /// `java.lang.String`.
     fn implicit_packages(&self) -> &'static [&'static str] {

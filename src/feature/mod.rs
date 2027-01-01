@@ -24,6 +24,7 @@ pub mod type_hierarchy;
 use crate::language::Language;
 use crate::parser::{Position, Syn};
 use semantic::{FileView, Found, Snapshot};
+use tower_lsp::lsp_types::Url;
 
 /// One parameter of a declaration, as the source writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +105,15 @@ pub trait LanguageFeatures: Send + Sync {
     /// Declarations whose uses are listed among the references of `found`
     /// besides its own.
     fn also_referenced<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>>;
+    /// The places where documentation links name `found`, at the name: the
+    /// references of `found` list them. Hover and completion do not read them.
+    fn documentation_link_uses<'a>(
+        &self,
+        _snapshot: &'a Snapshot,
+        _found: &Found<'_>,
+    ) -> Vec<(&'a Url, Position)> {
+        Vec::new()
+    }
     /// The packages every file imports without saying so, in the order a
     /// name is looked for in them.
     fn implicit_packages(&self) -> &'static [&'static str];

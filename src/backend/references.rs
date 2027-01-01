@@ -37,6 +37,8 @@ pub(super) fn references_now(
     };
     let mut uses = snapshot.uses_of(&found);
     let also = features(found.file.language).also_referenced(&snapshot, &found);
+    // A KDoc link naming it (`[Name]`) is a use too.
+    uses.extend(features(found.file.language).documentation_link_uses(&snapshot, &found));
     let related = if java && found.node.kind == "method_declaration" {
         snapshot.dispatching_to(&found)
     } else {
