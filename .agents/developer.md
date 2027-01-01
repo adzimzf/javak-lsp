@@ -45,12 +45,13 @@ When designing or choosing any component:
 3. **Plan** — group failures by module/file. One group = one "todo".
    Produce a short plan (bullet list) **before** spawning anything.
 4. **Delegate** — follow "Choose the tier" and "Cascade" in
-   `.agents/routing.md`. Give each todo to `developer` (base) first. Make it
-   checkable: write `procedure`, `example` and `check` in the brief. Give a
-   todo to `developer-senior` only when you cannot turn it into steps, or when
-   `developer` returned it with `needs: higher-tier`. Use `scout` to find code
-   and `runner` to run checks. Start one child at a time. The Lead does not
-   edit code itself. Write a brief for each child in `.javak-agent/` (see
+   `.agents/routing.md`. Give each todo to `developer` (base). Make it
+   checkable: write `procedure`, `example` and `check` in the brief. If you
+   cannot write the steps, or `developer` returned the todo with
+   `needs: higher-tier`, ask `developer-senior` to write an execution plan,
+   and give the todo to a new `developer`. Use `scout` to find code and
+   `runner` to run checks. Start one child at a time. Senior and Lead do not
+   edit code. Write a brief for each child in `.javak-agent/` (see
    `.agents/handoff.md`). A child must:
    - touch only what its brief requires;
    - commit on your task branch, write `report.md`, and return its path.

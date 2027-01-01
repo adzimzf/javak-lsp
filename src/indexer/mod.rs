@@ -1007,6 +1007,48 @@ mod tests {
         assert_eq!(found.name.start.line, 3);
     }
 
+    #[test]
+    fn a_constructor_call_of_an_expect_class_goes_to_its_actual_typealias() {
+        let directory = tempfile::tempdir().unwrap();
+        let stdlib = library::tests::jar_named(
+            directory.path(),
+            "kotlin-stdlib-2.2.20-sources.jar",
+            &[
+                (
+                    "commonMain/kotlin/ExceptionsH.kt",
+                    "package kotlin\npublic expect open class Boom : RuntimeException {\n    constructor()\n    constructor(message: String?)\n}\n",
+                ),
+                (
+                    "jvmMain/kotlin/TypeAliases.kt",
+                    "package kotlin\npublic actual typealias Boom = java.lang.Boom\n",
+                ),
+            ],
+        );
+        let mut indexer = Indexer::new();
+        indexer.libraries = Arc::new(Libraries::extracting_into(directory.path().join("sources")));
+        indexer.libraries.replace(&[stdlib]);
+        let path = "src/main/kotlin/Main.kt";
+        let uri = Url::parse(&format!("file:///work/{path}")).unwrap();
+        indexer.open(
+            uri.clone(),
+            "fun f() = Boom(\"x\")\nfun g(b: Boom) {}\n".to_owned(),
+            Language::of_path(path).unwrap(),
+        );
+        let snapshot = indexer.snapshot();
+        // A call `Boom("x")` names the classifier, so the alias answers.
+        let call = snapshot
+            .definition_at(&uri, crate::parser::Position { line: 0, column: 11 })
+            .unwrap();
+        assert!(call.file.uri.path().ends_with("jvmMain/kotlin/TypeAliases.kt"));
+        assert_eq!(call.name.text, "Boom");
+        // The type written as a type gives the same alias.
+        let typed = snapshot
+            .definition_at(&uri, crate::parser::Position { line: 1, column: 9 })
+            .unwrap();
+        assert!(typed.file.uri.path().ends_with("jvmMain/kotlin/TypeAliases.kt"));
+        assert_eq!(typed.name.text, "Boom");
+    }
+
     /// An indexer over a JDK-like `src.zip` and a Kotlin standard library
     /// with `expect`/`actual` source sets, and one open file.
     fn over_the_platform(path: &str, text: &str) -> (tempfile::TempDir, Indexer, Url) {

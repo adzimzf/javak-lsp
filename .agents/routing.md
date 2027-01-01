@@ -1,10 +1,11 @@
 # Agent routing
 
-Most of the work runs on the cheapest model. Three rules make this safe:
+Most of the work runs on the cheapest model. Four rules make this safe:
 
-1. **Advisor.** The cheapest agent does the whole task. When it meets a decision that it cannot make, it returns the question to its parent. The parent asks a Lead agent for a short plan, and then the cheapest agent continues the task.
-2. **Checkable or judgment.** Route a task by its type, not by how difficult it looks. A task that a command can check goes to the cheapest tier. Before you move a judgment task to a higher tier, try to make it checkable: write the steps and an example in the brief.
-3. **Cascade.** Every task starts at the cheapest tier. A check (the verifier) tests the result. The task goes to a higher tier only when the check fails and the agent cannot fix it.
+1. **Base agents do the work.** The base agent (`developer` or `qa`) does every edit. Senior and Lead edit no code and no test.
+2. **Senior plans.** Senior splits a goal into tasks, and Senior writes a detailed execution plan when a base agent cannot finish its task. A new base agent then does the plan.
+3. **Lead advises.** When an agent meets a decision that it cannot make, it returns the question to its parent. The parent asks the Lead for a short plan. The Lead does no other work.
+4. **Cascade.** Every task starts at the base tier. A check (the verifier) tests the result. When the check fails and the base agent cannot fix it, Senior writes an execution plan, and a new base agent does it.
 
 The goal is short sessions with the same quality. Only the PJM has a long session. Every other agent does one task and returns.
 
@@ -14,9 +15,9 @@ Three tiers exist. The tier names do not depend on the AI tool. The table gives 
 
 | Tier | Developer | QA | Claude model | Work |
 |---|---|---|---|---|
-| Lead | `developer-lead` | `qa-lead` | opus | Advise: answer a consult with a short plan. Plan and design a goal. Writes no code and no test |
-| Senior | `developer-senior` | `qa-senior` | sonnet | A complex edit that a brief cannot turn into steps. A task that failed its check at the base tier |
-| Base | `developer` | `qa` | haiku | The default for every task. Does the whole task, runs the check, and consults the Lead for a decision |
+| Lead | `developer-lead` | `qa-lead` | opus | Advise only: answer a consult with a short plan. Writes no code, no test, no brief and no execution plan |
+| Senior | `developer-senior` | `qa-senior` | sonnet | Plan only: split a goal into checkable tasks, and write a detailed execution plan for a task that failed at the base tier. Writes no code and no test |
+| Base | `developer` | `qa` | haiku | The default for every task, and the only tier that edits code and tests. Does the whole task, runs the check, and consults the Lead for a decision |
 
 `developer-lead`, `developer-senior` and `developer` all follow `developer.md`. `qa-lead`, `qa-senior` and `qa` all follow `qa.md`.
 
@@ -33,25 +34,47 @@ A helper has the role and the read boundary of the agent that started it. For ex
 
 ## Choose the tier
 
-Look at the type of the task. Do not look at how difficult it seems.
+Every task that changes a file goes to the base tier (`developer` or `qa`). Senior and Lead get only these jobs:
 
-| Task type | Examples | Tier |
+| Job | Examples | Tier |
 |---|---|---|
-| Checkable: a command or a rule proves the result | rename, move a function, remove a `(pending)` marker, apply a given expectation, extract facts, a format change, run tests, reproduce a failure, a fix in one module with a unit test as the check | Base, with effort `low` when the brief gives each edit exactly |
-| Judgment that a brief can turn into steps | a bug fix when the root cause is known, a case from a confirmed rule, a change that follows a pattern in the code | Base. Put the steps in `procedure` and a finished example in `example` |
-| Judgment that a brief cannot turn into steps | an edit across several modules with no pattern to copy, a new algorithm | Senior |
-| Planning and design | split a goal, a public API, a speed or memory trade-off, a harness design | Lead |
+| Do a task | every edit: rename, a bug fix, a new case, a new algorithm, an edit across several modules | Base. Use effort `low` when the brief gives each edit exactly |
+| Split a goal | turn a goal into small checkable tasks, each with `procedure`, `example` and `check` | Senior (see "Split a goal") |
+| Write an execution plan | a base agent returned its task with `needs: higher-tier` | Senior (see "Execution plan") |
+| Answer a consult | two possible root causes, a public API, a speed or memory trade-off, a harness design | Lead (see "Consult the Lead") |
 
-Spend effort, not tier. Before you choose Senior or Lead, try to write a `procedure` and an `example` that make the task checkable at the base tier. Choose a higher tier only when you cannot.
-
-Hard rule: if a brief has a `root cause` or an `example`, a `procedure` and a `check`, start the task at the base tier. Give a task to Senior only in one of these two cases:
-
-- The base agent returned the task with `needs: higher-tier`.
-- You cannot write the `procedure`. Then write the reason in one sentence next to the task in the tracker, or in the `facts` line of the brief if there is no tracker. "The task looks difficult" is not a reason.
+Hard rule: never give a task that changes a file to Senior or Lead. "The task looks difficult" is not a reason to skip the base tier. If you cannot write the `procedure` of a task, ask Senior to write it (see "Execution plan"), and then give the task to a base agent.
 
 Every brief has a `check`: the command that proves the task is done. A task without a check is not ready. Write the check first.
 
+## Split a goal
+
+The PJM does not split a goal into small tasks itself. It asks Senior.
+
+1. The PJM writes the goal in `.javak-agent/<goal>/goal.md`: the goal, the issue link if there is one, and the facts that it knows.
+2. If the goal has a Developer part, the PJM starts `developer-senior`. If it has a QA part, the PJM starts `qa-senior`. The prompt has the role, the path of `goal.md`, and the words `split the goal`. Start them one after the other: QA first when the Developer tasks need the QA cases.
+3. Senior reads only what the split needs. It may start `scout`, `runner` and `spec-reader`, and it may consult the Lead.
+4. Senior writes one `brief.md` for each task in `.javak-agent/<goal>/<role>-<nn>-<topic>/` with the format in `handoff.md`. Each brief has `procedure`, `check`, and if possible `example` or `edits`. Senior leaves out `worktree` and `branch`.
+5. Senior writes `.javak-agent/<goal>/split-<role>.md`: one line for each task with its directory, its result, and the tasks that it waits for. Then it returns `status: done` and the path of that file.
+6. The PJM adds `worktree` and `branch` to each brief, puts the tasks in the tracker, and gives each task to the base agent of its role.
+
+Senior follows the split rules in "Split and assign" of `pjm.md`. A `qa-senior` brief has no details of javak's implementation.
+
+## Execution plan
+
+When a base agent returns `needs: higher-tier`, Senior writes a detailed execution plan. Senior does not do the task.
+
+1. The parent starts Senior of the same role with the role and the path of the same `brief.md`, and the words `write the execution plan`.
+2. Senior reads `brief.md`, `log.md`, `report.md` and the commits of the base agent. It finds the root cause. It may start `scout`, `runner` and `spec-reader`, and it may consult the Lead.
+3. Senior rewrites `brief.md` so that a base agent can do the task with no decision: the `root cause` (Developer), a `procedure` with exact steps, an `example`, the exact `edits` when it can give them, and the `check`. It adds what it found to `facts`, and it adds `plan: senior <n>` to `facts`, where `n` is 1 for the first plan.
+4. Senior writes `report.md` and returns `status: done` with `plan: ready`.
+5. The parent starts a new base agent with the same `brief.md`. The new agent continues after the last step in `log.md`.
+
+If the task has more than one topic, Senior writes one brief for each topic and lists them in `report.md`. The parent adds each one to the tracker.
+
 ## Consult the Lead (advisor)
+
+The Lead only advises. It answers a consult and does no other work: no task, no split, no brief and no execution plan.
 
 A base or Senior agent consults the Lead of its own role when it meets a decision that the brief does not make. Examples: two possible root causes, a choice between two places for a fix, an expected result that the rule does not make clear, a check that fails for a reason that the agent does not understand.
 
@@ -73,15 +96,19 @@ The agent does not start the Lead itself, because an agent that another agent st
 
 If the parent is an agent that cannot start the Lead, it returns the question to its own parent. If you have no parent, start the Lead yourself.
 
-Consult again only with a new question or new facts. After two consults on the same task (the `decisions` line shows them), return the task to your parent with `needs: higher-tier`.
+Consult again only with a new question or new facts. After two consults on the same task (the `decisions` line shows them), a base agent returns the task to its parent with `needs: higher-tier`. A Senior agent returns `needs: maintainer`.
 
 ## Cascade
 
-1. Start each task at the tier that the table in "Choose the tier" gives. For most tasks, this is the base tier.
+1. Start each task at the base tier.
 2. The agent does the task and runs the `check`.
 3. If the check fails, the agent tries to fix it. It may consult the Lead.
 4. If the check still fails after two fix attempts, the agent stops, commits what is finished, and returns `needs: higher-tier` with its findings.
-5. The parent gives the part that is left to the next tier (base → Senior → Lead), with the findings in the new brief. Do not give the same task to the same tier again without a change.
+5. The parent starts Senior of the same role to write an execution plan (see "Execution plan").
+6. The parent starts a new base agent with the plan.
+7. If the check fails again, repeat steps 5 and 6 one time, with the new findings. After two Senior plans (`plan: senior 2` in `facts`), the parent marks the task as blocked and returns `needs: maintainer`.
+
+Do not give the same task to a base agent again without a new plan. The Lead never takes over a task.
 
 ## Checks of a child
 
@@ -109,7 +136,8 @@ Every agent may start any other agent, except `pjm`. No agent starts `pjm`. Thes
 
 - Start one child at a time, and wait while it runs.
 - Do not start an agent with the same name as yourself for the same task.
-- A Lead that answers a consult starts only `spec-reader` or `scout`.
+- A Lead starts only `spec-reader` or `scout`.
+- Senior starts only `scout`, `runner` and `spec-reader`. It does not start a base agent: the PJM or the parent does.
 - A child of the same role works in the worktree and on the task branch of its parent.
 - A child of the other role (Developer starts QA, or QA starts Developer) gets its own worktree and its own task branch from the same base. The parent writes that branch in its `report.md`, so that the PJM merges it.
 - A QA agent gives a Developer agent only the case, the rule and the evidence. It reads only the status line and the branch of that child, not its `report.md`, because the report holds details of javak's implementation.
@@ -135,12 +163,12 @@ reason: <the check that fails, or the decision that is needed>
 Use the `needs` value like this:
 
 - `consult`: the task needs a decision from the Lead. The task stays at the same tier (see "Consult the Lead").
-- `higher-tier`: the check fails after two fix attempts and two consults, or the task needs an edit that the tier cannot do.
+- `higher-tier`: the check fails after two fix attempts and two consults, or the brief cannot be done without a plan. Only a base agent returns it. Senior then writes an execution plan.
 - `developer`: javak is wrong, or the work is in the Developer area. QA uses this for a javak bug and gives the case, the rule and the evidence.
 - `qa`: a test is wrong or missing, or the work is in the QA area. The Developer uses this and does not fix the test.
 - `maintainer`: only a person can decide. Examples: a new allowlist entry, an `#[allow]`, a higher line limit, a strip entry, a version pin, a dependency change, a trade-off that the rules do not decide.
 
-For `higher-tier`, the parent gives the part that is left to the next tier (see "Cascade"). Put the findings in the new brief, so that the next agent does not repeat the work.
+For `higher-tier`, the parent starts Senior to write an execution plan (see "Cascade"). Senior puts the findings in the brief, so that the next base agent does not repeat the work.
 
 For `developer` and `qa`, the parent starts an agent of that role (see "Who may start which agent"), or it returns the summary to its own parent. The PJM makes a task for it in the tracker. For `maintainer`, each parent returns the summary up until it reaches the user. The PJM asks the user in its next report.
 
