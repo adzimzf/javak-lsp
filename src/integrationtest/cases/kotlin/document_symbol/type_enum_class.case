@@ -1,0 +1,6 @@
+//- /com/demo/Color.kt
+package com.demo
+
+enum class Color$0 { RED, GREEN }
+//= expected (pending)
+[{"children":[{"deprecated":false,"kind":22,"name":"RED","range":{"end":{"character":23,"line":2},"start":{"character":19,"line":2}},"selectionRange":{"end":{"character":22,"line":2},"start":{"character":19,"line":2}}},{"deprecated":false,"kind":22,"name":"GREEN","range":{"end":{"character":29,"line":2},"start":{"character":24,"line":2}},"selectionRange":{"end":{"character":29,"line":2},"start":{"character":24,"line":2}}}],"deprecated":false,"kind":10,"name":"Color","range":{"end":{"character":31,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}}}]

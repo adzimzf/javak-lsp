@@ -1,0 +1,6 @@
+//- /com/demo/Greeter.kt
+package com.demo
+
+interface Greeter$0 { fun greet(): String }
+//= expected (pending)
+[{"children":[{"deprecated":false,"detail":"(): String","kind":6,"name":"greet","range":{"end":{"character":39,"line":2},"start":{"character":20,"line":2}},"selectionRange":{"end":{"character":29,"line":2},"start":{"character":24,"line":2}}}],"deprecated":false,"kind":11,"name":"Greeter","range":{"end":{"character":41,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":10,"line":2}}}]

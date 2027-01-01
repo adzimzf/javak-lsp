@@ -1,0 +1,6 @@
+//- /com/demo/Node.kt
+package com.demo
+
+sealed interface Node$0
+//= expected (pending)
+[{"deprecated":false,"kind":11,"name":"Node","range":{"end":{"character":21,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":21,"line":2},"start":{"character":17,"line":2}}}]

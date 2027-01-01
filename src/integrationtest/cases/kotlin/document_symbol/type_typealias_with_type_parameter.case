@@ -1,0 +1,6 @@
+//- /com/demo/Table.kt
+package com.demo
+
+typealias Table$0<T> = Map<Int, T>
+//= expected (pending)
+[{"deprecated":false,"kind":5,"name":"Table","range":{"end":{"character":32,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}}}]

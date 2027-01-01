@@ -1,0 +1,6 @@
+//- /com/demo/Point.kt
+package com.demo
+
+data class Point$0(val x: Int, val y: Int)
+//= expected (pending)
+[{"children":[{"deprecated":false,"detail":": Int","kind":13,"name":"x","range":{"end":{"character":27,"line":2},"start":{"character":17,"line":2}},"selectionRange":{"end":{"character":22,"line":2},"start":{"character":21,"line":2}}},{"deprecated":false,"detail":": Int","kind":13,"name":"y","range":{"end":{"character":39,"line":2},"start":{"character":29,"line":2}},"selectionRange":{"end":{"character":34,"line":2},"start":{"character":33,"line":2}}},{"deprecated":false,"detail":"(Int, Int)","kind":9,"name":"Point","range":{"end":{"character":40,"line":2},"start":{"character":16,"line":2}},"selectionRange":{"end":{"character":40,"line":2},"start":{"character":16,"line":2}}}],"deprecated":false,"kind":23,"name":"Point","range":{"end":{"character":40,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":16,"line":2},"start":{"character":11,"line":2}}}]

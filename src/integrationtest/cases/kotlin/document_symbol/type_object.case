@@ -1,0 +1,6 @@
+//- /com/demo/Config.kt
+package com.demo
+
+object Config$0 { val x = 1 }
+//= expected (pending)
+[{"children":[{"deprecated":false,"kind":7,"name":"x","range":{"end":{"character":25,"line":2},"start":{"character":16,"line":2}},"selectionRange":{"end":{"character":21,"line":2},"start":{"character":20,"line":2}}}],"deprecated":false,"kind":19,"name":"Config","range":{"end":{"character":27,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":13,"line":2},"start":{"character":7,"line":2}}}]
