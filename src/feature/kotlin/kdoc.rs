@@ -4,7 +4,9 @@
 
 use super::hover::{Declaration, declaration_at, modifiers_with};
 use super::overloads::parameter_types;
-use crate::feature::semantic::{FileView, Found, Snapshot, is_type_declaration, path_to, type_of_node};
+use crate::feature::semantic::{
+    FileView, Found, Snapshot, across_cores, is_type_declaration, path_to, type_of_node,
+};
 use crate::indexer::kotlin::extension_key;
 use crate::parser::kotlin::raw_tree;
 use crate::parser::{Position, Syn};
@@ -825,10 +827,17 @@ pub(super) fn link_uses<'a>(
 ) -> Vec<(&'a Url, Position)> {
     let name = declaration.name.text.as_str();
     let wanted = (&declaration.file.uri, declaration.selection());
-    let mut places = Vec::new();
-    for file in snapshot.files.iter().filter(|file| {
-        !file.library && file.language == crate::language::Language::Kotlin && file.text.contains(name)
-    }) {
+    let files: Vec<&'a FileView> = snapshot
+        .files
+        .iter()
+        .filter(|file| {
+            !file.library
+                && file.language == crate::language::Language::Kotlin
+                && file.text.contains(name)
+        })
+        .collect();
+    across_cores(&files, |file| {
+        let mut places = Vec::new();
         for comment in file.tree.walk() {
             if !matches!(comment.kind.as_str(), "block_comment" | "multiline_comment")
                 || !comment.text.starts_with("/**")
@@ -852,8 +861,8 @@ pub(super) fn link_uses<'a>(
                 }
             }
         }
-    }
-    places
+        places
+    })
 }
 
 /// The targets of the links in a KDoc comment, each with its byte offset in

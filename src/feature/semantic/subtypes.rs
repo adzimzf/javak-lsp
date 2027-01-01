@@ -144,40 +144,36 @@ impl Snapshot {
             }
             listed
         });
-        let mut below = Vec::new();
-        for (index, path) in extending {
+        // Each one's supertypes are resolved, so each core takes a share.
+        across_cores(extending, |(index, path)| {
             let file = &self.files[*index];
             let Some(declaration) = at_path(&file.tree, path) else {
-                continue;
+                return Vec::new();
             };
             let named = if is_anonymous_class(declaration) {
                 declaration.child("type")
             } else {
                 declaration.child("name")
             };
-            let Some(named) = named else {
-                continue;
-            };
-            if (&file.uri, named.start) == wanted {
-                continue;
-            }
-            let candidate = Found {
-                file,
-                node: declaration,
-                name: named,
-                bindings: Bindings::new(),
-            };
+            let candidate = named
+                .filter(|named| (&file.uri, named.start) != wanted)
+                .map(|named| Found {
+                    file,
+                    node: declaration,
+                    name: named,
+                    bindings: Bindings::new(),
+                });
             // Through a library type too: `extends ArrayList` is a
             // `Collection`.
-            if self
-                .ancestors(&candidate)
-                .iter()
-                .any(|(uri, at)| (uri, *at) == (wanted.0, wanted.1))
-            {
-                below.push(candidate);
-            }
-        }
-        below
+            candidate
+                .filter(|candidate| {
+                    self.ancestors(candidate)
+                        .iter()
+                        .any(|(uri, at)| (uri, *at) == (wanted.0, wanted.1))
+                })
+                .into_iter()
+                .collect()
+        })
     }
 
     /// The types below `of` in the workspace, and in Java in the

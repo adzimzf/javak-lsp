@@ -35,10 +35,7 @@ pub(super) fn references_now(
         }
         uses
     };
-    let mut uses = snapshot.uses_of(&found);
     let also = features(found.file.language).also_referenced(&snapshot, &found);
-    // A KDoc link naming it (`[Name]`) is a use too.
-    uses.extend(features(found.file.language).documentation_link_uses(&snapshot, &found));
     let overrides = features(found.file.language);
     let related = if found.node.kind == "method_declaration" {
         overrides.override_family(&snapshot, &found)
@@ -49,18 +46,21 @@ pub(super) fn references_now(
     // jdtls lists those calls too — but not `super.m()`, which runs the
     // one it names, unless the language lists those calls too.
     let super_calls = overrides.super_calls_of_overrides_are_references();
-    // One search for the whole family: each file is read once, not once
-    // per overrider. Each use says which overrider it means.
-    let related_refs: Vec<&Found<'_>> = related.iter().collect();
-    for (uri, at, index) in snapshot.uses_of_any(&related_refs) {
-        let declared = (&related[index].file.uri, related[index].selection());
-        if (uri, at) != declared && (super_calls || !is_super_call(&snapshot, uri, at)) {
+    // One search for the declaration and the whole family: each file is
+    // read once. Each use says which of them it means, 0 the declaration.
+    let mut family: Vec<&Found<'_>> = vec![&found];
+    family.extend(related.iter());
+    let mut uses = Vec::new();
+    for (uri, at, index) in snapshot.uses_of_any(&family) {
+        let declared = (&family[index].file.uri, family[index].selection());
+        if index == 0 || ((uri, at) != declared && (super_calls || !is_super_call(&snapshot, uri, at)))
+        {
             uses.push((uri, at));
         }
     }
+    // A KDoc link naming it (`[Name]`) is a use too.
+    uses.extend(features(found.file.language).documentation_link_uses(&snapshot, &found));
     if java {
-        let mut family: Vec<&Found<'_>> = vec![&found];
-        family.extend(related.iter());
         for (uri, at, index) in snapshot.library_uses_of_any(&family) {
             let declared = (&family[index].file.uri, family[index].selection());
             if index == 0 || ((uri, at) != declared && !is_super_call(&snapshot, uri, at)) {
