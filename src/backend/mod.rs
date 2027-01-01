@@ -62,6 +62,18 @@ pub trait LanguageProtocol: Send + Sync {
     fn follows_jdtls(&self) -> bool {
         false
     }
+    /// Whether a rename is answered as documentChanges with the version of each open file, as the Kotlin LSP does.
+    fn renames_by_document_version(&self) -> bool {
+        false
+    }
+    /// Whether a rename edit leaves out what the old and the new name share at the start and at the end, as the Kotlin LSP does.
+    fn sends_smallest_rename_edits(&self) -> bool {
+        false
+    }
+    /// Whether renaming an override of a library's member renames that declaration alone and removes its `override` modifier, as the Kotlin LSP does.
+    fn renames_override_of_library_alone(&self) -> bool {
+        false
+    }
     /// Whether document symbols send `deprecated` on every symbol, false included.
     fn always_says_deprecated(&self) -> bool {
         false

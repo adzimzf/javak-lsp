@@ -12,6 +12,21 @@ impl LanguageProtocol for Kotlin {
         "kotlin"
     }
 
+    /// The Kotlin LSP answers a rename as documentChanges, versioned for the open file.
+    fn renames_by_document_version(&self) -> bool {
+        true
+    }
+
+    /// The Kotlin LSP sends only the part of a rename that differs from the old name.
+    fn sends_smallest_rename_edits(&self) -> bool {
+        true
+    }
+
+    /// The Kotlin LSP renames an override of a library's member alone and deletes its `override` modifier (Kotlin spec, Overriding).
+    fn renames_override_of_library_alone(&self) -> bool {
+        true
+    }
+
     /// The Kotlin LSP sends `deprecated` on every document symbol.
     fn always_says_deprecated(&self) -> bool {
         true

@@ -1,5 +1,9 @@
 use super::*;
 
+/// A place a rename edit writes: the file, the chars the old name takes,
+/// the text written and the chars kept at its start and its end.
+type Place<'a> = (&'a Url, usize, &'a str, (usize, usize));
+
 impl Backend {
     pub(super) async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
         let at = params.text_document_position;
@@ -22,7 +26,15 @@ impl Backend {
             return Ok(None);
         }
         let follows_jdtls = protocol(found.file.language).follows_jdtls();
-        let tied = snapshot.tied_to(&found);
+        // An override of a library's member is renamed alone (Kotlin spec,
+        // Overriding: a new name overrides nothing, so `override` goes).
+        let alone = protocol(found.file.language).renames_override_of_library_alone()
+            && snapshot.overrides_only_outside_the_workspace(&found);
+        let tied = if alone {
+            vec![found.clone()]
+        } else {
+            snapshot.tied_to(&found)
+        };
         // A method overriding a library's cannot be renamed alone, and the
         // library's is not the workspace's to rename: jdtls refuses.
         if protocol(found.file.language).follows_jdtls()
@@ -57,8 +69,11 @@ impl Backend {
         let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
         // Where each name is written and what it becomes: a record's
         // accessor takes the name of a getter where its component is renamed.
-        let mut places: std::collections::BTreeMap<(&str, Position), (&Url, usize, &str)> =
+        // The last value is the chars kept at the start and at the end of the
+        // old name (see `kept_chars`).
+        let mut places: std::collections::BTreeMap<(&str, Position), Place<'_>> =
             std::collections::BTreeMap::new();
+        let smallest_edits = protocol(found.file.language).sends_smallest_rename_edits();
         let accessor_name;
         // Where Java calls a renamed Kotlin property's getter or setter:
         // each is written with its own prefix.
@@ -79,6 +94,7 @@ impl Backend {
                     &found.file.uri,
                     found.name.text.chars().count(),
                     params.new_name.as_str(),
+                    kept_chars(smallest_edits, &found.name.text, &params.new_name),
                 ),
             );
         } else {
@@ -100,12 +116,25 @@ impl Backend {
                     .uses_of(&tied)
                     .into_iter()
                     .chain(snapshot.javadoc_uses_of(&tied));
+                let kept = kept_chars(smallest_edits, &tied.name.text, new_name);
                 for (uri, at) in uses {
-                    places.insert((uri.as_str(), at), (uri, length, new_name));
+                    places.insert((uri.as_str(), at), (uri, length, new_name, kept));
                 }
             }
+            // The text written in the file is not the old name: the whole
+            // name is replaced.
             for (uri, at, length, written) in &accessor_edits {
-                places.insert((uri.as_str(), *at), (*uri, *length, written.as_str()));
+                places.insert(
+                    (uri.as_str(), *at),
+                    (*uri, *length, written.as_str(), (0, 0)),
+                );
+            }
+            // The `override` modifier goes with the name it overrode.
+            if alone && let Some((at, length)) = override_modifier_place(&found) {
+                places.insert(
+                    (found.file.uri.as_str(), at),
+                    (&found.file.uri, length, "", (0, 0)),
+                );
             }
             for (uri, at) in snapshot.javadoc_tags_of(&found) {
                 places.insert(
@@ -114,21 +143,32 @@ impl Backend {
                         uri,
                         found.name.text.chars().count(),
                         params.new_name.as_str(),
+                        kept_chars(smallest_edits, &found.name.text, &params.new_name),
                     ),
                 );
             }
         }
-        for ((_, at), (uri, length, new_name)) in places {
+        for ((_, at), (uri, length, new_name, (kept_start, kept_end))) in places {
+            let start = Position {
+                line: at.line,
+                column: at.column + kept_start as u32,
+            };
             let end = Position {
                 line: at.line,
-                column: at.column + length as u32,
+                column: at.column + (length - kept_end) as u32,
             };
+            // The new name without the chars kept at its start and its end.
+            let new_text: String = new_name
+                .chars()
+                .skip(kept_start)
+                .take(new_name.chars().count() - kept_start - kept_end)
+                .collect();
             changes.entry(uri.clone()).or_default().push(TextEdit {
                 range: Range {
-                    start: lsp_position(at),
+                    start: lsp_position(start),
                     end: lsp_position(end),
                 },
-                new_text: new_name.to_owned(),
+                new_text,
             });
         }
         // jdtls writes the edits of a file as one: from where its first
@@ -154,16 +194,23 @@ impl Backend {
                     .ok()?;
                 Some((old_uri, new_uri))
             });
-        if moved.is_some() || (follows_jdtls && self.edits_by_document.load(Ordering::Relaxed)) {
+        let by_document = self.edits_by_document.load(Ordering::Relaxed)
+            && (follows_jdtls || protocol(found.file.language).renames_by_document_version());
+        if moved.is_some() || by_document {
             // The edits of each file, then the move, as jdtls sends them,
             // with the empty `changes` it writes beside them.
+            let versioned = protocol(found.file.language).renames_by_document_version();
             let mut operations: Vec<DocumentChangeOperation> = uris
                 .into_iter()
                 .map(|uri| {
                     DocumentChangeOperation::Edit(TextDocumentEdit {
                         text_document: OptionalVersionedTextDocumentIdentifier {
                             uri: uri.clone(),
-                            version: None,
+                            version: if versioned {
+                                self.indexer.version(uri)
+                            } else {
+                                None
+                            },
                         },
                         edits: changes[uri].iter().cloned().map(OneOf::Left).collect(),
                     })
@@ -276,6 +323,68 @@ fn is_header_or_comment(node: &crate::parser::Syn) -> bool {
     )
 }
 
+/// Where the `override` modifier of a method is written, and how many chars
+/// it takes with the spaces or tabs after it (`override ` is 9).
+fn override_modifier_place(
+    found: &crate::feature::semantic::Found<'_>,
+) -> Option<(crate::parser::Position, usize)> {
+    let modifiers = found.node.first("modifiers")?;
+    let text = modifiers.text.as_str();
+    let word = "override";
+    let offset = text.match_indices(word).map(|(at, _)| at).find(|&at| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + word.len()..].chars().next();
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        !before.is_some_and(is_word) && !after.is_some_and(is_word)
+    })?;
+    let at_end = offset + word.len();
+    let start = position_after(modifiers.start, &text[..offset]);
+    let end = position_after(modifiers.start, &text[..at_end]);
+    let after = found.file.text_between(end, found.node.end);
+    let spaces = after
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .count();
+    Some((start, word.len() + spaces))
+}
+
+/// The position after `text`, written from `from`, with UTF-16 columns.
+fn position_after(from: crate::parser::Position, text: &str) -> crate::parser::Position {
+    text.chars().fold(from, |at, c| {
+        if c == '\n' {
+            crate::parser::Position {
+                line: at.line + 1,
+                column: 0,
+            }
+        } else {
+            crate::parser::Position {
+                line: at.line,
+                column: at.column + c.len_utf16() as u32,
+            }
+        }
+    })
+}
+
+/// The chars of an old name that a rename edit leaves out: the common prefix
+/// of the old and the new name, then the common suffix of what is left of
+/// both. Nothing is left out when the names are equal or `smallest` is false.
+fn kept_chars(smallest: bool, old: &str, new: &str) -> (usize, usize) {
+    if !smallest || old == new {
+        return (0, 0);
+    }
+    let old: Vec<char> = old.chars().collect();
+    let new: Vec<char> = new.chars().collect();
+    let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let (old, new) = (&old[start..], &new[start..]);
+    let end = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (start, end)
+}
+
 /// The edits of one file as the single edit jdtls answers: the new name
 /// written in place of each old one between the first start and the last end.
 fn merged_edit(file: &crate::feature::semantic::FileView, edits: &[TextEdit]) -> TextEdit {
@@ -296,3 +405,7 @@ fn merged_edit(file: &crate::feature::semantic::FileView, edits: &[TextEdit]) ->
         new_text: text,
     }
 }
+
+#[cfg(test)]
+#[path = "rename_tests.rs"]
+mod tests;

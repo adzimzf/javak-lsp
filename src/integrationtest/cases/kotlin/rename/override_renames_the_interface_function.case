@@ -1,0 +1,33 @@
+//- /com/demo/Shape.kt
+package com.demo
+
+interface Shape {
+    fun area(): Int
+}
+//- /com/demo/Square.kt
+package com.demo
+
+class Square : Shape {
+    override fun area$0(): Int = 4
+}
+//- /com/demo/Other.kt
+package com.demo
+
+class Other {
+    fun area(): Int = 0
+}
+//- /com/demo/Use.kt
+package com.demo
+
+fun direct(): Int = Square().area()
+
+fun viaInterface(): Int {
+    val s: Shape = Square()
+    return s.area()
+}
+
+fun other(): Int = Other().area()
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"","range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}},{"newText":"n","range":{"end":{"character":11,"line":3},"start":{"character":11,"line":3}}},{"newText":"med","range":{"end":{"character":12,"line":3},"start":{"character":12,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Shape.kt","version":1}},{"edits":[{"newText":"","range":{"end":{"character":18,"line":3},"start":{"character":17,"line":3}}},{"newText":"n","range":{"end":{"character":20,"line":3},"start":{"character":20,"line":3}}},{"newText":"med","range":{"end":{"character":21,"line":3},"start":{"character":21,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Square.kt","version":1}},{"edits":[{"newText":"","range":{"end":{"character":30,"line":2},"start":{"character":29,"line":2}}},{"newText":"n","range":{"end":{"character":32,"line":2},"start":{"character":32,"line":2}}},{"newText":"med","range":{"end":{"character":33,"line":2},"start":{"character":33,"line":2}}},{"newText":"","range":{"end":{"character":14,"line":6},"start":{"character":13,"line":6}}},{"newText":"n","range":{"end":{"character":16,"line":6},"start":{"character":16,"line":6}}},{"newText":"med","range":{"end":{"character":17,"line":6},"start":{"character":17,"line":6}}}],"textDocument":{"uri":"file:///com/demo/Use.kt","version":1}}]}
+//= kotlinlsp
+{"documentChanges":[{"edits":[{"newText":"","range":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}},{"newText":"n","range":{"end":{"character":11,"line":3},"start":{"character":11,"line":3}}},{"newText":"med","range":{"end":{"character":12,"line":3},"start":{"character":12,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Shape.kt","version":1}},{"edits":[{"newText":"","range":{"end":{"character":18,"line":3},"start":{"character":17,"line":3}}},{"newText":"n","range":{"end":{"character":20,"line":3},"start":{"character":20,"line":3}}},{"newText":"med","range":{"end":{"character":21,"line":3},"start":{"character":21,"line":3}}}],"textDocument":{"uri":"file:///com/demo/Square.kt","version":1}},{"edits":[{"newText":"","range":{"end":{"character":30,"line":2},"start":{"character":29,"line":2}}},{"newText":"n","range":{"end":{"character":32,"line":2},"start":{"character":32,"line":2}}},{"newText":"med","range":{"end":{"character":33,"line":2},"start":{"character":33,"line":2}}},{"newText":"","range":{"end":{"character":14,"line":6},"start":{"character":13,"line":6}}},{"newText":"n","range":{"end":{"character":16,"line":6},"start":{"character":16,"line":6}}},{"newText":"med","range":{"end":{"character":17,"line":6},"start":{"character":17,"line":6}}}],"textDocument":{"uri":"file:///com/demo/Use.kt","version":1}}]}
