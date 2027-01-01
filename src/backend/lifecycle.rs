@@ -272,19 +272,23 @@ impl Backend {
             return;
         }
         let language = language_of(&document.language_id, &document.uri);
+        let version = document.version;
         self.indexer
             .open(document.uri.clone(), document.text, language);
+        self.indexer.set_version(&document.uri, version);
         self.publisher.publish(document.uri);
     }
 
     pub(super) async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri;
+        let version = params.text_document.version;
         if self.indexer.libraries.is_class_view(&uri) {
             return;
         }
         if let Some(change) = params.content_changes.into_iter().next_back() {
             self.indexer.change(&uri, change.text);
         }
+        self.indexer.set_version(&uri, version);
         self.publisher.publish(uri);
     }
 
