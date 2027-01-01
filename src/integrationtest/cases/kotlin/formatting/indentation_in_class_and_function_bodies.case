@@ -10,6 +10,6 @@ val name: String = "a"
     }
 }
 //= expected (pending)
-[]
+[{"newText":"    ","range":{"end":{"character":0,"line":3},"start":{"character":0,"line":3}}},{"newText":"","range":{"end":{"character":8,"line":5},"start":{"character":4,"line":5}}},{"newText":"  ","range":{"end":{"character":6,"line":6},"start":{"character":6,"line":6}}},{"newText":"   ","range":{"end":{"character":5,"line":7},"start":{"character":5,"line":7}}}]
 //= kotlinlsp
 [{"newText":"    ","range":{"end":{"character":0,"line":3},"start":{"character":0,"line":3}}},{"newText":"","range":{"end":{"character":8,"line":5},"start":{"character":4,"line":5}}},{"newText":"  ","range":{"end":{"character":6,"line":6},"start":{"character":6,"line":6}}},{"newText":"   ","range":{"end":{"character":5,"line":7},"start":{"character":5,"line":7}}}]

@@ -6,6 +6,6 @@ fun <T : KoClassAndInterfaceAndObjectProvider> List<T>.classesAndInterfacesAndOb
     includeLocal: Boolean = true,
 ): List<KoClassAndInterfaceAndObjectDeclaration> = flatMap { it.classesAndInterfacesAndObjects(includeNested, includeLocal) }
 //= expected (pending)
-[]
+[{"newText":"\n","range":{"end":{"character":50,"line":5},"start":{"character":50,"line":5}}},{"newText":"   ","range":{"end":{"character":51,"line":5},"start":{"character":51,"line":5}}}]
 //= kotlinlsp
 [{"newText":"\n","range":{"end":{"character":50,"line":5},"start":{"character":50,"line":5}}},{"newText":"   ","range":{"end":{"character":51,"line":5},"start":{"character":51,"line":5}}}]

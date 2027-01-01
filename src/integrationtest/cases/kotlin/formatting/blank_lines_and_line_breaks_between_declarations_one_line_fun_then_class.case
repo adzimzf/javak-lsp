@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+fun one() = 1
+class Two {
+    val value: Int = 2
+}
+//= expected (pending)
+[]
+//= kotlinlsp
+[]
