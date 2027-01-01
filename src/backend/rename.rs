@@ -154,16 +154,23 @@ impl Backend {
                     .ok()?;
                 Some((old_uri, new_uri))
             });
-        if moved.is_some() || (follows_jdtls && self.edits_by_document.load(Ordering::Relaxed)) {
+        let by_document = self.edits_by_document.load(Ordering::Relaxed)
+            && (follows_jdtls || protocol(found.file.language).renames_by_document_version());
+        if moved.is_some() || by_document {
             // The edits of each file, then the move, as jdtls sends them,
             // with the empty `changes` it writes beside them.
+            let versioned = protocol(found.file.language).renames_by_document_version();
             let mut operations: Vec<DocumentChangeOperation> = uris
                 .into_iter()
                 .map(|uri| {
                     DocumentChangeOperation::Edit(TextDocumentEdit {
                         text_document: OptionalVersionedTextDocumentIdentifier {
                             uri: uri.clone(),
-                            version: None,
+                            version: if versioned {
+                                self.indexer.version(uri)
+                            } else {
+                                None
+                            },
                         },
                         edits: changes[uri].iter().cloned().map(OneOf::Left).collect(),
                     })
@@ -296,3 +303,7 @@ fn merged_edit(file: &crate::feature::semantic::FileView, edits: &[TextEdit]) ->
         new_text: text,
     }
 }
+
+#[cfg(test)]
+#[path = "rename_tests.rs"]
+mod tests;
