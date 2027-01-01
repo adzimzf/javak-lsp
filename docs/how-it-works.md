@@ -126,7 +126,7 @@ its own lines; a lambda is never broken. A function with an expression body
 goes onto the line after its `=` when the line is longer than
 `max_line_length` in `.editorconfig` (default 120; `off` means never). The
 length is measured after the spacing is fixed. Other long lines stay as they
-are. The indentation is always 4 spaces, even when the client asks for tabs. A
+are. The indentation is the `indent_size` in `.editorconfig` (4 spaces when none is set), even when the client asks for tabs. A
 file with a syntax error is not changed. The one exception is a missing
 separator between class members before a `}`, which is still formatted. Range
 formatting is not done for Kotlin files.

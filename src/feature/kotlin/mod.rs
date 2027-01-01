@@ -58,7 +58,7 @@ impl LanguageFeatures for Kotlin {
     ) -> Option<Vec<Edit>> {
         range
             .is_none()
-            .then(|| layout::format(text, options.max_line_length))
+            .then(|| layout::format(text, options.max_line_length, options.indent_size))
     }
 
     /// `fun area(): Double`; a function returning nothing writes no type.

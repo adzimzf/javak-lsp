@@ -328,10 +328,16 @@ impl Backend {
             editorconfig::DEFAULT_MAX_LINE_LENGTH,
             |path| editorconfig::max_line_length(&path),
         );
+        let indent_size = uri
+            .to_file_path()
+            .map_or(editorconfig::DEFAULT_INDENT_SIZE, |path| {
+                editorconfig::indent_size(&path)
+            });
         let options = format::Options {
             tab_size: options.tab_size.max(1) as usize,
             insert_spaces: options.insert_spaces,
             max_line_length,
+            indent_size,
         };
         let edits = features(language)
             .format(&text, options, range)?

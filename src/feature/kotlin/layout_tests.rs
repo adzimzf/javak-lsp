@@ -16,12 +16,17 @@ fn apply(text: &str, edits: &[Edit]) -> String {
 }
 
 fn formatted(text: &str) -> String {
-    apply(text, &format(text, 120))
+    apply(text, &format(text, 120, 4))
 }
 
 /// Like `formatted`, with the longest line set to `max_columns`.
 fn formatted_within(text: &str, max_columns: usize) -> String {
-    apply(text, &format(text, max_columns))
+    apply(text, &format(text, max_columns, 4))
+}
+
+/// Like `formatted`, with one indent level of `indent` spaces.
+fn formatted_with_indent(text: &str, indent: usize) -> String {
+    apply(text, &format(text, 120, indent))
 }
 
 #[test]
@@ -79,7 +84,7 @@ fn lambda_is_not_broken() {
 #[test]
 fn syntax_error_is_left_alone() {
     let text = "class A {\n}\nfun f( =\n";
-    assert!(format(text, 120).is_empty());
+    assert!(format(text, 120, 4).is_empty());
 }
 
 /// A one-line function whose head is `fun run(): Int = ` and whose body is
@@ -158,5 +163,42 @@ fn one_line_class_body_breaks() {
 #[test]
 fn missing_member_separator_with_another_syntax_error_is_left_alone() {
     let text = "class Box{val size:Int=0}\nfun f( =\n";
-    assert!(format(text, 120).is_empty());
+    assert!(format(text, 120, 4).is_empty());
+}
+
+#[test]
+fn indents_each_level_by_the_indent_size() {
+    let text = "class A {\n    fun f() {\n        val x = 1\n    }\n}\n";
+    assert_eq!(
+        formatted_with_indent(text, 2),
+        "class A {\n  fun f() {\n    val x = 1\n  }\n}\n"
+    );
+}
+
+#[test]
+fn four_spaces_indent_size_keeps_the_four_space_layout() {
+    let text = "class A {\n  fun f() {\n    val x = 1\n  }\n}\n";
+    assert_eq!(
+        formatted_with_indent(text, 4),
+        "class A {\n    fun f() {\n        val x = 1\n    }\n}\n"
+    );
+}
+
+#[test]
+fn expression_body_break_uses_the_indent_size() {
+    let (line, body) = expression_body(121);
+    assert_eq!(
+        apply(&format!("{line}\n"), &format(&format!("{line}\n"), 120, 2)),
+        format!("fun run(): Int =\n  {body}\n")
+    );
+}
+
+#[test]
+fn expression_body_break_inside_a_class_uses_the_indent_size() {
+    let (line, body) = expression_body(121);
+    let text = format!("class A {{\n    {line}\n}}\n");
+    assert_eq!(
+        apply(&text, &format(&text, 120, 2)),
+        format!("class A {{\n  fun run(): Int =\n    {body}\n}}\n")
+    );
 }
