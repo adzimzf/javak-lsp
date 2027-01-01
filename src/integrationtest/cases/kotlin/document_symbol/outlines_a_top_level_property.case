@@ -2,5 +2,5 @@
 package com.demo
 
 val size$0: Int = 1
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":": Int","kind":7,"name":"size","range":{"end":{"character":17,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":8,"line":2},"start":{"character":4,"line":2}}}]

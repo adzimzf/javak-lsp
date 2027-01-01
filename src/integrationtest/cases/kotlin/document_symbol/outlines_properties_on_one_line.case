@@ -4,5 +4,5 @@ package com.demo
 class Box$0 {
     val a = 1; val b = 2
 }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"kind":7,"name":"a","range":{"end":{"character":14,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":9,"line":3},"start":{"character":8,"line":3}}},{"deprecated":false,"kind":7,"name":"b","range":{"end":{"character":24,"line":3},"start":{"character":15,"line":3}},"selectionRange":{"end":{"character":20,"line":3},"start":{"character":19,"line":3}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

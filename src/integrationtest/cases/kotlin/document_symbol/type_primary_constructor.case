@@ -2,5 +2,5 @@
 package com.demo
 
 class Person$0(val name: String, var age: Int, city: String)
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":": String","kind":13,"name":"name","range":{"end":{"character":29,"line":2},"start":{"character":13,"line":2}},"selectionRange":{"end":{"character":21,"line":2},"start":{"character":17,"line":2}}},{"deprecated":false,"detail":": Int","kind":13,"name":"age","range":{"end":{"character":43,"line":2},"start":{"character":31,"line":2}},"selectionRange":{"end":{"character":38,"line":2},"start":{"character":35,"line":2}}},{"deprecated":false,"detail":"(String, Int, String)","kind":9,"name":"Person","range":{"end":{"character":58,"line":2},"start":{"character":12,"line":2}},"selectionRange":{"end":{"character":58,"line":2},"start":{"character":12,"line":2}}}],"deprecated":false,"kind":5,"name":"Person","range":{"end":{"character":58,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]

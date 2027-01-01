@@ -2,5 +2,5 @@
 package com.demo
 
 class Box$0<out T : Any>(val v: T)
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":": T","kind":13,"name":"v","range":{"end":{"character":31,"line":2},"start":{"character":23,"line":2}},"selectionRange":{"end":{"character":28,"line":2},"start":{"character":27,"line":2}}},{"deprecated":false,"detail":"(T)","kind":9,"name":"Box","range":{"end":{"character":32,"line":2},"start":{"character":22,"line":2}},"selectionRange":{"end":{"character":32,"line":2},"start":{"character":22,"line":2}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":32,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

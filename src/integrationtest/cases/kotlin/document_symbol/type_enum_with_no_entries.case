@@ -2,5 +2,5 @@
 package com.demo
 
 enum class Unused$0 { ; fun f() {} }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":"(): Unit","kind":6,"name":"f","range":{"end":{"character":32,"line":2},"start":{"character":22,"line":2}},"selectionRange":{"end":{"character":27,"line":2},"start":{"character":26,"line":2}}}],"deprecated":false,"kind":10,"name":"Unused","range":{"end":{"character":34,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":11,"line":2}}}]

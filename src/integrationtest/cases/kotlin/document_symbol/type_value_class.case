@@ -2,5 +2,5 @@
 package com.demo
 
 @JvmInline value class Meters$0(val v: Double)
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":": Double","kind":13,"name":"v","range":{"end":{"character":43,"line":2},"start":{"character":30,"line":2}},"selectionRange":{"end":{"character":35,"line":2},"start":{"character":34,"line":2}}},{"deprecated":false,"detail":"(Double)","kind":9,"name":"Meters","range":{"end":{"character":44,"line":2},"start":{"character":29,"line":2}},"selectionRange":{"end":{"character":44,"line":2},"start":{"character":29,"line":2}}}],"deprecated":false,"kind":5,"name":"Meters","range":{"end":{"character":44,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":29,"line":2},"start":{"character":23,"line":2}}}]

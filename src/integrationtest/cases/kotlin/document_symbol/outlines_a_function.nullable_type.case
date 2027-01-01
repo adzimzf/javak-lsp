@@ -4,7 +4,7 @@ package com.demo
 fun find$0(name: String?): String? {
     return name
 }
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(String?): String?","kind":12,"name":"find","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":8,"line":2},"start":{"character":4,"line":2}}}]
 //= kotlinlsp
 [{"deprecated":false,"detail":"(String?): String?","kind":12,"name":"find","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":8,"line":2},"start":{"character":4,"line":2}}}]

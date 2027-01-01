@@ -2,5 +2,5 @@
 package com.demo
 
 class Factory$0 { companion object { fun make(): Factory = Factory() } }
-//= expected (pending)
+//= expected
 [{"children":[{"children":[{"deprecated":false,"detail":"(): Factory","kind":6,"name":"make","range":{"end":{"character":66,"line":2},"start":{"character":35,"line":2}},"selectionRange":{"end":{"character":43,"line":2},"start":{"character":39,"line":2}}}],"deprecated":false,"kind":19,"name":"Companion","range":{"end":{"character":68,"line":2},"start":{"character":16,"line":2}},"selectionRange":{"end":{"character":68,"line":2},"start":{"character":16,"line":2}}}],"deprecated":false,"kind":5,"name":"Factory","range":{"end":{"character":70,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}}}]

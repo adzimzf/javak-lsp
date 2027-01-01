@@ -2,5 +2,5 @@
 package com.demo
 
 /** A documented class. */ class Documented$0
-//= expected (pending)
+//= expected
 [{"deprecated":false,"kind":5,"name":"Documented","range":{"end":{"character":43,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":43,"line":2},"start":{"character":33,"line":2}}}]

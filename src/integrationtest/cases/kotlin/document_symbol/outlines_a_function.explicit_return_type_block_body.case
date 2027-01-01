@@ -4,7 +4,7 @@ package com.demo
 fun one$0(): Int {
     return 1
 }
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(): Int","kind":12,"name":"one","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":2},"start":{"character":4,"line":2}}}]
 //= kotlinlsp
 [{"deprecated":false,"detail":"(): Int","kind":12,"name":"one","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":2},"start":{"character":4,"line":2}}}]

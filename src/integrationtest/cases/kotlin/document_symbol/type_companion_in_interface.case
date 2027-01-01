@@ -2,5 +2,5 @@
 package com.demo
 
 interface Maker$0 { companion object { fun build() {} } }
-//= expected (pending)
+//= expected
 [{"children":[{"children":[{"deprecated":false,"detail":"(): Unit","kind":6,"name":"build","range":{"end":{"character":51,"line":2},"start":{"character":37,"line":2}},"selectionRange":{"end":{"character":46,"line":2},"start":{"character":41,"line":2}}}],"deprecated":false,"kind":19,"name":"Companion","range":{"end":{"character":53,"line":2},"start":{"character":18,"line":2}},"selectionRange":{"end":{"character":53,"line":2},"start":{"character":18,"line":2}}}],"deprecated":false,"kind":11,"name":"Maker","range":{"end":{"character":55,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}}}]

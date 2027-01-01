@@ -10,5 +10,5 @@ class Box$0 {
             field = value
         }
 }
-//= expected (pending)
+//= expected
 [{"children":[{"children":[{"deprecated":false,"kind":6,"name":"get","range":{"end":{"character":9,"line":6},"start":{"character":8,"line":4}},"selectionRange":{"end":{"character":9,"line":6},"start":{"character":8,"line":4}}},{"deprecated":false,"kind":6,"name":"set","range":{"end":{"character":9,"line":9},"start":{"character":8,"line":7}},"selectionRange":{"end":{"character":9,"line":9},"start":{"character":8,"line":7}}}],"deprecated":false,"detail":": Int","kind":7,"name":"size","range":{"end":{"character":9,"line":9},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":10},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

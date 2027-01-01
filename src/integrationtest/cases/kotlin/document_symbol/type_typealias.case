@@ -2,5 +2,5 @@
 package com.demo
 
 typealias IntList$0 = List<Int>
-//= expected (pending)
+//= expected
 [{"deprecated":false,"kind":5,"name":"IntList","range":{"end":{"character":29,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":10,"line":2}}}]

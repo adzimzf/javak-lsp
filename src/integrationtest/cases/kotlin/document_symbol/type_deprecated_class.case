@@ -2,5 +2,5 @@
 package com.demo
 
 @Deprecated("old") class Old$0
-//= expected (pending)
+//= expected
 [{"deprecated":true,"kind":5,"name":"Old","range":{"end":{"character":28,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":28,"line":2},"start":{"character":25,"line":2}},"tags":[1]}]

@@ -2,5 +2,5 @@
 package com.demo
 
 class Parsed$0(val a: Int) { constructor(s: String) : this(s.toInt()) }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":": Int","kind":13,"name":"a","range":{"end":{"character":23,"line":2},"start":{"character":13,"line":2}},"selectionRange":{"end":{"character":18,"line":2},"start":{"character":17,"line":2}}},{"deprecated":false,"detail":"(Int)","kind":9,"name":"Parsed","range":{"end":{"character":24,"line":2},"start":{"character":12,"line":2}},"selectionRange":{"end":{"character":24,"line":2},"start":{"character":12,"line":2}}},{"deprecated":false,"detail":"(String)","kind":9,"name":"Parsed","range":{"end":{"character":67,"line":2},"start":{"character":27,"line":2}},"selectionRange":{"end":{"character":67,"line":2},"start":{"character":27,"line":2}}}],"deprecated":false,"kind":5,"name":"Parsed","range":{"end":{"character":69,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]

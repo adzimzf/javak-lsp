@@ -2,5 +2,5 @@
 package com.demo
 
 fun interface Runner$0 { fun run(x: Int): Int }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":"(Int): Int","kind":6,"name":"run","range":{"end":{"character":43,"line":2},"start":{"character":23,"line":2}},"selectionRange":{"end":{"character":30,"line":2},"start":{"character":27,"line":2}}}],"deprecated":false,"kind":11,"name":"Runner","range":{"end":{"character":45,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":20,"line":2},"start":{"character":14,"line":2}}}]

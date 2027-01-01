@@ -4,7 +4,7 @@ package com.demo
 fun build$0(block: StringBuilder.() -> Unit): String {
     return StringBuilder().apply(block).toString()
 }
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(StringBuilder.() -> Unit): String","kind":12,"name":"build","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}}]
 //= kotlinlsp
 [{"deprecated":false,"detail":"(StringBuilder.() -> Unit): String","kind":12,"name":"build","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}}]

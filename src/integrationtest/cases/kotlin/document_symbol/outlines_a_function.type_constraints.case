@@ -2,7 +2,7 @@
 package com.demo
 
 fun <T> max$0(x: T, y: T): T where T : Comparable<T> = if (x > y) x else y
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(T, T): T","kind":12,"name":"max","range":{"end":{"character":72,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":8,"line":2}}}]
 //= kotlinlsp
 [{"deprecated":false,"detail":"(T, T): T","kind":12,"name":"max","range":{"end":{"character":72,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":8,"line":2}}}]

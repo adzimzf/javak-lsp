@@ -4,5 +4,5 @@ package com.demo
 fun run$0(p: Pair<Int, Int>) {
     val (first, _) = p
 }
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(Pair<Int, Int>): Unit","kind":12,"name":"run","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":2},"start":{"character":4,"line":2}}}]

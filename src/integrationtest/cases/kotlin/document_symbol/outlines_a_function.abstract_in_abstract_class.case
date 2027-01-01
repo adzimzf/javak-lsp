@@ -4,7 +4,7 @@ package com.demo
 abstract class Shape {
     abstract fun area$0(): Double
 }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":"(): Double","kind":6,"name":"area","range":{"end":{"character":31,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}],"deprecated":false,"kind":5,"name":"Shape","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":20,"line":2},"start":{"character":15,"line":2}}}]
 //= kotlinlsp
 [{"children":[{"deprecated":false,"detail":"(): Double","kind":6,"name":"area","range":{"end":{"character":31,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}}],"deprecated":false,"kind":5,"name":"Shape","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":20,"line":2},"start":{"character":15,"line":2}}}]

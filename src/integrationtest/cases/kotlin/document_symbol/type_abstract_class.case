@@ -2,5 +2,5 @@
 package com.demo
 
 abstract class Shape$0 { abstract fun area(): Double }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":"(): Double","kind":6,"name":"area","range":{"end":{"character":50,"line":2},"start":{"character":23,"line":2}},"selectionRange":{"end":{"character":40,"line":2},"start":{"character":36,"line":2}}}],"deprecated":false,"kind":5,"name":"Shape","range":{"end":{"character":52,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":20,"line":2},"start":{"character":15,"line":2}}}]

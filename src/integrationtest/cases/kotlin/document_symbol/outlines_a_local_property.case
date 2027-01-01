@@ -6,5 +6,5 @@ fun run$0() {
     var y: Int
     y = 2
 }
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(): Unit","kind":12,"name":"run","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":7,"line":2},"start":{"character":4,"line":2}}}]

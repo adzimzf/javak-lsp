@@ -2,5 +2,5 @@
 package com.demo
 
 class Outer$0 { class Nested; interface Joined; object Single }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"kind":5,"name":"Nested","range":{"end":{"character":26,"line":2},"start":{"character":14,"line":2}},"selectionRange":{"end":{"character":26,"line":2},"start":{"character":20,"line":2}}},{"deprecated":false,"kind":11,"name":"Joined","range":{"end":{"character":44,"line":2},"start":{"character":28,"line":2}},"selectionRange":{"end":{"character":44,"line":2},"start":{"character":38,"line":2}}},{"deprecated":false,"kind":19,"name":"Single","range":{"end":{"character":59,"line":2},"start":{"character":46,"line":2}},"selectionRange":{"end":{"character":59,"line":2},"start":{"character":53,"line":2}}}],"deprecated":false,"kind":5,"name":"Outer","range":{"end":{"character":61,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}}]

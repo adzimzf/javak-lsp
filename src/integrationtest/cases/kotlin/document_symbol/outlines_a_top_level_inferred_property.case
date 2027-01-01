@@ -2,5 +2,5 @@
 package com.demo
 
 var name$0 = "x"
-//= expected (pending)
+//= expected
 [{"deprecated":false,"kind":7,"name":"name","range":{"end":{"character":14,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":8,"line":2},"start":{"character":4,"line":2}}}]

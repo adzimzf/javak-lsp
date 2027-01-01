@@ -2,7 +2,7 @@
 package com.demo
 
 tailrec fun count$0(n: Int): Int = if (n == 0) 0 else count(n - 1)
-//= expected (pending)
+//= expected
 [{"deprecated":false,"detail":"(Int): Int","kind":12,"name":"count","range":{"end":{"character":64,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":12,"line":2}}}]
 //= kotlinlsp
 [{"deprecated":false,"detail":"(Int): Int","kind":12,"name":"count","range":{"end":{"character":64,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":17,"line":2},"start":{"character":12,"line":2}}}]

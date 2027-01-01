@@ -5,7 +5,7 @@ class Vec {
     operator fun plus$0(other: Vec): Vec = this
     infix fun near(other: Vec): Boolean = true
 }
-//= expected (pending)
+//= expected
 [{"children":[{"deprecated":false,"detail":"(Vec): Vec","kind":6,"name":"plus","range":{"end":{"character":45,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}},{"deprecated":false,"detail":"(Vec): Boolean","kind":6,"name":"near","range":{"end":{"character":46,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":18,"line":4},"start":{"character":14,"line":4}}}],"deprecated":false,"kind":5,"name":"Vec","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]
 //= kotlinlsp
 [{"children":[{"deprecated":false,"detail":"(Vec): Vec","kind":6,"name":"plus","range":{"end":{"character":45,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":21,"line":3},"start":{"character":17,"line":3}}},{"deprecated":false,"detail":"(Vec): Boolean","kind":6,"name":"near","range":{"end":{"character":46,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":18,"line":4},"start":{"character":14,"line":4}}}],"deprecated":false,"kind":5,"name":"Vec","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]
