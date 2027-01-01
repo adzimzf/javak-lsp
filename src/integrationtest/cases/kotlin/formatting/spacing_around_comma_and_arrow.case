@@ -1,0 +1,7 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+fun add(a:Int,b:Int)=a+b
+val f = { x:Int->x }
+//= expected (pending)
+[]

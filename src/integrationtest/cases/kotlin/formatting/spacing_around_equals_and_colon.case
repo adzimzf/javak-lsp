@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+val a=1
+val b:Int=2
+val c = listOf(1,2,3)
+//= expected (pending)
+[]

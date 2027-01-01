@@ -1,0 +1,7 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+val s = 1+2*3-4/5
+val t = s%2==0&&s>1||s<-1
+//= expected (pending)
+[]

@@ -1,0 +1,9 @@
+//- /com/demo/Main.kt
+$0package com.lemonappdev.konsist.api.ext.list
+
+fun <T : KoClassAndInterfaceAndObjectProvider> List<T>.classesAndInterfacesAndObjects(
+    includeNested: Boolean = true,
+    includeLocal: Boolean = true,
+): List<KoClassAndInterfaceAndObjectDeclaration> = flatMap { it.classesAndInterfacesAndObjects(includeNested, includeLocal) }
+//= expected (pending)
+[]

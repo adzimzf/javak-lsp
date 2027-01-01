@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+$0package com.demo
+import kotlin.math.max
+import kotlin.math.min
+class Main {
+    fun first() = 1
+    fun second() = 2
+
+
+
+    val third = 3
+}
+fun topLevel() = 4
+//= expected (pending)
+[]
