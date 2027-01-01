@@ -57,8 +57,13 @@ impl Backend {
         let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
         // Where each name is written and what it becomes: a record's
         // accessor takes the name of a getter where its component is renamed.
-        let mut places: std::collections::BTreeMap<(&str, Position), (&Url, usize, &str)> =
-            std::collections::BTreeMap::new();
+        // The last value is the chars kept at the start and at the end of the
+        // old name (see `kept_chars`).
+        let mut places: std::collections::BTreeMap<
+            (&str, Position),
+            (&Url, usize, &str, (usize, usize)),
+        > = std::collections::BTreeMap::new();
+        let smallest_edits = protocol(found.file.language).sends_smallest_rename_edits();
         let accessor_name;
         // Where Java calls a renamed Kotlin property's getter or setter:
         // each is written with its own prefix.
@@ -79,6 +84,7 @@ impl Backend {
                     &found.file.uri,
                     found.name.text.chars().count(),
                     params.new_name.as_str(),
+                    kept_chars(smallest_edits, &found.name.text, &params.new_name),
                 ),
             );
         } else {
@@ -100,12 +106,18 @@ impl Backend {
                     .uses_of(&tied)
                     .into_iter()
                     .chain(snapshot.javadoc_uses_of(&tied));
+                let kept = kept_chars(smallest_edits, &tied.name.text, new_name);
                 for (uri, at) in uses {
-                    places.insert((uri.as_str(), at), (uri, length, new_name));
+                    places.insert((uri.as_str(), at), (uri, length, new_name, kept));
                 }
             }
+            // The text written in the file is not the old name: the whole
+            // name is replaced.
             for (uri, at, length, written) in &accessor_edits {
-                places.insert((uri.as_str(), *at), (*uri, *length, written.as_str()));
+                places.insert(
+                    (uri.as_str(), *at),
+                    (*uri, *length, written.as_str(), (0, 0)),
+                );
             }
             for (uri, at) in snapshot.javadoc_tags_of(&found) {
                 places.insert(
@@ -114,21 +126,32 @@ impl Backend {
                         uri,
                         found.name.text.chars().count(),
                         params.new_name.as_str(),
+                        kept_chars(smallest_edits, &found.name.text, &params.new_name),
                     ),
                 );
             }
         }
-        for ((_, at), (uri, length, new_name)) in places {
+        for ((_, at), (uri, length, new_name, (kept_start, kept_end))) in places {
+            let start = Position {
+                line: at.line,
+                column: at.column + kept_start as u32,
+            };
             let end = Position {
                 line: at.line,
-                column: at.column + length as u32,
+                column: at.column + (length - kept_end) as u32,
             };
+            // The new name without the chars kept at its start and its end.
+            let new_text: String = new_name
+                .chars()
+                .skip(kept_start)
+                .take(new_name.chars().count() - kept_start - kept_end)
+                .collect();
             changes.entry(uri.clone()).or_default().push(TextEdit {
                 range: Range {
-                    start: lsp_position(at),
+                    start: lsp_position(start),
                     end: lsp_position(end),
                 },
-                new_text: new_name.to_owned(),
+                new_text,
             });
         }
         // jdtls writes the edits of a file as one: from where its first
@@ -281,6 +304,26 @@ fn is_header_or_comment(node: &crate::parser::Syn) -> bool {
         node.kind.as_str(),
         "package_declaration" | "import_declaration" | "line_comment" | "block_comment"
     )
+}
+
+/// The chars of an old name that a rename edit leaves out: the common prefix
+/// of the old and the new name, then the common suffix of what is left of
+/// both. Nothing is left out when the names are equal or `smallest` is false.
+fn kept_chars(smallest: bool, old: &str, new: &str) -> (usize, usize) {
+    if !smallest || old == new {
+        return (0, 0);
+    }
+    let old: Vec<char> = old.chars().collect();
+    let new: Vec<char> = new.chars().collect();
+    let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let (old, new) = (&old[start..], &new[start..]);
+    let end = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (start, end)
 }
 
 /// The edits of one file as the single edit jdtls answers: the new name

@@ -109,3 +109,73 @@ async fn a_java_rename_keeps_null_versions_and_empty_changes() {
     assert_eq!(versions(&edit), vec![("Main.java".to_owned(), None)]);
     assert_eq!(edit.changes, Some(HashMap::new()));
 }
+
+/// The edits of `A.kt` by the renames of the Kotlin server, sent as `changes`.
+async fn kotlin_changes(directory: &Path, by_document: bool) -> HashMap<Url, Vec<TextEdit>> {
+    let service = server(directory, by_document);
+    rename(&service, directory, "A.kt", 0, 5)
+        .await
+        .changes
+        .expect("changes")
+}
+
+#[tokio::test]
+async fn a_kotlin_rename_sends_only_the_tail_of_the_new_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let changes = kotlin_changes(directory.path(), false).await;
+    // `rename` -> `renamed`: the declaration, the call in A.kt and the call in B.kt.
+    let edits: Vec<&TextEdit> = changes.values().flatten().collect();
+    assert_eq!(edits.len(), 3);
+    for edit in edits {
+        assert_eq!(edit.range.start, edit.range.end);
+        assert_eq!(edit.new_text, "d");
+    }
+    let a = &changes[&uri(directory.path(), "A.kt")];
+    assert_eq!(a[0].range.start, tower_lsp::lsp_types::Position::new(0, 10));
+}
+
+#[tokio::test]
+async fn a_java_rename_still_replaces_the_whole_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let service = server(directory.path(), false);
+    let edit = rename(&service, directory.path(), "Main.java", 1, 9).await;
+    // jdtls merges the edits of a file: the whole name `rename` is replaced, not its tail.
+    let changes = edit.changes.expect("changes");
+    let java = &changes[&uri(directory.path(), "Main.java")];
+    assert_eq!(java.len(), 1);
+    assert_eq!(java[0].range.start, tower_lsp::lsp_types::Position::new(1, 9));
+    assert!(java[0].new_text.starts_with("renamed() {}"));
+}
+
+#[test]
+fn a_kept_prefix_is_left_out_of_the_edit() {
+    assert_eq!(kept_chars(true, "rename", "renamed"), (6, 0));
+}
+
+#[test]
+fn a_kept_suffix_is_left_out_of_the_edit() {
+    assert_eq!(kept_chars(true, "named", "renamed"), (0, 5));
+    assert_eq!(kept_chars(true, "amed", "renamed"), (0, 4));
+}
+
+#[test]
+fn a_kept_prefix_and_suffix_are_both_left_out() {
+    assert_eq!(kept_chars(true, "xAy", "xBBy"), (1, 1));
+}
+
+#[test]
+fn a_name_with_no_common_part_is_replaced_whole() {
+    assert_eq!(kept_chars(true, "total", "renamed"), (0, 0));
+}
+
+#[test]
+fn a_prefix_and_suffix_never_overlap() {
+    assert_eq!(kept_chars(true, "aa", "aaa"), (2, 0));
+    assert_eq!(kept_chars(true, "aaa", "aa"), (2, 0));
+}
+
+#[test]
+fn equal_names_and_other_languages_keep_the_whole_name() {
+    assert_eq!(kept_chars(true, "renamed", "renamed"), (0, 0));
+    assert_eq!(kept_chars(false, "rename", "renamed"), (0, 0));
+}

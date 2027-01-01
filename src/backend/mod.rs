@@ -66,6 +66,10 @@ pub trait LanguageProtocol: Send + Sync {
     fn renames_by_document_version(&self) -> bool {
         false
     }
+    /// Whether a rename edit leaves out what the old and the new name share at the start and at the end, as the Kotlin LSP does.
+    fn sends_smallest_rename_edits(&self) -> bool {
+        false
+    }
     /// Whether document symbols send `deprecated` on every symbol, false included.
     fn always_says_deprecated(&self) -> bool {
         false
