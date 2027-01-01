@@ -7,13 +7,17 @@
 // "Download Sources". One JSON object per dependency is written to the file
 // named by the `javakLsp.output` system property:
 //
-//   {"coordinate":"group:name:version","jar":"/abs/x.jar","sources":"/abs/x-sources.jar"|null}
+//   {"coordinate":"group:name:version","jar":"/abs/x.jar","sources":"/abs/x-sources.jar"|null,"testOnlyIn":["/abs/module"]}
+//
+// `testOnlyIn` lists every project whose main compile classpath does not have
+// the library (it may be in a test classpath, in a runtime classpath, or in
+// the classpath of another project only): their main sources do not see it.
 //
 // followed by one {"incompleteSources":true} line when some sources jar
 // failed to download for a reason other than "not published" (network,
 // rate limiting, auth), so the caller knows to retry later, and — when the
-// `javakLsp.decompiler` property names a coordinate and some dependency has no
-// sources jar — one {"decompiler":"/abs/decompiler.jar"} line: the
+// `javakLsp.decompiler` property names a coordinate — one
+// {"decompiler":"/abs/decompiler.jar"} line: the
 // decompiler resolved through the project's own repositories (mirrors,
 // credentials and all). A decompiler that can't be resolved is only logged.
 //
@@ -78,6 +82,23 @@ def javakLspModule = { project ->
     ]
 }
 
+// Whether the classpath `name` of `project` is the one the main sources are
+// compiled with (the one that decides what they see): the `main` source set's
+// compile classpath where the project has Java source sets, else (Android,
+// multiplatform) any compile classpath that does not name tests. A library
+// that only the runtime classpath has (an `implementation` dependency of a
+// used project) is not visible to the code.
+def javakLspIsMain = { project, String name ->
+    def sets = null
+    try { sets = project.extensions.findByName("sourceSets") } catch (Exception ignored) {}
+    if (sets != null) {
+        def main = sets.findByName("main")
+        return main != null && name == main.compileClasspathConfigurationName
+    }
+    def lower = name.toLowerCase()
+    return lower.contains("compile") && !lower.contains("test")
+}
+
 def javakLspIsClasspath = { String name ->
     def lower = name.toLowerCase()
     lower.endsWith("compileclasspath") || lower.endsWith("runtimeclasspath")
@@ -119,7 +140,7 @@ allprojects { project ->
                 javakLspArtifacts(configuration).each { artifact ->
                     def id = artifact.id.componentIdentifier
                     if (id instanceof ModuleComponentIdentifier) {
-                        found << [id: id, jar: artifact.file.absolutePath]
+                        found << [id: id, jar: artifact.file.absolutePath, main: javakLspIsMain(project, configuration.name), project: project.projectDir.absolutePath]
                     }
                 }
                 try {
@@ -147,6 +168,8 @@ rootProject {
                 throw new GradleException("javakLsp.output system property is required")
             }
             def byCoordinate = new LinkedHashMap<String, Map>()
+            def mainIn = new HashMap<String, Set>()
+            def allProjectDirs = rootProject.allprojects.collect { it.projectDir.absolutePath }
             def unresolved = new LinkedHashMap<String, Map>()
             rootProject.allprojects.each { project ->
                 javakLspResolved.get(project.path)?.unresolved?.each { entry ->
@@ -155,6 +178,9 @@ rootProject {
                 (javakLspResolved.get(project.path)?.found ?: []).each { entry ->
                     def id = entry.id
                     def coordinate = "${id.group}:${id.module}:${id.version}".toString()
+                    if (entry.main) {
+                        mainIn.computeIfAbsent(coordinate, { new LinkedHashSet() }).add(entry.project)
+                    }
                     if (!byCoordinate.containsKey(coordinate)) {
                         byCoordinate[coordinate] = entry
                     }
@@ -190,10 +216,12 @@ rootProject {
                 }
             }
 
+            // javak asks for the decompiler only when none is cached. A sources
+            // jar that lacks some packages needs it too (not only a dependency
+            // with no sources jar), so it is resolved whenever it is asked for.
             def decompilerCoordinate = System.getProperty("javakLsp.decompiler")
-            def anyWithoutSources = byCoordinate.keySet().any { !sourcesByCoordinate.containsKey(it) }
             def decompilerPath = null
-            if (decompilerCoordinate != null && anyWithoutSources) {
+            if (decompilerCoordinate != null) {
                 try {
                     def detached = rootProject.configurations.detachedConfiguration(
                         rootProject.dependencies.create(decompilerCoordinate))
@@ -210,6 +238,7 @@ rootProject {
                         coordinate: coordinate,
                         jar       : entry.jar,
                         sources   : sourcesByCoordinate[coordinate],
+                        testOnlyIn: allProjectDirs.findAll { !(mainIn.get(coordinate) ?: []).contains(it) },
                     ]))
                 }
                 unresolved.values().each { entry ->

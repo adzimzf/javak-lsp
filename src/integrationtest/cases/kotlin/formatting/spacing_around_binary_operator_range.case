@@ -1,0 +1,12 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+fun sumTo(i: Int): Int {
+    var total = 0
+    for (k in 0..i) total += k
+    return total
+}
+//= expected
+[]
+//= kotlinlsp
+[]

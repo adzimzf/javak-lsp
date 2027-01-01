@@ -4,13 +4,20 @@
 //! a gap in what is read is a missing report, never a false one.
 
 use super::*;
+use super::function_types::receiver_function;
 use super::type_parameters::{function_with_receiver, squeezed, squeezed_type, type_parameters_of};
 
 mod implicit_it;
 mod local_array;
 mod lambdas;
+mod receiver_scope;
 mod open_when;
-use lambdas::{implicit_uses_in_lambdas, on_unresolved_result, untyped_lambda_parameters};
+mod receivers;
+mod smart_casts;
+mod this_receiver;
+use lambdas::{implicit_uses_in_lambdas, untyped_lambda_parameters};
+use receiver_scope::{has_context_parameters, without_implicit_receivers};
+pub(super) use lambdas::on_unresolved_result;
 
 /// What is wrong with a call.
 pub enum CallProblem {
@@ -38,10 +45,18 @@ pub enum CallProblem {
     /// with a call that is unresolved: nothing says what the lambda returns.
     CannotInferResult,
     /// A type parameter (`T`) of a call that nothing gives a type: its
-    /// receiver or the result of its lambda has no type.
-    CannotInferType { parameter: String },
+    /// receiver or the result of its lambda has no type. `of` is the
+    /// function's signature the compiler names, when it names one.
+    CannotInferType {
+        parameter: String,
+        of: Option<String>,
+    },
     /// A parameter the call passes nothing for.
     MissingParameter { name: String },
+    /// `block()` where `block` is of a function type with a receiver
+    /// (`T.() -> R`): the receiver, `p1`, is the one value nothing passes.
+    /// `receiver` is that type, `ExpectationBuilder`.
+    MissingReceiver { receiver: String },
     /// A call left open before a `->` passes one argument too many.
     TooManyArguments { signature: String },
 }
@@ -302,6 +317,17 @@ impl Snapshot {
                 })
                 .count() as u32;
             if call.child("object").is_none() {
+                if self.invoked(call, file).is_none()
+                    && let Some(problem) = self.missing_receiver(call, file)
+                {
+                    reported.push(ReportedCall {
+                        at: name.start,
+                        end: name.end,
+                        name: name.text.clone(),
+                        problem,
+                    });
+                    continue;
+                }
                 if written == here
                     && name.text.starts_with(char::is_lowercase)
                     && !words.in_libraries(&name.text)
@@ -366,6 +392,9 @@ impl Snapshot {
             {
                 reported.extend(self.uninferred_after(call, file, &words));
             }
+            reported.extend(self.uninferred_on_let(call, file, &words, &unresolved));
+            reported.extend(self.uninferred_on_constructor(call, file, &unresolved));
+            reported.extend(self.uninferred_on_constructed(call, file, &words, &unresolved));
         }
         reported
     }
@@ -424,6 +453,7 @@ impl Snapshot {
         let at = match object.kind.as_str() {
             "identifier" => object,
             "field_access" => object.child("field")?,
+            "this" => return self.unresolved_on_this(call, object, file, words),
             _ => return None,
         };
         let receiver = self.type_of_expression(object, file)?;
@@ -476,6 +506,9 @@ impl Snapshot {
             return Some(problem);
         }
         if let Some(problem) = self.on_local_of_call_result(&declaration, &receiver, file, words) {
+            return Some(problem);
+        }
+        if let Some(problem) = self.on_smart_cast_of_any(&declaration, at, &receiver, file) {
             return Some(problem);
         }
         // `value?.name` over a Java getter (`getName()` read as a property)
@@ -993,16 +1026,50 @@ impl Snapshot {
             return None;
         }
         let receiver = self.type_of_expression(object, file)?;
-        if receiver.qualifier.is_some() || receiver.dimensions > 0 || receiver.wildcard.is_some() {
+        if receiver.dimensions > 0 || receiver.wildcard.is_some() {
             return None;
         }
+        // A type parameter of the function the receiver comes from that the
+        // arguments do not bind is not a type the message can name. A bound
+        // one is named by what it is bound to, even when that is a type
+        // parameter of the same name (`AssertionBuilder(context, s)` written
+        // in `AssertionBuilder<T>`, bound to its own `T`).
+        if let Some(function) = self.invoked(object, file) {
+            let bound = self.call_bindings(&function, object, file);
+            let open: Vec<String> = type_parameter_names(function.node)
+                .into_iter()
+                .filter(|name| !bound.contains_key(name))
+                .collect();
+            if mentions(&receiver, &open) {
+                return None;
+            }
+        }
         let owner = self.members_holder(&receiver, file, object.start)?;
+        // A type of the workspace may be qualified by its own package: the
+        // qualifier must then be the package the owner is declared in.
+        if let Some(qualifier) = &receiver.qualifier
+            && (owner.file.library || self.package(owner.file).as_deref() != Some(qualifier.as_str()))
+        {
+            return None;
+        }
         if !is_type_declaration(owner.node)
             || !self.judges_members_of(&owner, call, file, words)?
         {
             return None;
         }
-        let written = self.written_for_message(&receiver, file, object.start, &[])?;
+        // Type arguments that are type parameters of the owner in scope here
+        // are named as the Kotlin compiler does (`Holder<T (of class
+        // Holder<T>)>`); any other receiver is written as it is.
+        let own = receiver.arguments.iter().all(|argument| {
+            self.parameter_of_holder(&owner, &argument.name, file, object.start)
+        });
+        let written = if receiver.arguments.is_empty() {
+            self.written_for_message(&receiver, file, object.start, &[])?
+        } else if own {
+            self.narrowed_for_message(&receiver, &receiver, file, object.start)?
+        } else {
+            self.written_for_message(&receiver, file, object.start, &[])?
+        };
         Some(CallProblem::UnresolvedOn { receiver: written })
     }
 
@@ -1021,6 +1088,14 @@ impl Snapshot {
             && parameters.iter().any(|(name, _)| *name == written.name)
         {
             return Some(written.name.clone());
+        }
+        // The star projection of `Iterable<*>` is a bare `?`, written `*`.
+        if written.name == "?"
+            && written.arguments.is_empty()
+            && written.wildcard.is_none()
+            && !written.nullable
+        {
+            return Some("*".to_owned());
         }
         if written.wildcard.is_some()
             || written.dimensions > 0
@@ -1218,53 +1293,6 @@ fn supertype_names(list: &Syn, names: &mut Vec<String>) {
     }
 }
 
-/// Whether a call without a receiver has nothing around it that could be
-/// its receiver: it is in no type (members of the type and of what it
-/// extends, a companion), no lambda (one may have a receiver), no function
-/// or property with a receiver or context parameters, and not in a script
-/// (whose calls go to the script's receiver).
-fn without_implicit_receivers(call: &Syn, file: &FileView) -> bool {
-    if file.uri.path().ends_with(".kts") {
-        return false;
-    }
-    // `import kotlinx.coroutines.*` brings functions of a library whose
-    // sources may not be read (`runBlocking`) without naming them.
-    let star_import = file.text.lines().any(|line| {
-        let line = line.trim();
-        line.starts_with("import ")
-            && line
-                .split_whitespace()
-                .nth(1)
-                .is_some_and(|name| name.ends_with(".*"))
-    });
-    if star_import {
-        return false;
-    }
-    path_to(&file.tree, call.start)
-        .into_iter()
-        .take_while(|node| !std::ptr::eq(*node, call))
-        .all(|node| {
-            !is_type_declaration(node)
-                && !is_anonymous_class(node)
-                && !matches!(node.kind.as_str(), "lambda_literal" | "companion_object")
-                && node.child("receiver").is_none()
-                && !(node.kind == "method_declaration" && has_context_parameters(&node.text))
-        })
-}
-
-/// Whether a function written `text` has `context(…)` in front of its
-/// `fun`: what it lists are receivers of its body. Where no `fun` is found
-/// it is taken to have them.
-fn has_context_parameters(text: &str) -> bool {
-    let keyword = text.match_indices("fun").map(|(at, _)| at).find(|at| {
-        let before = text[..*at].chars().next_back();
-        let after = text[at + 3..].chars().next();
-        before.is_none_or(char::is_whitespace)
-            && after.is_some_and(|after| after.is_whitespace() || after == '<')
-    });
-    keyword.is_none_or(|at| text[..at].contains("context"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1275,7 +1303,7 @@ mod tests {
 
     /// What a Kotlin file's calls report, with `sources` (path, text) read as
     /// the libraries' sources.
-    fn reported(sources: &[(&str, &str)], text: &str) -> Vec<(String, u32, u32)> {
+    pub(super) fn reported(sources: &[(&str, &str)], text: &str) -> Vec<(String, u32, u32)> {
         let directory = tempfile::tempdir().unwrap();
         let jar = directory.path().join("sources.zip");
         let mut writer = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
@@ -1309,10 +1337,15 @@ mod tests {
         );
     }
 
-    const KOTLIN: (&str, &str) = (
+    pub(super) const KOTLIN: (&str, &str) = (
         "kotlin/String.kt",
         "package kotlin\n\npublic class String\n",
     );
+    const RESULT: (&str, &str) = (
+        "kotlin/Result.kt",
+        "package kotlin\n\npublic class Result<out T>\npublic inline fun <R> runCatching(block: () -> R): Result<R> = TODO()\n",
+    );
+    const CATCHING: &str = "package com.demo\n\nclass Builder<T>(val subject: T) {\n    fun isOk(): Boolean = true\n}\n\nfun <T> catching(action: () -> T): Builder<Result<T>> = Builder(runCatching { action() })\n";
     const FILE: (&str, &str) = (
         "java.base/java/io/File.java",
         "package java.io;\n\npublic class File {\n    public String getName() { return \"\"; }\n}\n",
@@ -1374,5 +1407,52 @@ mod tests {
         assert!(!has_context_parameters("fun run() { val context = 1 }"));
         assert!(!has_context_parameters("private fun <T> run() {}"));
         assert!(has_context_parameters("val x = 1"));
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_a_call_result_with_an_inferred_type_argument() {
+        let text = format!("{CATCHING}\nfun run(action: () -> Any?): Builder<Result<Any?>> = catching(action).failedWithMissing()\n");
+        assert_eq!(reported(&[KOTLIN, RESULT], &text), vec![("failedWithMissing".to_owned(), 8, 70)]);
+        let text = format!("{CATCHING}\nfun run(): Int = catching {{ 1 }}.subjectMissing()\n");
+        assert_eq!(reported(&[KOTLIN, RESULT], &text), vec![("subjectMissing".to_owned(), 8, 32)]);
+    }
+
+    #[test]
+    fn a_member_of_a_call_result_with_an_inferred_type_argument_is_not_reported() {
+        let text = format!("{CATCHING}\nfun run(action: () -> Any?): Boolean = catching(action).isOk()\n");
+        assert!(reported(&[KOTLIN, RESULT], &text).is_empty());
+    }
+
+    #[test]
+    fn a_call_result_whose_type_argument_is_not_bound_is_not_reported() {
+        let text = format!("{CATCHING}\nfun run(action: (() -> Any)?): Builder<Result<Any?>> = catching(action).failedWithMissing()\n");
+        assert!(reported(&[KOTLIN, RESULT], &text).is_empty());
+    }
+
+    const APPLY: (&str, &str) = (
+        "kotlin/Apply.kt",
+        "package kotlin\n\npublic inline fun <T> T.apply(block: T.() -> Unit): T = TODO()\n",
+    );
+
+    #[test]
+    fn a_name_nothing_declares_on_a_suspending_call_result_is_unresolved() {
+        // strikt `expectThrows`: `expectCatching(action).failedWith()` where
+        // `action` is a suspending lambda.
+        let base = "package com.demo\n\nclass Builder<T>(val subject: T)\ninterface Describeable<T> : Builder<T>\nfun <T> catchingAction(action: suspend () -> T): Describeable<Result<T>> = TODO()\ninline fun <reified E : Throwable> Builder<Result<*>>.failedWith(): Builder<E> = TODO()\n";
+        let text = format!("{base}fun run(action: suspend () -> Any?): Builder<Result<Any?>> = catchingAction(action).failedWithMissing()\n");
+        assert_eq!(reported(&[KOTLIN, RESULT], &text), vec![("failedWithMissing".to_owned(), 6, 84)]);
+        let text = format!("{base}fun run(action: suspend () -> Any?): Builder<Result<Any?>> = catchingAction(action).failedWith()\n");
+        assert!(reported(&[KOTLIN, RESULT], &text).is_empty());
+    }
+
+    #[test]
+    fn a_name_nothing_declares_on_a_constructor_bound_to_its_own_type_parameter_is_unresolved() {
+        // strikt `AssertionBuilder(composedContext, Collecting).apply { … }`
+        // inside `AssertionBuilder<T>`: `T` is bound to the class's own `T`.
+        let base = "package com.demo\n\nclass Group<T>(val subject: T)\nclass Node<T>(subject: T) : Group<T>(subject)\nobject Collecting\nfun <T> append(context: Group<T>): Node<T> = Node(context.subject)\nclass Holder<T>(val context: Group<T>, val strategy: Collecting) {\n";
+        let text = format!("{base}    fun run(): Holder<T> = Holder(context, Collecting).applyMissing {{ }}\n}}\n");
+        assert_eq!(reported(&[KOTLIN, RESULT, APPLY], &text), vec![("applyMissing".to_owned(), 7, 55)]);
+        let text = format!("{base}    fun run(): Holder<T> = Holder(context, Collecting).apply {{ }}\n}}\n");
+        assert!(reported(&[KOTLIN, RESULT, APPLY], &text).is_empty());
     }
 }

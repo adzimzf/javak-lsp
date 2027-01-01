@@ -1,0 +1,6 @@
+//- /com/demo/Old.kt
+package com.demo
+
+@Deprecated("old") class Old$0
+//= expected
+[{"deprecated":true,"kind":5,"name":"Old","range":{"end":{"character":28,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":28,"line":2},"start":{"character":25,"line":2}},"tags":[1]}]

@@ -22,8 +22,9 @@ pub mod signature;
 pub mod type_hierarchy;
 
 use crate::language::Language;
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 use semantic::{FileView, Found, Snapshot};
+use tower_lsp::lsp_types::Url;
 
 /// One parameter of a declaration, as the source writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +64,14 @@ pub struct ForeignSignature {
 
 /// What a language does its own way.
 pub trait LanguageFeatures: Send + Sync {
+    /// The edits that format `text`, or only the lines `range` touches.
+    /// `None` where this is not answered.
+    fn format(
+        &self,
+        text: &str,
+        options: format::Options,
+        range: Option<(Position, Position)>,
+    ) -> Option<Vec<format::Edit>>;
     /// A method as hover shows it.
     fn method_signature(&self, method: &MethodShape) -> String;
     /// A parameter as hover and signature help show it.
@@ -91,11 +100,23 @@ pub trait LanguageFeatures: Send + Sync {
     fn member_keywords(&self) -> &'static [&'static str];
     /// The keywords offered where a top-level declaration can start.
     fn file_keywords(&self) -> &'static [&'static str];
+    /// The document symbols of a file of this language, as the language's
+    /// server lists them: a tree of its declarations. Detail is not filled.
+    fn document_symbols(&self, text: &str) -> Vec<outline::Symbol>;
     /// Whether `textDocument/typeDefinition` is answered.
     fn answers_type_definition(&self) -> bool;
     /// Declarations whose uses are listed among the references of `found`
     /// besides its own.
     fn also_referenced<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>>;
+    /// The places where documentation links name `found`, at the name: the
+    /// references of `found` list them. Hover and completion do not read them.
+    fn documentation_link_uses<'a>(
+        &self,
+        _snapshot: &'a Snapshot,
+        _found: &Found<'_>,
+    ) -> Vec<(&'a Url, Position)> {
+        Vec::new()
+    }
     /// The packages every file imports without saying so, in the order a
     /// name is looked for in them.
     fn implicit_packages(&self) -> &'static [&'static str];
@@ -217,6 +238,18 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// The methods whose calls may run `found` and so count among its
+    /// references: the ones an override ties it to. None by default.
+    fn override_family<'a>(&self, _snapshot: &'a Snapshot, _found: &Found<'a>) -> Vec<Found<'a>> {
+        Vec::new()
+    }
+
+    /// Whether a `super.m()` call of a method in the override family is one
+    /// of the references too.
+    fn super_calls_of_overrides_are_references(&self) -> bool {
+        false
+    }
+
     /// Whether a name after a dot may mean a local or a parameter of that name, not only a type.
     fn name_after_dot_may_be_local(&self) -> bool {
         false
@@ -263,8 +296,20 @@ pub trait LanguageFeatures: Send + Sync {
         false
     }
 
+    /// Whether `values()` of an enum that does not declare it is an
+    /// `Array<Enum>` the compiler adds.
+    fn has_enum_values_array(&self) -> bool {
+        false
+    }
+
     /// Whether a lambda with one parameter and none declared names it `it`.
     fn has_implicit_lambda_parameter(&self) -> bool {
+        false
+    }
+
+    /// Whether an unlabeled `this` is a receiver whose missing members the
+    /// compiler reports (a class, or the receiver of a lambda).
+    fn judges_this_receiver(&self) -> bool {
         false
     }
 
@@ -322,8 +367,20 @@ pub trait LanguageFeatures: Send + Sync {
     /// A Java declaration as signature help in a file of this language
     /// writes it, where the server this language matches words it otherwise
     /// than jdtls does. `None` where the declaration is written as its own
-    /// language writes it.
-    fn java_signature(&self, _snapshot: &Snapshot, _found: &Found) -> Option<ForeignSignature> {
+    /// language writes it. `bound` holds the type parameters the arguments
+    /// of the call bind, which the label shows in their place.
+    fn java_signature(
+        &self,
+        _snapshot: &Snapshot,
+        _found: &Found,
+        _bound: &semantic::Bindings,
+    ) -> Option<ForeignSignature> {
+        None
+    }
+
+    /// The name a signature help label writes for a declaration, where it
+    /// differs from the plain name (a Kotlin extension: `String.shout`).
+    fn signature_name(&self, _snapshot: &Snapshot, _found: &Found) -> Option<String> {
         None
     }
 

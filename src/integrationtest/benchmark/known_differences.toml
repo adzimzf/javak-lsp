@@ -1,0 +1,97 @@
+# Known reference differences: questions where the reference server is wrong
+# by the language rule. Read by `known.rs`; see its header.
+#
+# This is a reviewed list, not a strip: a strip hides data only the reference
+# uses, an entry keeps both answers whole and pins them by hash. If either
+# answer changes, the entry stops applying and the report calls it stale.
+# Adding an entry needs the Maintainer's approval (`needs: maintainer`). Copy
+# the hashes from the stale note of a run (it prints the new ones).
+#
+# Keys (all required, one line each, `\"` for a quote):
+#   project           a name of the catalog (`catalog.rs`)
+#   request           the request's short name: hover, definition...
+#   file, position    the question, `line:column` from 1, as in the report
+#   reason            the language rule that shows the reference is wrong
+#   evidence          where to check it: a file or a text
+#   reference_sha256  SHA-256 of the reference answer (as the harness writes it)
+#   javak_sha256      SHA-256 of javak's answer
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "11:41"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "Builder in `Assertion.Builder<T>` is the interface strikt.api.Assertion.Builder (Assertion.kt:40); kotlin-lsp answers null on a resolvable name, javak shows `interface Builder<T>` with its KDoc."
+reference_sha256 = "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+javak_sha256 = "551272cb69aa9ea56bfb47a1e2d4793dc69ea4728d3e7b522e9d128931a19e1f"
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "12:4"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "`assert(\"outcome is %s\", outcome) { }` has 2 arguments and a trailing lambda, so it calls the 3-parameter overload Assertion.Builder.assert(description, expected, assert) (Assertion.kt:81-83); kotlin-lsp answers null, javak shows that overload."
+reference_sha256 = "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+javak_sha256 = "f70c65c27ea66c9a3e4f83cb183bf6fb21a1e9509348c1ee281ba417ee59120e"
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "13:12"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "`it` has type T (the parameter of `AtomicAssertion.(T) -> Unit`), not Assertion.Builder<T>; the extension property `outcome` (BuildTask.kt:24) has receiver Assertion.Builder<T>, so it cannot apply to `it.outcome` (Kotlin spec, call with an explicit receiver: the receiver must be a subtype of the extension receiver type). kotlin-lsp resolves it only because the bound BuildTask (org.gradle.testkit.runner) is unresolved. javak answers null for the unresolved bound. See dev-17-hover-on-a-generic-extension-property-use/report.md."
+reference_sha256 = "644a853b8f27018038e14cc9d35d415d6ca020c07c6c3db9f6d7dc192a4cda8a"
+javak_sha256 = "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "14:7"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "`pass(actual = it.outcome)` names the parameter `actual`, which only AtomicAssertion.pass(actual, description) has (AtomicAssertion.kt:16); kotlin-lsp answers null, javak shows that function."
+reference_sha256 = "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+javak_sha256 = "ce4aa04e32f209f4a52d3ad0477c6b9a6c4633c8cc618dc4c1bc4dde43714d83"
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "31:47"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "The return type is inferred from `hasOutcome(...)`, which returns Assertion.Builder<T> (assert returns Builder<T>, Assertion.kt:83); kotlin-lsp prints the function name `assert` as the type, javak prints `Builder<T>`."
+reference_sha256 = "b2fc4ded5cd86d97ab7d9731bc07bc9e9f318db6d0885e61b0cf8b4913741afe"
+javak_sha256 = "36a597b642696a8053819315c63a711c07e407a9ce694cac376fabe39ec8855b"
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "32:11"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "Same rule as 31:47: the inferred return type of `hasOutcome` is Builder<T>; kotlin-lsp prints `assert`."
+reference_sha256 = "a913e164d814e84d99d97f75f5a59708085a80f3e8d0327b2459c41aa79ed484"
+javak_sha256 = "e38c7869e6e4dd96838cf277bd6e78603d3a16a17eae2cd1d817543ade810550"
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "58:48"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "Same rule as 31:47: the inferred return type of `isFromCache` is Builder<T>; kotlin-lsp prints `assert`."
+reference_sha256 = "3cf82a542dddc22478588500222f8e1e5170cc6b867b1901458a2c2bd7252fa0"
+javak_sha256 = "1a08f3227eb74d299b7016c5bd9a8c609269d2ba92791ecf5486e7d3f77a74c2"
+
+[[known]]
+project = "strikt"
+request = "hover"
+file = "strikt-gradle/src/main/kotlin/strikt/gradle/testkit/BuildTask.kt"
+position = "65:48"
+reason = "kotlin-lsp does not resolve the imported names (Builder, TaskOutcome, BuildTask) of this file in the benchmark workspace: it gives no hover or definition for them, prints the function name `assert` as a return type, and answers 13:12 from an unresolved bound. javak answers from the source, or null where the type is unresolved. A reference answer is not the truth (qa.md)."
+evidence = "Same rule as 31:47: the inferred return type of `isNoSource` is Builder<T>; kotlin-lsp prints `assert`."
+reference_sha256 = "18ed536307edab612ee0cc19644cc60e04cc8e0720dc24ee055cc9e3e129711e"
+javak_sha256 = "b6796582aca3ab545ad3a2ec55f0cff9f2ba7482c157ebfc171c45791156f6e8"

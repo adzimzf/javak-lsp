@@ -10,7 +10,7 @@
 //! what Eclipse says; [`super::errors`] leaves the same text out of its
 //! syntax errors. A tree with no `ERROR` in it is never walked.
 
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 
 /// The modifiers that tree-sitter reads as a type, where one is written on
 /// a pattern variable.
@@ -29,6 +29,7 @@ pub fn repair(tree: &mut Syn) {
         if modified_pattern(tree, at)
             || dimensioned_record_pattern(tree, at)
             || misplaced_constructor_call(tree, at)
+            || annotated_spread(tree, at)
         {
             continue;
         }
@@ -225,6 +226,182 @@ fn misplaced_constructor_call(parent: &mut Syn, at: usize) -> bool {
     true
 }
 
+/// `Object @Ann ... args`: the grammar cannot place an annotation between
+/// the type and `...`, so it leaves an error with the type, a marker
+/// annotation that swallows `... args`, and the name inside that annotation.
+/// They are put together in the shape the grammar gives the same parameter
+/// written without the annotation, and the annotation keeps its name.
+// JLS 8.4.1: VariableArityParameter: {VariableModifier} UnannType {Annotation} ... Identifier
+fn annotated_spread(parent: &mut Syn, at: usize) -> bool {
+    if parent.kind != "formal_parameters" {
+        return false;
+    }
+    let Some(error) = parent.children.get(at).filter(|child| child.kind == "ERROR") else {
+        return false;
+    };
+    let Some(spread) = annotated_spread_of(error) else {
+        return false;
+    };
+    let comma = error.children.first().filter(|child| child.kind == ",");
+    let replacement: Vec<Syn> = comma.cloned().into_iter().chain([spread]).collect();
+    parent.children.splice(at..=at, replacement);
+    true
+}
+
+/// The spread parameter of an error that holds `[,] [modifiers] type
+/// annotation ... name`, or `None` when it holds anything else.
+fn annotated_spread_of(error: &Syn) -> Option<Syn> {
+    let dots = error.text.find("...")?;
+    let dots_start = position_after(error.start, &error.text[..dots]);
+    let dots_end = position_after(dots_start, "...");
+    let after_dots = &error.text[dots + 3..];
+    let name = after_dots.trim();
+    let gap = after_dots.len() - after_dots.trim_start().len();
+    let name_start = position_after(dots_end, &after_dots[..gap]);
+    if !is_dotted_name(name)
+        || name.contains('.')
+        || position_after(name_start, name) != error.end
+    {
+        return None;
+    }
+    let mut modifiers = None;
+    let mut written = None;
+    let mut annotation = None;
+    for child in error.children.iter().filter(|child| child.kind != ",") {
+        let is_annotation = matches!(child.kind.as_str(), "marker_annotation" | "annotation");
+        if annotation.is_some() || child.kind == "ERROR" {
+            return None;
+        }
+        if child.kind == "modifiers" && written.is_none() {
+            modifiers = Some(child);
+        } else if is_annotation && child.text.contains("...") && written.is_some() {
+            annotation = Some(child);
+        } else if !is_annotation && child.start < dots_start && written.is_none() {
+            written = Some(child);
+        } else {
+            return None;
+        }
+    }
+    let (written, annotation) = (written?, annotation?);
+    let lead = error.text.len() - error.text.trim_start_matches([',', ' ', '\t', '\n', '\r']).len();
+    let mut children: Vec<Syn> = modifiers.cloned().into_iter().collect();
+    children.extend([
+        written.clone(),
+        marker_annotation(annotation)?,
+        Syn {
+            kind: "...".to_owned(),
+            field: None,
+            text: "...".to_owned(),
+            start: dots_start,
+            end: dots_end,
+            children: Vec::new(),
+        },
+        Syn {
+            kind: "variable_declarator".to_owned(),
+            field: None,
+            text: name.to_owned(),
+            start: name_start,
+            end: error.end,
+            children: vec![identifier(name, Some("name"), name_start)],
+        },
+    ]);
+    Some(Syn {
+        kind: "spread_parameter".to_owned(),
+        field: None,
+        text: error.text[lead..].to_owned(),
+        start: position_after(error.start, &error.text[..lead]),
+        end: error.end,
+        children,
+    })
+}
+
+/// The annotation before the `...` of `annotation`'s text (`@Ann` or
+/// `@p.Ann`) as a marker annotation with its name.
+fn marker_annotation(annotation: &Syn) -> Option<Syn> {
+    let before = &annotation.text[..annotation.text.find("...")?];
+    let written = before.trim_end();
+    let name = written.strip_prefix('@')?;
+    if !is_dotted_name(name) {
+        return None;
+    }
+    let at = Syn {
+        kind: "@".to_owned(),
+        field: None,
+        text: "@".to_owned(),
+        start: annotation.start,
+        end: position_after(annotation.start, "@"),
+        children: Vec::new(),
+    };
+    let mut parts = name.split('.');
+    let mut node = identifier(parts.next()?, None, at.end);
+    for part in parts {
+        let dot = Syn {
+            kind: ".".to_owned(),
+            field: None,
+            text: ".".to_owned(),
+            start: node.end,
+            end: position_after(node.end, "."),
+            children: Vec::new(),
+        };
+        let last = identifier(part, None, dot.end);
+        let scoped = Syn {
+            kind: "scoped_identifier".to_owned(),
+            field: None,
+            text: format!("{}.{part}", node.text),
+            start: node.start,
+            end: last.end,
+            children: vec![
+                Syn { field: Some("scope".to_owned()), ..node },
+                dot,
+                last,
+            ],
+        };
+        node = scoped;
+    }
+    node.field = Some("name".to_owned());
+    Some(Syn {
+        kind: "marker_annotation".to_owned(),
+        field: None,
+        text: written.to_owned(),
+        start: annotation.start,
+        end: node.end,
+        children: vec![at, node],
+    })
+}
+
+fn identifier(name: &str, field: Option<&str>, start: Position) -> Syn {
+    Syn {
+        kind: "identifier".to_owned(),
+        field: field.map(str::to_owned),
+        text: name.to_owned(),
+        start,
+        end: position_after(start, name),
+        children: Vec::new(),
+    }
+}
+
+/// `text` as a name or a dotted name, such as `p.Ann`.
+fn is_dotted_name(text: &str) -> bool {
+    !text.is_empty()
+        && text.split('.').all(|part| {
+            !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        })
+}
+
+/// The position after `text` written at `start`, columns in UTF-16 units.
+fn position_after(start: Position, text: &str) -> Position {
+    let mut at = start;
+    for character in text.chars() {
+        if character == '\n' {
+            at.line += 1;
+            at.column = 0;
+        } else {
+            at.column += character.len_utf16() as u32;
+        }
+    }
+    at
+}
+
 #[cfg(test)]
 mod tests {
     use crate::language::Language;
@@ -313,5 +490,58 @@ mod tests {
             kinds_of("class A { void f(Object o) { if (o instanceof final String s) { } } }");
         assert!(!has(&tree, "ERROR"));
         assert!(!has(&tree, "static"));
+    }
+
+    #[test]
+    fn an_annotation_between_the_type_and_dots_keeps_the_spread_parameter() {
+        // JLS 8.4.1: {Annotation} between UnannType and `...`.
+        let tree = kinds_of("class A { void f(int x, Object @Ann ... args) {} }");
+        assert!(!has(&tree, "ERROR"));
+        let spread = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "spread_parameter")
+            .expect("a spread parameter");
+        assert_eq!((spread.start.column, spread.end.column), (24, 44));
+        let kinds: Vec<&str> = spread.children.iter().map(|child| child.kind.as_str()).collect();
+        assert_eq!(kinds, ["type_identifier", "marker_annotation", "...", "variable_declarator"]);
+        let name = spread.children[3].first("identifier").expect("a name");
+        assert_eq!((name.text.as_str(), name.start.column), ("args", 40));
+    }
+
+    #[test]
+    fn a_qualified_annotation_and_a_modifier_stay_in_the_parameter() {
+        let tree = kinds_of("class A { void f(final Object @p.Ann ... args) {} }");
+        assert!(!has(&tree, "ERROR"));
+        let spread = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "spread_parameter")
+            .expect("a spread parameter");
+        let kinds: Vec<&str> = spread.children.iter().map(|child| child.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["modifiers", "type_identifier", "marker_annotation", "...", "variable_declarator"]
+        );
+        let annotation = &spread.children[2];
+        assert_eq!(annotation.text, "@p.Ann");
+        assert_eq!(annotation.children[1].kind, "scoped_identifier");
+        assert_eq!(annotation.children[1].text, "p.Ann");
+    }
+
+    #[test]
+    fn an_annotated_varargs_with_a_comma_keeps_the_comma_and_the_earlier_parameter() {
+        let tree = kinds_of("class A { void f(int x, Object @Ann ... args) {} }");
+        let parameters = tree
+            .walk()
+            .into_iter()
+            .find(|node| node.kind == "formal_parameters")
+            .expect("parameters");
+        let kinds: Vec<&str> = parameters
+            .children
+            .iter()
+            .map(|child| child.kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["(", "formal_parameter", ",", "spread_parameter", ")"]);
     }
 }

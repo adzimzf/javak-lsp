@@ -208,14 +208,44 @@ fn gradle_output_lines_become_dependencies() {
                 jar: Some(PathBuf::from("/c/textkit-1.0.0.jar")),
                 sources: Some(PathBuf::from("/c/textkit-1.0.0-sources.jar")),
                 decompiled: None,
+                test_only_in: Vec::new(),
             },
             ResolvedDependency {
                 coordinate: "org.x:y:2".to_owned(),
                 jar: Some(PathBuf::from("/c/y-2.jar")),
                 sources: None,
                 decompiled: None,
+                test_only_in: Vec::new(),
             },
         ]
+    );
+}
+
+#[test]
+fn a_library_only_a_modules_tests_have_is_hidden_from_its_main_sources() {
+    let parsed = gradle::parse_output(concat!(
+        "{\"coordinate\":\"io.kotest:kotest:5\",\"jar\":\"/c/kotest-5.jar\",\"sources\":\"/c/kotest-5-sources.jar\",\"testOnlyIn\":[\"/w/lib\"]}\n",
+        "{\"coordinate\":\"org.x:y:2\",\"jar\":\"/c/y-2.jar\",\"sources\":null}\n",
+    ));
+    assert_eq!(parsed.dependencies[0].test_only_in, [PathBuf::from("/w/lib")]);
+    assert!(parsed.dependencies[1].test_only_in.is_empty());
+    let manifest = DependencyManifest {
+        format: MANIFEST_FORMAT,
+        fingerprint: String::new(),
+        build_tool: "gradle".to_owned(),
+        dependencies: parsed.dependencies,
+        incomplete_sources: false,
+        saved_at: 0,
+        modules: Vec::new(),
+        sources_retries: 0,
+        problems: Default::default(),
+    };
+    assert_eq!(
+        manifest.test_only_jars(),
+        std::collections::HashMap::from([(
+            PathBuf::from("/w/lib"),
+            std::collections::HashSet::from([PathBuf::from("/c/kotest-5-sources.jar")])
+        )])
     );
 }
 
@@ -458,6 +488,28 @@ fn gradle_decompiler_line_is_read() {
 }
 
 #[test]
+fn gradle_resolves_the_decompiler_whenever_it_is_asked_for() {
+    // javak asks for the decompiler when none is cached. A sources jar that
+    // lacks some packages needs it as much as a missing sources jar does, so
+    // the script must not wait for a dependency with no sources jar at all.
+    let script = include_str!("javak-lsp-dependencies.gradle");
+    assert!(script.contains("if (decompilerCoordinate != null) {"));
+    assert!(!script.contains("anyWithoutSources"));
+}
+
+#[test]
+fn gradle_hides_a_library_from_every_module_whose_compile_classpath_lacks_it() {
+    // A library that no classpath of a module has (it is only in another
+    // module) and one that only its runtime classpath has are not visible to
+    // its main sources, as in the Kotlin LSP.
+    let script = include_str!("javak-lsp-dependencies.gradle");
+    assert!(script.contains("name == main.compileClasspathConfigurationName\n"));
+    assert!(!script.contains("main.runtimeClasspathConfigurationName"));
+    assert!(script.contains("testOnlyIn: allProjectDirs.findAll"));
+    assert!(!script.contains("testIn"));
+}
+
+#[test]
 fn gradle_module_lines_say_where_each_project_keeps_its_sources() {
     let parsed = gradle::parse_output(concat!(
         "{\"coordinate\":\"a:b:1\",\"jar\":\"/c/b-1.jar\",\"sources\":null}\n",
@@ -518,6 +570,7 @@ fn decompiled_sources_stand_in_for_missing_sources() {
             jar: None,
             sources: None,
             decompiled: Some(decompiled.clone()),
+            test_only_in: Vec::new(),
         }],
         incomplete_sources: false,
         saved_at: 0,
@@ -571,6 +624,7 @@ fn manifest_of(build_tool: &str, jar: Option<PathBuf>) -> DependencyManifest {
             jar,
             sources: None,
             decompiled: None,
+            test_only_in: Vec::new(),
         }],
         incomplete_sources: false,
         saved_at: 0,
@@ -731,6 +785,7 @@ fn the_packages_a_sources_jar_lacks_are_missing() {
         jar: Some(jar.clone()),
         sources: Some(sources.clone()),
         decompiled: None,
+        test_only_in: Vec::new(),
     };
     assert_eq!(
         decompile::missing_sources(&dependency),
@@ -771,6 +826,7 @@ fn a_jar_with_sources_and_its_decompiled_rest_gives_both() {
             jar: None,
             sources: Some(sources.clone()),
             decompiled: Some(rest.clone()),
+            test_only_in: Vec::new(),
         }],
         ..manifest_of("maven", None)
     };
@@ -1085,6 +1141,7 @@ fn maven_failed_module_takes_what_the_local_repository_holds() {
         jar: Some(PathBuf::from("/listed/junit-4.13.2.jar")),
         sources: None,
         decompiled: None,
+        test_only_in: Vec::new(),
     }];
     let recovered = maven::recover_from_local_repository(TREE, repository, &listed);
     let found: Vec<(&str, bool)> = recovered

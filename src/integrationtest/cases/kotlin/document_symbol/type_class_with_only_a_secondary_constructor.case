@@ -1,0 +1,6 @@
+//- /com/demo/Bare.kt
+package com.demo
+
+class Bare$0 { constructor(a: Int) }
+//= expected
+[{"children":[{"deprecated":false,"detail":"(Int)","kind":9,"name":"Bare","range":{"end":{"character":32,"line":2},"start":{"character":13,"line":2}},"selectionRange":{"end":{"character":32,"line":2},"start":{"character":13,"line":2}}}],"deprecated":false,"kind":5,"name":"Bare","range":{"end":{"character":34,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}}}]

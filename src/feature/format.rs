@@ -66,6 +66,12 @@ const COMMENT_LENGTH: usize = 80;
 pub struct Options {
     pub tab_size: usize,
     pub insert_spaces: bool,
+    /// The longest line, in characters, that a formatter may keep. Java
+    /// does not read it.
+    pub max_line_length: usize,
+    /// The indent of one level, in spaces, from `.editorconfig`. Java does
+    /// not read it; Kotlin indents with it instead of `tab_size`.
+    pub indent_size: usize,
 }
 
 /// One replacement, in the positions of the text as it was.
@@ -1310,20 +1316,20 @@ impl<'a, 't> Formatter<'a, 't> {
 }
 
 /// Byte offsets and LSP positions of one text.
-struct Lines<'a> {
+pub(super) struct Lines<'a> {
     text: &'a str,
     starts: Vec<usize>,
 }
 
 impl<'a> Lines<'a> {
-    fn of(text: &'a str) -> Self {
+    pub(super) fn of(text: &'a str) -> Self {
         let starts = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(at, _)| at + 1))
             .collect();
         Lines { text, starts }
     }
 
-    fn position(&self, offset: usize) -> Position {
+    pub(super) fn position(&self, offset: usize) -> Position {
         let line = self.starts.partition_point(|&start| start <= offset) - 1;
         let column = self.text[self.starts[line]..offset].encode_utf16().count();
         Position {

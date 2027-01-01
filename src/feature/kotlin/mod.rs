@@ -2,6 +2,7 @@
 //! answer of the reference server they were taken from, this follows it.
 
 pub mod completion;
+pub mod outline;
 mod completion_docs;
 mod abstract_members;
 mod aliases;
@@ -9,6 +10,7 @@ mod deprecated;
 mod if_then_elvis;
 mod diagnostics;
 mod hover;
+mod hover_defaults;
 pub mod imports;
 mod if_empty;
 mod inference;
@@ -22,24 +24,50 @@ mod javadoc_html;
 mod java_view;
 mod jdk_annotations;
 mod kdoc;
+mod layout;
+mod extension_bounds;
+mod named_parameters;
 mod nested_names;
 mod overloads;
 mod ranking;
+mod receiver_values;
 mod redeclared;
+mod redundant_upper_bound;
+mod signature;
 pub mod scope;
 mod text;
 mod twin;
 mod unused_receiver;
+mod visibility;
 mod when_exhaustive;
 
+use super::format::{Edit, Options};
 use super::semantic::{FileView, Found, Snapshot};
 use super::{LanguageFeatures, Literal, MethodShape, Parameter};
-use crate::parser::Syn;
+use crate::parser::{Position, Syn};
 use super::semantic::Type;
 
 pub struct Kotlin;
 
 impl LanguageFeatures for Kotlin {
+    /// The declarations as the Kotlin LSP lists them, each with what it holds.
+    fn document_symbols(&self, text: &str) -> Vec<crate::feature::outline::Symbol> {
+        crate::parser::kotlin::placed_tree(text)
+            .map_or_else(Vec::new, |tree| outline::kotlin(&tree))
+    }
+
+    /// A range is not formatted yet.
+    fn format(
+        &self,
+        text: &str,
+        options: Options,
+        range: Option<(Position, Position)>,
+    ) -> Option<Vec<Edit>> {
+        range
+            .is_none()
+            .then(|| layout::format(text, options.max_line_length, options.indent_size))
+    }
+
     /// `fun area(): Double`; a function returning nothing writes no type.
     fn method_signature(&self, method: &MethodShape) -> String {
         let introduced = if method.type_parameters.is_empty() {
@@ -148,6 +176,28 @@ impl LanguageFeatures for Kotlin {
         Vec::new()
     }
 
+    /// A call of a method that overrides it or is overridden by it may run
+    /// it: the Kotlin LSP lists those calls among the references too. Only
+    /// the overrides below it count, not the methods above it.
+    fn override_family<'a>(&self, snapshot: &'a Snapshot, found: &Found<'a>) -> Vec<Found<'a>> {
+        snapshot.overriders_in_subtypes(found)
+    }
+
+    /// The Kotlin LSP lists `super<X>.m()` calls among the references.
+    fn super_calls_of_overrides_are_references(&self) -> bool {
+        true
+    }
+
+    /// The KDoc links that name `found`: the Kotlin LSP lists them among
+    /// the references.
+    fn documentation_link_uses<'a>(
+        &self,
+        snapshot: &'a Snapshot,
+        found: &Found<'_>,
+    ) -> Vec<(&'a tower_lsp::lsp_types::Url, Position)> {
+        kdoc::link_uses(snapshot, found)
+    }
+
     /// Kotlin's default imports on the JVM; `kotlin.String` before
     /// `java.lang.String`.
     fn implicit_packages(&self) -> &'static [&'static str] {
@@ -218,8 +268,16 @@ impl LanguageFeatures for Kotlin {
         true
     }
 
+    fn has_enum_values_array(&self) -> bool {
+        true
+    }
+
     /// Whether a lambda with one parameter and none declared names it `it`.
     fn has_implicit_lambda_parameter(&self) -> bool {
+        true
+    }
+
+    fn judges_this_receiver(&self) -> bool {
         true
     }
 
@@ -230,6 +288,11 @@ impl LanguageFeatures for Kotlin {
 
     /// Whether the type inferred from an initializer is named where it is written, whatever file reads the declaration.
     fn anchors_inferred_types_at_declaration(&self) -> bool {
+        true
+    }
+
+    /// Whether the type a declaration writes is read where it is written (`Node` in a file importing `org.demo.Node`), whatever file uses the declaration.
+    fn anchors_written_types_at_declaration(&self) -> bool {
         true
     }
 
@@ -280,8 +343,14 @@ impl LanguageFeatures for Kotlin {
         &self,
         snapshot: &Snapshot,
         found: &Found,
+        bound: &crate::feature::semantic::Bindings,
     ) -> Option<super::ForeignSignature> {
         java_hover::signature(snapshot, found)
+            .or_else(|| signature::signature(snapshot, found, bound))
+    }
+
+    fn signature_name(&self, snapshot: &Snapshot, found: &Found) -> Option<String> {
+        signature::label_name(snapshot, found)
     }
 
     fn constructs_without_new(&self) -> bool {

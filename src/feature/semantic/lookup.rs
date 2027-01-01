@@ -1,5 +1,6 @@
 //! Finding things by name: the library files read for a name, the types a name means from a file, the members of a type and the overload a call picks.
 
+use super::rules::modifiers_say;
 use super::*;
 
 impl Snapshot {
@@ -12,6 +13,7 @@ impl Snapshot {
             declared_types: elsa::sync::FrozenMap::new(),
             members: elsa::sync::FrozenMap::new(),
             types_named: elsa::sync::FrozenMap::new(),
+            library_packages: elsa::sync::FrozenMap::new(),
             ancestors: elsa::sync::FrozenMap::new(),
             extending: std::sync::OnceLock::new(),
             searched: elsa::sync::FrozenMap::new(),
@@ -279,7 +281,7 @@ impl Snapshot {
     }
 
     /// A library file, read now unless it already is.
-    pub(super) fn library_file(&self, file: &LibraryFile) -> Option<&FileView> {
+    pub fn library_file(&self, file: &LibraryFile) -> Option<&FileView> {
         let loaded = self.libraries.as_ref()?.load(file)?;
         if let Some(known) = self.every_file().find(|known| known.uri == loaded.uri) {
             return Some(known);
@@ -403,6 +405,45 @@ impl Snapshot {
                     import.visible_name() == name && import.name == qualified
                 }
             })
+    }
+
+    /// Whether the file at `from` can write the nested type `class` by its
+    /// own name `name`: it declares it or imports it.
+    pub fn nested_type_is_in_scope(&self, name: &str, class: &Found, from: &FileView) -> bool {
+        if std::ptr::eq(class.file, from) {
+            return true;
+        }
+        let qualified = self.qualified_type_name(class.file, class.node);
+        imports(from).into_iter().any(|import| {
+            if import.wildcard {
+                qualified == format!("{}.{name}", import.name)
+            } else {
+                import.visible_name() == name && import.name == qualified
+            }
+        })
+    }
+
+    /// Whether [`Self::nested_type_is_in_scope`] can hold for a type that
+    /// [`Self::type_named`] finds as `name` from `from`: only a file that
+    /// declares the name, or has an import that can bring it, sees one.
+    pub fn may_see_nested_type(&self, name: &str, from: &FileView) -> bool {
+        // A wildcard import of a package brings top-level types only.
+        imports(from).iter().any(|import| match import.wildcard {
+            true => !self.is_library_package(&import.name),
+            false => import.visible_name() == name,
+        }) || self.declared_type(from, name).is_some()
+    }
+
+    /// [`Libraries::has_package`], asked once for each name.
+    fn is_library_package(&self, name: &str) -> bool {
+        if let Some(known) = self.library_packages.get(name) {
+            return *known;
+        }
+        let found = self
+            .libraries
+            .as_ref()
+            .is_some_and(|libraries| libraries.has_package(name));
+        *self.library_packages.insert(name.to_owned(), Box::new(found))
     }
 
     pub(super) fn type_named_uncached<'a>(
@@ -871,12 +912,66 @@ impl Snapshot {
     /// call has arguments, and whose parameter types the arguments are —
     /// else the one whose parameter types the arguments' types extend
     /// (`println(Any?)` for a `String`).
+    ///
+    /// A candidate that `from` cannot call is chosen only where no candidate
+    /// it can call takes the arguments.
     pub(super) fn overload<'a>(
         &'a self,
         candidates: &[Found<'a>],
         arguments: Option<&Syn>,
         from: &FileView,
     ) -> Option<Found<'a>> {
+        let callable: Vec<Found<'a>> = candidates
+            .iter()
+            .filter(|candidate| self.callable_from(candidate, from))
+            .cloned()
+            .collect();
+        if callable.is_empty() || callable.len() == candidates.len() {
+            return self
+                .overload_among(candidates, arguments, from)
+                .map(|(chosen, _)| chosen);
+        }
+        let visible = self.overload_among(&callable, arguments, from);
+        if let Some((chosen, true)) = visible {
+            return Some(chosen);
+        }
+        match self.overload_among(candidates, arguments, from) {
+            Some((chosen, true)) => Some(chosen),
+            any => visible.or(any).map(|(chosen, _)| chosen),
+        }
+    }
+
+    /// Whether the visibility of a member lets `from` call it: a private one
+    /// only in its file, a package-private one only in its package.
+    /// Kotlin spec, Declaration visibility: "private ... can only be accessed
+    /// from the same scope"; compilers skip an inaccessible constructor when a
+    /// visible applicable one exists (spec/overload-resolution.md, part 2).
+    fn callable_from(&self, candidate: &Found<'_>, from: &FileView) -> bool {
+        if candidate.file.uri == from.uri {
+            return true;
+        }
+        if modifiers_say(candidate.node, "private") {
+            return false;
+        }
+        if modifiers_say(candidate.node, "public") || modifiers_say(candidate.node, "protected") {
+            return true;
+        }
+        let public = path_to(&candidate.file.tree, candidate.node.start)
+            .into_iter()
+            .rev()
+            .find(|node| is_type_declaration(node) && !std::ptr::eq(*node, candidate.node))
+            .is_none_or(|owner| features(candidate.file.language).public_by_default(owner));
+        public || self.package(candidate.file) == self.package(from)
+    }
+
+    /// The overload of `candidates` a call picks, and whether its parameters
+    /// take the arguments.
+    fn overload_among<'a>(
+        &'a self,
+        candidates: &[Found<'a>],
+        arguments: Option<&Syn>,
+        from: &FileView,
+    ) -> Option<(Found<'a>, bool)> {
         let passed = passed_arguments(arguments?, &from.tree);
         // `pass(actual = it)` is only an overload with a parameter `actual`.
         let named: Vec<&str> = passed
@@ -919,9 +1014,13 @@ impl Snapshot {
         } else {
             candidates
         };
+        // A vararg that is not last takes its arguments only in `spread`.
         let mut same_count: Vec<&Found<'a>> = candidates
             .iter()
-            .filter(|candidate| parameters_of(candidate.node).len() == passed.len())
+            .filter(|candidate| {
+                parameters_of(candidate.node).len() == passed.len()
+                    && !vararg_not_last(candidate.node)
+            })
             .collect();
         // Where Kotlin has no overload of that many parameters, one whose
         // other parameters have default values takes the call: `fail()` is
@@ -930,6 +1029,9 @@ impl Snapshot {
             same_count = candidates
                 .iter()
                 .filter(|candidate| {
+                    if vararg_not_last(candidate.node) {
+                        return false;
+                    }
                     let defaulted = defaulted_parameters(candidate.node);
                     defaulted.len() > passed.len()
                         && defaulted[passed.len()..].iter().all(|defaulted| *defaulted)
@@ -950,11 +1052,14 @@ impl Snapshot {
         };
         let accepted: Vec<std::cell::OnceCell<Vec<String>>> =
             passed.iter().map(|_| std::cell::OnceCell::new()).collect();
+        // Kotlin spec, Subtyping: a type parameter is a subtype of its upper
+        // bounds, so its family comes from the bound (spec/overload-resolution.md, part 3).
         let accepted_at = |index: usize| {
             accepted[index].get_or_init(|| {
                 let mut names = vec!["Any".to_owned(), "Object".to_owned()];
                 let family = given_at(index)
-                    .and_then(|given| self.of_type(given, from))
+                    .filter(|given| !is_primitive(&given.name))
+                    .and_then(|given| self.members_holder(given, from, passed[index].start))
                     .map(|declaration| self.with_supertypes(&declaration))
                     .unwrap_or_default();
                 names.extend(family.iter().map(|member| member.name.text.clone()));
@@ -1034,12 +1139,51 @@ impl Snapshot {
                 .iter()
                 .filter(|candidate| {
                     let parameters = parameters_of(candidate.node);
-                    let Some(last) = parameters.last().filter(|_| is_variadic(candidate.node))
-                    else {
+                    let Some(at) = vararg_index(candidate.node) else {
                         return false;
                     };
-                    let fixed = parameters.len() - 1;
-                    let fixed_fit = passed.len() >= fixed
+                    let last = parameters[at];
+                    let fixed = at;
+                    let not_last = vararg_not_last(candidate.node);
+                    let defaulted = defaulted_parameters(candidate.node);
+                    let named_as = |parameter: &Syn| {
+                        parameter
+                            .child("name")
+                            .is_some_and(|name| named.contains(&name.text.as_str()))
+                    };
+                    let trailing_lambda = passed
+                        .last()
+                        .is_some_and(|argument| argument.kind == "annotated_lambda");
+                    let positional = passed
+                        .iter()
+                        .filter(|argument| {
+                            !matches!(argument.kind.as_str(), "named_argument" | "annotated_lambda")
+                        })
+                        .count();
+                    // Kotlin: a spread `*array` goes only to the vararg, and
+                    // each parameter after it is named, defaulted, or the
+                    // trailing lambda's.
+                    let after_fit = !not_last
+                        || (passed.iter().take(fixed).all(|argument| {
+                            argument.kind != "spread_expression"
+                        }) && parameters[fixed + 1..]
+                            .iter()
+                            .enumerate()
+                            .all(|(offset, parameter)| {
+                                let index = fixed + 1 + offset;
+                                named_as(parameter)
+                                    || defaulted.get(index) == Some(&true)
+                                    || (index == parameters.len() - 1 && trailing_lambda)
+                            }));
+                    let fixed_fit = (if not_last {
+                        (0..fixed).all(|index| {
+                            index < positional
+                                || named_as(parameters[index])
+                                || defaulted.get(index) == Some(&true)
+                        })
+                    } else {
+                        passed.len() >= fixed
+                    }) && after_fit
                         && wanted(candidate).iter().take(fixed).enumerate().all(
                             |(index, wanted)| {
                                 let Some(wanted) = wanted else {
@@ -1050,9 +1194,22 @@ impl Snapshot {
                             },
                         );
                     // What is passed for the varargs is of their element type,
-                    // or is their array itself.
+                    // or is their array itself. Named and trailing-lambda
+                    // arguments are not varargs when parameters follow.
                     let element = spread_element_type(last);
-                    let rest_fit = (fixed..passed.len()).all(|index| {
+                    let rest_end = if not_last {
+                        passed
+                            .iter()
+                            .enumerate()
+                            .skip(fixed)
+                            .find(|(_, argument)| {
+                                matches!(argument.kind.as_str(), "named_argument" | "annotated_lambda")
+                            })
+                            .map_or(passed.len(), |(index, _)| index)
+                    } else {
+                        passed.len()
+                    };
+                    let rest_fit = (fixed..rest_end).all(|index| {
                         let (Some(element), Some(given)) = (element.as_ref(), given_at(index))
                         else {
                             return true;
@@ -1119,20 +1276,54 @@ impl Snapshot {
         // Short of a fit, an overload taking as many arguments as are
         // passed, before one that cannot take them.
         let chosen = fits.or_else(|| same_count.first())?;
-        Some(Found {
-            file: chosen.file,
-            node: chosen.node,
-            name: chosen.name,
-            bindings: chosen.bindings.clone(),
-        })
+        Some(((*chosen).clone(), fits.is_some()))
     }
 }
 
-/// Whether the last parameter takes the rest of the arguments.
+/// Whether a parameter takes the rest of the arguments: in Kotlin any
+/// position (`vararg names: String` before `flag: Boolean`), in Java the last.
 fn is_variadic(declaration: &Syn) -> bool {
+    vararg_index(declaration).is_some()
+}
+
+/// The position of the parameter that takes the rest of the arguments.
+pub(super) fn vararg_index(declaration: &Syn) -> Option<usize> {
     parameters_of(declaration)
-        .last()
-        .is_some_and(|last| last.kind == "spread_parameter")
+        .iter()
+        .position(|parameter| parameter.kind == "spread_parameter")
+}
+
+/// The index of the parameter that the argument at `index` fills. Kotlin: a
+/// named argument fills the parameter it names, a trailing lambda the last
+/// one, and a `vararg` takes the arguments from its position on.
+pub(super) fn argument_parameter(
+    parameters: &[&Syn],
+    argument: &Syn,
+    index: usize,
+) -> Option<usize> {
+    let last = parameters.len().saturating_sub(1);
+    if argument.kind == "named_argument" {
+        let key = argument.child("key")?;
+        return parameters.iter().position(|parameter| {
+            parameter.child("name").is_some_and(|name| name.text == key.text)
+        });
+    }
+    let vararg = parameters
+        .iter()
+        .position(|parameter| parameter.kind == "spread_parameter");
+    match vararg {
+        Some(at) if at < last && argument.kind == "annotated_lambda" => Some(last),
+        Some(at) if at < last => Some(index.min(at)),
+        // The arguments past the last parameter go to its varargs.
+        _ => Some(index.min(last)),
+    }
+}
+
+/// Whether the vararg is followed by more parameters. Kotlin spec,
+/// Function declaration: the parameters after a `vararg` take their
+/// arguments by name, by a default value, or by a trailing lambda.
+pub(super) fn vararg_not_last(declaration: &Syn) -> bool {
+    vararg_index(declaration).is_some_and(|at| at + 1 < parameters_of(declaration).len())
 }
 
 /// What a call passes: the arguments in its parentheses, then a lambda

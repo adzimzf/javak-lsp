@@ -37,7 +37,9 @@ pub(super) fn visible(
     let place = Place {
         snapshot,
         from,
-        java,
+        // JDT weighs the expected type of a member asked of a type's name
+        // (`at` is none) as of one asked of a value.
+        java: features(from.language).offers_jdt_completion_extras(),
         expected,
         cast,
         request,
@@ -55,22 +57,25 @@ pub(super) fn visible(
     } else {
         snapshot.with_supertypes(of)
     };
+    // JLS 8.9: every enum's direct superclass is `Enum<E>`, though no
+    // `extends` says so. It comes before `Object`, and its static
+    // `valueOf(Class, String)` is the enum's too.
+    let an_enum = features(from.language).offers_jdt_completion_extras()
+        && of.node.kind == "enum_declaration";
+    if an_enum
+        && wanted != Wanted::Everything
+        && let Some(mut base) = snapshot.type_named("java.lang.Enum", from)
+    {
+        base.bindings = Bindings::from([("E".to_owned(), Type::named(&of.name.text))]);
+        let object = owners.iter().position(|owner| owner.name.text == "Object");
+        owners.insert(object.unwrap_or(owners.len()), base);
+    }
     // Every value is an `Object`, written or not.
     if java
         && !owners.iter().any(|owner| owner.name.text == "Object")
         && let Some(object) = snapshot.type_named("Object", from)
     {
         owners.push(object);
-    }
-    // An enum's type is `Enum`'s subtype, though no `extends` says so: its
-    // static `valueOf(Class, String)` is the enum's too.
-    let an_enum = features(from.language).offers_jdt_completion_extras()
-        && of.node.kind == "enum_declaration";
-    if an_enum
-        && wanted == Wanted::Static
-        && let Some(base) = snapshot.type_named("java.lang.Enum", from)
-    {
-        owners.insert(1, base);
     }
     for (depth, type_of) in owners.into_iter().enumerate() {
         // A Kotlin type read from Java is what it compiles to: properties are
@@ -157,15 +162,19 @@ pub(super) fn visible(
             {
                 continue;
             }
+            // JLS 15.11: a value reaches the static fields of its type too.
+            // jdtls offers a Java enum's constants on it, before a `(` too.
+            let constant = an_enum && member.kind == "enum_constant";
             let offered = match wanted {
                 Wanted::Static => is_static,
-                Wanted::Instance => member.kind != "enum_constant",
+                Wanted::Instance => constant || member.kind != "enum_constant",
                 Wanted::Everything => true,
                 // A call on a value takes methods only; on a type's own name
                 // jdtls offers its constants too (`Pattern.c|(…)`).
             } && (!calling
                 || via_super
                 || wanted == Wanted::Static
+                || constant
                 || member.kind == "method_declaration");
             let object_method = object_of_interface && !says("private");
             if !offered || !(object_method || reachable(snapshot, from, &type_of, member)) {
@@ -332,7 +341,10 @@ pub(super) fn visible(
                 index,
                 relevance: if wanted == Wanted::Instance
                     && !says("static")
-                    && member.kind != "constant_declaration"
+                    && !matches!(
+                        member.kind.as_str(),
+                        "constant_declaration" | "enum_constant"
+                    )
                 {
                     relevance::NON_STATIC
                 } else if wanted == Wanted::Static && depth == 0 {
@@ -391,8 +403,10 @@ pub(super) fn visible(
             });
         }
     }
-    if an_enum && wanted == Wanted::Static && !calling {
-        implicit_enum_methods(snapshot, of, expected, &mut offers);
+    if an_enum
+        && (wanted == Wanted::Instance || (wanted == Wanted::Static && !calling))
+    {
+        implicit_enum_methods(snapshot, of, wanted, expected, &mut offers);
     }
     offers
 }
@@ -472,23 +486,34 @@ pub(super) fn names_a_plain_type(owner: &Found<'_>, member: &Syn) -> bool {
 pub(super) fn implicit_enum_methods(
     snapshot: &Snapshot,
     of: &Found<'_>,
+    wanted: Wanted,
     expected: Option<&str>,
     offers: &mut Vec<Offer>,
 ) {
     let name = of.name.text.as_str();
+    // jdtls names the parameter on a value, and not on the type's own name.
+    let parameter = if wanted == Wanted::Instance {
+        "name"
+    } else {
+        "arg0"
+    };
     let methods = [
         (
             "valueOf",
-            vec!["String arg0".to_owned()],
-            vec!["arg0".to_owned()],
+            vec![format!("String {parameter}")],
+            vec![parameter.to_owned()],
             name.to_owned(),
         ),
         ("values", Vec::new(), Vec::new(), format!("{name}[]")),
     ];
-    let declared = members_of(of.node)
-        .into_iter()
-        .map(|(_, named)| named.text.clone())
-        .collect::<Vec<_>>();
+    let types = |parameters: Option<&[String]>| -> Vec<String> {
+        parameters
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|parameter| parameter.rsplit_once(' '))
+            .map(|(written, _)| written.to_owned())
+            .collect()
+    };
     for (method, written, names, returns) in methods {
         let proposed = Proposed {
             shown: Shown {
@@ -507,8 +532,10 @@ pub(super) fn implicit_enum_methods(
                 || expected == Some(returns.as_str())
             {
                 relevance::EXACT_EXPECTED_TYPE
-            } else {
+            } else if wanted == Wanted::Static {
                 relevance::NON_INHERITED
+            } else {
+                0
             },
             returns: Some(returns),
             own: true,
@@ -516,14 +543,16 @@ pub(super) fn implicit_enum_methods(
             index: usize::MAX,
             ..Proposed::default()
         };
-        if declared.iter().any(|known| known == method) {
-            continue;
-        }
-        // Beside `Enum`'s `valueOf(Class, String)`, an overload of it.
+        // Beside `Enum`'s `valueOf(Class, String)`, or one the enum declares
+        // (`valueOf(int)`), an overload of it.
         match offers
             .iter_mut()
             .find(|offer| offer.name == method && offer.kind == OfferKind::Method)
         {
+            // A stub of a class file can declare the method itself.
+            Some(offer) if offer.declarations.iter().any(|known| {
+                types(known.parameters.as_deref()) == types(proposed.parameters.as_deref())
+            }) => {}
             Some(offer) => offer.declarations.insert(0, proposed),
             None => offers.push(Offer {
                 name: method.to_owned(),
@@ -565,7 +594,11 @@ pub(super) fn reachable(
     if says("internal") {
         return !owner.file.library;
     }
-    if says("public") || features(owner.file.language).public_by_default(owner.node) {
+    // JLS 8.9.3: an enum constant is a public field, though none says so.
+    if member.kind == "enum_constant"
+        || says("public")
+        || features(owner.file.language).public_by_default(owner.node)
+    {
         return true;
     }
     same_package
@@ -1056,3 +1089,41 @@ fn erased_parameters(method: &Syn) -> Vec<String> {
 const PRIMITIVES: [&str; 8] = [
     "boolean", "byte", "char", "short", "int", "long", "float", "double",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::language::Language;
+
+    #[test]
+    fn a_static_member_is_weighed_against_the_expected_type() {
+        let text = "class T {\n static void none() {}\n static boolean yes() { return true; }\n}\n";
+        let file = FileView {
+            uri: tower_lsp::lsp_types::Url::parse("file:///demo/T.java").expect("a url"),
+            language: Language::Java,
+            text: std::sync::Arc::new(text.to_owned()),
+            tree: std::sync::Arc::new(crate::parser::syntax(Language::Java).tree(text)),
+            library: false,
+        };
+        let uri = file.uri.clone();
+        let snapshot = Snapshot::new(vec![file]);
+        let file = snapshot.file(&uri).expect("the file");
+        let owner = snapshot.type_named("T", file).expect("T");
+        let ask = Ask {
+            calling: false,
+            expected: Some("boolean"),
+            cast: false,
+            request: None,
+        };
+        let offers = visible(&snapshot, file, &owner, Wanted::Static, None, false, ask);
+        let relevance = |name: &str| {
+            let offer = offers.iter().find(|offer| offer.name == name);
+            offer.expect("an offer").declarations[0].relevance
+        };
+        assert_eq!(relevance("none"), relevance::NON_INHERITED + relevance::VOID);
+        assert_eq!(
+            relevance("yes"),
+            relevance::NON_INHERITED + relevance::EXACT_EXPECTED_TYPE
+        );
+    }
+}

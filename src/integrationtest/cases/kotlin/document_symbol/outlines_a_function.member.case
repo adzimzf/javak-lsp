@@ -1,0 +1,10 @@
+//- /com/demo/Function.kt
+package com.demo
+
+class Calc {
+    fun add$0(a: Int, b: Int): Int = a + b
+}
+//= expected
+[{"children":[{"deprecated":false,"detail":"(Int, Int): Int","kind":6,"name":"add","range":{"end":{"character":40,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":5,"name":"Calc","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}}}]
+//= kotlinlsp
+[{"children":[{"deprecated":false,"detail":"(Int, Int): Int","kind":6,"name":"add","range":{"end":{"character":40,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":11,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":5,"name":"Calc","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}}}]

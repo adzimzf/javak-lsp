@@ -1,9 +1,32 @@
 //! What a call, a creation or a name in scope means: the scopes around it, imports, extension functions and properties.
 
 use super::*;
-use super::lookup::passed_arguments;
+use super::function_types::is_function_type;
+use super::lookup::{passed_arguments, vararg_index};
 
 impl Snapshot {
+    /// The type parameters of `method` that `call` binds: by its arguments,
+    /// by the type arguments written at the call, and by its trailing lambda.
+    pub(super) fn call_bindings(&self, method: &Found<'_>, call: &Syn, from: &FileView) -> Bindings {
+        let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
+        // `mutableSetOf<Item>()`: the type arguments written bind the
+        // type parameters in order, whatever the arguments tell.
+        if let Some(written) = call.first("type_arguments") {
+            for (name, projection) in type_parameter_names(method.node)
+                .into_iter()
+                .zip(written.all("type_projection"))
+            {
+                if let Some(inner) = projection.children.first() {
+                    bindings.insert(name, type_of_node(inner));
+                }
+            }
+        }
+        if let Some(trailing) = call.first("annotated_lambda") {
+            self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
+        }
+        bindings
+    }
+
     /// The type the cursor's own class is, as a declaration.
     pub fn enclosing<'a>(&'a self, file: &'a FileView, at: Position) -> Option<Found<'a>> {
         let path = path_to(&file.tree, at);
@@ -22,6 +45,29 @@ impl Snapshot {
         self.declared(file, innermost)
     }
 
+    /// The classes that enclose `at`, innermost first, anonymous ones too.
+    /// Unlike [`Self::enclosing`], a class that cannot be read is skipped.
+    pub fn enclosing_classes<'a>(&'a self, file: &'a FileView, at: Position) -> Vec<Found<'a>> {
+        path_to(&file.tree, at)
+            .into_iter()
+            .rev()
+            .filter_map(|node| {
+                if is_anonymous_class(node) {
+                    Some(Found {
+                        file,
+                        node,
+                        name: node.child("type")?,
+                        bindings: Bindings::new(),
+                    })
+                } else if is_type_declaration(node) {
+                    self.declared(file, node)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     /// What `name` is where the cursor is: the nearest local, parameter or
     /// pattern variable declared before it, else a field of the class or
     /// of a class above it, else a type.
@@ -35,7 +81,10 @@ impl Snapshot {
         for ancestor in path.iter().rev() {
             for (declaration, identifier) in locals_of(ancestor) {
                 let before_the_cursor = identifier.start <= at;
-                if identifier.text == name && before_the_cursor {
+                if identifier.text == name
+                    && before_the_cursor
+                    && !in_own_declaration(file, declaration, identifier, at)
+                {
                     return Some(Found {
                         file,
                         node: declaration,
@@ -163,6 +212,13 @@ impl Snapshot {
     /// (`println(…)`), else — where the language calls a class to create
     /// one — that class's constructor.
     pub fn invoked<'a>(&'a self, call: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
+        let found = self.picked(call, file)?;
+        Some(self.by_lambda_result(call, found, file))
+    }
+
+    /// The declaration a call picks by its name and arguments, before a
+    /// lambda's return type tells same-name overloads apart.
+    pub(super) fn picked<'a>(&'a self, call: &'a Syn, file: &'a FileView) -> Option<Found<'a>> {
         let name = call.child("name")?;
         let arguments = call.child("arguments");
         let passed = arguments.map(|at| (at, file));
@@ -339,7 +395,25 @@ impl Snapshot {
                 }
             }
         }
-        let candidates = self.functions_named(&name.text, file, None);
+        let mut candidates = self.functions_named(&name.text, file, None);
+        // Kotlin specification, overload resolution: a member of an implicit
+        // receiver comes before a top-level function. A receiver with no
+        // declaration here has members nothing tells, so a function that
+        // cannot take the arguments is not the answer.
+        if let Some(given) = given
+            && !candidates.is_empty()
+            && implicit
+                .iter()
+                .any(|receiver| self.members_holder(receiver, file, name.start).is_none())
+        {
+            candidates.retain(|candidate| {
+                let parameters = parameters_of(candidate.node);
+                given <= parameters.len()
+                    || parameters
+                        .iter()
+                        .any(|parameter| parameter.kind == "spread_parameter")
+            });
+        }
         if let Some(function) = self.chosen(candidates, arguments, file) {
             return Some(function);
         }
@@ -510,11 +584,45 @@ impl Snapshot {
         {
             self.members_named(&twin, &getter, &mut found, &mut 0);
         }
-        found.into_iter().find(|candidate| {
+        self.property_getter(found, from)
+    }
+
+    /// Of the methods named as a getter, the one the property read calls.
+    /// The property is there only where a Java method declares the getter. A
+    /// Kotlin `override` of it is that property too, and the override in the
+    /// most derived class wins (Kotlin specification, "Inheritance:
+    /// overriding").
+    fn property_getter<'a>(
+        &'a self,
+        mut found: Vec<Found<'a>>,
+        from: &FileView,
+    ) -> Option<Found<'a>> {
+        let java = |candidate: &Found<'_>| {
             interop::reads_getter_as_property(from.language, candidate.file.language)
-                && candidate.node.kind == "method_declaration"
+        };
+        found.retain(|candidate| {
+            candidate.node.kind == "method_declaration"
                 && parameters_of(candidate.node).is_empty()
-        })
+                && (java(candidate)
+                    || is_override(candidate.node) && self.receiver_parameter(candidate).is_none())
+        });
+        if !found.iter().any(java) {
+            return None;
+        }
+        let mut most_derived = 0;
+        for (index, candidate) in found.iter().enumerate().skip(1) {
+            let best = self.owning_type(&found[most_derived])?;
+            let place = (&best.file.uri, best.name.start);
+            let owner = self.owning_type(candidate)?;
+            if self
+                .ancestors(&owner)
+                .iter()
+                .any(|(uri, at)| (uri, *at) == place)
+            {
+                most_derived = index;
+            }
+        }
+        Some(found.swap_remove(most_derived))
     }
 
     /// The member `name` of the Kotlin collection type that a Java collection
@@ -892,6 +1000,7 @@ impl Snapshot {
             .iter()
             .map(|member| member.name.text.clone())
             .chain([receiver.name.clone(), "Any".to_owned(), "*".to_owned()])
+            .chain(is_function_type(&receiver.name).then(|| "Function".to_owned()))
             .collect();
         let mut candidates = self.functions_named(name, from, Some(&receivers));
         candidates.retain(keep);
@@ -904,7 +1013,9 @@ impl Snapshot {
         let receiver = &features(from.language).receiver_type(receiver);
         let family = self.builtin_family(receiver, from);
         let mut simple = receiver.clone();
-        if let Some((_, last)) = receiver.name.rsplit_once('.') {
+        if !is_function_type(&receiver.name)
+            && let Some((_, last)) = receiver.name.rsplit_once('.')
+        {
             simple.name = last.to_owned();
         }
         (simple, family)
@@ -924,18 +1035,25 @@ impl Snapshot {
         given: Option<usize>,
         from: &'a FileView,
     ) -> Option<Found<'a>> {
-        let anywhere = family.len() + 1;
+        let function = is_function_type(&receiver.name);
+        // Behind `Function` for a value of a function type.
+        let anywhere = family.len() + if function { 3 } else { 1 };
         let mut ranked: Vec<(usize, Found<'a>)> = Vec::new();
         for candidate in candidates {
             let Some(mut written) = candidate.node.child("receiver").map(type_of_node) else {
                 continue;
             };
+            let full = written.clone();
             // `Assertion.Builder<T>` is the nested type `Builder`.
-            if let Some((_, simple)) = written.name.clone().rsplit_once('.') {
+            if !is_function_type(&written.name)
+                && let Some((_, simple)) = written.name.clone().rsplit_once('.')
+            {
                 written.name = simple.to_owned();
             }
             // `fun T.check()` of a `class Builder<T>`.
-            if let Some(bound) = candidate.bindings.get(&written.name) {
+            let bound = candidate.bindings.get(&written.name);
+            let substituted = bound.is_some();
+            if let Some(bound) = bound {
                 written = bound.clone();
             }
             let introduced = type_parameter_names(candidate.node);
@@ -947,10 +1065,18 @@ impl Snapshot {
                 bound_distance(candidate.node, &written.name, family).unwrap_or(anywhere)
             } else if written.name == "Any" || generics.contains(&written.name) {
                 anywhere
-            } else if let Some(at) = family
-                .iter()
-                .position(|member| member.name.text == written.name)
-            {
+            } else if function {
+                let mut named = introduced.clone();
+                named.extend(generics.iter().chain(candidate.bindings.keys()).cloned());
+                let Some(rank) = self.function_receiver_rank(receiver, &written, &named, from)
+                else {
+                    continue;
+                };
+                rank
+            } else if let Some(at) = family.iter().position(|member| {
+                member.name.text == written.name
+                    && (substituted || self.names_class(&full, candidate.file, member))
+            }) {
                 let declared = type_parameter_names(family[at].node);
                 for (index, argument) in written.arguments.iter().enumerate() {
                     let bound = declared
@@ -1074,14 +1200,19 @@ impl Snapshot {
                     });
                 // `val <T : Any> T.javaClass` extends any type, after the
                 // types it names.
-                let rank = receivers
-                    .iter()
-                    .position(|known| *known == written.name)
-                    .or_else(|| {
-                        type_parameter_names(declaration)
-                            .contains(&written.name)
-                            .then_some(receivers.len())
-                    });
+                let introduced = type_parameter_names(declaration);
+                let generic = introduced.contains(&written.name);
+                let rank = if is_function_type(&receiver.name) && !generic && written.name != "Any"
+                {
+                    self.function_receiver_rank(receiver, &written, &introduced, from)
+                } else {
+                    receivers
+                        .iter()
+                        .position(|known| *known == written.name)
+                        // Behind `Function` for a value of a function type.
+                        .map(|at| at + if is_function_type(&receiver.name) { 3 } else { 0 })
+                        .or_else(|| generic.then_some(receivers.len() + 3))
+                };
                 let (Some(named), Some(rank)) = (named, rank) else {
                     continue;
                 };
@@ -1245,75 +1376,21 @@ impl Snapshot {
         packages
     }
 
-    /// The names of the extensions starting with `prefix` a value of type
-    /// `receiver` has, where the file at `from` sees them: `first`, `map`
-    /// of a `List`.
-    pub fn extension_names(&self, receiver: &Type, prefix: &str, from: &FileView) -> Vec<String> {
-        if !features(from.language).has_top_level_functions() {
-            return Vec::new();
-        }
-        let receiver = &features(from.language).receiver_type(receiver);
-        let mut receivers: Vec<String> = self
-            .of_type(receiver, from)
-            .map(|owner| {
-                self.with_supertypes(&owner)
-                    .iter()
-                    .map(|member| member.name.text.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
-        let packages = self.packages_seen(from, None);
-        let mut names: Vec<String> = Vec::new();
-        for file in self.every_file() {
-            let seen =
-                file.uri == from.uri || packages.contains(&self.package(file).unwrap_or_default());
-            if !seen || file.library {
-                continue;
-            }
-            for function in top_level_functions(file) {
-                let (Some(written), Some(named)) =
-                    (function.child("receiver"), function.child("name"))
-                else {
-                    continue;
-                };
-                let written = type_of_node(written);
-                let key = if type_parameter_names(function).contains(&written.name) {
-                    "*".to_owned()
-                } else {
-                    written.name
-                };
-                if receivers.contains(&key)
-                    && named.text.starts_with(prefix)
-                    && !names.contains(&named.text)
-                {
-                    names.push(named.text.clone());
-                }
-            }
-        }
-        if let Some(libraries) = &self.libraries {
-            for receiver in &receivers {
-                for (key, files) in libraries.functions_starting(&extension_key(receiver, prefix)) {
-                    let name = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
-                    let seen = files.iter().any(|file| packages.contains(&file.package));
-                    if seen && !names.iter().any(|known| known == name) {
-                        names.push(name.to_owned());
-                    }
-                }
-            }
-        }
-        names
-    }
-
     /// The names of the top-level functions starting with `prefix` the
     /// file at `from` sees in its libraries: `println` of `prin`. Nothing
-    /// is offered before a name is begun.
-    pub fn function_names(&self, prefix: &str, from: &FileView) -> Vec<String> {
+    /// is offered before a name is begun. `at` is where the name is written:
+    /// an extension of a namesake of an implicit receiver there is left out.
+    pub fn function_names(&self, prefix: &str, from: &FileView, at: Position) -> Vec<String> {
         let libraries = self.libraries.as_ref();
         if prefix.is_empty() || !features(from.language).has_top_level_functions() {
             return Vec::new();
         }
         let packages = self.packages_seen(from, None);
+        let implicit = self
+            .implicit_receiver(from, at)
+            .and_then(|receiver| self.of_type(&receiver, from))
+            .map(|owner| self.with_supertypes(&owner))
+            .unwrap_or_default();
         let mut names: Vec<String> = Vec::new();
         for file in self.every_file().filter(|file| !file.library) {
             if !packages.contains(&self.package(file).unwrap_or_default()) {
@@ -1325,6 +1402,9 @@ impl Snapshot {
                     .child("name")
                     .filter(|named| named.text.starts_with(prefix))
                     && !names.contains(&named.text)
+                    && function
+                        .child("receiver")
+                        .is_none_or(|written| self.fits_family(&type_of_node(written), file, &implicit))
                 {
                     names.push(named.text.clone());
                 }
@@ -1366,11 +1446,13 @@ fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Op
 pub(super) fn takes_arguments(function: &Syn, given: usize) -> bool {
     let parameters = parameters_of(function);
     let defaulted = defaulted_parameters(function);
-    let variable = parameters
-        .last()
-        .is_some_and(|last| last.kind == "spread_parameter");
-    if variable {
-        return given + 1 >= parameters.len();
+    // Kotlin spec, Function declaration: the parameters after a `vararg`
+    // take no positional argument, so each needs a default value.
+    if let Some(at) = vararg_index(function) {
+        return given >= at
+            && defaulted
+                .get(at + 1..)
+                .is_some_and(|rest| rest.iter().all(|defaulted| *defaulted));
     }
     given <= parameters.len()
         && defaulted
@@ -1384,4 +1466,23 @@ fn hides_members(declaration: &Syn) -> bool {
     declaration
         .first("modifiers")
         .is_some_and(|modifiers| modifiers.text.contains("HidesMembers"))
+}
+
+/// Kotlin (spec, "Property declaration scopes"): a local value or a for-loop
+/// variable is bound only after its own declaration, so a same-named
+/// reference in its initializer, delegate or container expression does not
+/// see it. For a for-loop variable the scope is the body. Java keeps the
+/// old rule: a Java local is in scope in its own initializer.
+fn in_own_declaration(file: &FileView, declaration: &Syn, identifier: &Syn, at: Position) -> bool {
+    if file.language != Language::Kotlin || at <= identifier.end {
+        return false;
+    }
+    let scope_starts = match declaration.kind.as_str() {
+        "local_variable_declaration" => declaration.end,
+        "enhanced_for_statement" => declaration
+            .child("body")
+            .map_or(declaration.end, |body| body.start),
+        _ => return false,
+    };
+    at < scope_starts
 }

@@ -1,0 +1,16 @@
+//- /com/demo/Joiner.kt
+package com.demo
+
+fun joinAll(prefix: String, vararg items: Int): String {
+    return prefix
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun run() {
+        joinAll("a", 1$0)
+    }
+}
+//= expected
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"joinAll(prefix: String, vararg items: Int): String","parameters":[{"label":[8,22]},{"label":[24,41]}]}]}

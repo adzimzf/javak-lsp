@@ -25,6 +25,11 @@
 //! give yet: it passes while they differ and fails once it agrees, so the
 //! marker comes off the day the check lands.
 //!
+//! `//= expected (unordered)` compares the completion items of the answer
+//! without their order ([`super::completion::unordered_difference`]). Every
+//! other case compares the order. Only a completion case may carry it, and it
+//! may stand beside `(pending)`.
+//!
 //! The directory a case sits in says which request is asked of it and which
 //! language it is written in, so a new case is a new file and no Rust: the
 //! set scales to thousands of them. One `#[test]` per language and kind runs
@@ -55,6 +60,9 @@ pub(super) const ANSWER_HEADER: &str = "//=";
 /// once the server does answer it — the marker has to come off then, so a
 /// pending case cannot sit there once it holds.
 const PENDING: &str = "(pending)";
+/// `//= expected (unordered)`: the completion items are compared as a
+/// multiset.
+const UNORDERED: &str = "(unordered)";
 const INTEGRATION_VARIABLE: &str = "INTEGRATION";
 /// `CASE_RECORD=1` writes what this server answers each case under a
 /// `//= javak` line, beside what [`super::compat`] records of jdtls, so the
@@ -144,6 +152,7 @@ suites! {
         folding_range => FoldingRange,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
+        formatting => Formatting,
     }
     // A fixture with both Java and Kotlin files, asked from either side:
     // what one language sees of the other's declarations.
@@ -242,7 +251,7 @@ async fn run_case(file: &Path, kind: Kind) -> Option<String> {
     if asked_for(RECORD_VARIABLE) {
         write_answer_block(file, "javak", &actual);
     }
-    let difference = kind.difference(&case.expected, &actual, &fixture);
+    let difference = case.difference(kind, &actual, &fixture);
     if difference.is_none() != case.pending {
         return None;
     }
@@ -296,6 +305,8 @@ pub(super) struct Case {
     pub(super) expected: String,
     /// Marked `(pending)`: the expectation is a wish, not yet the answer.
     pending: bool,
+    /// Marked `(unordered)`: the order of the completion items is free.
+    unordered: bool,
 }
 
 impl Case {
@@ -308,11 +319,32 @@ impl Case {
         let (marker, expected) = expected
             .split_once('\n')
             .map_or(("", expected), |(first, rest)| (first.trim(), rest));
+        let (mut pending, mut unordered) = (false, false);
+        for word in marker.split_whitespace() {
+            match word {
+                PENDING => pending = true,
+                UNORDERED => unordered = true,
+                other => panic!("{}: unknown marker `{other}`", file.display()),
+            }
+        }
         Self {
             fixture: fixture.to_owned(),
             expected: normalized(first_block(expected)),
-            pending: marker == PENDING,
+            pending,
+            unordered,
         }
+    }
+
+    /// [`Kind::difference`], as this case asks for it.
+    pub(super) fn difference(&self, kind: Kind, actual: &str, fixture: &Fixture) -> Option<String> {
+        if !self.unordered {
+            return kind.difference(&self.expected, actual, fixture);
+        }
+        assert!(
+            matches!(kind, Kind::Completion),
+            "`{UNORDERED}` is for completion cases only"
+        );
+        super::completion::unordered_difference(&self.expected, actual, fixture, false)
     }
 
     /// A case whose answer is empty (`null`, `[]`, a completion list with
@@ -469,6 +501,32 @@ fn a_recorded_answer_is_not_the_case() {
     )
     .expect("the case is writable");
     assert_eq!(Case::read(&pristine).expected, "(nothing)\n");
+}
+
+#[test]
+fn only_a_case_that_asks_for_it_is_compared_without_order() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let fixture = Fixture::parse("//- /A.kt\nfun f() { $0 }\n");
+    let answer = |first: &str, second: &str| {
+        format!(r#"[{{"label":"{first}","sortText":"1"}},{{"label":"{second}","sortText":"2"}}]"#)
+    };
+    for (marker, pending, unordered) in [
+        ("", false, false),
+        (" (pending)", true, false),
+        (" (unordered)", false, true),
+        (" (pending) (unordered)", true, true),
+    ] {
+        let file = directory.path().join("a.case");
+        let text = format!(
+            "//- /A.kt\nfun f() {{ $0 }}\n//= expected{marker}\n{}\n",
+            answer("a", "b")
+        );
+        std::fs::write(&file, text).expect("the case is writable");
+        let case = Case::read(&file);
+        assert_eq!((case.pending, case.unordered), (pending, unordered));
+        let reordered = case.difference(Kind::Completion, &answer("b", "a"), &fixture);
+        assert_eq!(reordered.is_none(), unordered, "{marker}");
+    }
 }
 
 fn directory_name(directory: &Path) -> String {

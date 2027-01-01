@@ -1,0 +1,27 @@
+//- /com/demo/recorded_annotations_comments_enum.kt
+package com.demo
+
+fun first$0(): Int = 1
+
+@Foo("x")
+// note
+@Deprecated("y")
+/* c */
+enum class E { A }
+
+fun after(): Int = 2
+//- /com/demo/Types.kt
+package com.demo
+
+annotation class Foo(val v: String = "")
+annotation class Bar
+class V
+open class Base(val n: Int)
+interface A
+interface B
+val b: B = object : B {}
+fun use(a: Any) {}
+//= expected
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"deprecated":false,"kind":22,"name":"A","range":{"end":{"character":16,"line":8},"start":{"character":15,"line":8}},"selectionRange":{"end":{"character":16,"line":8},"start":{"character":15,"line":8}}}],"deprecated":true,"kind":10,"name":"E","range":{"end":{"character":18,"line":8},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":12,"line":8},"start":{"character":11,"line":8}},"tags":[1]},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":10},"start":{"character":0,"line":10}},"selectionRange":{"end":{"character":9,"line":10},"start":{"character":4,"line":10}}}]
+//= kotlinlsp
+[{"deprecated":false,"detail":"(): Int","kind":12,"name":"first","range":{"end":{"character":20,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":4,"line":2}}},{"children":[{"deprecated":false,"kind":22,"name":"A","range":{"end":{"character":16,"line":8},"start":{"character":15,"line":8}},"selectionRange":{"end":{"character":16,"line":8},"start":{"character":15,"line":8}}}],"deprecated":true,"kind":10,"name":"E","range":{"end":{"character":18,"line":8},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":12,"line":8},"start":{"character":11,"line":8}},"tags":[1]},{"deprecated":false,"detail":"(): Int","kind":12,"name":"after","range":{"end":{"character":20,"line":10},"start":{"character":0,"line":10}},"selectionRange":{"end":{"character":9,"line":10},"start":{"character":4,"line":10}}}]

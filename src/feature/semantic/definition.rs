@@ -1,6 +1,8 @@
 //! What the name at the cursor means: its declaration, wherever it is.
 
 use super::*;
+use super::extensions::{same_module, sees_source_set};
+use super::rules::modifiers_say;
 
 /// What the name at the cursor means: its declaration, wherever it is.
 impl Snapshot {
@@ -10,16 +12,70 @@ impl Snapshot {
     pub fn definition_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
         self.alias_at(uri, at).or_else(|| {
             let found = self.declaration_at(uri, at)?;
-            // Kotlin: a call C(args) names the classifier C, which an actual typealias stands for
-            if found.file.library
-                && super::overrides::is_constructor(found.node)
-                && let Some(class) = self.enclosing(found.file, found.node.start)
-                && let Some((alias, _)) = self.actual_alias_of(&class)
-            {
-                return Some(alias);
-            }
-            Some(self.actual_alias_of(&found).map_or(found, |(alias, _)| alias))
+            Some(self.through_alias(uri, at, found))
         })
+    }
+
+    /// The fallback of the Kotlin LSP for a member call or a property read
+    /// that no member and no fitting extension answers: every top-level
+    /// extension of that name that the file sees, whatever its receiver.
+    /// For the cursor at `at`, after [`Self::definition_at`] found nothing.
+    pub fn inapplicable_extensions_at(&self, uri: &Url, at: Position) -> Vec<Found<'_>> {
+        let mut found = Vec::new();
+        let Some(from) = self.file(uri) else {
+            return found;
+        };
+        if !features(from.language).has_extension_properties() {
+            return found;
+        }
+        let Some(name) = identifier_at(&from.tree, at) else {
+            return found;
+        };
+        let path = path_to(&from.tree, name.start);
+        let Some(parent) = parent_of(&path, name).filter(|parent| selects(parent, name)) else {
+            return found;
+        };
+        let wanted = match parent.kind.as_str() {
+            "method_invocation" => "method_declaration",
+            "field_access" => "field_declaration",
+            _ => return found,
+        };
+        let packages = self.packages_seen(from, Some(&name.text));
+        // The sources of the workspace: a library has no index of its
+        // extensions by name alone.
+        let others = self.project_files().filter(|file| {
+            file.uri != from.uri
+                && !file.library
+                && file.language == from.language
+                && sees_source_set(&from.uri, &file.uri)
+                && packages.contains(&self.package(file).unwrap_or_default())
+        });
+        for file in std::iter::once(from).chain(others) {
+            for declaration in file.tree.children.iter().filter(|node| {
+                node.kind == wanted && node.child("receiver").is_some()
+            }) {
+                let hidden = file.uri != from.uri
+                    && (modifiers_say(declaration, "private")
+                        || modifiers_say(declaration, "internal")
+                            && !same_module(&from.uri, &file.uri));
+                let named = if wanted == "field_declaration" {
+                    declaration
+                        .all("variable_declarator")
+                        .find_map(|declarator| declarator.child("name"))
+                } else {
+                    declaration.child("name")
+                };
+                if let Some(named) = named.filter(|named| !hidden && named.text == name.text) {
+                    found.push(Found {
+                        file,
+                        node: declaration,
+                        name: named,
+                        bindings: Bindings::new(),
+                    });
+                }
+            }
+        }
+        found
     }
 
     pub(super) fn alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
@@ -34,19 +90,7 @@ impl Snapshot {
         }
         // A member selected through a receiver is not the type.
         let parent = parent_of(&path, name)?;
-        let selected = match parent.kind.as_str() {
-            "method_invocation" => {
-                parent
-                    .child("name")
-                    .is_some_and(|child| child.start == name.start)
-                    && parent.child("object").is_some()
-            }
-            "field_access" => parent
-                .child("field")
-                .is_some_and(|child| child.start == name.start),
-            _ => false,
-        };
-        if selected {
+        if selects(parent, name) {
             return None;
         }
         let (import, alias) = file.tree.all("import_declaration").find_map(|import| {
@@ -178,17 +222,16 @@ impl Snapshot {
                 .is_some_and(|last| last.start == name.start);
             if ends_there {
                 // `new Document.OutputSettings()` calls a constructor.
-                let creation = path.iter().rev().find(|node| {
-                    node.kind == "object_creation_expression"
-                        && node.child("type").is_some_and(|created| {
-                            created.start == dotted.start && created.end == dotted.end
-                        })
-                });
-                if let Some(creation) = creation {
+                if let Some(creation) = creation_naming(&path, dotted) {
                     return self.created(creation, file);
                 }
                 return self.type_named(&dotted.text, file);
             }
+        }
+        // `new Box<>()` and `new Box<String>()` call a constructor too: the
+        // name is the first child of the generic type the creation names.
+        if let Some(creation) = creation_naming(&path, name) {
+            return self.created(creation, file);
         }
         let parent = parent_of(&path, name);
         self.meaning_of(name, parent, file)
@@ -736,6 +779,7 @@ pub(super) fn declared_name(node: &Syn) -> Option<&Syn> {
             | "variable_declarator"
             | "formal_parameter"
             | "catch_formal_parameter"
+            | "catch_block"
             | "resource"
             | "type_pattern"
             | "enhanced_for_statement"
@@ -773,6 +817,25 @@ pub(super) fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The object creation whose type is the type name `written`, or a generic
+/// type named `written` (`new Box<>()`, `new Box<String>()`, `new a.Box<>()`).
+/// JLS 15.9: a class instance creation expression names the class; the
+/// type arguments of a diamond or a generic type do not change that name.
+pub(super) fn creation_naming<'a>(path: &[&'a Syn], written: &Syn) -> Option<&'a Syn> {
+    path.iter().rev().find_map(|node| {
+        if node.kind != "object_creation_expression" {
+            return None;
+        }
+        let created = node.child("type")?;
+        let named = if created.kind == "generic_type" {
+            created.children.first()?
+        } else {
+            created
+        };
+        (named.start == written.start && named.end == written.end).then_some(*node)
+    })
+}
+
 /// The node whose child `name` is, in a path that ends at it.
 pub(super) fn parent_of<'a>(path: &[&'a Syn], name: &Syn) -> Option<&'a Syn> {
     let at = path
@@ -800,4 +863,18 @@ fn assigns_plainly(file: &FileView, access: &Syn) -> bool {
         && assignment
             .child("operator")
             .is_none_or(|operator| operator.text == "=")
+}
+
+/// Whether `name` is the member that `parent` selects through a receiver.
+pub(super) fn selects(parent: &Syn, name: &Syn) -> bool {
+    let is_the = |field: &str| {
+        parent
+            .child(field)
+            .is_some_and(|child| child.start == name.start)
+    };
+    match parent.kind.as_str() {
+        "method_invocation" => is_the("name") && parent.child("object").is_some(),
+        "field_access" => is_the("field"),
+        _ => false,
+    }
 }

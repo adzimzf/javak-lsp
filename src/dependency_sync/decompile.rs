@@ -209,9 +209,27 @@ pub(crate) fn is_stubs_jar(jar: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().ends_with(STUBS_SUFFIX))
 }
 
+/// Whether `jar` is a decompiled class view: the `-missing-sources.jar` of the
+/// packages a jar lacks, or the `-decompiled-sources.jar` of a jar with no
+/// sources at all. Both come from a binary jar, so what they hold is a class
+/// file read back as Java.
+pub(crate) fn is_decompiled_jar(jar: &Path) -> bool {
+    jar.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        name.ends_with(DECOMPILED_SUFFIX) || name.ends_with(MISSING_SUFFIX)
+    })
+}
+
 /// The end of a stubs jar's name. The number is the stubs' format: a
 /// javak-lsp that writes them otherwise writes them again.
+/// The format of the decompiled sources jars; part of their file names.
+const DECOMPILED_FORMAT: u8 = 2;
+
 const STUBS_SUFFIX: &str = "-stubs-1.jar";
+const DECOMPILED_SUFFIX: &str = "-decompiled-sources.jar";
+/// The end of the sources jar of the packages a jar lacks (`-missing` is the
+/// last part of its base name).
+const MISSING_SUFFIX: &str = "-missing-sources.jar";
 
 /// What of `dependency` has no sources, where something has none.
 pub(crate) fn missing_sources(dependency: &ResolvedDependency) -> Option<Missing> {
@@ -485,19 +503,27 @@ pub(crate) fn output_name(jar: &Path, missing: &Missing, output: Output) -> Opti
     let stem = jar.file_stem()?.to_string_lossy().into_owned();
     let fingerprint = crate::indexer::library::jar_fingerprint(jar)?;
     let base = match missing {
+        Missing::Everything if output == Output::Decompiled => {
+            format!("{stem}-{fingerprint:016x}-f{DECOMPILED_FORMAT}")
+        }
         Missing::Everything => format!("{stem}-{fingerprint:016x}"),
         Missing::Packages(packages) => {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             std::hash::Hash::hash(packages, &mut hasher);
+            if output == Output::Decompiled {
+                // A new format of the decompiled sources (file facades from
+                // the metadata): older cached jars are not reused.
+                std::hash::Hash::hash(&DECOMPILED_FORMAT, &mut hasher);
+            }
             let packages = std::hash::Hasher::finish(&hasher);
             format!("{stem}-{fingerprint:016x}-{packages:016x}-missing")
         }
     };
     Some(match output {
         Output::Decompiled if matches!(missing, Missing::Everything) => {
-            format!("{base}-decompiled-sources.jar")
+            format!("{base}{DECOMPILED_SUFFIX}")
         }
-        Output::Decompiled => format!("{base}-sources.jar"),
+        Output::Decompiled => format!("{base}-sources.jar"), // ends with MISSING_SUFFIX
         Output::Stubs => format!("{base}{STUBS_SUFFIX}"),
     })
 }
@@ -540,9 +566,28 @@ fn decompile_jar(
     std::fs::create_dir_all(&work_dir)
         .map_err(|error| format!("cannot create {}: {error}", work_dir.display()))?;
     let outcome = decompile_into(java, decompiler, jar, missing, &work_dir)
+        .and_then(|()| write_facades(jar, missing, &work_dir.join("out")))
         .and_then(|()| package_sources(&work_dir.join("out"), &destination));
     let _ = std::fs::remove_dir_all(&work_dir);
     outcome.map(|()| destination)
+}
+
+/// Put the Kotlin source of each file facade of `jar` that is `missing`
+/// over what the decompiler wrote for it: the decompiler loses the receiver
+/// of an extension function and fails on some facades.
+pub(super) fn write_facades(jar: &Path, missing: &Missing, out: &Path) -> Result<(), String> {
+    let packages = match missing {
+        Missing::Everything => None,
+        Missing::Packages(packages) => Some(packages.as_slice()),
+    };
+    for (entry, text) in super::stubs::kotlin_facade_sources(jar, packages)? {
+        let path = out.join(&entry);
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        }
+        std::fs::write(&path, text).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn decompile_into(
@@ -756,4 +801,17 @@ fn copy_class(jar: &Path, class: &str, destination: &Path) -> Result<(), String>
         return Err(format!("{own} isn't in {}", jar.display()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn a_decompiled_jar_is_a_missing_or_decompiled_sources_jar() {
+        assert!(is_decompiled_jar(Path::new("/c/x-1-aa-bb-missing-sources.jar")));
+        assert!(is_decompiled_jar(Path::new("/c/x-1-aa-f2-decompiled-sources.jar")));
+        assert!(!is_decompiled_jar(Path::new("/c/x-sources.jar")));
+        assert!(!is_decompiled_jar(Path::new("/c/x-stubs-1.jar")));
+    }
 }

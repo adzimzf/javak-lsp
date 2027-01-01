@@ -29,12 +29,28 @@ pub struct TypeAlias {
 impl Snapshot {
     /// The library type alias called `name` that the file at `from` sees
     /// (`Comparator` of the Kotlin stdlib in a file of `kotlin.collections`).
+    /// Failing that, the workspace alias of that name.
     pub fn type_alias(&self, name: &str, from: &FileView) -> Option<TypeAlias> {
+        self.library_type_alias(name, from)
+            .or_else(|| self.project_alias_target_named(from, name))
+    }
+
+    fn library_type_alias(&self, name: &str, from: &FileView) -> Option<TypeAlias> {
         let declaring = self.libraries.as_ref()?.declaring_alias(name);
         if declaring.is_empty() {
             return None;
         }
-        let packages = self.packages_seen(from, Some(name));
+        let mut packages = self.packages_seen(from, Some(name));
+        // An import of the name (`import java.util.Comparator`) hides the
+        // alias of a default package (`kotlin.Comparator`).
+        let explicit: Vec<String> = imports(from)
+            .into_iter()
+            .filter(|import| !import.wildcard && import.visible_name() == name)
+            .map(|import| import.qualifier().to_owned())
+            .collect();
+        if !explicit.is_empty() {
+            packages = explicit;
+        }
         declaring
             .into_iter()
             .filter(|candidate| packages.contains(&candidate.package))
@@ -43,6 +59,21 @@ impl Snapshot {
                 file.text.lines().find_map(|line| alias_on(line, name))
             })
     }
+    /// What the workspace alias that `name` names in `from` stands for.
+    fn project_alias_target_named(&self, from: &FileView, name: &str) -> Option<TypeAlias> {
+        let found = self.project_alias_named(from, name)?;
+        let line = found.file.text.lines().nth(found.name.start.line as usize)?;
+        alias_on(line, name)
+    }
+
+    /// What the workspace alias written at `at` of the file `uri` stands for,
+    /// where its declaration is on one line.
+    pub fn project_alias_target(&self, uri: &Url, at: Position) -> Option<TypeAlias> {
+        let found = self.project_alias_at(uri, at)?;
+        let line = found.file.text.lines().nth(found.name.start.line as usize)?;
+        alias_on(line, &found.name.text)
+    }
+
     /// The `typealias` of a workspace Kotlin file that the identifier at `at`
     /// names: one the file declares, or one of its package or its imports.
     pub fn project_alias_at(&self, uri: &Url, at: Position) -> Option<Found<'_>> {
@@ -51,7 +82,13 @@ impl Snapshot {
             return None;
         }
         let written = identifier_at(&from.tree, at)?;
-        let name = written.text.as_str();
+        self.project_alias_named(from, written.text.as_str())
+    }
+
+    /// The `typealias` of a workspace Kotlin file that `name`, written in
+    /// `from`, names: one the file declares, or one of its package or its
+    /// imports.
+    pub fn project_alias_named<'a>(&'a self, from: &'a FileView, name: &str) -> Option<Found<'a>> {
         let own = self.package(from).unwrap_or_default();
         let imported: Vec<Import> = imports(from)
             .into_iter()
@@ -89,12 +126,20 @@ impl Snapshot {
         if !expect.file.library || !is_expected(expect.node) || !is_type_declaration(expect.node) {
             return None;
         }
-        let name = expect.name.text.as_str();
         let package = self.package(expect.file)?;
+        self.library_alias(&expect.name.text, |declaring| declaring == package)
+    }
+
+    /// The `typealias` called `name` of a library package that `accepts`.
+    fn library_alias<'a>(
+        &'a self,
+        name: &str,
+        accepts: impl Fn(&str) -> bool,
+    ) -> Option<(Found<'a>, TypeAlias)> {
         let declaring = self.libraries.as_ref()?.declaring_alias(name);
         declaring
             .into_iter()
-            .filter(|candidate| candidate.package == package)
+            .filter(|candidate| accepts(&candidate.package))
             .find_map(|candidate| {
                 let file = self.library_file(&candidate)?;
                 let alias = file.text.lines().find_map(|line| alias_on(line, name))?;
@@ -124,6 +169,58 @@ impl Snapshot {
                 };
                 Some((found, alias))
             })
+    }
+
+    /// Where a go-to-definition on a type's name goes: to the library type
+    /// alias the name stands for, else to `found`. A constructor call names
+    /// its class.
+    pub(super) fn through_alias<'a>(&'a self, uri: &Url, at: Position, found: Found<'a>) -> Found<'a> {
+        let alias = self.file(uri).and_then(|from| {
+            let written = identifier_at(&from.tree, at)?;
+            let class = self.class_called(&found, &written.text)?;
+            self.actual_alias_of(&class)
+                .or_else(|| self.default_alias_of(&class, written, from))
+        });
+        alias.map_or(found, |(alias, _)| alias)
+    }
+
+    /// The type declaration `name` stands for where it means `found`:
+    /// `found` itself, or the class of a constructor.
+    fn class_called<'a>(&'a self, found: &Found<'a>, name: &str) -> Option<Found<'a>> {
+        let node = if found.node.kind == "constructor_declaration" {
+            path_to(&found.file.tree, found.node.start)
+                .into_iter()
+                .rev()
+                .find(|node| is_type_declaration(node))?
+        } else {
+            found.node
+        };
+        self.declared(found.file, node)
+            .filter(|class| is_type_declaration(class.node) && class.name.text == name)
+    }
+
+    /// The default-imported `typealias` that names `class` where the file
+    /// sees it by no import of its own (`kotlin.collections.ArrayList` for
+    /// `java.util.ArrayList`): where the sources hold no `expect` of it.
+    fn default_alias_of<'a>(
+        &'a self,
+        class: &Found<'a>,
+        written: &Syn,
+        from: &'a FileView,
+    ) -> Option<(Found<'a>, TypeAlias)> {
+        let path = path_to(&from.tree, written.start);
+        let qualified = parent_of(&path, written).is_some_and(|parent| {
+            selects(parent, written)
+                || parent.kind == "scoped_type_identifier"
+                    && parent.children.last().is_some_and(|last| last.start == written.start)
+        });
+        if !class.file.library || qualified || self.type_is_in_scope(&written.text, from) {
+            return None;
+        }
+        let packages = features(from.language).implicit_packages();
+        let target = self.qualified_type_name(class.file, class.node);
+        self.library_alias(&written.text, |declaring| packages.contains(&declaring))
+            .filter(|(_, alias)| alias.target.split('<').next().map(str::trim) == Some(target.as_str()))
     }
 
     /// The header hover shows for an `actual` alias: its annotations
@@ -369,10 +466,19 @@ impl Snapshot {
             }
         }
         let mut found = Vec::new();
+        // One library file writes the same receiver many times.
+        let mut classes: std::collections::HashMap<(&Url, *const Syn, &str), bool> = Default::default();
         let seen = files.len();
         files.extend(unseen);
         for (index, file) in files.into_iter().enumerate() {
             let unimported = index >= seen;
+            // A project file of a package the file does not import: its
+            // extensions of a type parameter or `Any` are listed as the
+            // not imported ones of a library.
+            let foreign = !unimported
+                && index > 0
+                && !file.library
+                && !packages.contains(&self.package(file).unwrap_or_default());
             for declaration in &file.tree.children {
                 let property = match declaration.kind.as_str() {
                     "method_declaration" => false,
@@ -392,6 +498,7 @@ impl Snapshot {
                 let Some(name) = name else {
                     continue;
                 };
+                let receiver_written = declaration.child("receiver").map_or("", |node| node.text.as_str());
                 let simple = written
                     .name
                     .rsplit('.')
@@ -409,7 +516,11 @@ impl Snapshot {
                 } else if simple == "Any" {
                     generic_rank
                 } else if let Some(at) = family.iter().enumerate().position(|(index, member)| {
-                    member.name.text == simple || mutable_names[index] == Some(simple.as_str())
+                    mutable_names[index] == Some(simple.as_str())
+                        || member.name.text == simple
+                            && *classes
+                                .entry((&file.uri, std::ptr::from_ref(member.node), receiver_written))
+                                .or_insert_with(|| self.names_class(&written, file, member))
                 }) {
                     let declared = type_parameter_names(family[at].node);
                     let mut fits = true;
@@ -505,11 +616,123 @@ impl Snapshot {
                     },
                     rank,
                     property,
-                    unimported,
+                    unimported: unimported || foreign && rank == generic_rank,
                 });
             }
         }
         found
+    }
+}
+
+impl Snapshot {
+    /// The names of the extensions starting with `prefix` a value of type
+    /// `receiver` has, where the file at `from` sees them: `first`, `map`
+    /// of a `List`.
+    pub fn extension_names(&self, receiver: &Type, prefix: &str, from: &FileView) -> Vec<String> {
+        if !features(from.language).has_top_level_functions() {
+            return Vec::new();
+        }
+        let receiver = &features(from.language).receiver_type(receiver);
+        let family = self
+            .of_type(receiver, from)
+            .map(|owner| self.with_supertypes(&owner))
+            .unwrap_or_default();
+        let mut receivers: Vec<String> = family.iter().map(|member| member.name.text.clone()).collect();
+        receivers.extend([receiver.name.clone(), "Any".to_owned(), "*".to_owned()]);
+        let packages = self.packages_seen(from, None);
+        let mut names: Vec<String> = Vec::new();
+        for file in self.every_file() {
+            let seen =
+                file.uri == from.uri || packages.contains(&self.package(file).unwrap_or_default());
+            if !seen || file.library {
+                continue;
+            }
+            for function in top_level_functions(file) {
+                let (Some(written), Some(named)) =
+                    (function.child("receiver"), function.child("name"))
+                else {
+                    continue;
+                };
+                let written = type_of_node(written);
+                let generic = type_parameter_names(function).contains(&written.name);
+                let key = if generic { "*" } else { written.name.as_str() };
+                if receivers.iter().any(|receiver| receiver == key)
+                    && (generic || self.fits_family(&written, file, &family))
+                    && named.text.starts_with(prefix)
+                    && !names.contains(&named.text)
+                {
+                    names.push(named.text.clone());
+                }
+            }
+        }
+        if let Some(libraries) = &self.libraries {
+            for receiver in &receivers {
+                for (key, files) in libraries.functions_starting(&extension_key(receiver, prefix)) {
+                    let name = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
+                    let seen = files.iter().any(|file| packages.contains(&file.package));
+                    // A class of the workspace or of a library, unlike one of
+                    // Java or Kotlin, often shares its simple name: read the
+                    // extensions to see which class they are written for.
+                    let own = family.iter().any(|member| {
+                        member.name.text == *receiver && !self.is_platform_class(member)
+                    });
+                    if seen
+                        && !names.iter().any(|known| known == name)
+                        && (!own || self.library_extension_fits(receiver, name, &packages, &family))
+                    {
+                        names.push(name.to_owned());
+                    }
+                }
+            }
+        }
+        names
+    }
+
+    /// Whether an extension of `file` on `written` is one of a value whose
+    /// class and supertypes are `family`: no class of the family has that
+    /// simple name, or one of them is the class written.
+    pub(super) fn fits_family(&self, written: &Type, file: &FileView, family: &[Found]) -> bool {
+        let mut named = family.iter().filter(|member| member.name.text == written.name).peekable();
+        named.peek().is_none() || named.any(|member| self.names_class(written, file, member))
+    }
+
+    fn library_extension_fits(&self, receiver: &str, name: &str, packages: &[String], family: &[Found]) -> bool {
+        packages.iter().any(|package| {
+            self.library_extension_files(receiver, name, package).into_iter().any(|file| {
+                top_level_functions(file).into_iter().any(|function| {
+                    function.child("name").is_some_and(|named| named.text == name)
+                        && function
+                            .child("receiver")
+                            .map(type_of_node)
+                            .is_some_and(|written| self.fits_family(&written, file, family))
+                })
+            })
+        })
+    }
+
+    fn is_platform_class(&self, class: &Found) -> bool {
+        let name = self.qualified_type_name(class.file, class.node);
+        name.starts_with("kotlin.") || name.starts_with("java.")
+    }
+
+    /// Whether `written`, a receiver type of an extension of the file
+    /// `declaring`, is the class `member` of a value's type and not another
+    /// class with the same simple name (`TypeHint.Builder` is not an
+    /// `Assertion.Builder`). Kotlin specification, "Subtyping rules": a
+    /// classifier type is a subtype only of the supertypes it declares.
+    pub(super) fn names_class(&self, written: &Type, declaring: &FileView, member: &Found) -> bool {
+        let Some(named) = self
+            .of_type(written, declaring)
+            .filter(|named| is_type_declaration(named.node))
+        else {
+            return true;
+        };
+        let there = self.qualified_type_name(named.file, named.node);
+        let here = self.qualified_type_name(member.file, member.node);
+        // Kotlin maps some of its classes to classes of Java
+        // (`kotlin.collections.List` is `java.util.List`).
+        let mapped = |kotlin: &str, java: &str| kotlin.starts_with("kotlin.") && java.starts_with("java.");
+        there == here || mapped(&there, &here) || mapped(&here, &there)
     }
 }
 
@@ -629,6 +852,32 @@ mod tests {
         assert!(sees_source_set(&test, &main));
         assert!(!sees_source_set(&uri("jackson/src/test/kotlin/C.kt"), &test));
         assert!(sees_source_set(&uri("/com/demo/A.kt"), &uri("/com/demo/B.kt")));
+    }
+
+    #[test]
+    fn an_extension_of_another_class_of_the_same_name_is_no_candidate() {
+        use crate::indexer::Indexer;
+        let sources = [
+            ("api/Api.kt", "package api\n\nclass Assertion {\n    class Builder\n}\n"),
+            ("hint/Hint.kt", "package hint\n\nclass Hint {\n    class Builder\n}\n\nfun Hint.Builder.qualified() {}\n"),
+            ("web/Web.kt", "package web\n\nimport hint.Hint.Builder\n\nfun Builder.imported() {}\n"),
+            ("Main.kt", "import api.Assertion\nimport hint.*\n\nfun Assertion.Builder.fitting() {}\n\nfun go(builder: Assertion.Builder) {\n    builder.\n}\n"),
+        ];
+        let indexer = Indexer::new();
+        for (path, text) in sources {
+            indexer.open(uri(path), text.to_owned(), Language::Kotlin);
+        }
+        let snapshot = indexer.snapshot();
+        let file = snapshot.file(&uri("Main.kt")).unwrap();
+        let at = Position { line: 6, column: 12 };
+        let mut receiver = Type::named("Builder");
+        receiver.qualifier = Some("Assertion".to_owned());
+        let names: Vec<&str> = snapshot
+            .extension_candidates(&receiver, file, at)
+            .iter()
+            .map(|candidate| candidate.found.name.text.as_str())
+            .collect();
+        assert_eq!(names, ["fitting"]);
     }
 
     #[test]

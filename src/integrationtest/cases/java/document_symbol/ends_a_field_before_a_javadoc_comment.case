@@ -1,0 +1,9 @@
+//- /com/demo/Score.java
+package com.demo;
+
+class Score$0 {
+    int points = 5; /** points won */
+    int bonus;
+}
+//= expected
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"points","range":{"end":{"character":19,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":14,"line":3},"start":{"character":8,"line":3}}},{"kind":8,"name":"bonus","range":{"end":{"character":14,"line":4},"start":{"character":20,"line":3}},"selectionRange":{"end":{"character":13,"line":4},"start":{"character":8,"line":4}}}],"kind":5,"name":"Score","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}}]

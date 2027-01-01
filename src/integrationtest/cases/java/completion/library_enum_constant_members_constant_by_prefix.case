@@ -1,0 +1,13 @@
+//- library: jackson-annotations
+//- /com/demo/Main.java
+package com.demo;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+class Main {
+    void run() {
+        Object other = JsonProperty.Access.AUTO.READ$0;
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":52,"line":6},"start":{"character":48,"line":6}},"replace":{"end":{"character":52,"line":6},"start":{"character":48,"line":6}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["6","0"],"command":"java.completion.onDidSelect","title":""},"detail":"JsonProperty.Access.READ_ONLY : JsonProperty.Access","documentation":{"kind":"markdown","value":"Access setting that means that the property may only be read for serialization (value accessed via \"getter\" Method, or read from Field) but not written (set) during deserialization. Put another way, this would reflect \"read-only POJO\", in which value contained may be read but not written/set."},"filterText":"READ_ONLY","insertText":"READ_ONLY","insertTextFormat":2,"insertTextMode":2,"kind":20,"label":"READ_ONLY","labelDetails":{"description":"JsonProperty.Access"},"sortText":"999998890","textEdit":{"insert":{"end":{"character":52,"line":6},"start":{"character":48,"line":6}},"newText":"READ_ONLY","replace":{"end":{"character":52,"line":6},"start":{"character":48,"line":6}}},"textEditText":"READ_ONLY"},{"command":{"arguments":["6","1"],"command":"java.completion.onDidSelect","title":""},"detail":"JsonProperty.Access.READ_WRITE : JsonProperty.Access","documentation":{"kind":"markdown","value":"Access setting that means that the property will be accessed for both serialization (writing out values as external representation) and deserialization (reading values from external representation), regardless of visibility rules."},"filterText":"READ_WRITE","insertText":"READ_WRITE","insertTextFormat":2,"insertTextMode":2,"kind":20,"label":"READ_WRITE","labelDetails":{"description":"JsonProperty.Access"},"sortText":"999998890","textEdit":{"insert":{"end":{"character":52,"line":6},"start":{"character":48,"line":6}},"newText":"READ_WRITE","replace":{"end":{"character":52,"line":6},"start":{"character":48,"line":6}}},"textEditText":"READ_WRITE"}]}

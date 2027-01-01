@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+package com.demo
+
+val a: Boolean
+    get() = true
+
+fun run(): Boolean = $0a
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nval a: Boolean\n    get()\n````\n"},"range":{"end":{"character":22,"line":5},"start":{"character":21,"line":5}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nval a: Boolean\n    get()\n````\n"},"range":{"end":{"character":22,"line":5},"start":{"character":21,"line":5}}}

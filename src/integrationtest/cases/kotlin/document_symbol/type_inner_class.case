@@ -1,0 +1,6 @@
+//- /com/demo/Outer.kt
+package com.demo
+
+class Outer$0 { inner class Inner }
+//= expected
+[{"children":[{"deprecated":false,"kind":5,"name":"Inner","range":{"end":{"character":31,"line":2},"start":{"character":14,"line":2}},"selectionRange":{"end":{"character":31,"line":2},"start":{"character":26,"line":2}}}],"deprecated":false,"kind":5,"name":"Outer","range":{"end":{"character":33,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":11,"line":2},"start":{"character":6,"line":2}}}]

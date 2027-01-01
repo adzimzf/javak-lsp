@@ -36,6 +36,9 @@
 //! (`isIncomplete`, `java.completion.maxResults`), an item it did not list is
 //! no difference if it ranks below everything both answers list, or if it is a
 //! type that ranks no better than the worst type jdtls lists ([`Shown::drop_unlisted_tail`]).
+//!
+//! A case marked `//= expected (unordered)` ([`super::cases`]) asks for the
+//! same items in any order ([`unordered_difference`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -107,14 +110,36 @@ pub(super) fn difference(
     let expected = parse(expected);
     let mut actual = parse(actual);
     acknowledge_inline_return_bug(&expected, &mut actual);
-    let expected = Shown::of(&expected, fixture, &world);
-    let mut actual = Shown::of(&actual, fixture, &world);
+    let expected = Shown::of(&expected, fixture, &world, true);
+    let mut actual = Shown::of(&actual, fixture, &world, true);
     if expected.cut_short {
         actual.drop_unlisted_tail(&expected);
         let mut expected = expected;
         expected.drop_unlisted_in_cut(&mut actual);
         return compare(expected, actual);
     }
+    compare(expected, actual)
+}
+
+/// [`difference`] for a case marked `(unordered)`: the items are compared
+/// as a multiset, so only their order is free. A missing, extra, repeated or
+/// changed item is a difference. The allowances for an answer cut short are
+/// by position, so none of them applies.
+pub(super) fn unordered_difference(
+    expected: &str,
+    actual: &str,
+    fixture: &Fixture,
+    whole_jdk: bool,
+) -> Option<String> {
+    let world = World::of(fixture, whole_jdk);
+    let expected = parse(expected);
+    let mut actual = parse(actual);
+    acknowledge_inline_return_bug(&expected, &mut actual);
+    let mut expected = Shown::of(&expected, fixture, &world, false);
+    let mut actual = Shown::of(&actual, fixture, &world, false);
+    // `ranks` stays as it was: nothing reads it after this.
+    expected.items.sort_by(|a, b| a.1.cmp(&b.1));
+    actual.items.sort_by(|a, b| a.1.cmp(&b.1));
     compare(expected, actual)
 }
 
@@ -278,7 +303,8 @@ struct Shown {
 }
 
 impl Shown {
-    fn of(answer: &Value, fixture: &Fixture, world: &World) -> Self {
+    /// `once` shows an item the answer repeats one time only.
+    fn of(answer: &Value, fixture: &Fixture, world: &World, once: bool) -> Self {
         if let Value::String(unparsed) = answer {
             return Self {
                 items: vec![(unparsed.clone(), unparsed.clone())],
@@ -326,7 +352,9 @@ impl Shown {
             })
             .collect();
         ranked.sort();
-        ranked.dedup_by(|a, b| a.2 == b.2 && a.3 == b.3);
+        if once {
+            ranked.dedup_by(|a, b| a.2 == b.2 && a.3 == b.3);
+        }
         let mut items = Vec::with_capacity(ranked.len());
         let mut ranks = Vec::with_capacity(ranked.len());
         for (sort_key, _, key, text, is_type, is_package) in ranked {
@@ -1041,6 +1069,36 @@ mod tests {
         for other in [wrong_text, wrong_order, missing] {
             let diff = difference(&jdtls, &other, &fixture(), false).expect("a difference");
             assert!(diff.lines().any(|line| line.starts_with('-')), "{diff}");
+        }
+    }
+
+    #[test]
+    fn an_unordered_compare_frees_the_order_and_nothing_else() {
+        let is_ready = || jdtls_item("isReady", "1", "0", "1", "isReady()");
+        let is_empty = |sort: &str| jdtls_item("isEmpty", "1", "1", sort, "isEmpty()");
+        let expected = jdtls_list(json!([is_ready(), is_empty("2")]), range());
+        let reordered = jdtls_list(json!([is_ready(), is_empty("0")]), range());
+        assert!(difference(&expected, &reordered, &fixture(), false).is_some());
+        assert_eq!(
+            unordered_difference(&expected, &reordered, &fixture(), false),
+            None
+        );
+
+        let changed = jdtls_item("isEmpty", "1", "1", "0", "isEmpty");
+        let extra = jdtls_item("isBlank", "1", "2", "3", "isBlank()");
+        let mut cut_short: Value = serde_json::from_str(&expected).expect("JSON");
+        cut_short["isIncomplete"] = json!(true);
+        for wrong in [
+            json!([is_ready()]),
+            json!([is_ready(), changed]),
+            json!([is_ready(), is_empty("2"), is_empty("2")]),
+            json!([is_ready(), is_empty("2"), extra]),
+        ] {
+            let wrong = jdtls_list(wrong, range());
+            for expected in [&expected, &cut_short.to_string()] {
+                let found = unordered_difference(expected, &wrong, &fixture(), false);
+                assert!(found.is_some(), "{wrong}");
+            }
         }
     }
 

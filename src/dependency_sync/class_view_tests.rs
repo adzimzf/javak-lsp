@@ -863,3 +863,29 @@ fn each_level_is_indented_by_the_indent_size() {
          @java.lang.Deprecated\n    public int c;\n"
     ));
 }
+
+/// JLS 8.4.1: an annotation between the type and `...` is still a variable
+/// arity parameter, of the array type `Object[]`.
+#[test]
+fn an_annotated_varargs_parameter_is_a_varargs_parameter() {
+    let Some(classes) = named_classes_of(&[
+        ("p/A.java", MARKS),
+        (
+            "p/W.java",
+            r#"package p;
+class W { void m(int x, Object @A ... args) {} void n(@A String @A ... s) {} }
+"#,
+        ),
+    ]) else {
+        return;
+    };
+    let view = render(&classes, "p/W", 4).unwrap();
+    assert!(view.text.contains("void m(int x, java.lang.Object @p.A ... args)"));
+    let method = |name: &str, parameters: &[&str]| Member::Method {
+        name: name.to_owned(),
+        parameters: parameters.iter().map(|p| (*p).to_owned()).collect(),
+    };
+    let m = method("m", &["int", "java.lang.Object..."]);
+    assert!(view.places.iter().any(|place| place.member == m));
+    assert!(view.places.iter().any(|place| place.member == method("n", &["java.lang.String..."])));
+}

@@ -1,0 +1,13 @@
+//- /com/demo/Main.kt
+package com.demo
+
+interface Node {
+    val a: Int
+        get() = 1
+}
+
+fun run(node: Node): Int = node.$0a
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nval a: Int\n    get()\n````\n"},"range":{"end":{"character":33,"line":7},"start":{"character":32,"line":7}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nval a: Int\n    get()\n````\n"},"range":{"end":{"character":33,"line":7},"start":{"character":32,"line":7}}}

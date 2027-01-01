@@ -5,8 +5,27 @@
 
 use std::collections::HashMap;
 
+use super::extension_bounds::receiver_text;
 use super::hover::{Declaration, is_type_node, type_text};
 use crate::feature::semantic::{Bindings, Found, Type, type_parameter_names};
+use crate::interop;
+use crate::language::Language;
+
+/// Whether `class` is a Java collection class that Kotlin reads as a read-only
+/// one (`java.lang.Iterable`), its package read from the file.
+fn kotlin_read_only(class: &Found<'_>) -> bool {
+    if class.file.language != Language::Java {
+        return false;
+    }
+    let package = class.file.tree.first("package_declaration").and_then(|declaration| {
+        declaration
+            .children
+            .iter()
+            .find(|part| part.kind != "package")
+            .map(|name| name.text.clone())
+    });
+    interop::is_read_only_java_collection(&package.unwrap_or_default(), &class.name.text)
+}
 
 /// The text written for each type parameter that stands for something.
 pub(super) type Written = HashMap<String, String>;
@@ -17,6 +36,37 @@ pub(super) fn written(bindings: &Bindings) -> Written {
         .iter()
         .map(|(name, bound)| (name.clone(), kotlin_written(bound)))
         .collect()
+}
+
+/// `bindings` as text for the members of `class`. A star projection of a
+/// parameter that `class` declares `out` reads as that parameter's upper
+/// bound, as the Kotlin LSP writes it (`Iterable<*>` lists `Any?` members).
+pub(super) fn member_written(class: &Found<'_>, bindings: &Bindings) -> Written {
+    let mut text = written(bindings);
+    for (index, name) in type_parameter_names(class.node).iter().enumerate() {
+        if text.get(name).is_some_and(|star| star == "*")
+            && let Some(bound) = covariant_upper_bound(class, index)
+        {
+            text.insert(name.clone(), bound);
+        }
+    }
+    text
+}
+
+/// The upper bound of the type parameter at `index` of `class` when `class`
+/// declares it `out` (`Iterable<out T>`), or is a Java read-only collection
+/// that Kotlin declares so: its bound, or `Any?` without one. `None` for a
+/// parameter that is invariant or `in`.
+fn covariant_upper_bound(class: &Found<'_>, index: usize) -> Option<String> {
+    let parameter = class.node.first("type_parameters")?.all("type_parameter").nth(index)?;
+    if !parameter.text.trim_start().starts_with("out ") && !kotlin_read_only(class) {
+        return None;
+    }
+    let bound = parameter
+        .first("type_bound")
+        .and_then(|bound| bound.children.iter().find(|child| is_type_node(child)))
+        .map(type_text);
+    Some(bound.unwrap_or_else(|| "Any?".to_owned()))
 }
 
 /// A type as Kotlin writes it: a star projection is `*`, not Java's `?`,
@@ -39,13 +89,29 @@ fn kotlin_text(written: &Type) -> String {
     };
     let question = if written.nullable && written.dimensions == 0 { "?" } else { "" };
     // A nested class is written through the class that holds it
-    // (`Either.Left<A>`); a package is not written.
+    // (`Either.Left<A>`); a package is not written. A qualifier that starts
+    // with a package (`com.demo.api.Assertion` of `Assertion.Builder`, as
+    // the type was anchored in its file) keeps only the classes after it.
     let qualifier = written
         .qualifier
         .as_deref()
-        .filter(|qualifier| qualifier.starts_with(char::is_uppercase))
+        .map(|qualifier| {
+            qualifier
+                .split('.')
+                .skip_while(|part| !part.starts_with(char::is_uppercase))
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .filter(|qualifier| !qualifier.is_empty())
         .map(|qualifier| format!("{qualifier}."))
         .unwrap_or_default();
+    // `?` binds to the last type of a function type, so a nullable one is
+    // written in parentheses: `((String) -> T)?`.
+    let name = if !question.is_empty() && name.contains("->") {
+        format!("({name})")
+    } else {
+        name.to_owned()
+    };
     let text = format!(
         "{}{qualifier}{name}{arguments}{question}{}",
         written.wildcard.unwrap_or_default(),
@@ -73,27 +139,37 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
     }
     let mut result = String::new();
     let mut word = String::new();
-    let flush = |word: &mut String, result: &mut String| {
+    let flush = |word: &mut String, result: &mut String, receiver: bool, question: bool| {
         match written.get(word.as_str()) {
             // A member read through an `out` projection (`Array<out E>`)
             // has the type captured for it, as the Kotlin LSP writes it.
             Some(bound) if bound.starts_with("out ") => {
                 result.push_str(&format!("Captured({bound})"));
             }
+            // The receiver of a function type (`T.() -> R`) that is a
+            // function type itself is written in parentheses.
+            // `?` binds to the last type of a function type, so a function
+            // type made nullable by `T?` is written `((A) -> B)?`.
+            Some(bound) if receiver && is_function_type_text(bound) && !(bound.ends_with('?') && question) => {
+                result.push_str(&format!("({bound})"));
+            }
             Some(bound) => result.push_str(bound),
             None => result.push_str(word),
         }
         word.clear();
     };
-    for character in text.chars() {
+    let characters: Vec<char> = text.chars().collect();
+    for (at, &character) in characters.iter().enumerate() {
         if character.is_alphanumeric() || character == '_' {
             word.push(character);
         } else {
-            flush(&mut word, &mut result);
+            let question = character == '?';
+            let receiver = (character == '.' && characters.get(at + 1) == Some(&'(')) || question;
+            flush(&mut word, &mut result, receiver, question);
             result.push(character);
         }
     }
-    flush(&mut word, &mut result);
+    flush(&mut word, &mut result, false, false);
     // The Kotlin LSP does not write `?` after a captured type
     // (`copyOf()` of `Array<out E>` is `Array<Captured(out E)>`).
     while let Some(at) = result.find("Captured(out ") {
@@ -111,11 +187,41 @@ pub(super) fn substitute(text: &str, written: &Written) -> String {
     }
     // `T?` of a platform `T` is `JsonNode?`, not `JsonNode!?`.
     // A nullable type put in for a `T?` is written once nullable.
-    result.replace('\u{1}', "Captured").replace("!?", "?").replace("??", "?")
+    result.replace('\u{1}', "Captured").replace("!?", "?").replace("?!", "?").replace("??", "?")
+}
+
+/// Whether `text` is a function type: an arrow outside every bracket
+/// (`(A) -> B`), or one in parentheses made nullable (`((A) -> B)?`).
+fn is_function_type_text(text: &str) -> bool {
+    if text.starts_with('(') && text.ends_with(")?") {
+        return true;
+    }
+    let mut depth = 0usize;
+    let mut previous = ' ';
+    for character in text.chars() {
+        match character {
+            '(' | '<' => depth += 1,
+            '>' if previous == '-' => {
+                if depth == 0 {
+                    return true;
+                }
+            }
+            ')' | '>' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        previous = character;
+    }
+    false
 }
 
 /// `text` without the `@Name ` and `@a.b.Name ` annotations written in it.
-fn without_annotations(text: &str) -> String {
+pub(super) fn without_annotations(text: &str) -> String {
+    without_annotations_where(text, |_| true)
+}
+
+/// `text` without the annotations written in it whose name (`Name` or
+/// `a.b.Name`, as written) `drop` accepts. Others stay as written.
+pub(super) fn without_annotations_where(text: &str, drop: impl Fn(&str) -> bool) -> String {
     let mut result = String::with_capacity(text.len());
     let mut characters = text.chars().peekable();
     while let Some(character) = characters.next() {
@@ -132,7 +238,7 @@ fn without_annotations(text: &str) -> String {
                 break;
             }
         }
-        if characters.peek() == Some(&' ') && !name.is_empty() {
+        if characters.peek() == Some(&' ') && !name.is_empty() && drop(&name) {
             characters.next();
         } else {
             result.push('@');
@@ -193,6 +299,28 @@ pub(super) fn call_site(
     family: &[Found<'_>],
 ) -> Written {
     let mut known = written(fixed);
+    // A parameter the receiver gives at an `out` position of its class
+    // (`T` of `Iterable<T>` given `Iterable<*>`) reads as that position's
+    // upper bound, not as `*`.
+    if let Some(receiver) = receiver_text(declaration) {
+        let (base, arguments) = split_type(&receiver);
+        if let Some(class) = family.iter().find(|class| class.name.text == base) {
+            for (index, argument) in arguments.iter().enumerate() {
+                let argument = without_variance(argument).trim_end_matches('?');
+                if known.get(argument).is_some_and(|text| text == "*")
+                    && let Some(bound) = covariant_upper_bound(class, index)
+                {
+                    // A parameter bounded by `Any` is never nullable, so a
+                    // bound written from it has no `?` either.
+                    let non_null = bounds(declaration)
+                        .iter()
+                        .any(|(name, bounds)| name == argument && bounds.iter().any(|bound| bound == "Any"));
+                    let bound = if non_null { bound.trim_end_matches('?').to_owned() } else { bound };
+                    known.insert(argument.to_owned(), bound);
+                }
+            }
+        }
+    }
     let declared = bounds(declaration);
     let names: Vec<&str> = declared.iter().map(|(name, _)| name.as_str()).collect();
     for (name, bounds) in &declared {
@@ -221,7 +349,15 @@ pub(super) fn call_site(
                     if at > 0 && crate::feature::features(family[0].file.language).declares_platform_types() {
                         crate::feature::semantic::mark_platform(&mut actual);
                     }
-                    known.insert(argument.to_owned(), kotlin_written(&actual));
+                    // A star of an `out` parameter reads as its upper bound
+                    // (`T` of `onEach` given `C : Iterable<T>` of `Iterable<*>`).
+                    let mut text = kotlin_written(&actual);
+                    if text == "*"
+                        && let Some(bound) = covariant_upper_bound(class, index)
+                    {
+                        text = bound;
+                    }
+                    known.insert(argument.to_owned(), text);
                 }
             }
         }
@@ -300,6 +436,14 @@ pub(super) fn definitely_non_null(
             *text = bare;
         } else if in_scope.contains(text) {
             *text = format!("{text} & Any");
+        } else if let Some(bare) = text
+            .strip_suffix('?')
+            .filter(|bare| !bare.contains(['(', ' ', '&']))
+            .map(str::to_owned)
+        {
+            // `E?` met by a nullable argument (`List<Item?>`): `E` is what is
+            // left once `null` is taken away.
+            *text = bare;
         } else {
             continue;
         }
@@ -350,6 +494,28 @@ pub(super) fn unfixed_results(parameters: &str, unfixed: &[String]) -> String {
     text
 }
 
+/// The result type `written` with a type argument `R?` written `R` where `R`
+/// is a parameter nothing fixes, as the Kotlin LSP writes it (`zipWithNulls`:
+/// `List<Pair<T?, R?>>` is `List<Pair<String?, R>>`).
+pub(super) fn unfixed_result_arguments(written: &str, unfixed: &[String]) -> String {
+    let mut result = written.to_owned();
+    for name in unfixed {
+        let nullable = format!("{name}?");
+        let mut text = String::with_capacity(result.len());
+        let mut rest = result.as_str();
+        while let Some(at) = rest.find(&nullable) {
+            let end = at + nullable.len();
+            let opens = rest[..at].ends_with('<') || rest[..at].ends_with(", ");
+            let closes = rest[end..].starts_with(',') || rest[end..].starts_with('>');
+            text.push_str(&rest[..end - usize::from(opens && closes)]);
+            rest = &rest[end..];
+        }
+        text.push_str(rest);
+        result = text;
+    }
+    result
+}
+
 /// `Name<A, B<C>>` as `Name` and `[A, B<C>]`.
 pub(super) fn split_type(text: &str) -> (&str, Vec<&str>) {
     let text = text.trim().trim_end_matches('?');
@@ -390,6 +556,10 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 }
 
 #[cfg(test)]
+#[path = "star_projection_tests.rs"]
+mod star_projection_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -404,6 +574,21 @@ mod tests {
             unfixed_results("(transform: (String) -> Result?)", &unfixed),
             "(transform: (String) -> Result?)"
         );
+    }
+
+    #[test]
+    fn an_unfixed_nullable_result_argument_is_written_without_its_question_mark() {
+        let unfixed = vec!["R".to_owned()];
+        assert_eq!(unfixed_result_arguments("List<Pair<String?, R?>>", &unfixed), "List<Pair<String?, R>>");
+        assert_eq!(unfixed_result_arguments("List<Pair<R?, Rx?>>", &unfixed), "List<Pair<R, Rx?>>");
+        assert_eq!(unfixed_result_arguments("R?", &unfixed), "R?");
+    }
+
+    #[test]
+    fn a_nullable_argument_met_by_a_nullable_receiver_parameter_is_written_without_null() {
+        let mut known = Written::from([("E".to_owned(), "Item?".to_owned())]);
+        definitely_non_null(&mut known, &[], "List<E?>", &[]);
+        assert_eq!(known["E"], "Item");
     }
 
     #[test]
@@ -432,6 +617,22 @@ mod tests {
         let mut known = Written::from([("B".to_owned(), "String".to_owned())]);
         definitely_non_null(&mut known, &[], "Either<A, B?>", &["R".to_owned()]);
         assert_eq!(known["B"], "String");
+    }
+
+    #[test]
+    fn a_nested_type_anchored_with_its_package_is_written_after_its_outer_type() {
+        // A nested class is named through the class that holds it. An
+        // anchored qualifier holds the package too; the package is dropped.
+        let mut written = Type::named("Builder");
+        written.qualifier = Some("com.demo.api.Assertion".to_owned());
+        written.arguments = vec![Type::named("E")];
+        assert_eq!(kotlin_written(&written), "Assertion.Builder<E>");
+        let mut outer = Type::named("Either");
+        outer.qualifier = Some("Outer".to_owned());
+        assert_eq!(kotlin_written(&outer), "Outer.Either");
+        let mut packaged = Type::named("Shape");
+        packaged.qualifier = Some("com.demo".to_owned());
+        assert_eq!(kotlin_written(&packaged), "Shape");
     }
 
     #[test]

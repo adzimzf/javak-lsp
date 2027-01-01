@@ -169,20 +169,33 @@ fn skip_recorded() -> bool {
 }
 
 /// What makes a project of its own: the source level and the libraries a
-/// case file declares, if any.
+/// case file declares, if any, and the Gradle build a Kotlin case brings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Project {
     level: Option<String>,
     libraries: Vec<String>,
+    /// A Kotlin case with a `settings.gradle(.kts)` at its root: the case
+    /// is the whole project, so it is asked of a server of its own.
+    gradle: Option<PathBuf>,
+}
+
+/// Whether the fixture is a Gradle build of Kotlin sources, which the server
+/// has to import from the project root instead of the shared Maven project.
+fn brings_gradle_build(fixture: &Fixture) -> bool {
+    let named = |name: &str| fixture.files.iter().any(|file| file.path == name);
+    (named("settings.gradle") || named("settings.gradle.kts"))
+        && fixture.files.iter().any(|file| file.path.ends_with(".kt"))
 }
 
 fn project_of(file: &Path) -> Project {
     let fixture = Fixture::parse(&Case::read(file).fixture);
+    let gradle = brings_gradle_build(&fixture).then(|| file.to_owned());
     let mut libraries = fixture.libraries;
     libraries.sort();
     Project {
         level: fixture.source_level,
         libraries,
+        gradle,
     }
 }
 
@@ -216,19 +229,24 @@ async fn record_group(
     // stays on disk as long as the server reads the project.
     let repository =
         (!wanted.libraries.is_empty()).then(|| super::library::maven_repository(&wanted.libraries));
-    write_project_marks(
-        &project_root,
-        language,
-        wanted,
-        repository.as_ref().map(|dir| dir.path()),
-    );
-    let mut session = Session::spawn(
-        program,
-        arguments,
-        &project_root,
-        &project_root.join(source_directory(language)),
-    )
-    .await;
+    // A Gradle case is imported when the server starts, so its files are on
+    // disk before that, and its paths are read from the project root.
+    let source_root = match &wanted.gradle {
+        Some(file) => {
+            Fixture::parse(&Case::read(file).fixture).write_to(&project_root);
+            project_root.clone()
+        }
+        None => {
+            write_project_marks(
+                &project_root,
+                language,
+                wanted,
+                repository.as_ref().map(|dir| dir.path()),
+            );
+            project_root.join(source_directory(language))
+        }
+    };
+    let mut session = Session::spawn(program, arguments, &project_root, &source_root).await;
     // Until jdtls has indexed the JDK, a completion or a signature of a JDK
     // member answers nothing, and only the first cases of a run would be
     // asked that early. A workspace symbol search waits for every index, as
@@ -257,10 +275,10 @@ async fn record_group(
         // A diagnostics case names its files from the project down, source
         // root included, so it decides itself what is under a source root.
         let spells_its_source_root = matches!(kind, Kind::Diagnostics);
-        session.place_at(&if spells_its_source_root {
-            project_root.clone()
+        session.place_at(if spells_its_source_root {
+            &project_root
         } else {
-            project_root.join(source_directory(language))
+            &source_root
         });
         session.load(&fixture).await;
         if number == 0 {
@@ -281,7 +299,7 @@ async fn record_group(
             );
         }
         write_answer_block(file, suffix, &actual);
-        if let Some(difference) = kind.difference(&case.expected, &actual, &fixture) {
+        if let Some(difference) = case.difference(*kind, &actual, &fixture) {
             disagreements.push(format!(
                 "{}\n  (- the case asks, + {suffix} answers)\n{difference}",
                 file.display()
@@ -440,13 +458,31 @@ fn write_project_marks(root: &Path, language: &str, project: &Project, repositor
         // multi-module layout would need a real build file; add one when a
         // case needs a dependency, which none does — a case declares every
         // type it uses.
-        "java" => java_pom(level.unwrap_or(DEFAULT_SOURCE_LEVEL)),
+        "java" => java_project_pom(
+            level.unwrap_or(DEFAULT_SOURCE_LEVEL),
+            &project.libraries,
+            repository,
+        ),
         // The Kotlin server reads the source root and the standard library
         // from the build file, as it would in any Maven project.
         "kotlin" => kotlin_pom(&project.libraries, repository),
         other => panic!("no project is described for {other} yet"),
     };
     std::fs::write(root.join("pom.xml"), pom).expect("the build file is writable");
+}
+
+/// The Java project's `pom.xml`: the one every case is read in, and the
+/// pinned libraries a case names, as [`kotlin_pom`] has them.
+fn java_project_pom(level: &str, libraries: &[String], repository: Option<&Path>) -> String {
+    let (repositories, dependencies) = super::library::pom_parts(libraries, repository);
+    let pom = java_pom(level);
+    if dependencies.is_empty() {
+        return pom;
+    }
+    pom.replace(
+        "</project>",
+        &format!("{repositories}  <dependencies>\n{dependencies}  </dependencies>\n</project>"),
+    )
 }
 
 /// The Kotlin project's `pom.xml`: the stdlib, and the pinned libraries a
@@ -524,10 +560,12 @@ fn a_declared_source_level_or_library_is_a_session_of_its_own() {
     let eight = Project {
         level: Some("8".to_owned()),
         libraries: Vec::new(),
+        gradle: None,
     };
     let jackson = Project {
         level: None,
         libraries: vec!["jackson-core".to_owned(), "jackson-databind".to_owned()],
+        gradle: None,
     };
     assert_eq!(
         projects(&cases),
@@ -535,6 +573,18 @@ fn a_declared_source_level_or_library_is_a_session_of_its_own() {
     );
     assert_eq!(project_of(&cases[1].0), eight);
     assert_eq!(project_of(&cases[3].0), jackson);
+}
+
+#[test]
+fn a_kotlin_case_with_a_gradle_build_is_a_project_of_its_own() {
+    let gradle = |sources: &str| {
+        brings_gradle_build(&Fixture::parse(&format!(
+            "//- /settings.gradle.kts (not open)\n{sources}"
+        )))
+    };
+    assert!(gradle("//- /a/A.kt\nclass A$0\n"));
+    assert!(!gradle("//- /a/A.java\nclass A$0 {}\n"), "jdtls is not asked so");
+    assert!(!brings_gradle_build(&Fixture::parse("//- /A.kt\nclass A$0\n")));
 }
 
 #[test]
@@ -550,6 +600,19 @@ fn the_kotlin_pom_names_the_libraries_a_case_asks_for() {
     assert_eq!(
         kotlin_pom(&[], None),
         KOTLIN_POM,
+        "no library, the pom every case shares"
+    );
+}
+
+#[test]
+fn the_java_pom_names_the_libraries_a_case_asks_for() {
+    let names = vec!["jackson-databind".to_owned()];
+    let pom = java_project_pom("21", &names, Some(Path::new("/tmp/repo")));
+    assert!(pom.contains("<artifactId>jackson-databind</artifactId>"));
+    assert!(pom.contains("<url>file:///tmp/repo</url>"));
+    assert_eq!(
+        java_project_pom("21", &[], None),
+        java_pom("21"),
         "no library, the pom every case shares"
     );
 }

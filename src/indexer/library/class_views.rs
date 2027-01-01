@@ -95,6 +95,7 @@ impl Libraries {
                 jar: Some(binary.clone()),
                 sources: own.clone(),
                 decompiled: None,
+                test_only_in: Vec::new(),
             };
             let Some(missing) = crate::dependency_sync::decompile::missing_sources(&dependency)
             else {

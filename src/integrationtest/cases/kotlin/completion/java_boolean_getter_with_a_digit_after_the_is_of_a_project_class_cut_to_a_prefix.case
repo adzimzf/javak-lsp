@@ -1,0 +1,24 @@
+//- /com/demo/Status.java
+package com.demo;
+
+public class Status {
+    public boolean is5xxServerError() {
+        return true;
+    }
+
+    public boolean isSameCodeAs(Status other) {
+        return true;
+    }
+}
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun check(status: Status) {
+        status.is5$0
+    }
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[1],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":1,"configurationEntryId":"KotlinCompletionProvider"},"label":"is5xxServerError","labelDetails":{"description":"Boolean","detail":" (from is5xxServerError())"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}},"newText":"","replace":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}}}]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[{"command":{"arguments":[1],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":1,"configurationEntryId":"KotlinCompletionProvider"},"label":"is5xxServerError","labelDetails":{"description":"Boolean","detail":" (from is5xxServerError())"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}},"newText":"","replace":{"end":{"character":18,"line":4},"start":{"character":18,"line":4}}}}]}

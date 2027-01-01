@@ -1,0 +1,11 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box$0 {
+    fun pair(): Int {
+        val (first, second) = Pair(1, 2)
+        return first + second
+    }
+}
+//= expected
+[{"children":[{"deprecated":false,"detail":"(): Int","kind":6,"name":"pair","range":{"end":{"character":5,"line":6},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":7},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

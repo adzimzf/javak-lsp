@@ -11,6 +11,7 @@ use super::if_then_elvis::{UPDATE_FILE_TEXT, offset, stamp};
 use super::inference::kotlin_written;
 use super::java_calls;
 use super::redeclared;
+use super::redundant_upper_bound;
 use super::unused_receiver;
 use super::when_exhaustive;
 use crate::feature::Problem;
@@ -70,15 +71,27 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
                     "CANNOT_INFER_PARAMETER_TYPE",
                     "Cannot infer type for type parameter 'R'. Specify it explicitly.".to_owned(),
                 ),
-                CallProblem::CannotInferType { parameter } => (
+                CallProblem::CannotInferType { parameter, of } => (
                     "CANNOT_INFER_PARAMETER_TYPE",
-                    format!(
-                        "Cannot infer type for type parameter '{parameter}'. Specify it explicitly."
-                    ),
+                    match of {
+                        Some(function) => format!(
+                            "Cannot infer type for type parameter '{parameter}' (of '{function}'). Specify it explicitly."
+                        ),
+                        None => format!(
+                            "Cannot infer type for type parameter '{parameter}'. Specify it explicitly."
+                        ),
+                    },
                 ),
                 CallProblem::MissingParameter { name } => (
                     "NO_VALUE_FOR_PARAMETER",
                     format!("No value passed for parameter '{name}'."),
+                ),
+                CallProblem::MissingReceiver { receiver } => (
+                    "NO_VALUE_FOR_PARAMETER",
+                    format!(
+                        "No value passed for parameter 'p1' of type '{}'.",
+                        without_packages(receiver.trim())
+                    ),
                 ),
                 CallProblem::TooManyArguments { signature } => (
                     "TOO_MANY_ARGUMENTS",
@@ -152,6 +165,7 @@ pub(super) fn problems(snapshot: &Snapshot, file: &FileView) -> Vec<Problem> {
         .chain(if_empty::problems(snapshot, file))
         .chain(when_exhaustive::problems(snapshot, file))
         .chain(if_then_elvis::problems(file))
+        .chain(redundant_upper_bound::problems(file))
         .collect();
     // The Kotlin LSP runs this inspection only on a file with an error.
     if found.iter().any(|problem| !problem.warning) || abstract_members::has_error(&file.tree) {
@@ -387,6 +401,66 @@ class Pile<T>\n\nfun run(group: Group) {\n    group.children.allMissing { it }\n
                     32
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_this_of_a_plain_class() {
+        let found = problems_of(
+            "package com.demo\n\nclass AssertionBuilder(val subject: String) {\n    fun check(block: AssertionBuilder.() -> Unit): AssertionBuilder =\n        this.applyMissing(block)\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'applyMissing' on receiver of type 'AssertionBuilder'."
+                    .to_owned(),
+                4,
+                13
+            )]
+        );
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_this_of_a_generic_class() {
+        let found = problems_of(
+            "package com.demo\n\nclass AssertionBuilder<T>(val subject: T) {\n    fun check(block: AssertionBuilder<T>.() -> Unit): AssertionBuilder<T> =\n        this.applyMissing(block)\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'applyMissing' on receiver of type 'AssertionBuilder<T (of class AssertionBuilder<T>)>'."
+                    .to_owned(),
+                4,
+                13
+            )]
+        );
+    }
+
+    #[test]
+    fn a_member_of_this_that_exists_is_not_reported_on_this() {
+        // An inherited member, an extension and a member of a lambda receiver
+        // all exist: none of them is reported.
+        let found = problems_of(
+            "package demo\n\nopen class Base {\n    fun inherited() {}\n}\n\nclass Child : Base() {\n    fun run() {\n        this.inherited()\n        this.grow()\n    }\n}\n\nfun Child.grow() {}\n\nclass Other {\n    fun ok() {}\n}\n\nfun Child.with(block: Other.() -> Unit) {}\n\nfun Child.lambda() {\n    this.with { this.ok() }\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_name_nothing_declares_is_unresolved_on_this_of_a_lambda_receiver() {
+        let found = problems_of(
+            "package demo\n\nclass Other {\n    fun ok() {}\n}\n\nfun Other.with(block: Other.() -> Unit) {\n    ok()\n}\n\nfun run(other: Other) {\n    other.with { this.missingOnOther() }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "UNRESOLVED_REFERENCE".to_owned(),
+                "Unresolved reference 'missingOnOther' on receiver of type 'Other'.".to_owned(),
+                11,
+                22
+            )]
         );
     }
 
@@ -670,6 +744,97 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
     }
 
     #[test]
+    fn a_function_type_with_a_receiver_called_without_one_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun expect(block: ExpectationBuilder.() -> Unit) {\n    block()\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "NO_VALUE_FOR_PARAMETER".to_owned(),
+                "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                5,
+                4
+            )]
+        );
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_has_its_receiver_in_scope_where_one_is_legal() {
+        // Kotlin spec, function types: an implicit receiver of the type
+        // (a class, a lambda with a receiver, an extension) supplies it.
+        let inside_class = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nclass Suite : ExpectationBuilder {\n    fun expect(block: ExpectationBuilder.() -> Unit) {\n        block()\n    }\n}\n",
+        );
+        assert!(inside_class.is_empty(), "{inside_class:?}");
+        let inside_apply = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun <T> T.apply(block: T.() -> Unit): T = this\n\nfun expect(block: ExpectationBuilder.() -> Unit, other: ExpectationBuilder) {\n    other.apply {\n        block()\n    }\n}\n",
+        );
+        assert!(inside_apply.is_empty(), "{inside_apply:?}");
+        let inside_extension = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun ExpectationBuilder.expect(block: ExpectationBuilder.() -> Unit) {\n    block()\n}\n",
+        );
+        assert!(inside_extension.is_empty(), "{inside_extension:?}");
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_in_a_lambda_of_an_unresolved_call_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nclass DefaultExpectationBuilder : ExpectationBuilder\n\nfun expect(builder: DefaultExpectationBuilder, block: ExpectationBuilder.() -> Unit) {\n    builder.applyMissing {\n        block()\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "UNRESOLVED_REFERENCE".to_owned(),
+                    "Unresolved reference 'applyMissing' on receiver of type 'DefaultExpectationBuilder'."
+                        .to_owned(),
+                    7,
+                    12
+                ),
+                (
+                    "NO_VALUE_FOR_PARAMETER".to_owned(),
+                    "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                    8,
+                    8
+                )
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_in_a_lambda_without_one_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nfun go(action: () -> Unit) = action()\n\nfun expect(block: ExpectationBuilder.() -> Unit) {\n    go {\n        block()\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "NO_VALUE_FOR_PARAMETER".to_owned(),
+                "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                8,
+                8
+            )]
+        );
+    }
+
+    #[test]
+    fn a_function_type_with_a_receiver_in_a_class_that_is_not_a_subtype_is_reported() {
+        let found = problems_of(
+            "package demo\n\ninterface ExpectationBuilder\n\nclass Other {\n    fun expect(block: ExpectationBuilder.() -> Unit) {\n        block()\n    }\n}\n",
+        );
+        assert_eq!(
+            found,
+            vec![(
+                "NO_VALUE_FOR_PARAMETER".to_owned(),
+                "No value passed for parameter 'p1' of type 'ExpectationBuilder'.".to_owned(),
+                6,
+                8
+            )]
+        );
+    }
+
+    #[test]
     fn a_default_a_vararg_or_a_name_leaves_nothing_missing() {
         let found = problems_of(
             "package demo\n\nfun many(first: Int, vararg rest: Int, last: Int = 0) = first\n\nfun named(first: Int, second: Int) = first\n\nfun run() {\n    many(1)\n    named(second = 2, first = 1)\n}\n",
@@ -740,6 +905,90 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
             }),
             "{found:?}"
         );
+    }
+
+    fn uninferred_at(found: &[(String, String, u32, u32)]) -> Vec<(String, u32, u32)> {
+        found
+            .iter()
+            .filter(|(code, ..)| code == "CANNOT_INFER_PARAMETER_TYPE")
+            .map(|(_, message, line, column)| (message.clone(), *line, *column))
+            .collect()
+    }
+
+    #[test]
+    fn a_let_on_a_resolved_receiver_or_a_var_is_left_alone() {
+        let resolved = problems_of(
+            "package com.demo\n\nclass Builder<T>(val subject: T) {\n    fun ok(): Builder<T> = this\n}\n\nfun <T> expectThat(subject: T): Builder<T> = Builder(subject)\n\nfun describe(value: String): String =\n    expectThat(value).ok().let { value }\n",
+        );
+        assert!(uninferred_at(&resolved).is_empty(), "{resolved:?}");
+        let var = problems_of(
+            "package demo\n\nclass Builder<T>(val subject: T)\n\nfun <T> expectThat(subject: T): Builder<T> = Builder(subject)\n\nfun describe(value: String): String {\n    var result = expectThat(value).applyMissing { }\n    return result.let { value }\n}\n",
+        );
+        assert!(
+            uninferred_at(&var).iter().all(|(_, line, _)| *line != 9),
+            "{var:?}"
+        );
+    }
+
+    const BUILDER: &str = "package demo\n\nclass Ctx<T>\n\nclass Builder<T>(val context: Ctx<T>, val mode: String)\n\nclass Strategy\n\n";
+
+    #[test]
+    fn a_constructor_of_an_unresolved_val_and_its_apply_cannot_infer_the_type() {
+        let found = problems_of(&format!(
+            "{BUILDER}fun run(strategy: Strategy) {{\n    val composed = strategy.appendMissing(1)\n    Builder(composed, \"x\").apply {{ }}\n}}\n"
+        ));
+        let uninferred = uninferred_at(&found);
+        for expected in [
+            ("Cannot infer type for type parameter 'T' (of 'class Builder<T>'). Specify it explicitly.", 10, 4),
+            ("Cannot infer type for type parameter 'T' (of 'fun <T> T.apply'). Specify it explicitly.", 10, 27),
+            ("Cannot infer type for type parameter 'T' (of 'fun <T> T.apply'). Specify it explicitly.", 10, 33),
+        ] {
+            let (message, line, column) = expected;
+            assert!(
+                uninferred
+                    .iter()
+                    .any(|(found, l, c)| found == message && *l == line && *c == column),
+                "{uninferred:?}"
+            );
+        }
+        assert_eq!(uninferred.len(), 3, "{uninferred:?}");
+    }
+
+    #[test]
+    fn a_constructor_with_a_typed_argument_or_a_resolved_receiver_is_left_alone() {
+        let typed = problems_of(&format!(
+            "{BUILDER}fun run(strategy: Strategy) {{\n    val composed: Ctx<Int> = Ctx()\n    Builder(composed, \"x\").apply {{ }}\n}}\n"
+        ));
+        assert!(uninferred_at(&typed).is_empty(), "{typed:?}");
+        let resolved = problems_of(&format!(
+            "{BUILDER}fun run(strategy: Strategy) {{\n    val composed = strategy.appendMissing(1)\n    Builder(Ctx<Int>(), \"x\").apply {{ }}\n}}\n"
+        ));
+        assert!(uninferred_at(&resolved).is_empty(), "{resolved:?}");
+    }
+
+    #[test]
+    fn a_workspace_apply_or_a_class_without_a_type_parameter_is_left_alone() {
+        let own_apply = problems_of(&format!(
+            "{BUILDER}fun <T> T.apply(block: T.() -> Unit): T = this\n\nfun run(strategy: Strategy) {{\n    val composed = strategy.appendMissing(1)\n    Builder(composed, \"x\").apply {{ }}\n}}\n"
+        ));
+        assert!(
+            uninferred_at(&own_apply)
+                .iter()
+                .all(|(message, ..)| !message.contains("T.apply")),
+            "{own_apply:?}"
+        );
+        let plain = problems_of(
+            "package demo\n\nclass Ctx<T>\n\nclass Plain(val context: Ctx<Int>)\n\nclass Strategy\n\nfun run(strategy: Strategy) {\n    val composed = strategy.appendMissing(1)\n    Plain(composed).apply { }\n}\n",
+        );
+        assert!(uninferred_at(&plain).is_empty(), "{plain:?}");
+    }
+
+    #[test]
+    fn a_let_of_a_workspace_function_is_left_alone() {
+        let found = problems_of(
+            "package demo\n\nclass Builder<T>(val subject: T)\n\nfun <T> expectThat(subject: T): Builder<T> = Builder(subject)\n\nfun <T, R> T.let(block: (T) -> R): R = block(this)\n\nfun describe(value: String): String =\n    expectThat(value).applyMissing { }.let { value }\n",
+        );
+        assert!(uninferred_at(&found).is_empty(), "{found:?}");
     }
 
     #[test]
@@ -874,5 +1123,32 @@ fun <L, R> Builder<Either<L, R>>.isLeft() =
                 .any(|(code, ..)| code == "ASSIGNMENT_TYPE_MISMATCH");
             assert!(!mismatched, "{declaration}: {found:?}");
         }
+    }
+
+    #[test]
+    fn a_local_is_not_in_scope_in_its_own_initializer() {
+        // Kotlin spec, "Property declaration scopes": the `x` of the initializer
+        // is unresolved, so its type is unknown and nothing is reported. It used
+        // to find the declaration itself and overflowed the stack while
+        // inferring the type of `x`. The test must finish without a stack overflow.
+        let found = problems_of(
+            "package demo\n\nclass Box\n\nfun run(box: Box) {\n    val x = x.foo { it }\n}\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_same_name_in_its_own_initializer_sees_the_outer_local() {
+        // The inner `x` is not in scope in its initializer, so the `x` there is
+        // the outer local `Int`. No unresolved name is reported for it.
+        let found = problems_of(
+            "package demo\n\nfun use(value: Int) = value\n\nfun run() {\n    val x = 1\n    run { val x = use(x) }\n}\n",
+        );
+        assert!(
+            !found
+                .iter()
+                .any(|(code, message, ..)| code == "UNRESOLVED_REFERENCE" && message.contains("'x'")),
+            "{found:?}"
+        );
     }
 }

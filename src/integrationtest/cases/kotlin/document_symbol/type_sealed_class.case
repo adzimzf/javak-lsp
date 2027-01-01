@@ -1,0 +1,6 @@
+//- /com/demo/Result.kt
+package com.demo
+
+sealed class Result$0 { class Ok : Result() }
+//= expected
+[{"children":[{"deprecated":false,"kind":5,"name":"Ok","range":{"end":{"character":41,"line":2},"start":{"character":22,"line":2}},"selectionRange":{"end":{"character":30,"line":2},"start":{"character":28,"line":2}}}],"deprecated":false,"kind":5,"name":"Result","range":{"end":{"character":43,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":19,"line":2},"start":{"character":13,"line":2}}}]

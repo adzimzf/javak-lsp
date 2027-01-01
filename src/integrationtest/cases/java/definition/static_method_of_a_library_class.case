@@ -1,0 +1,15 @@
+//- library: spring-core
+//- /com/demo/Main.java
+package com.demo;
+
+import org.springframework.core.convert.support.DefaultConversionService;
+
+class Main {
+    Object make() {
+        return DefaultConversionService.getShared$0Instance();
+    }
+}
+//= expected
+[{"range":{"end":{"character":50,"line":68},"start":{"character":33,"line":68}},"uri":"<library>/spring-core-6.2.0.jar/org/springframework/core/convert/support/DefaultConversionService.java"}]
+//= jdtls
+[{"range":{"end":{"character":50,"line":68},"start":{"character":33,"line":68}},"uri":"<library>/spring-core-6.2.0.jar/org/springframework/core/convert/support/DefaultConversionService.java"}]

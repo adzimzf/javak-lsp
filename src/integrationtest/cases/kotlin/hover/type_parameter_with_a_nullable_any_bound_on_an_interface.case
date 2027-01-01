@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+interface Sou$0rce<T : Any?>
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\ninterface Source<T>\n````\n"},"range":{"end":{"character":16,"line":2},"start":{"character":10,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\ninterface Source<T>\n````\n"},"range":{"end":{"character":16,"line":2},"start":{"character":10,"line":2}}}

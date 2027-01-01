@@ -1,0 +1,20 @@
+//- /com/demo/Main.kt
+package com.demo
+
+import com.missing.Task
+
+class Builder<T> {
+    fun assert(o: Int, block: (T) -> Unit): Builder<T> = this
+}
+
+val <T : Task> Builder<T>.outcome: Int
+    get() = 1
+
+fun <T : Task> Builder<T>.has(o: Int) =
+    assert(o) {
+        if (it.outc$0ome == o) Unit
+    }
+//= expected
+[{"range":{"end":{"character":33,"line":8},"start":{"character":26,"line":8}},"uri":"file:///com/demo/Main.kt"}]
+//= kotlinlsp
+[{"range":{"end":{"character":33,"line":8},"start":{"character":26,"line":8}},"uri":"file:///com/demo/Main.kt"}]

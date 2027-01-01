@@ -1,0 +1,9 @@
+//- /com/demo/Codes.java
+package com.demo;
+
+interface Codes$0 {
+    int OK = 0; // success
+    int FAILED = 1;
+}
+//= expected
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"OK","range":{"end":{"character":26,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":10,"line":3},"start":{"character":8,"line":3}}},{"kind":8,"name":"FAILED","range":{"end":{"character":19,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":14,"line":4},"start":{"character":8,"line":4}}}],"kind":11,"name":"Codes","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":10,"line":2}}}]

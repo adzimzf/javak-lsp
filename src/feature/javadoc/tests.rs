@@ -419,3 +419,12 @@ fn a_bold_close_after_a_line_break_closes_on_the_text() {
         "Intro.\n\n**Warning: bad\nand avoid it.**\nClasses that stay."
     );
 }
+
+#[test]
+fn a_bold_keeps_its_line_breaks() {
+    // `Enum.name()`.
+    assert_eq!(
+        markdown("/**\n * Name.\n *\n * <b>Most should use\n * toString.</b>  This is\n * for others.\n */"),
+        "Name. **Most should use\ntoString.** This is for others."
+    );
+}

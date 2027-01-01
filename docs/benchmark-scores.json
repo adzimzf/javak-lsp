@@ -1,0 +1,232 @@
+{
+  "java": {
+    "callHierarchy": {
+      "date": "2026-12-28",
+      "lsp": "textDocument/prepareCallHierarchy",
+      "percent": 5.3,
+      "priority": "P2"
+    },
+    "codeAction": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/codeAction",
+      "percent": 26.7,
+      "priority": "P2"
+    },
+    "completion": {
+      "date": "2026-12-30",
+      "lsp": "textDocument/completion",
+      "percent": 78.9,
+      "priority": "P0"
+    },
+    "declaration": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/declaration",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "definition": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/definition",
+      "percent": 100.0,
+      "priority": "P0"
+    },
+    "diagnostics": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/diagnostic",
+      "percent": 100.0,
+      "priority": "P0"
+    },
+    "documentHighlight": {
+      "date": "2026-12-28",
+      "lsp": "textDocument/documentHighlight",
+      "percent": 98.7,
+      "priority": "P2"
+    },
+    "hover": {
+      "date": "2026-12-29",
+      "lsp": "textDocument/hover",
+      "percent": 95.6,
+      "priority": "P0"
+    },
+    "implementation": {
+      "date": "2026-12-29",
+      "lsp": "textDocument/implementation",
+      "percent": 95.7,
+      "priority": "P2"
+    },
+    "prepareRename": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareRename",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "references": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/references",
+      "percent": 70.7,
+      "priority": "P1"
+    },
+    "rename": {
+      "date": "2027-01-01",
+      "lsp": "textDocument/rename",
+      "percent": 97.7,
+      "priority": "P1"
+    },
+    "selectionRange": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/selectionRange",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "signatureHelp": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/signatureHelp",
+      "percent": 100.0,
+      "priority": "P1"
+    },
+    "typeDefinition": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/typeDefinition",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "typeHierarchy": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareTypeHierarchy",
+      "percent": 88.2,
+      "priority": "P2"
+    },
+    "workspaceSymbol": {
+      "date": "2027-01-01",
+      "lsp": "workspace/symbol",
+      "percent": 25.0,
+      "priority": "P2"
+    }
+  },
+  "kotlin": {
+    "callHierarchy": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareCallHierarchy",
+      "percent": 9.1,
+      "priority": "P2"
+    },
+    "codeAction": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/codeAction",
+      "percent": 0.0,
+      "priority": "P2"
+    },
+    "completion": {
+      "date": "2026-12-30",
+      "lsp": "textDocument/completion",
+      "percent": 53.3,
+      "priority": "P0"
+    },
+    "declaration": {
+      "date": "2026-12-28",
+      "lsp": "textDocument/declaration",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "definition": {
+      "date": "2026-12-29",
+      "lsp": "textDocument/definition",
+      "percent": 100.0,
+      "priority": "P0"
+    },
+    "diagnostics": {
+      "date": "2026-12-30",
+      "lsp": "textDocument/diagnostic",
+      "percent": 72.4,
+      "priority": "P0"
+    },
+    "documentHighlight": {
+      "date": "2026-12-31",
+      "lsp": "textDocument/documentHighlight",
+      "percent": 15.9,
+      "priority": "P2"
+    },
+    "hover": {
+      "date": "2026-12-28",
+      "lsp": "textDocument/hover",
+      "percent": 88.4,
+      "priority": "P0"
+    },
+    "implementation": {
+      "date": "2026-12-30",
+      "lsp": "textDocument/implementation",
+      "percent": 57.4,
+      "priority": "P2"
+    },
+    "prepareRename": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/prepareRename",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "references": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/references",
+      "percent": 46.2,
+      "priority": "P1"
+    },
+    "rename": {
+      "date": "2026-12-31",
+      "lsp": "textDocument/rename",
+      "percent": 37.5,
+      "priority": "P1"
+    },
+    "selectionRange": {
+      "date": "2026-12-27",
+      "lsp": "textDocument/selectionRange",
+      "percent": 100.0,
+      "priority": "P2"
+    },
+    "signatureHelp": {
+      "date": "2027-01-01",
+      "lsp": "textDocument/signatureHelp",
+      "percent": 36.8,
+      "priority": "P1"
+    },
+    "typeDefinition": {
+      "date": "2026-12-30",
+      "lsp": "textDocument/typeDefinition",
+      "percent": 93.9,
+      "priority": "P2"
+    },
+    "typeHierarchy": {
+      "date": "2026-12-28",
+      "lsp": "textDocument/prepareTypeHierarchy",
+      "percent": 33.3,
+      "priority": "P2"
+    },
+    "workspaceSymbol": {
+      "date": "2026-12-27",
+      "lsp": "workspace/symbol",
+      "percent": 0.0,
+      "priority": "P2"
+    }
+  },
+  "projects": {
+    "java": [
+      {
+        "name": "jsoup",
+        "url": "https://github.com/jhy/jsoup"
+      },
+      {
+        "name": "eladmin",
+        "url": "https://github.com/elunez/eladmin"
+      }
+    ],
+    "kotlin": [
+      {
+        "name": "konsist",
+        "url": "https://github.com/LemonAppDev/konsist"
+      },
+      {
+        "name": "strikt",
+        "url": "https://github.com/robfletcher/strikt"
+      }
+    ]
+  }
+}

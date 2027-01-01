@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -336,4 +337,229 @@ fn the_names_a_settings_file_includes_are_read_in_both_dialects() {
     assert_eq!(included(&settings, "include"), ["a", "b", ":c:d"]);
     assert_eq!(included(&settings, "includeFlat"), ["f"]);
     assert_eq!(included(&settings, "includeBuild"), ["../g"]);
+}
+
+#[test]
+fn a_source_directory_the_settings_file_does_not_include_is_outside_the_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle.kts", "include(\"core\")");
+    write(root, "nested/settings.gradle", "");
+    let projects = Projects::discover(root);
+    let outside = |file: &str| projects.outside_build(&root.join(file));
+    assert!(outside("extra/src/main/kotlin/a/A.kt"));
+    assert!(outside("libs/extra/src/test/java/a/A.kt"));
+    assert!(!outside("core/src/main/kotlin/a/A.kt"));
+    assert!(!outside("src/main/kotlin/a/A.kt"));
+    assert!(!outside("src/custom/src/main/kotlin/A.kt"));
+    assert!(!outside("buildSrc/src/main/kotlin/A.kt"));
+    assert!(!outside("nested/src/main/kotlin/A.kt"));
+    assert!(!outside("extra/A.kt"));
+}
+
+#[test]
+fn a_module_sees_the_sources_of_the_modules_its_build_file_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle.kts", "include(\"app\", \"core\", \"util\", \"lone\")");
+    write(root, "app/build.gradle.kts", "dependencies { implementation(project(\":core\")) }");
+    write(root, "core/build.gradle.kts", "dependencies { api(projects.util) }");
+    write(root, "util/build.gradle.kts", "");
+    write(root, "lone/build.gradle.kts", "");
+    let projects = Projects::discover(root);
+    let sees = |from: &str, declaring: &str| projects.sees(&root.join(from), &root.join(declaring));
+    let app = "app/src/main/kotlin/A.kt";
+    assert!(sees(app, "app/src/test/kotlin/B.kt"));
+    assert!(sees(app, "core/src/main/kotlin/C.kt"));
+    // `util` comes through the `api` dependency of `core`.
+    assert!(sees(app, "util/src/main/kotlin/U.kt"));
+    assert!(!sees(app, "lone/src/main/kotlin/L.kt"));
+    assert!(!sees("core/src/main/kotlin/C.kt", app));
+    // A directory the settings file does not include.
+    assert!(!sees(app, "extra/src/main/kotlin/E.kt"));
+}
+
+#[test]
+fn a_main_source_set_does_not_see_what_only_the_tests_depend_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "settings.gradle.kts", "include(\"app\", \"core\", \"fixtures\")");
+    write(
+        root,
+        "app/build.gradle.kts",
+        "dependencies {\n    implementation(testFixtures(project(\":core\")))\n    testImplementation(project(\":fixtures\"))\n}\n",
+    );
+    write(root, "core/build.gradle.kts", "");
+    write(root, "fixtures/build.gradle.kts", "");
+    let projects = Projects::discover(root);
+    let sees = |from: &str, declaring: &str| projects.sees(&root.join(from), &root.join(declaring));
+    let fixture = "fixtures/src/main/kotlin/F.kt";
+    assert!(!sees("app/src/main/kotlin/A.kt", fixture));
+    assert!(!sees("app/src/jvmMain/kotlin/A.kt", fixture));
+    assert!(sees("app/src/test/kotlin/B.kt", fixture));
+    assert!(sees("app/src/integrationTest/kotlin/B.kt", fixture));
+    assert!(sees("app/src/main/kotlin/A.kt", "core/src/main/kotlin/C.kt"));
+}
+
+#[test]
+fn a_module_with_a_build_file_of_its_own_name_still_has_its_dependencies() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    // The form of strikt's settings file.
+    write(
+        root,
+        "settings.gradle.kts",
+        "rootProject.name = \"strikt\"\n\
+         include(\n  \"strikt-core\",\n  \"extra\",\n  \"web\",\n  \"cli\"\n)\n\
+         rootProject.children.forEach {\n  it.buildFileName = \"${it.name}.gradle.kts\"\n}\n\
+         project(\":web\").buildFileName = \"page.gradle\"\n\
+         project(\":cli\").buildFileName = \"${it.name.removePrefix(\"c\")}.gradle\"\n",
+    );
+    write(root, "strikt-core/strikt-core.gradle.kts", "");
+    write(
+        root,
+        "extra/extra.gradle.kts",
+        "dependencies { implementation(project(\":strikt-core\")) }",
+    );
+    write(root, "web/page.gradle", "implementation project(':extra')");
+    write(root, "web/other.gradle", "");
+    write(root, "cli/li.gradle", "implementation project(':web')");
+    let projects = Projects::discover(root);
+    let sees = |from: &str, declaring: &str| {
+        let file = |module: &str| root.join(module).join("src/main/kotlin/A.kt");
+        projects.sees(&file(from), &file(declaring))
+    };
+    assert!(sees("extra", "strikt-core"));
+    assert!(!sees("strikt-core", "extra"), "no dependency on it");
+    assert!(sees("web", "extra"), "a name given to one project");
+    assert!(!sees("web", "cli"));
+    assert!(sees("cli", "web"), "the only build script of the directory");
+    assert!(!sees("cli", "extra"));
+}
+
+fn in_other_build(projects: &Projects, root: &Path, file: &str) -> bool {
+    projects.in_other_build(&root.join(file), &mut HashMap::new())
+}
+
+#[test]
+fn a_nested_gradle_build_is_another_build() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "include(\"app\")");
+    write(root, "app/build.gradle.kts", "");
+    write(root, "app/nested/settings.gradle.kts", "");
+    write(root, "app/nested/sub/src/main/kotlin/A.kt", "");
+    write(root, "app/src/main/kotlin/A.kt", "");
+    let projects = Projects::discover(root);
+    assert!(in_other_build(&projects, root, "app/nested/sub/src/main/kotlin/A.kt"));
+    assert!(!in_other_build(&projects, root, "app/src/main/kotlin/A.kt"));
+}
+
+#[test]
+fn a_nested_maven_build_is_another_build() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "include(\"app\")");
+    write(root, "app/build.gradle.kts", "");
+    write(root, "app/vendor/pom.xml", "<project/>");
+    write(root, "app/vendor/src/main/java/A.java", "");
+    write(root, "app/src/main/java/A.java", "");
+    let projects = Projects::discover(root);
+    assert!(in_other_build(&projects, root, "app/vendor/src/main/java/A.java"));
+    assert!(!in_other_build(&projects, root, "app/src/main/java/A.java"));
+}
+
+#[test]
+fn a_directory_the_settings_file_does_not_include_is_another_build() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "include(\"core\")");
+    write(root, "core/build.gradle.kts", "");
+    write(root, "extra/src/main/kotlin/A.kt", "");
+    write(root, "core/src/main/kotlin/A.kt", "");
+    let projects = Projects::discover(root);
+    assert!(in_other_build(&projects, root, "extra/src/main/kotlin/A.kt"));
+    assert!(!in_other_build(&projects, root, "core/src/main/kotlin/A.kt"));
+}
+
+#[test]
+fn an_included_build_is_searched() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "includeBuild(\"build-logic\")\ninclude(\"core\")");
+    write(root, "core/build.gradle.kts", "");
+    write(root, "build-logic/settings.gradle.kts", "");
+    write(root, "build-logic/src/main/kotlin/B.kt", "");
+    write(root, "build-logic/plugin/src/main/kotlin/P.kt", "");
+    let projects = Projects::discover(root);
+    assert!(!in_other_build(&projects, root, "build-logic/src/main/kotlin/B.kt"));
+    // Not included by the build's own settings file, so not in its build.
+    assert!(in_other_build(&projects, root, "build-logic/plugin/src/main/kotlin/P.kt"));
+}
+
+#[test]
+fn build_src_is_searched() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "include(\"core\")");
+    write(root, "core/build.gradle.kts", "");
+    write(root, "buildSrc/settings.gradle.kts", "");
+    write(root, "buildSrc/src/main/kotlin/A.kt", "");
+    write(root, "src/main/kotlin/A.kt", "");
+    let projects = Projects::discover(root);
+    assert!(!in_other_build(&projects, root, "buildSrc/src/main/kotlin/A.kt"));
+    assert!(!in_other_build(&projects, root, "src/main/kotlin/A.kt"));
+}
+
+#[test]
+fn a_file_where_no_build_is_known_is_searched() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "src/main/kotlin/A.kt", "");
+    write(root, "extra/sub/A.kt", "");
+    let projects = Projects::discover(root);
+    assert!(!in_other_build(&projects, root, "extra/sub/A.kt"));
+}
+
+#[test]
+fn a_non_literal_include_trusts_only_the_nested_build_test() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "val names = listOf(\"core\")\ninclude(*names.toTypedArray())");
+    write(root, "extra/src/main/kotlin/A.kt", "");
+    write(root, "nested/settings.gradle", "");
+    write(root, "nested/src/main/kotlin/A.kt", "");
+    let projects = Projects::discover(root);
+    assert!(!in_other_build(&projects, root, "extra/src/main/kotlin/A.kt"));
+    assert!(in_other_build(&projects, root, "nested/src/main/kotlin/A.kt"));
+}
+
+#[test]
+fn a_gradle_reported_module_makes_the_include_list_trusted() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "val names = listOf(\"app\")\ninclude(*names.toTypedArray())");
+    write(root, "app/build.gradle.kts", "");
+    write(root, "app/src/main/kotlin/A.kt", "");
+    write(root, "extra/src/main/kotlin/A.kt", "");
+    let mut projects = Projects::discover(root);
+    projects.apply_reported(&[ReportedModule {
+        dir: root.join("app"),
+        java: Vec::new(),
+        kotlin: Vec::new(),
+        java_level: None,
+    }]);
+    assert!(in_other_build(&projects, root, "extra/src/main/kotlin/A.kt"));
+    assert!(!in_other_build(&projects, root, "app/src/main/kotlin/A.kt"));
+}
+
+#[test]
+fn a_file_in_a_root_source_set_is_searched() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    write(root, "settings.gradle.kts", "include(\"core\")");
+    write(root, "core/build.gradle.kts", "");
+    write(root, "src/main/kotlin/a/A.kt", "");
+    let projects = Projects::discover(root);
+    assert!(!in_other_build(&projects, root, "src/main/kotlin/a/A.kt"));
 }

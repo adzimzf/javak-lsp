@@ -1,0 +1,10 @@
+//- /com/demo/Level.java
+package com.demo;
+
+enum Level$0 {
+    LOW, // low
+    MID,
+    HIGH; // high
+}
+//= expected
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":22,"name":"LOW","range":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":7,"line":3},"start":{"character":4,"line":3}}},{"kind":22,"name":"MID","range":{"end":{"character":7,"line":4},"start":{"character":9,"line":3}},"selectionRange":{"end":{"character":7,"line":4},"start":{"character":4,"line":4}}},{"kind":22,"name":"HIGH","range":{"end":{"character":8,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":8,"line":5},"start":{"character":4,"line":5}}}],"kind":10,"name":"Level","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":10,"line":2},"start":{"character":5,"line":2}}}]

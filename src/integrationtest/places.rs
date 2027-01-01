@@ -55,10 +55,11 @@ pub(super) fn library_place(uri: &str) -> Option<String> {
     // in a binary jar is no source file, and is left as it is.
     if let Some(jar) = uri.strip_prefix("jar://") {
         let (jar, inside) = jar.split_once("!/")?;
-        // The JDK's own sources (`<jdk>/lib/src.zip!/java.base/java/lang/
-        // Throwable.java`) are named as javak-lsp's copy of them is: by
-        // module, not by where the JDK is installed.
-        if jar.ends_with("/lib/src.zip") && !inside.is_empty() {
+        // The JDK's own sources (`<jdk>/src.zip!/java.base/java/lang/
+        // Throwable.java`, or `<jdk>/lib/src.zip!/…` in older JDKs) are named
+        // as javak-lsp's copy of them is: by module, not by where the JDK is
+        // installed.
+        if jar.ends_with("/src.zip") && !inside.is_empty() {
             return Some(format!("{LIBRARY}/{inside}"));
         }
         let file = jar.rsplit('/').next()?;
@@ -268,6 +269,39 @@ fn a_place_in_the_jdk_sources_of_the_kotlin_lsp_names_the_module_like_javak_lsp_
     let named = "<library>/java.base/java/lang/Throwable.java";
     assert_eq!(libraries_named(kotlin_lsp, &prefixes), named);
     assert_eq!(libraries_named(javak, &prefixes), named);
+}
+
+#[test]
+fn a_jdk_source_zip_at_the_top_of_the_jdk_is_named_by_module_like_javak_lsp_does() {
+    let prefixes = [("file:///tmp/case/".to_owned(), "file:///".to_owned())];
+    let named = "<library>/java.base/java/util/concurrent/ConcurrentHashMap.java";
+    let javak = "file:///tmp/x/sources/src-0123456789abcdef/java.base/java/util/concurrent/ConcurrentHashMap.java";
+    assert_eq!(
+        libraries_named(
+            "jar:///usr/lib/jvm/temurin-25-jdk-amd64/src.zip!/java.base/java/util/concurrent/ConcurrentHashMap.java",
+            &prefixes
+        ),
+        named
+    );
+    assert_eq!(libraries_named(javak, &prefixes), named);
+    assert_eq!(
+        libraries_named(
+            "jar:///usr/lib/jvm/temurin-21-jdk-amd64/src.zip!/java.base/java/util/concurrent/ConcurrentHashMap.java",
+            &prefixes
+        ),
+        named
+    );
+    // The same zip in a command link, its path URL-encoded.
+    assert_eq!(
+        libraries_named(
+            "command:jetbrains.navigateToLocation?%5B%22jar%3A%2F%2F%2Fusr%2Flib%2Fjvm%2Ftemurin-25-jdk-amd64%2Fsrc.zip%21%2Fjava.base%2Fjava%2Futil%2Fconcurrent%2FConcurrentHashMap.java%22%2C974%2C19%5D",
+            &prefixes
+        ),
+        "command:jetbrains.navigateToLocation?%5B%22%3Clibrary%3E%2Fjava.base%2Fjava%2Futil%2Fconcurrent%2FConcurrentHashMap.java%22%2C974%2C19%5D"
+    );
+    // A zip that is not a JDK's source zip is left as it is.
+    let other = "jar:///x/mysrc.zip!/a/B.java";
+    assert_eq!(libraries_named(other, &prefixes), other);
 }
 
 #[test]

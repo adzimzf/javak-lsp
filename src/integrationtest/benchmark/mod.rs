@@ -82,6 +82,16 @@
 //! left out of the count. A refusal (`size()
 //! is read-only`) is an answer, "nothing", and is compared.
 //!
+//! A reference answer is a hint, not the truth. The Maintainer can list a
+//! question whose reference answer is wrong by the language rule in
+//! `known_differences.toml` ([`known`]). Each entry gives the reason and the
+//! evidence, and pins both answers by hash. While both hashes match, the
+//! report shows the question as `known` with its reason, and it is in no
+//! count: not agreed, not different, not in `scores.json`'s `agree` and
+//! `total` (the file has a `known` count of its own), and no issue is opened
+//! for it. If an answer changes, the entry is stale: the question differs
+//! again and the report says so. This is not a strip.
+//!
 //! It takes minutes and the network, so it runs only when asked:
 //!
 //! ```text
@@ -102,15 +112,18 @@
 //! | `JDTLS_COMPAT_REUSE=1` | reuse the reference server's recorded answers and times when the commit and questions are unchanged |
 //! | `JDTLS_COMPAT_OUT` | where recordings and the report go (`target/jdtls-compat`) |
 //! | `JDTLS_COMPAT_COMMENT=1` | comment on the pull request (CI) |
+//! | `JDTLS_COMPAT_ISSUES=1` | open or update one GitHub issue per request of priority `P0` or `P1` that disagrees (CI, scheduled run; [`publish`]) |
 //! | `JDTLS_COMPAT_PR` | the pull request to comment on, instead of the branch's |
 //! | `JDTLS_COMPAT_STRICT=1` | fail when any answer differs |
 //! | `JDTLS_CMD`, `KOTLIN_LSP_CMD`, `JAVAK_LSP_CMD` | the servers (default: `jdtls` on the `PATH` or a downloaded milestone; `kotlin-lsp` on the `PATH` or a downloaded release; `target/release/javak-lsp`) |
 
 mod catalog;
 mod jdk;
+mod known;
 mod latency;
 pub(super) mod prepare;
 mod probe;
+mod publish;
 pub(super) mod record;
 mod report;
 
@@ -261,6 +274,11 @@ fn javak_answers_what_jdtls_answers_on_real_projects() {
     eprintln!("report: {}", report_file.display());
     if asked_for("JDTLS_COMPAT_COMMENT") {
         report::comment_on_pull_request(&report_file, &report::comment_mark(&reports, asked));
+    }
+
+    publish::write_scores(&reports, asked, budget.seed, &out);
+    if asked_for("JDTLS_COMPAT_ISSUES") {
+        publish::file_issues(&reports, asked, budget.seed);
     }
 
     assert!(

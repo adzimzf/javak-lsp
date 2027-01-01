@@ -1,0 +1,20 @@
+//- /com/demo/Words.java
+package com.demo;
+
+public class Words {
+    public static boolean in(final String needle, final String... haystack) {
+        return needle != null;
+    }
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run() {
+        Words.i$0
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}},"replace":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["3","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Words.in(String needle, String... haystack) : boolean","filterText":"in(String needle, String... haystack) : boolean","insertText":"in","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"in","labelDetails":{"description":"boolean","detail":"(String needle, String... haystack)"},"sortText":"999999179","textEdit":{"insert":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}},"newText":"in(${1:needle}, ${2:haystack})","replace":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}}},"textEditText":"in(${1:needle}, ${2:haystack})"}]}
+//= jdtls
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}},"replace":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["3","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Words.in(String needle, String... haystack) : boolean","filterText":"in(String needle, String... haystack) : boolean","insertText":"in","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"in","labelDetails":{"description":"boolean","detail":"(String needle, String... haystack)"},"sortText":"999999179","textEdit":{"insert":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}},"newText":"in(${1:needle}, ${2:haystack})","replace":{"end":{"character":15,"line":4},"start":{"character":14,"line":4}}},"textEditText":"in(${1:needle}, ${2:haystack})"}]}

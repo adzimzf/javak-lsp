@@ -19,12 +19,12 @@ enum Kind {
     Other,
 }
 
-struct Token {
+pub(super) struct Token {
     kind: Kind,
-    start: usize,
-    end: usize,
+    pub(super) start: usize,
+    pub(super) end: usize,
     /// A line break lies between this token and the one before it.
-    after_newline: bool,
+    pub(super) after_newline: bool,
 }
 
 /// The errors of a file whose call parentheses are left open, or none where
@@ -389,7 +389,7 @@ fn anonymous_function_end(tokens: &[Token], fun: usize) -> Option<usize> {
 
 /// The tokens of `text` that matter here: brackets, commas and `fun`;
 /// comments and the insides of strings and characters are skipped.
-fn tokens(text: &str) -> Option<Vec<Token>> {
+pub(super) fn tokens(text: &str) -> Option<Vec<Token>> {
     let bytes = text.as_bytes();
     let mut tokens = Vec::new();
     let mut index = 0;
@@ -517,7 +517,7 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
 }
 
 /// Just past the string that begins at `start`, templates included.
-fn skip_string(bytes: &[u8], start: usize) -> Option<usize> {
+pub(super) fn skip_string(bytes: &[u8], start: usize) -> Option<usize> {
     if bytes[start..].starts_with(b"\"\"\"") {
         let mut index = start + 3;
         while index < bytes.len() {

@@ -2,7 +2,8 @@
 //! the cursor is in, and which parameter it is at.
 
 use crate::feature::semantic::{
-    FileView, Found, Snapshot, is_identifier, members_of, parameters_of, path_to,
+    Bindings, FileView, Found, Snapshot, is_identifier, members_of, parameters_of, path_to,
+    type_parameter_names,
 };
 use crate::feature::features;
 use crate::parser::{Position, Syn};
@@ -169,13 +170,16 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
             });
             let chosen = chosen(snapshot, file, &candidates, call, index, written)?;
             let parameters = substituted_parameters(snapshot, file, chosen);
-            let active = active_parameter(index, &parameters, chosen.node);
+            // Kotlin spec, Named, positional and default parameters: a named
+            // argument binds to the parameter of its name, not its place.
+            let active = named_parameter(call, at, chosen.node)
+                .or_else(|| active_parameter(index, &parameters, chosen.node));
             let wanted = written_arguments(call, written).max(index + 1);
             let (overloads, active_overload) =
-                overloads(snapshot, file, &candidates, chosen, wanted);
+                overloads(snapshot, file, &candidates, chosen, Some(call), wanted);
             let parameters = of_active_overload(file, &overloads, active_overload, parameters);
             Some(with_active_overload(Help {
-                name: called_name(chosen),
+                name: label_name(snapshot, file, chosen),
                 parameters,
                 active,
                 overloads,
@@ -192,9 +196,9 @@ fn help_on_path(snapshot: &Snapshot, file: &FileView, at: Position, path: &[&Syn
             let chosen = chosen(snapshot, file, &candidates, call, 0, 0)?;
             let wanted = written_arguments(call, 0);
             let (overloads, active_overload) =
-                overloads(snapshot, file, &candidates, chosen, wanted);
+                overloads(snapshot, file, &candidates, chosen, Some(call), wanted);
             Some(with_active_overload(Help {
-                name: called_name(chosen),
+                name: label_name(snapshot, file, chosen),
                 parameters: of_active_overload(
                     file,
                     &overloads,
@@ -258,10 +262,10 @@ fn in_javadoc(snapshot: &Snapshot, file: &FileView, at: Position) -> Option<Help
     let chosen = fitting.first().copied().or_else(|| candidates.first())?;
     let parameters = substituted_parameters(snapshot, file, chosen);
     let active = active_parameter(index, &parameters, chosen.node);
-    let (overloads, active_overload) = overloads(snapshot, file, &candidates, chosen, index + 1);
+    let (overloads, active_overload) = overloads(snapshot, file, &candidates, chosen, None, index + 1);
     let parameters = of_active_overload(file, &overloads, active_overload, parameters);
     Some(with_active_overload(Help {
-        name: called_name(chosen),
+        name: label_name(snapshot, file, chosen),
         parameters: parameters
             .iter()
             .map(|parameter| jdt_written(parameter))
@@ -526,6 +530,27 @@ fn on_a_call_name<'a>(path: &[&'a Syn], at: Position) -> Option<&'a Syn> {
 
 /// Every declaration the call could mean.
 fn candidates_of<'a>(
+    snapshot: &'a Snapshot,
+    file: &'a FileView,
+    call: &'a Syn,
+    at: Position,
+) -> Option<Vec<Found<'a>>> {
+    let looked_up = lookup_candidates(snapshot, file, call, at);
+    // Where the language has implicit receivers, a call the lookup above
+    // cannot place (an outer class's member from an anonymous object, a
+    // top-level function, an extension) is what `invoked` resolves.
+    if looked_up.as_ref().is_none_or(Vec::is_empty)
+        && features(file.language).has_implicit_receivers()
+        && let Some(found) = snapshot.invoked(call, file)
+    {
+        return Some(vec![found]);
+    }
+    looked_up
+}
+
+/// The lookup of `candidates_of` by the shape of the call. `None` where the
+/// call is not one it knows, or where a name it needs is not declared.
+fn lookup_candidates<'a>(
     snapshot: &'a Snapshot,
     file: &'a FileView,
     call: &Syn,
@@ -837,6 +862,22 @@ fn taken(file: &FileView, candidate: &Found<'_>) -> usize {
     parameters_of(candidate.node).len() + usize::from(gets_receiver(file, candidate))
 }
 
+/// The parameter the named argument at `at` names (`copies = 2`): its place
+/// among the declaration's parameters, whatever the order written.
+fn named_parameter(call: &Syn, at: Position, declaration: &Syn) -> Option<usize> {
+    let arguments = call.child("arguments")?;
+    let named = arguments
+        .children
+        .iter()
+        .find(|child| child.kind == "named_argument" && child.start <= at && at <= child.end)?;
+    let key = named.child("key")?;
+    parameters_of(declaration).iter().position(|parameter| {
+        parameter
+            .child("name")
+            .is_some_and(|name| name.text == key.text)
+    })
+}
+
 /// Which parameter the argument at `index` is: the last one swallows the
 /// rest where it is varargs.
 fn active_parameter(index: usize, parameters: &[String], declaration: &Syn) -> Option<usize> {
@@ -866,7 +907,11 @@ fn of_active_overload(
 ) -> Vec<String> {
     overloads
         .get(active_overload)
-        .filter(|active| reads_java(file) || active.documentation.is_some())
+        .filter(|active| {
+            reads_java(file)
+                || file.language == crate::language::Language::Kotlin
+                || active.documentation.is_some()
+        })
         .map_or(parameters, |active| active.parameters.clone())
 }
 
@@ -886,6 +931,7 @@ fn overloads(
     file: &FileView,
     candidates: &[Found<'_>],
     chosen: &Found<'_>,
+    call: Option<&Syn>,
     wanted: usize,
 ) -> (Vec<Overload>, usize) {
     let mut kept: Vec<Entry<'_>> = Vec::new();
@@ -938,7 +984,8 @@ fn overloads(
         .map(|(candidate, _, keep)| {
             // A declaration of the other language, as this file's server
             // writes it.
-            if let Some(foreign) = features(file.language).java_signature(snapshot, candidate) {
+            let bound = bound_by_call(snapshot, file, candidate, chosen, call);
+            if let Some(foreign) = features(file.language).java_signature(snapshot, candidate, &bound) {
                 return Overload {
                     name: called_name(candidate),
                     parameters: foreign.parameters,
@@ -974,6 +1021,40 @@ fn overloads(
     (overloads, active)
 }
 
+/// The type parameters the arguments of `call` bind in `candidate`. Only the
+/// chosen declaration is bound, and only a generic one: the label shows the
+/// bound types in place of its type parameters (`Box(tag, text)` labels
+/// `content: String` for `Box<V>`).
+fn bound_by_call(
+    snapshot: &Snapshot,
+    file: &FileView,
+    candidate: &Found<'_>,
+    chosen: &Found<'_>,
+    call: Option<&Syn>,
+) -> Bindings {
+    let Some(call) = call else {
+        return Bindings::new();
+    };
+    if !std::ptr::eq(candidate.node, chosen.node)
+        || type_parameter_names(candidate.node).is_empty()
+    {
+        return Bindings::new();
+    }
+    let mut bindings = snapshot
+        .bound_by_arguments(candidate, call, file)
+        .unwrap_or_default();
+    snapshot.bound_by_function_arguments(candidate, call, file, &mut bindings);
+    bindings
+}
+
+/// The name a label of `chosen` starts with: the language's own form where
+/// it has one (a Kotlin extension with its receiver), else the plain name.
+fn label_name(snapshot: &Snapshot, file: &FileView, chosen: &Found<'_>) -> String {
+    features(file.language)
+        .signature_name(snapshot, chosen)
+        .unwrap_or_else(|| called_name(chosen))
+}
+
 /// A constructor is named after its class; a method after itself.
 #[allow(clippy::needless_pass_by_value)]
 fn called_name(found: &Found<'_>) -> String {
@@ -1005,3 +1086,7 @@ pub fn is_default_constructor(found: &Found<'_>) -> bool {
         .iter()
         .all(|(member, _)| member.kind != "constructor_declaration")
 }
+
+#[cfg(test)]
+#[path = "signature_tests.rs"]
+mod tests;

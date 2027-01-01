@@ -72,13 +72,34 @@ fi
 target="${arch}-${os}"
 
 api="https://api.github.com/repos/$REPO/releases"
+# The API sorts releases by tag name as text, so rc.99 comes before rc.105.
+# Read every page and take the release with the newest publish date.
+newest_release() {
+  page=1
+  rows=""
+  while :; do
+    json=$(fetch "$api?per_page=100&page=$page") || return 1
+    part=$(printf '%s\n' "$json" | awk '
+      /^    "tag_name":/ { tag = $2; gsub(/[",]/, "", tag) }
+      /^    "published_at":/ { when = $2; gsub(/[",]/, "", when)
+        if (tag != "" && when != "null") print when, tag
+        tag = "" }')
+    [ -n "$part" ] || break
+    rows="$rows
+$part"
+    [ "$(printf '%s\n' "$json" | grep -c '^    "tag_name":')" -ge 100 ] || break
+    page=$((page + 1))
+  done
+  printf '%s\n' "$rows" | sort -r | sed -n 's/^[^ ]* //p' | head -n1
+}
+
 if [ -z "$version" ]; then
   if [ "$stable" = 1 ]; then
     json=$(fetch "$api/latest") || fail "no stable release found"
+    version=$(printf '%s\n' "$json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
   else
-    json=$(fetch "$api?per_page=1") || fail "could not list the releases"
+    version=$(newest_release) || fail "could not list the releases"
   fi
-  version=$(printf '%s\n' "$json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
   [ -n "$version" ] || fail "no release found"
 fi
 

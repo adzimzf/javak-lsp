@@ -1,0 +1,10 @@
+//- /com/demo/Box.kt
+package com.demo
+
+import kotlin.properties.Delegates
+
+class Box$0 {
+    var size: Int by Delegates.notNull()
+}
+//= expected
+[{"children":[{"deprecated":false,"detail":": Int","kind":7,"name":"size","range":{"end":{"character":40,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":6},"start":{"character":0,"line":4}},"selectionRange":{"end":{"character":9,"line":4},"start":{"character":6,"line":4}}}]

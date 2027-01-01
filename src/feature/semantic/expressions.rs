@@ -1,6 +1,11 @@
 //! The type an expression, a declaration or a lambda has, as far as the sources say.
 
 use super::*;
+use super::branch_value::branch_value;
+use super::lookup::argument_parameter;
+use super::function_types::{
+    declared_type_text, is_function_type, is_suspending, signature_ignoring_suspend,
+};
 
 impl Snapshot {
     /// The type an expression has, as far as the sources say.
@@ -24,23 +29,7 @@ impl Snapshot {
                 self.type_of_declaration(&declaration)
             }
             "this" => {
-                // In an extension, `this` is the receiver it extends.
-                let extended = path_to(&from.tree, at)
-                    .into_iter()
-                    .rev()
-                    .find_map(|ancestor| match ancestor.kind.as_str() {
-                        "method_declaration" | "field_declaration" => {
-                            ancestor.child("receiver").map(type_of_node)
-                        }
-                        _ if is_type_declaration(ancestor) => Some(Type::named(
-                            &ancestor.child("name")?.text,
-                        )),
-                        _ => None,
-                    });
-                match extended {
-                    Some(extended) => Some(extended),
-                    None => Some(Type::named(&enclosing_type(&from.tree, at)?.0)),
-                }
+                self.type_of_this(expression, from)
             }
             "named_argument" => self.type_of_expression(expression.child("value")?, from),
             // `String.class` is a `Class<String>`.
@@ -130,18 +119,21 @@ impl Snapshot {
                 self.type_of_declaration(&member)
             }
             "method_invocation" => {
-                let method = self.invoked(expression, from)?;
+                let Some(method) = self.invoked(expression, from) else {
+                    return self.enum_values_type(expression, from);
+                };
                 if is_type_declaration(method.node) || is_constructor(method.node) {
                     // `Cache<Item>()` is a `Cache<Item>`: the type arguments
                     // the call writes stay.
                     let mut built = Type::named(&method.name.text);
-                    if let Some(written) = expression.first("type_arguments") {
-                        built.arguments = written
+                    built.arguments = match expression.first("type_arguments") {
+                        Some(written) => written
                             .all("type_projection")
                             .filter_map(|projection| projection.children.first())
                             .map(type_of_node)
-                            .collect();
-                    }
+                            .collect(),
+                        None => self.constructed_arguments(&method, expression, from),
+                    };
                     return Some(built);
                 }
                 let mut returned = self.type_of_declaration(&method)?;
@@ -290,22 +282,7 @@ impl Snapshot {
         if !mentions(returned, &type_parameter_names(method.node)) {
             return None;
         }
-        let mut bindings = self.bound_by_arguments(method, call, from).unwrap_or_default();
-        // `mutableSetOf<Item>()`: the type arguments written bind the
-        // type parameters in order, whatever the arguments tell.
-        if let Some(written) = call.first("type_arguments") {
-            for (name, projection) in type_parameter_names(method.node)
-                .into_iter()
-                .zip(written.all("type_projection"))
-            {
-                if let Some(inner) = projection.children.first() {
-                    bindings.insert(name, type_of_node(inner));
-                }
-            }
-        }
-        if let Some(trailing) = call.first("annotated_lambda") {
-            self.bind_trailing_lambda_result(method, trailing, from, &mut bindings);
-        }
+        let bindings = self.call_bindings(method, call, from);
         if bindings.is_empty() {
             return None;
         }
@@ -314,7 +291,7 @@ impl Snapshot {
 
     /// The type a Kotlin trailing lambda gives to the result of its function
     /// type: `map { it.name }` binds the `R` of `(T) -> R` to `String`.
-    fn bind_trailing_lambda_result(
+    pub(super) fn bind_trailing_lambda_result(
         &self,
         method: &Found<'_>,
         trailing: &Syn,
@@ -355,16 +332,54 @@ impl Snapshot {
         unify(&result, &given, &introduced, bindings);
     }
 
+    /// The type arguments of a generic class built by a constructor call
+    /// that writes none, as the arguments bind them (Kotlin spec, "Type
+    /// inference"): `Box("a")` is a `Box<String>`. None unless every
+    /// parameter is bound.
+    fn constructed_arguments(&self, built: &Found<'_>, call: &Syn, from: &FileView) -> Vec<Type> {
+        let class = if is_type_declaration(built.node) {
+            Some(built.node)
+        } else {
+            path_to(&built.file.tree, built.name.start)
+                .into_iter()
+                .rev()
+                .find(|ancestor| is_type_declaration(ancestor))
+        };
+        let parameters = class.map(type_parameter_names).unwrap_or_default();
+        if parameters.is_empty() {
+            return Vec::new();
+        }
+        let bindings = self
+            .bound_among(&parameters, built, call, from)
+            .unwrap_or_default();
+        parameters
+            .iter()
+            .map(|name| bindings.get(name).cloned())
+            .collect::<Option<Vec<Type>>>()
+            .unwrap_or_default()
+    }
+
     /// The type parameters of a generic method that the arguments of a
     /// call to it bind: `<T> T unwrap(T value)` called with a `Dog` binds
     /// `T` to `Dog`.
-    pub(super) fn bound_by_arguments(
+    pub(crate) fn bound_by_arguments(
         &self,
         method: &Found<'_>,
         call: &Syn,
         from: &FileView,
     ) -> Option<Bindings> {
-        let introduced = type_parameter_names(method.node);
+        self.bound_among(&type_parameter_names(method.node), method, call, from)
+    }
+
+    /// [`Self::bound_by_arguments`] for the type parameters `introduced`,
+    /// which a constructor takes from its class.
+    fn bound_among(
+        &self,
+        introduced: &[String],
+        method: &Found<'_>,
+        call: &Syn,
+        from: &FileView,
+    ) -> Option<Bindings> {
         let passed: Vec<&Syn> = call
             .child("arguments")?
             .children
@@ -374,15 +389,22 @@ impl Snapshot {
         let mut bindings = Bindings::new();
         let parameters = parameters_of(method.node);
         for (index, argument) in passed.iter().enumerate() {
-            // The arguments past the last parameter go to its varargs.
-            let Some(parameter) = parameters.get(index.min(parameters.len().saturating_sub(1)))
-            else {
+            let Some(position) = argument_parameter(&parameters, argument, index) else {
+                continue;
+            };
+            let Some(parameter) = parameters.get(position) else {
                 continue;
             };
             let spread = parameter.kind == "spread_parameter";
-            if index >= parameters.len() && !spread {
+            if argument.kind != "named_argument" && index >= parameters.len() && !spread {
                 continue;
             }
+            // A named argument binds through its value.
+            let argument: &Syn = if argument.kind == "named_argument" {
+                argument.child("value").unwrap_or(*argument)
+            } else {
+                argument
+            };
             let written = if spread {
                 spread_element_type(parameter)
             } else {
@@ -391,7 +413,15 @@ impl Snapshot {
             let Some(mut written) = written else {
                 continue;
             };
-            if !mentions(&written, &introduced) {
+            // `action: () -> T` given `() -> Any?` binds `T` to what the
+            // function returns, as the function type is written.
+            if is_function_type(&written.name) {
+                if argument.kind != "lambda_expression" {
+                    self.bind_function_result(&written.name, argument, from, introduced, &mut bindings);
+                }
+                continue;
+            }
+            if !mentions(&written, introduced) {
                 continue;
             }
             // A lambda gives the type its body returns to what its
@@ -401,7 +431,7 @@ impl Snapshot {
                 if let Some(returned) = self.lambda_returns(&written, argument, method.file, from) {
                     let wanted = self.functional_return(&written, method.file);
                     if let Some(wanted) = wanted {
-                        unify(&wanted, &returned, &introduced, &mut bindings);
+                        unify(&wanted, &returned, introduced, &mut bindings);
                     }
                 }
                 continue;
@@ -413,9 +443,98 @@ impl Snapshot {
             if spread && given.dimensions > written.dimensions {
                 written.dimensions += 1;
             }
-            unify(&written, &given, &introduced, &mut bindings);
+            let given = self.seen_as(given, &written, introduced, from);
+            unify(&written, &given, introduced, &mut bindings);
         }
         Some(bindings)
+    }
+
+    /// Binds the type parameters the result of the function type `written`
+    /// names, to the result of the function type the `argument` has. The
+    /// result is read from the source of the declaration the argument names,
+    /// since the parser does not tell `() -> Any?` from `(() -> Any)?`; only
+    /// a result written as a plain name, with or without `?`, is bound.
+    fn bind_function_result(
+        &self,
+        written: &str,
+        argument: &Syn,
+        from: &FileView,
+        introduced: &[String],
+        bindings: &mut Bindings,
+    ) {
+        let Some(declaration) = self.declaration_at(&from.uri, argument.start) else {
+            return;
+        };
+        let Some((_, given_text)) = declaration.node.text.rsplit_once("->") else {
+            return;
+        };
+        let Some(given_result) = plain_name(given_text.trim()) else {
+            return;
+        };
+        let Some(given) = self.type_of_expression(argument, from) else {
+            return;
+        };
+        // A suspending argument binds no parameter of a plain function type
+        // (see `bind_function_types`). The shared `Type` drops `suspend`, so
+        // the declaration text tells it.
+        let given_suspends = declared_type_text(declaration.node).is_some_and(is_suspending);
+        if given_suspends && !is_suspending(written) {
+            return;
+        }
+        let (Some((written_parameters, written_result)), Some((given_parameters, _))) =
+            (
+            signature_ignoring_suspend(written),
+            signature_ignoring_suspend(&given.name),
+        )
+        else {
+            return;
+        };
+        if written_parameters.len() != given_parameters.len() {
+            return;
+        }
+        if let Some(written) = plain_name(&written_result) {
+            unify(&written, &given_result, introduced, bindings);
+        }
+    }
+
+    /// `given` as the supertype of it that the parameter type `written`
+    /// names (Kotlin spec "Subtyping", JLS 4.10.2): a `Leaf<Int>` passed as a
+    /// `Group<T>` is a `Group<Int>`. `given` itself where it names that type,
+    /// or has no such supertype.
+    fn seen_as(
+        &self,
+        given: Type,
+        written: &Type,
+        introduced: &[String],
+        from: &FileView,
+    ) -> Type {
+        if written.arguments.is_empty()
+            || written.name == given.name
+            || introduced.contains(&written.name)
+            || given.dimensions > 0
+        {
+            return given;
+        }
+        let Some(declaration) = self.of_type(&given, from) else {
+            return given;
+        };
+        let arguments = self
+            .with_supertypes(&declaration)
+            .into_iter()
+            .find(|supertype| supertype.name.text == written.name)
+            .and_then(|supertype| {
+                type_parameter_names(supertype.node)
+                    .iter()
+                    .map(|name| supertype.bindings.get(name).cloned())
+                    .collect::<Option<Vec<Type>>>()
+            });
+        match arguments {
+            Some(arguments) => Type {
+                arguments,
+                ..Type::named(&written.name)
+            },
+            None => given,
+        }
     }
 
     /// What the single abstract method of the functional interface
@@ -521,7 +640,8 @@ impl Snapshot {
                 Some(written) => Some(type_of_node(written)),
                 None => return self.type_of_expression_body(declaration),
             },
-            "catch_formal_parameter" => node
+            // A Kotlin `catch` block declares its name with the type it is written with.
+            "catch_formal_parameter" | "catch_block" => node
                 .child("type")
                 .or_else(|| {
                     node.first("catch_type")
@@ -569,7 +689,9 @@ impl Snapshot {
                 Some(inferred) => inferred,
                 None => written,
             }
-        } else if features(declaration.file.language).anchors_written_types_at_declaration() {
+        } else if features(declaration.file.language).anchors_written_types_at_declaration()
+            && !declares_its_own_name(node)
+        {
             // Read where it is written: `Node` in a file importing
             // `org.demo.Node` is that one, wherever the declaration is used.
             let mut variables = type_parameter_names(node);
@@ -595,7 +717,13 @@ impl Snapshot {
             .into_iter()
             .map(|argument| self.anchored(argument, file, variables))
             .collect();
-        if written.qualifier.is_some() || written.name == "?" || variables.contains(&written.name) {
+        // A function type names no class: its parts are anchored where they
+        // are used (`lambda_function`).
+        if written.qualifier.is_some()
+            || written.name == "?"
+            || is_function_type(&written.name)
+            || variables.contains(&written.name)
+        {
             return written;
         }
         if let Some(found) = self.type_named(&written.name, file) {
@@ -603,6 +731,23 @@ impl Snapshot {
             written.qualifier = qualified
                 .rsplit_once('.')
                 .map(|(qualifier, _)| qualifier.to_owned());
+            // A Kotlin top-level type of a package every file sees
+            // (`kotlin.collections.Iterator`) stays bare, as the checks that
+            // read a receiver without a qualifier expect. Its name still
+            // resolves in any file, because the package is implicit there.
+            // A nested type keeps its qualifier: its outer type is not a package.
+            if found.file.language == crate::language::Language::Kotlin
+                && written
+                    .qualifier
+                    .as_deref()
+                    .is_some_and(|qualifier| {
+                        features(found.file.language)
+                            .implicit_packages()
+                            .contains(&qualifier)
+                    })
+            {
+                written.qualifier = None;
+            }
         }
         written
     }
@@ -611,6 +756,10 @@ impl Snapshot {
     /// `instanceof` pattern is the type it tests for, and a lambda
     /// parameter the type its functional interface gives it.
     pub(super) fn inferred(&self, declaration: &Found<'_>) -> Option<Type> {
+        inference_guard::guarded(declaration, || self.inferred_uncached(declaration))
+    }
+
+    fn inferred_uncached(&self, declaration: &Found<'_>) -> Option<Type> {
         if declaration.node.kind == "instanceof_expression" {
             return declaration.node.child("right").map(type_of_node);
         }
@@ -634,19 +783,51 @@ impl Snapshot {
         let Some(value) = declarator.child("value") else {
             return self.delegated_type(declaration);
         };
-        self.type_of_expression(value, declaration.file)
+        // Kotlin: a declaration whose type depends on its own initializer,
+        // directly or through other declarations, has no inferred type
+        // ("Type checking has run into a recursive problem"). A declarator
+        // already being typed is not typed again.
+        thread_local! {
+            static INFERRING: std::cell::RefCell<std::collections::HashSet<*const Syn>> =
+                std::cell::RefCell::new(std::collections::HashSet::new());
+        }
+        let key = declarator as *const Syn;
+        if !INFERRING.with(|set| set.borrow_mut().insert(key)) {
+            return None;
+        }
+        let inferred = self.type_of_expression(value, declaration.file);
+        INFERRING.with(|set| set.borrow_mut().remove(&key));
+        inferred
     }
 
     /// What a Kotlin property delegated to `lazy { … }` is: the type of
     /// the last expression of the lambda.
     pub(super) fn delegated_type(&self, declaration: &Found<'_>) -> Option<Type> {
-        let delegate = declaration.node.first("property_delegate")?;
+        let Some(delegate) = declaration.node.first("property_delegate") else {
+            return self.getter_type(declaration);
+        };
         let lazy = delegate.children.iter().find(|child| {
             child.kind == "method_invocation"
                 && child.child("name").is_some_and(|name| name.text == "lazy")
         })?;
         let lambda = lazy.first("annotated_lambda")?.first("lambda_literal")?;
         self.lambda_result(lambda, declaration.file)
+    }
+
+    /// What a Kotlin property without a written type is when its getter has
+    /// an expression body: `val String.isA get() = endsWith("a")`.
+    fn getter_type(&self, declaration: &Found<'_>) -> Option<Type> {
+        let body = declaration
+            .node
+            .first("getter")?
+            .first("function_body")?;
+        let [equals, value] = body.children.as_slice() else {
+            return None;
+        };
+        if equals.kind != "=" {
+            return None;
+        }
+        self.type_of_expression(value, declaration.file)
     }
 
     /// The type of the last expression of a Kotlin lambda.
@@ -684,246 +865,6 @@ impl Snapshot {
             ..element
         })
         .filter(|element| element.name != "?")
-    }
-
-    /// The type of `x` in `{ x -> … }`: the one written for it, else the
-    /// one the function type the lambda is passed as gives it.
-    pub(super) fn kotlin_lambda_parameter_type(&self, declaration: &Found<'_>) -> Option<Type> {
-        let path = path_to(&declaration.file.tree, declaration.node.start);
-        let lambda = path
-            .iter()
-            .rev()
-            .find(|node| node.kind == "lambda_literal")?;
-        let parameters = lambda.first("lambda_parameters")?;
-        if let Some(component) = self.destructured_component_type(lambda, declaration) {
-            return component;
-        }
-        let at = parameters
-            .children
-            .iter()
-            .filter(|child| child.kind == "variable_declaration")
-            .position(|child| child.start == declaration.node.start)?;
-        if let Some(written) = declaration.node.children.iter().find(|child| {
-            matches!(
-                child.kind.as_str(),
-                "type_identifier" | "generic_type" | "scoped_type_identifier"
-            )
-        }) {
-            return Some(type_of_node(written));
-        }
-        let Some(types) = self
-            .lambda_signature(lambda, declaration.file)
-            .or_else(|| self.sam_constructor_parameters(lambda, declaration.file))
-        else {
-            // `writer` in `StringWriter().use { writer -> … }`: a function
-            // of the standard library that no source declares.
-            return (at == 0)
-                .then(|| self.stdlib_lambda_parameter(lambda, declaration.file))
-                .flatten();
-        };
-        types.into_iter().nth(at)
-    }
-
-    /// `it` in a Kotlin lambda written without parameters: the one
-    /// parameter of the function type it is passed as.
-    pub(super) fn implicit_lambda_parameter(
-        &self,
-        expression: &Syn,
-        from: &FileView,
-    ) -> Option<Type> {
-        let path = path_to(&from.tree, expression.start);
-        let lambda = path.iter().rev().find(|node| {
-            node.kind == "lambda_literal" && node.first("lambda_parameters").is_none()
-        })?;
-        let Some(mut types) = self.lambda_signature(lambda, from) else {
-            return self.stdlib_lambda_parameter(lambda, from);
-        };
-        (types.len() == 1).then(|| types.remove(0))
-    }
-
-    /// The parameter types of the function type a Kotlin lambda is passed
-    /// as, read from the call it is an argument of: `(Circle) -> Unit` of
-    /// `fun each(action: (Circle) -> Unit)`.
-    pub(super) fn lambda_signature(&self, lambda: &Syn, from: &FileView) -> Option<Vec<Type>> {
-        // `T.() -> R` has a receiver and no `it`: it has no parameter. In
-        // `T.(U) -> R` the receiver is `this` and the parameter is `U`.
-        let (receiver, parameters) = self.lambda_function(lambda, from)?;
-        (receiver.is_none() || !parameters.is_empty()).then_some(parameters)
-    }
-
-    /// The receiver and the parameter types of the function type a Kotlin
-    /// lambda is passed as: `Builder` and none for `Builder.() -> Unit`.
-    pub(super) fn lambda_function(
-        &self,
-        lambda: &Syn,
-        from: &FileView,
-    ) -> Option<(Option<Type>, Vec<Type>)> {
-        self.lambda_function_type(lambda, from)
-            .map(|(receiver, parameters, _)| (receiver, parameters))
-    }
-
-    /// The type a Kotlin lambda must give back, written after the `->` of
-    /// the function type it is passed as: `Boolean` of `(T) -> Boolean`.
-    /// None where it is a type variable of the callee that nothing binds.
-    pub(super) fn lambda_wanted_result(&self, lambda: &Syn, from: &FileView) -> Option<Type> {
-        self.lambda_function_type(lambda, from)?.2
-    }
-
-    fn lambda_function_type(
-        &self,
-        lambda: &Syn,
-        from: &FileView,
-    ) -> Option<(Option<Type>, Vec<Type>, Option<Type>)> {
-        let path = path_to(&from.tree, lambda.start);
-        let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
-        let parent = *path.get(index.checked_sub(1)?)?;
-        let call = *path.get(index.checked_sub(2)?)?;
-        let position = match parent.kind.as_str() {
-            "annotated_lambda" => None,
-            "argument_list" => parent
-                .children
-                .iter()
-                .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
-                .position(|child| child.start == lambda.start),
-            _ => return None,
-        };
-        if call.kind != "method_invocation"
-            || (parent.kind == "argument_list" && position.is_none())
-        {
-            return None;
-        }
-        let callee = self.invoked(call, from)?;
-        // `check<Any?> { … }`: the type arguments written stand for the
-        // function's type parameters.
-        let mut bindings = callee.bindings.clone();
-        // `with(node) { … }`: the arguments bind `T` of `T.() -> R`.
-        if let Some(bound) = self.bound_by_arguments(&callee, call, from) {
-            for (name, bound) in bound {
-                bindings.entry(name).or_insert(bound);
-            }
-        }
-        if let Some(written) = call.first("type_arguments") {
-            for (name, projection) in type_parameter_names(callee.node)
-                .into_iter()
-                .zip(written.all("type_projection"))
-            {
-                if let Some(inner) = projection.children.first() {
-                    bindings.insert(name, type_of_node(inner));
-                }
-            }
-        }
-        let parameters = parameters_of(callee.node);
-        let parameter = match position {
-            Some(at) => parameters.get(at)?,
-            None => parameters.last()?,
-        };
-        let function = parameter
-            .child("type")
-            .filter(|written| written.kind == "function_type")?;
-        let types = function.first("function_type_parameters")?;
-        let is_type = |child: &&Syn| {
-            matches!(
-                child.kind.as_str(),
-                "type_identifier" | "generic_type" | "scoped_type_identifier"
-            )
-        };
-        // The type written before the `.` of `Builder.() -> Unit`.
-        let receiver = function
-            .children
-            .iter()
-            .take_while(|child| child.kind != "function_type_parameters")
-            .find(is_type)
-            .map(|written| substituted(type_of_node(written), &bindings));
-        let parameters = types
-            .children
-            .iter()
-            .filter(is_type)
-            .map(|child| substituted(type_of_node(child), &bindings))
-            .collect();
-        let result = function
-            .children
-            .iter()
-            .skip_while(|child| child.kind != "function_type_parameters")
-            .skip(1)
-            .filter(is_type)
-            .last()
-            .map(type_of_node)
-            .filter(|result| {
-                bindings.contains_key(&result.name)
-                    || !type_parameter_names(callee.node).contains(&result.name)
-            })
-            .map(|result| substituted(result, &bindings));
-        Some((receiver, parameters, result))
-    }
-
-    /// The type `this` is without a label where `at` is in a Kotlin file:
-    /// the receiver of the nearest lambda written `Builder.() -> Unit`, or
-    /// of the extension function around it.
-    pub(super) fn implicit_receiver(&self, file: &FileView, at: Position) -> Option<Type> {
-        for ancestor in path_to(&file.tree, at).into_iter().rev() {
-            match ancestor.kind.as_str() {
-                "lambda_literal" => {
-                    if let Some(receiver) = self
-                        .lambda_function(ancestor, file)
-                        .and_then(|(receiver, _)| receiver)
-                    {
-                        return Some(receiver);
-                    }
-                }
-                "method_declaration" => {
-                    return ancestor.child("receiver").map(type_of_node);
-                }
-                // `val List<T>.types get() = …`: the getter's `this`.
-                "field_declaration" if ancestor.child("receiver").is_some() => {
-                    return ancestor.child("receiver").map(type_of_node);
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-
-    /// `it` of a Kotlin lambda passed to a standard library function no
-    /// source declares: the element of the collection it is called on
-    /// (`filter` of a `List<T>`), or the value itself (`let`, `also`).
-    pub(super) fn stdlib_lambda_parameter(&self, lambda: &Syn, from: &FileView) -> Option<Type> {
-        let path = path_to(&from.tree, lambda.start);
-        let index = path.iter().rposition(|node| std::ptr::eq(*node, lambda))?;
-        let call = *path.get(index.checked_sub(2)?)?;
-        if call.kind != "method_invocation" || path.get(index - 1)?.kind != "annotated_lambda" {
-            return None;
-        }
-        let name = call.child("name")?;
-        let receiver = match call.child("object") {
-            Some(object) => self.type_of_expression(object, from)?,
-            None => self.implicit_receiver(from, call.start)?,
-        };
-        match name.text.as_str() {
-            "let" | "also" | "takeIf" | "takeUnless" | "use" => Some(receiver),
-            "filter" | "filterNot" | "map" | "mapNotNull" | "flatMap" | "forEach" | "onEach"
-            | "any" | "all" | "none" | "count" | "first" | "firstOrNull" | "last"
-            | "lastOrNull" | "find" | "findLast" | "takeWhile" | "dropWhile" | "partition"
-            | "groupBy" | "associateBy" | "associateWith" | "sortedBy" | "sortedByDescending"
-            | "maxBy" | "minBy" | "maxByOrNull" | "minByOrNull" | "sumOf" | "distinctBy"
-            | "indexOfFirst" | "indexOfLast"
-                if receiver.dimensions == 0
-                    && matches!(
-                        receiver.name.as_str(),
-                        "List"
-                            | "MutableList"
-                            | "Set"
-                            | "MutableSet"
-                            | "Collection"
-                            | "MutableCollection"
-                            | "Iterable"
-                            | "MutableIterable"
-                            | "Sequence"
-                    ) =>
-            {
-                receiver.arguments.into_iter().next()
-            }
-            _ => None,
-        }
     }
 
     /// The type the functional interface of a lambda gives the parameter
@@ -1010,12 +951,18 @@ impl Snapshot {
     pub(super) fn parameter_type_at(&self, callee: &Found<'_>, at: usize) -> Option<Type> {
         let parameter = *parameters_of(callee.node).get(at)?;
         let written = parameter.child("type").map(type_of_node)?;
+        let written = self.anchored_in_callee(callee, written);
+        Some(substituted(written, &callee.bindings))
+    }
+
+    /// `written`, a type the callee writes, read in the callee's file: its
+    /// type variables stay, every other name means what that file means.
+    pub(super) fn anchored_in_callee(&self, callee: &Found<'_>, written: Type) -> Type {
         let mut variables = type_parameter_names(callee.node);
         for enclosing in path_to(&callee.file.tree, callee.node.start) {
             variables.extend(type_parameter_names(enclosing));
         }
-        let written = self.anchored(written, callee.file, &variables);
-        Some(substituted(written, &callee.bindings))
+        self.anchored(written, callee.file, &variables)
     }
 
     /// What an argument of a method call is wanted as, as jdtls reads it:
@@ -1198,6 +1145,22 @@ impl Snapshot {
                 {
                     return Some(Type::named("Boolean"));
                 }
+                // JLS 15.23, 15.24: an operand of `&&` or `||` is a
+                // `boolean`, also in parentheses, as jdtls ranks it.
+                "binary_expression"
+                    if features(file.language).offers_jdt_completion_extras()
+                        && ancestor
+                            .child("operator")
+                            .is_some_and(|operator| matches!(operator.text.as_str(), "&&" | "||"))
+                        && path[index + 1..]
+                            .iter()
+                            .take_while(|node| {
+                                node.start != expression.start || node.end != expression.end
+                            })
+                            .all(|node| node.kind == "parenthesized_expression") =>
+                {
+                    return Some(Type::named("boolean"));
+                }
                 // A Kotlin operand of a comparison is wanted as the type of
                 // the other operand (`Collections.i| != -1` wants an `Int`).
                 "binary_expression"
@@ -1238,6 +1201,13 @@ impl Snapshot {
                     return property.child("type").map(type_of_node);
                 }
                 "return_statement" => {
+                    // JLS 15.21: an operand of `==` or `!=` is not what is
+                    // returned; jdtls wants no type of it there.
+                    if features(file.language).offers_jdt_completion_extras()
+                        && is_an_equality_operand(&path[index + 1..], expression)
+                    {
+                        return None;
+                    }
                     let method = path
                         .iter()
                         .rev()
@@ -1315,6 +1285,20 @@ impl Snapshot {
         }
     }
 
+    /// Whether `written` is qualified by the name of an import that names
+    /// nothing on the classpath (`Assertion.Builder` without `Assertion`):
+    /// it is then no other type of its simple name.
+    fn of_unresolved_import(&self, written: &Type, from: &FileView) -> bool {
+        let Some(qualifier) = written.qualifier.as_deref() else {
+            return false;
+        };
+        let first = qualifier.split('.').next().unwrap_or(qualifier);
+        declarations::imports(from)
+            .iter()
+            .any(|import| !import.wildcard && import.visible_name() == first)
+            && self.type_named(first, from).is_none()
+    }
+
     pub fn of_type<'a>(&'a self, written: &Type, from: &'a FileView) -> Option<Found<'a>> {
         // A platform type (`StackTraceElement!`) is the type it marks.
         if let Some(name) = written.name.strip_suffix('!') {
@@ -1341,6 +1325,7 @@ impl Snapshot {
         let mut declaration = match qualified {
             Some(declaration) => declaration,
             None if by_package => return None,
+            None if self.of_unresolved_import(written, from) => return None,
             None => self.type_named(&written.name, from)?,
         };
         // A library `expect` type is the type its JVM `actual` alias names.
@@ -1419,20 +1404,96 @@ impl Snapshot {
     }
 }
 
-/// What a branch of a Kotlin `if` evaluates to: its last statement.
-fn branch_value(branch: &Syn) -> Option<&Syn> {
-    if branch.kind != "block" {
-        return Some(branch);
+/// Whether the expression is inside an operand of `==` or `!=` of the path.
+fn is_an_equality_operand(path: &[&Syn], expression: &Syn) -> bool {
+    path.iter()
+        .take_while(|node| node.start != expression.start || node.end != expression.end)
+        .any(|node| {
+            node.kind == "binary_expression"
+                && node
+                    .child("operator")
+                    .is_some_and(|operator| matches!(operator.text.as_str(), "==" | "!="))
+        })
+}
+
+/// Whether a declaration's type is its own name (`class Node` is `Node`).
+/// That name is not written where a file reads it, so it is not anchored
+/// there: a file may import another `Node`.
+fn declares_its_own_name(node: &Syn) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "class_declaration" | "record_declaration" | "interface_declaration" | "enum_declaration" | "enum_constant"
+    )
+}
+
+/// The type a written name is, `Any?` as `Any` made nullable, when it is
+/// one plain name; None for anything with arguments, a qualifier or a
+/// projection.
+fn plain_name(text: &str) -> Option<Type> {
+    let (name, nullable) = match text.strip_suffix('?') {
+        Some(name) => (name, true),
+        None => (text, false),
+    };
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_'))
+        .then(|| Type {
+            nullable,
+            ..Type::named(name)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use tower_lsp::lsp_types::Url;
+
+    use crate::indexer::Indexer;
+    use crate::language::Language;
+    use crate::parser::Position;
+
+    /// The hover of the local `made` that `value` initializes.
+    fn made(value: &str) -> String {
+        let written = format!("    val made = {value}");
+        let source = format!(
+            "class Box<E>(item: E)\nclass Two<A, B>(a: A, b: B)\n\
+             class Holder<T>(held: T) {{\n    fun run(item: T) {{\n{written}\n    }}\n}}\n"
+        );
+        hover_of_made(source, 4)
     }
-    let last = branch.children.iter().rev().find(|child| {
-        !matches!(
-            child.kind.as_str(),
-            "{" | "}" | "comment" | "block_comment" | "line_comment"
-        )
-    })?;
-    if last.kind == "expression_statement" {
-        last.children.first()
-    } else {
-        Some(last)
+
+    fn hover_of_made(source: String, line: u32) -> String {
+        let column = source.lines().nth(line as usize).and_then(|text| text.find("made"));
+        let at = Position { line, column: column.unwrap() as u32 };
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/A.kt").unwrap();
+        indexer.open(uri.clone(), source, Language::Kotlin);
+        indexer.snapshot().hover_at(&uri, at).expect("a hover").signature
+    }
+
+    #[test]
+    fn a_type_argument_comes_from_a_supertype_of_the_argument() {
+        let source = "interface Group<G>\ninterface Middle<M> : Group<M>\n\
+             class Leaf<L>(item: L) : Middle<L>\nclass Names : Group<String>\n\
+             class Items<E> : Group<List<E>>\nclass Holder<T>(group: Group<T>)\n\
+             fun <T> hold(group: Group<T>): Holder<T> = Holder(group)\n\
+             fun run(leaf: Leaf<Int>, names: Names, items: Items<String>) {\n\
+             val made = VALUE\n}\n";
+        for (value, expected) in [
+            ("Holder(leaf)", "Holder<Int>"),
+            ("Holder(names)", "Holder<String>"),
+            ("Holder(items)", "Holder<List<String>>"),
+            ("Holder(Leaf(1))", "Holder<Int>"),
+            ("hold(leaf)", "Holder<Int>"),
+        ] {
+            let shown = hover_of_made(source.replace("VALUE", value), 8);
+            assert!(shown.contains(expected), "{value}: {shown}");
+        }
+    }
+
+    #[test]
+    fn a_constructor_call_takes_its_type_arguments_from_its_arguments() {
+        assert!(made("Box(\"a\")").contains("Box<String>"), "{}", made("Box(\"a\")"));
+        assert!(made("Box(item)").contains("Box<T>"), "{}", made("Box(item)"));
+        assert!(made("Two(1, \"a\")").contains("Two<Int, String>"), "{}", made("Two(1, \"a\")"));
+        assert!(made("Box<Any>()").contains("Box<Any>"), "{}", made("Box<Any>()"));
+        assert!(made("this").contains("Holder<T>"), "{}", made("this"));
     }
 }

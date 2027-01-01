@@ -17,6 +17,7 @@ Always write absolute paths in briefs and reports.
 ```
 .javak-agent/
   <goal>/                     the goal branch; without a PJM, the current branch
+    board.jsonl               the shared board, only in team mode. See `team.md`
     spec/<construct>.md       spec-reader reports, shared by all tasks of the goal
     <role>-<nn>-<topic>/      one directory for each task, for example dev-03-hover-loop-var
       brief.md                the task. The parent writes it before it starts the agent
@@ -36,6 +37,7 @@ Always write absolute paths in briefs and reports.
 | `log.md` | The agent of the task | The agent itself after a restart, and the agent that continues the task |
 | `report.md` | The agent of the task | The parent |
 | `out/*` | `runner`, with a shell redirect | The agent that started `runner` |
+| `board*` | `scripts/board.py` | No agent opens these files. Use the script (see `team.md`) |
 | `spec/*.md` | The agent that started `spec-reader` | Every Developer and QA agent of the goal |
 
 An agent writes only in its own task directory and in the directories of its children. The PJM writes only `brief.md` files and the goal directory. `scout`, `spec-reader` and `git-ops` write no files.

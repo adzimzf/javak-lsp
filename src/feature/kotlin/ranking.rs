@@ -1,5 +1,7 @@
 //! The order of the items after a `.`, as the Kotlin LSP has it.
 
+use std::cmp::Reverse;
+
 use crate::feature::semantic::{Bindings, FileView, Snapshot, Type};
 use crate::parser::{Position, Syn};
 
@@ -144,6 +146,13 @@ fn humps_skipped(label: &[char], from: usize, pattern: &[char]) -> Option<usize>
     best
 }
 
+/// Whether a member of a project class is in the run of what the receiver
+/// introduces. Of a class receiver only the class's own members are; through
+/// a type parameter those of the bound's supertypes are too.
+pub(super) fn introduced_run(declared: bool, class_index: usize, by_bound_name: bool, overrides: bool) -> bool {
+    declared && (class_index == 0 || by_bound_name) && !overrides
+}
+
 /// The ordering key of an item: what the Kotlin LSP files it under. The
 /// fields are compared in the order written.
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -152,17 +161,36 @@ pub(super) struct Key {
     /// `.to`, before any member.
     pub(super) inexact: bool,
     pub(super) group: u8,
+    /// A method the receiver's Java class introduces comes before the ones
+    /// it overrides or inherits (`setWritable()` before `File.equals()`).
+    pub(super) introduced: Reverse<bool>,
+    /// A Kotlin member marked `@Deprecated` comes at the end of its run,
+    /// however its name matches.
+    pub(super) retired: bool,
     /// A member whose type is not the one the place wants comes after
     /// those whose type is (`isEmpty()` before `iterator()` in a function
     /// returning `Boolean`).
     pub(super) unwanted: bool,
     pub(super) rank: usize,
+    /// How the properties of one rank are split: those found by their
+    /// getter's name only (`path` for `getPath` typed `e`) last, and before
+    /// that those not of the type the place wants (`isRooted` before
+    /// `extension` for a `Boolean`).
+    pub(super) split: (bool, bool),
     /// Of extensions of one rank, how well the written receiver fits the
     /// value ([`looseness`]).
     pub(super) looseness: u8,
     /// An unwanted operator member matched inside its name comes after the
     /// other such members (`spliterator()` before `iterator()` for `to`).
     pub(super) unwanted_operator: bool,
+    /// Of the extensions of a type parameter or `Any`, those of a nullable
+    /// receiver (`T?`, `Any?`) come before the others, imported or not.
+    pub(super) nullable_generic: Reverse<bool>,
+    /// Of the extensions of a type parameter or `Any`: those of a project
+    /// file of an imported package first (`0`), then the default-imported
+    /// library ones (`1`), then not imported project ones (`2`) and not
+    /// imported library ones (`3`).
+    pub(super) generic_tier: u8,
     /// An extension of a package the file does not import comes after the
     /// imported ones of its receiver, the deprecated ones among them
     /// (`sumBy` before `asStream` of `kotlin.streams`).
@@ -178,6 +206,9 @@ pub(super) struct Key {
     /// those of a non-null one.
     pub(super) nullable: bool,
     pub(super) tier: u8,
+    /// Of one tier, a member declared in another package than the call
+    /// comes after those declared in its package.
+    pub(super) away: bool,
     /// Of names that hold what is typed inside a word: one that ends with it
     /// (`count` for `t`) comes before one that goes on after it (`contains`).
     pub(super) goes_on: bool,
@@ -190,9 +221,12 @@ pub(super) struct Key {
     /// (`LocalDate` where `LocalDate` is wanted), comes after the Java
     /// methods of a platform type (`plusDays` before `plus`).
     pub(super) exact_java: bool,
-    /// Of members of one tier that are not told apart by name: where the
-    /// class writes them (the synthetic properties of its getters).
-    pub(super) order: usize,
+    /// Of one rank, the property a Java getter gives comes after a Kotlin
+    /// one (`localizedMessage` after `message`).
+    pub(super) from_getter: bool,
+    /// The extension [`enclosing_scope_function`] names comes before the
+    /// others of its rank.
+    pub(super) enclosing: Reverse<bool>,
     pub(super) label: String,
     /// Of one name, the extension of the nearer receiver first.
     pub(super) distance: usize,
@@ -223,6 +257,38 @@ impl Key {
             _ => 0,
         };
     }
+}
+
+/// `let` or `run`, where the member typed is the last statement of that
+/// call's lambda, so it is the call's result: the Kotlin LSP then lists the
+/// extension of the same name before the other scope functions. The
+/// specification gives completion no order. `path` leads to the cursor.
+pub(super) fn enclosing_scope_function<'a>(path: &[&'a Syn]) -> Option<&'a str> {
+    let at = path.iter().rposition(|node| node.kind == "lambda_literal")?;
+    let (lambda, statement) = (path[at], *path.get(at + 1)?);
+    let last = lambda.children.iter().rev().find(|child| child.kind != "}")?;
+    if statement.kind != "field_access" || !std::ptr::eq(last, statement) {
+        return None;
+    }
+    let held = path[..at].last()?;
+    let call = path[..at].iter().rev().nth(1)?;
+    if held.kind != "annotated_lambda" || call.kind != "method_invocation" {
+        return None;
+    }
+    let name = call.child("name")?.text.as_str();
+    matches!(name, "let" | "run").then_some(name)
+}
+
+/// Whether `at` is in a condition of a `when` without a subject. The
+/// condition is a `Boolean`, but the Kotlin LSP does not order by that
+/// type there, as it does in an `if` condition. `path` leads to `at`.
+pub(super) fn in_subjectless_when_condition(path: &[&Syn], at: Position) -> bool {
+    path.windows(2).any(|pair| {
+        pair[0].kind == "when_expression"
+            && pair[0].first("when_subject").is_none()
+            && pair[1].kind == "when_entry"
+            && pair[1].child("condition").is_some_and(|condition| condition.covers(at))
+    })
 }
 
 /// The place of an extension's receiver: the value's own class, then any
@@ -311,6 +377,18 @@ fn declared_result(node: &Syn) -> Option<String> {
         .map(super::hover::type_text)
 }
 
+/// Whether the extension with receiver `known` (`Collection<T>? in
+/// kotlin.collections`) hides the one with receiver `other` of the same name
+/// and parameters: not where both the receiver and the package differ
+/// (`Collection<*>?.isNullOrEmpty` of a library beside the one of
+/// `kotlin.collections`).
+pub(super) fn hides_receiver(known: &str, other: &str) -> bool {
+    let (Some(known), Some(other)) = (known.rsplit_once(" in "), other.rsplit_once(" in ")) else {
+        return true;
+    };
+    known.0 == other.0 || known.1 == other.1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,6 +411,35 @@ mod tests {
     }
 
     #[test]
+    fn extensions_of_a_type_parameter_go_nullable_first_then_by_where_they_come_from() {
+        let key = |label: &str, nullable_generic, generic_tier| Key {
+            label: label.to_owned(),
+            nullable_generic: Reverse(nullable_generic),
+            generic_tier,
+            ..Key::default()
+        };
+        let mut keys = [
+            key("zProject", false, 2),
+            key("applyIf", false, 3),
+            key("also", false, 1),
+            key("samePackage", false, 0),
+            key("zNullable", true, 2),
+            key("alsoIfNull", true, 3),
+        ];
+        keys.sort();
+        let labels: Vec<_> = keys.iter().map(|key| key.label.as_str()).collect();
+        assert_eq!(labels, ["zNullable", "alsoIfNull", "samePackage", "also", "zProject", "applyIf"]);
+    }
+
+    #[test]
+    fn through_a_type_parameter_the_members_of_a_supertype_are_introduced_too() {
+        assert!(!introduced_run(true, 1, false, false));
+        assert!(introduced_run(true, 1, true, false));
+        assert!(!introduced_run(true, 1, true, true));
+        assert!(!introduced_run(false, 0, true, false));
+    }
+
+    #[test]
     fn a_name_that_passes_over_fewer_humps_comes_first() {
         assert_eq!(
             sorted("fi", &["forEachIndexed", "flatMapIndexed", "foldIndexed"]),
@@ -341,8 +448,36 @@ mod tests {
     }
 
     #[test]
+    fn only_a_when_without_subject_leaves_its_condition_unordered_by_type() {
+        let condition = |code: &str| {
+            let tree = crate::parser::syntax(crate::language::Language::Kotlin).tree(code);
+            let at = Position { line: 0, column: code.find("it.a").expect("a member") as u32 + 3 };
+            in_subjectless_when_condition(&crate::feature::semantic::path_to(&tree, at), at)
+        };
+        assert!(condition("fun f() { when { it.a -> 1 } }"));
+        assert!(!condition("fun f() { when (x) { it.a -> 1 } }"));
+        assert!(!condition("fun f() { when { x -> it.a } }"));
+        assert!(!condition("fun f() { if (it.a) 1 }"));
+    }
+
+    #[test]
     fn the_name_typed_comes_first() {
         assert_eq!(sorted("to", &["toList", "to"]), ["to", "toList"]);
+    }
+
+    #[test]
+    fn a_method_the_class_introduces_comes_before_one_it_overrides() {
+        let overriding = Key { label: "equals".to_owned(), ..Key::default() };
+        let introduced = Key { label: "setWritable".to_owned(), introduced: Reverse(true), rank: 2, ..Key::default() };
+        assert!(introduced < overriding);
+    }
+
+    #[test]
+    fn a_member_of_the_package_of_the_call_comes_before_another_and_a_deprecated_one_last() {
+        let member = |label: &str, rank, away, retired| Key { label: label.to_owned(), rank, away, retired, ..Key::default() };
+        let mut keys = [member("aaa", 0, false, true), member("and", 0, true, false), member("assert", 0, false, false), member("zeta", 2, false, false)];
+        keys.sort();
+        assert_eq!(keys.map(|key| key.label), ["assert", "and", "zeta", "aaa"]);
     }
 
     #[test]

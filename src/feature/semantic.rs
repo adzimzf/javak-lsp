@@ -3,6 +3,7 @@
 //! names its nodes the way the Java grammar does.
 
 mod annotations;
+mod branch_value;
 mod branches;
 mod callable_refs;
 mod calls;
@@ -16,8 +17,12 @@ mod enclosing;
 mod enum_entries;
 mod expressions;
 mod extensions;
+mod function_types;
 mod hover;
+mod inference_guard;
 mod linker;
+mod lambda_overloads;
+mod lambda_types;
 mod lookup;
 mod member_extensions;
 mod modern;
@@ -45,6 +50,7 @@ pub use self::compound_assign::{INT_PLUS, NoApplicable};
 pub use self::declarations::*;
 pub use self::definition::*;
 pub use self::extensions::{ExtensionCandidate, TypeAlias, mark_platform, mark_platform_arguments, same_module};
+pub use self::function_types::{function_signature, receiver_function, without_parameter_names};
 pub use self::hover::*;
 use self::linker::*;
 pub use self::overrides::ComponentRename;
@@ -54,6 +60,7 @@ pub use self::return_types::ValueMismatch;
 pub use self::shadowing::ShadowedImplicitParameter;
 pub use self::signature::*;
 pub use self::subtypes::*;
+pub(crate) use self::uses::across_cores;
 use self::uses::*;
 
 use std::collections::HashMap;
@@ -95,6 +102,9 @@ pub struct Snapshot {
     /// every use of it. The answer is the address of the declaring file
     /// and the child indices leading to the declaration.
     types_named: elsa::sync::FrozenMap<(usize, String), Box<Option<TypeAt>>>,
+    /// Whether a name is a package of the libraries, asked of every
+    /// wildcard import of a file a type is written from.
+    library_packages: elsa::sync::FrozenMap<String, Box<bool>>,
     /// Every type above a type declaration, by the address of its node:
     /// finding the subtypes of one type asks it of every type there is.
     ancestors: elsa::sync::FrozenMap<usize, Vec<(Url, Position)>>,
@@ -276,7 +286,7 @@ impl PartialEq for Type {
 impl Eq for Type {}
 
 impl Type {
-    fn named(name: &str) -> Self {
+    pub(crate) fn named(name: &str) -> Self {
         Self {
             name: name.to_owned(),
             ..Self::default()

@@ -3,7 +3,7 @@
 //! published sources jars of Gradle libraries that the Kotlin LSP's build
 //! import does not attach.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -11,6 +11,23 @@ use serde::Deserialize;
 use super::{BuildTool, DependencyManifest};
 
 impl DependencyManifest {
+    /// Module directory → the library jars (sources, decompiled) that only
+    /// its test classpaths bring, so its main sources do not see them.
+    pub(crate) fn test_only_jars(&self) -> HashMap<PathBuf, HashSet<PathBuf>> {
+        let mut found: HashMap<PathBuf, HashSet<PathBuf>> = HashMap::new();
+        for dependency in &self.dependencies {
+            for module in &dependency.test_only_in {
+                found.entry(module.clone()).or_default().extend(
+                    [&dependency.sources, &dependency.decompiled]
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                );
+            }
+        }
+        found
+    }
+
     /// Mounted jar → binary jar, for each jar that needs a class view.
     /// Reads at most one Gradle Module Metadata file for each library.
     pub(crate) fn class_view_jars(&self) -> HashMap<PathBuf, PathBuf> {
@@ -107,6 +124,7 @@ mod tests {
             jar: Some(version.join("aaaa/box-1.0.jar")),
             sources: Some(root.join("box-1.0-sources.jar")),
             decompiled: None,
+            test_only_in: Vec::new(),
         }
     }
 

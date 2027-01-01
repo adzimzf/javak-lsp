@@ -12,6 +12,11 @@ impl LanguageProtocol for Kotlin {
         "kotlin"
     }
 
+    /// The Kotlin LSP sends `deprecated` on every document symbol.
+    fn always_says_deprecated(&self) -> bool {
+        true
+    }
+
     /// The Kotlin LSP moves a file named after its only declaration.
     fn moves_file_with_type(&self, alone: bool) -> bool {
         alone

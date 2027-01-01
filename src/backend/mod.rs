@@ -31,6 +31,7 @@ use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
 use crate::debugger::commands::{self as debug_commands, CommandOutcome, DebugCommands};
+use crate::editorconfig;
 use crate::feature::call_hierarchy;
 use crate::feature::features;
 use crate::feature::format;
@@ -38,7 +39,7 @@ use crate::feature::highlight;
 use crate::feature::semantic::{Found, Snapshot, compiler};
 use crate::indexer::Indexer;
 use crate::language::Language;
-use crate::parser::{Finding, Fold, FoldKind, Kind, Outline, Position};
+use crate::parser::{Finding, Fold, FoldKind, Kind, Position};
 use dependencies::DependencySync;
 use tower_lsp::lsp_types::Position as Position2;
 
@@ -59,6 +60,10 @@ pub trait LanguageProtocol: Send + Sync {
     /// type hierarchy, formatting, signature help, outline and the other
     /// requests only the Java server answers.
     fn follows_jdtls(&self) -> bool {
+        false
+    }
+    /// Whether document symbols send `deprecated` on every symbol, false included.
+    fn always_says_deprecated(&self) -> bool {
         false
     }
     /// Whether renaming a top-level type moves the file named after it.
@@ -314,8 +319,7 @@ impl Backend {
         ))
     }
 
-    /// The edits that format a Java file, or the lines `range` touches.
-    /// Other files are not formatted.
+    /// The edits that format a file, or the lines `range` touches.
     fn formatted(
         &self,
         uri: &Url,
@@ -323,14 +327,24 @@ impl Backend {
         range: Option<(Position, Position)>,
     ) -> Option<Vec<TextEdit>> {
         let text = self.indexer.text(uri)?;
-        if !protocol(self.indexer.language(uri)?).follows_jdtls() {
-            return None;
-        }
+        let language = self.indexer.language(uri)?;
+        let max_line_length = uri.to_file_path().map_or(
+            editorconfig::DEFAULT_MAX_LINE_LENGTH,
+            |path| editorconfig::max_line_length(&path),
+        );
+        let indent_size = uri
+            .to_file_path()
+            .map_or(editorconfig::DEFAULT_INDENT_SIZE, |path| {
+                editorconfig::indent_size(&path)
+            });
         let options = format::Options {
             tab_size: options.tab_size.max(1) as usize,
             insert_spaces: options.insert_spaces,
+            max_line_length,
+            indent_size,
         };
-        let edits = format::java(&text, options, range)
+        let edits = features(language)
+            .format(&text, options, range)?
             .into_iter()
             .map(|edit| TextEdit {
                 range: span_range((edit.start, edit.end)),

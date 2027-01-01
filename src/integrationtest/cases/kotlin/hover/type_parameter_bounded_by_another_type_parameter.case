@@ -1,0 +1,8 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun <A, B : A> $0f(a: A, b: B) {}
+//= expected
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <A, B : A> f(a: A, b: B)\n````\n"},"range":{"end":{"character":16,"line":2},"start":{"character":15,"line":2}}}
+//= kotlinlsp
+{"contents":{"kind":"markdown","value":"````kotlin\nfun <A, B : A> f(a: A, b: B)\n````\n"},"range":{"end":{"character":16,"line":2},"start":{"character":15,"line":2}}}

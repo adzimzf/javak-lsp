@@ -1,0 +1,20 @@
+//- /src/main/kotlin/com/demo/Main.kt
+package com.demo
+
+interface ExpectationBuilder
+
+class DefaultExpectationBuilder : ExpectationBuilder
+
+fun ex$0pect(block: ExpectationBuilder.() -> Unit) {
+    DefaultExpectationBuilder()
+        .applyMissing {
+            block()
+        }
+        .let {
+            println("done")
+        }
+}
+//= expected
+[{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'T' (of 'fun <T, R> T.let'). Specify it explicitly.","range":{"end":{"character":12,"line":11},"start":{"character":9,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R' (of 'fun <T, R> T.let'). Specify it explicitly.","range":{"end":{"character":12,"line":11},"start":{"character":9,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"NO_VALUE_FOR_PARAMETER","message":"No value passed for parameter 'p1' of type 'ExpectationBuilder'.","range":{"end":{"character":17,"line":9},"start":{"character":12,"line":9}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'applyMissing' on receiver of type 'DefaultExpectationBuilder'.","range":{"end":{"character":21,"line":8},"start":{"character":9,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'T' (of 'fun <T, R> T.let'). Specify it explicitly.","range":{"end":{"character":9,"line":13},"start":{"character":13,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]
+//= kotlinlsp
+[{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'T' (of 'fun <T, R> T.let'). Specify it explicitly.","range":{"end":{"character":12,"line":11},"start":{"character":9,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'R' (of 'fun <T, R> T.let'). Specify it explicitly.","range":{"end":{"character":12,"line":11},"start":{"character":9,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"NO_VALUE_FOR_PARAMETER","message":"No value passed for parameter 'p1' of type 'ExpectationBuilder'.","range":{"end":{"character":17,"line":9},"start":{"character":12,"line":9}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"UNRESOLVED_REFERENCE","message":"Unresolved reference 'applyMissing' on receiver of type 'DefaultExpectationBuilder'.","range":{"end":{"character":21,"line":8},"start":{"character":9,"line":8}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]},{"code":"CANNOT_INFER_PARAMETER_TYPE","message":"Cannot infer type for type parameter 'T' (of 'fun <T, R> T.let'). Specify it explicitly.","range":{"end":{"character":9,"line":13},"start":{"character":13,"line":11}},"relatedInformation":[],"severity":1,"source":"Kotlin","tags":[]}]

@@ -7,6 +7,9 @@ use std::path::Path;
 /// The indent size of a file no `.editorconfig` says anything about.
 pub(crate) const DEFAULT_INDENT_SIZE: usize = 4;
 
+/// The longest line of a file no `.editorconfig` says anything about.
+pub(crate) const DEFAULT_MAX_LINE_LENGTH: usize = 120;
+
 /// An indent no real project passes, so that a typo cannot ask for a huge
 /// text.
 const MAX_INDENT_SIZE: usize = 32;
@@ -14,6 +17,26 @@ const MAX_INDENT_SIZE: usize = 32;
 /// The indent size of `file`, from the `.editorconfig` files of its
 /// directory and the directories above, up to one that says `root = true`.
 pub(crate) fn indent_size(file: &Path) -> usize {
+    resolve(&properties(file))
+}
+
+/// The longest line of `file`: its `max_line_length`, where `off` means no
+/// limit. A value that is not a positive number is the default.
+pub(crate) fn max_line_length(file: &Path) -> usize {
+    match properties(file).get("max_line_length").map(String::as_str) {
+        Some("off") => usize::MAX,
+        Some(value) => value
+            .parse()
+            .ok()
+            .filter(|columns| *columns > 0)
+            .unwrap_or(DEFAULT_MAX_LINE_LENGTH),
+        None => DEFAULT_MAX_LINE_LENGTH,
+    }
+}
+
+/// The properties that the `.editorconfig` files of `file` set for it, with
+/// the nearer file and the later section winning.
+fn properties(file: &Path) -> HashMap<String, String> {
     let mut configs = Vec::new();
     for directory in file.ancestors().skip(1) {
         let Ok(text) = std::fs::read_to_string(directory.join(".editorconfig")) else {
@@ -26,11 +49,10 @@ pub(crate) fn indent_size(file: &Path) -> usize {
         }
     }
     let mut properties = HashMap::new();
-    // The nearer file and the later section win.
     for (directory, text) in configs.iter().rev() {
         apply(text, directory, file, &mut properties);
     }
-    resolve(&properties)
+    properties
 }
 
 /// `indent_size = tab`, and `indent_style = tab` with no `indent_size`, mean

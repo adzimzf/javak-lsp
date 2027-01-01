@@ -368,7 +368,7 @@ impl Backend {
         let at = params.text_document_position;
         let snapshot = self
             .indexer
-            .snapshot()
+            .snapshot_for(&at.text_document.uri)
             .in_project(self.indexer.link_project_of(&at.text_document.uri));
         let Some(file) = snapshot.file(&at.text_document.uri) else {
             return Ok(None);

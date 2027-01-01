@@ -1,0 +1,15 @@
+//- /com/demo/Printer.kt
+package com.demo
+
+class Printer {
+    fun send(text: String, copies: Int) {
+    }
+
+    fun run() {
+        send("page", $0)
+    }
+}
+//= expected
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"send(text: String, copies: Int): Unit","parameters":[{"label":[5,17]},{"label":[19,30]}]}]}
+//= kotlinlsp
+{"activeSignature":0,"signatures":[{"activeParameter":1,"label":"send(text: String, copies: Int): Unit","parameters":[{"label":[5,17]},{"label":[19,30]}]}]}

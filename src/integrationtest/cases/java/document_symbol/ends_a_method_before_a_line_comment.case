@@ -1,0 +1,14 @@
+//- /com/demo/Counter.java
+package com.demo;
+
+class Counter$0 {
+    int value;
+
+    int next() { return ++value; } // advance
+
+    void reset() {
+        value = 0;
+    }
+}
+//= expected
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"value","range":{"end":{"character":14,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":13,"line":3},"start":{"character":8,"line":3}}},{"detail":" : int","kind":6,"name":"next()","range":{"end":{"character":45,"line":5},"start":{"character":4,"line":5}},"selectionRange":{"end":{"character":12,"line":5},"start":{"character":8,"line":5}}},{"detail":" : void","kind":6,"name":"reset()","range":{"end":{"character":5,"line":9},"start":{"character":4,"line":7}},"selectionRange":{"end":{"character":14,"line":7},"start":{"character":9,"line":7}}}],"kind":5,"name":"Counter","range":{"end":{"character":1,"line":10},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":13,"line":2},"start":{"character":6,"line":2}}}]

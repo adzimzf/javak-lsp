@@ -11,7 +11,7 @@ pub mod library;
 pub mod project;
 pub mod words;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -33,6 +33,17 @@ pub trait SourceLayout: Send + Sync {
     /// The directories a source tree is rooted at: a file's package is the
     /// path below one of these.
     fn source_roots(&self) -> &'static [&'static str];
+
+    /// Whether a file in a directory that its Gradle build does not include
+    /// ([`project::Projects::outside_build`]) sees no other module.
+    fn loses_modules_outside_build(&self) -> bool {
+        false
+    }
+    /// Whether the references of a file of this language leave out the
+    /// workspace files in another build ([`project::Projects::in_other_build`]).
+    fn loses_uses_in_other_build(&self) -> bool {
+        false
+    }
     /// The types a source file of a library declares, by its file name and,
     /// where [`Self::reads_library_text`], its text.
     fn library_types(&self, file_stem: &str, text: &str) -> Vec<String>;
@@ -127,6 +138,9 @@ pub struct Indexer {
     projects: RwLock<Projects>,
     /// What the build tool last said of its projects' source roots.
     reported: RwLock<Vec<ReportedModule>>,
+    /// Each module's directory → the library jars its main source set does
+    /// not have: those only its test classpaths bring.
+    test_only: RwLock<HashMap<PathBuf, Arc<HashSet<PathBuf>>>>,
     pub libraries: Arc<Libraries>,
 }
 
@@ -145,6 +159,7 @@ impl Indexer {
             on_disk: DashMap::new(),
             projects: RwLock::new(Projects::default()),
             reported: RwLock::new(Vec::new()),
+            test_only: RwLock::new(HashMap::new()),
             libraries: Arc::new(Libraries::default()),
         }
     }
@@ -478,6 +493,124 @@ impl Indexer {
         Snapshot::new(files).reading(Some(Arc::clone(&self.libraries)))
     }
 
+    /// Whether the file at `uri` sees no source and no library of a module:
+    /// the Kotlin LSP gives a directory that the build does not include no
+    /// dependencies, only the standard library.
+    pub fn sees_no_module(&self, uri: &Url) -> bool {
+        self.language(uri)
+            .is_some_and(|language| layout(language).loses_modules_outside_build())
+            && self.outside_build(uri)
+    }
+
+    /// Says which library jars each module's main source set does not have
+    /// ([`crate::dependency_sync::DependencyManifest::test_only_jars`]).
+    pub fn set_test_only_libraries(&self, test_only: HashMap<PathBuf, HashSet<PathBuf>>) {
+        if let Ok(mut known) = self.test_only.write() {
+            *known = test_only
+                .into_iter()
+                .map(|(module, jars)| (module, Arc::new(jars)))
+                .collect();
+        }
+    }
+
+    /// The library jars the file at `path` does not have: it is in the
+    /// main source set (`<module>/src/main/`) of a module, and a library
+    /// only the module's tests use is not on its classpath. A test file
+    /// has them all.
+    fn hidden_libraries(&self, path: &Path) -> Option<Arc<HashSet<PathBuf>>> {
+        let projects = self.projects.read().ok()?;
+        let module = projects.module_of(path)?;
+        if !path.starts_with(module.dir.join("src").join("main")) {
+            return None;
+        }
+        self.test_only
+            .read()
+            .ok()?
+            .get(&module.dir)
+            .filter(|jars| !jars.is_empty())
+            .cloned()
+    }
+
+    /// [`Self::snapshot`] for the references of the file at `uri`. Where the
+    /// file's language drops other builds, the workspace files in another
+    /// build are left out, unless `uri` is in another build itself. Each
+    /// directory is checked once per call.
+    pub fn snapshot_for_references(&self, uri: &Url) -> Snapshot {
+        let mut snapshot = self.snapshot();
+        let Some(language) = self.language(uri) else {
+            return snapshot;
+        };
+        if !layout(language).loses_uses_in_other_build() {
+            return snapshot;
+        }
+        let (Ok(from), Ok(projects)) = (uri.to_file_path(), self.projects.read()) else {
+            return snapshot;
+        };
+        let mut nested = HashMap::new();
+        if projects.in_other_build(&from, &mut nested) {
+            return snapshot;
+        }
+        snapshot.files.retain(|file| {
+            file.library
+                || file
+                    .uri
+                    .to_file_path()
+                    .map_or(true, |path| !projects.in_other_build(&path, &mut nested))
+        });
+        snapshot
+    }
+
+    /// [`Self::snapshot`] with the workspace files that `uri` can see.
+    pub fn snapshot_for(&self, uri: &Url) -> Snapshot {
+        let mut snapshot = self.snapshot();
+        if let Some(hidden) = uri
+            .to_file_path()
+            .ok()
+            .and_then(|path| self.hidden_libraries(&path))
+        {
+            snapshot = snapshot.reading(Some(Arc::new(self.libraries.hiding(hidden))));
+        }
+        if self.sees_no_module(uri) {
+            snapshot
+                .files
+                .retain(|file| file.library || file.uri == *uri || self.outside_build(&file.uri));
+        } else if self.language(uri) == Some(Language::Kotlin) {
+            // The Kotlin LSP gives a file the sources of its own module and
+            // of the modules its build file names, not of every module.
+            if let (Ok(from), Ok(projects)) = (uri.to_file_path(), self.projects.read()) {
+                snapshot.files.retain(|file| {
+                    file.library
+                        || file.uri == *uri
+                        || file
+                            .uri
+                            .to_file_path()
+                            .map_or(true, |path| projects.sees(&from, &path))
+                });
+            }
+        }
+        snapshot
+    }
+
+    /// Whether `target` is in a library that a file which sees no module
+    /// does not have: any but the JDK and the Kotlin standard library.
+    pub fn is_module_library(&self, target: &Url) -> bool {
+        self.libraries.file_at(target).is_some_and(|file| {
+            file.jar.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                name != "src.zip" && !name.starts_with("kotlin-stdlib")
+            })
+        })
+    }
+
+    fn outside_build(&self, uri: &Url) -> bool {
+        let Ok(path) = uri.to_file_path() else {
+            return false;
+        };
+        self.projects
+            .read()
+            .is_ok_and(|projects| projects.outside_build(&path))
+    }
+
     /// The library files that declare a type the workspace files name, and
     /// the supertypes of those, a few levels up. A type the workspace
     /// declares itself is not looked for.
@@ -775,6 +908,30 @@ mod tests {
         indexer.close(&uri);
         assert!(!indexer.reread(&uri));
         assert!(indexer.snapshot().files.iter().all(|file| file.uri != uri));
+    }
+
+    #[test]
+    fn a_main_file_does_not_see_a_library_only_its_tests_have() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::write(root.join("settings.gradle.kts"), "include(\"lib\")").unwrap();
+        let module = root.join("lib");
+        std::fs::create_dir_all(module.join("src/main/kotlin")).unwrap();
+        std::fs::write(module.join("build.gradle.kts"), "").unwrap();
+        let indexer = Indexer::new();
+        *indexer.projects.write().unwrap() = Projects::discover(root);
+        let jar = module.join("kotest-sources.jar");
+        indexer.set_test_only_libraries(HashMap::from([(
+            module.clone(),
+            HashSet::from([jar.clone()]),
+        )]));
+        let hidden = |path: &str| indexer.hidden_libraries(&module.join(path));
+        assert_eq!(
+            hidden("src/main/kotlin/A.kt").as_deref(),
+            Some(&HashSet::from([jar]))
+        );
+        assert!(hidden("src/test/kotlin/A.kt").is_none(), "a test file has both");
+        assert!(hidden("src/integrationTest/kotlin/A.kt").is_none());
     }
 
     #[test]

@@ -1,0 +1,9 @@
+//- /com/demo/Buffer.java
+package com.demo;
+
+class Buffer$0 {
+    private final StringBuilder sb = new StringBuilder(); // note
+    int size;
+}
+//= expected
+[{"kind":4,"name":"com.demo","range":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":17,"line":0},"start":{"character":0,"line":0}}},{"children":[{"kind":8,"name":"sb","range":{"end":{"character":65,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":34,"line":3},"start":{"character":32,"line":3}}},{"kind":8,"name":"size","range":{"end":{"character":13,"line":4},"start":{"character":4,"line":4}},"selectionRange":{"end":{"character":12,"line":4},"start":{"character":8,"line":4}}}],"kind":5,"name":"Buffer","range":{"end":{"character":1,"line":5},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":12,"line":2},"start":{"character":6,"line":2}}}]

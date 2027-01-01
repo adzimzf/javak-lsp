@@ -1,0 +1,7 @@
+//- /com/demo/Main.java
+package com.demo$0; // the package
+
+class Main {
+}
+//= expected
+[{"kind":4,"name":"com.demo","range":{"end":{"character":32,"line":0},"start":{"character":0,"line":0}},"selectionRange":{"end":{"character":32,"line":0},"start":{"character":0,"line":0}}},{"kind":5,"name":"Main","range":{"end":{"character":1,"line":3},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":10,"line":2},"start":{"character":6,"line":2}}}]

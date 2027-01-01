@@ -1,0 +1,6 @@
+//- /com/demo/Base.kt
+package com.demo
+
+open class Base$0
+//= expected
+[{"deprecated":false,"kind":5,"name":"Base","range":{"end":{"character":15,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":11,"line":2}}}]

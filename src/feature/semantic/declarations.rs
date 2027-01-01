@@ -17,6 +17,16 @@ pub(super) fn is_private_java_field(member: &Found<'_>, from: &FileView) -> bool
         })
 }
 
+/// Whether a declaration is marked `override`.
+pub(super) fn is_override(declaration: &Syn) -> bool {
+    declaration.first("modifiers").is_some_and(|modifiers| {
+        modifiers
+            .text
+            .split_whitespace()
+            .any(|word| word == "override")
+    })
+}
+
 pub(super) fn is_expected(declaration: &Syn) -> bool {
     declaration
         .children
@@ -325,6 +335,9 @@ fn type_without_mark(node: &Syn) -> Type {
                 None => Type::named("?"),
             }
         }
+        // A function type is named by all of it: `T.() -> R` is not `R`
+        // qualified by `T.()`.
+        "function_type" => Type::named(node.text.trim()),
         _ => {
             let text = written_name(node);
             let mut written = Type::named(last_segment(&text));
@@ -729,19 +742,22 @@ pub fn defaulted_parameters(declaration: &Syn) -> Vec<bool> {
     defaulted
 }
 
-/// The element type written for a `String...` or `vararg` parameter. A Java
-/// one has no `type` field and may start with modifiers; a Kotlin one starts
-/// with its name.
-pub(super) fn spread_element_type(parameter: &Syn) -> Option<Type> {
-    parameter
-        .children
-        .iter()
-        .find(|child| {
-            child.field.as_deref() == Some("type")
-                || child.kind.ends_with("_type")
-                || child.kind == "type_identifier"
+/// The node of the element type written for a `String...` or `vararg`
+/// parameter. A Kotlin one has a `type` field; a Java one does not.
+// JLS 8.4.1: `final` and annotations are VariableModifiers, not the type.
+pub(super) fn spread_type_node(parameter: &Syn) -> Option<&Syn> {
+    parameter.child("type").or_else(|| {
+        parameter.children.iter().find(|child| {
+            !matches!(
+                child.kind.as_str(),
+                "modifiers" | "..." | "variable_declarator"
+            ) && !child.kind.ends_with("comment")
         })
-        .map(type_of_node)
+    })
+}
+
+pub(super) fn spread_element_type(parameter: &Syn) -> Option<Type> {
+    spread_type_node(parameter).map(type_of_node)
 }
 
 pub fn parameters_of(declaration: &Syn) -> Vec<&Syn> {
@@ -851,6 +867,12 @@ pub(super) fn locals_of(node: &Syn) -> Vec<(&Syn, &Syn)> {
                 }
             }
         }
+        // `catch (ex: T) { … }` of Kotlin: the caught name is in scope in its block.
+        "catch_block" => {
+            if let Some(name) = node.child("name") {
+                declarations.push((node, name));
+            }
+        }
         "catch_clause" => {
             for parameter in node.walk() {
                 if parameter.kind == "catch_formal_parameter"
@@ -935,6 +957,26 @@ pub fn path_to(tree: &Syn, at: Position) -> Vec<&Syn> {
         current = child;
     }
     path
+}
+
+/// The `annotated_expression` siblings above `node` in `parent`, nearest
+/// last: the annotations the grammar leaves outside a declaration (`@Target(…)`
+/// or `@JvmName(…)` on a line of its own).
+pub fn leading_annotations<'t>(parent: &'t Syn, node: &Syn) -> Vec<&'t Syn> {
+    let Some(at) = parent
+        .children
+        .iter()
+        .position(|child| std::ptr::eq(child, node))
+    else {
+        return Vec::new();
+    };
+    let mut leading: Vec<&Syn> = parent.children[..at]
+        .iter()
+        .rev()
+        .take_while(|sibling| sibling.kind == "annotated_expression")
+        .collect();
+    leading.reverse();
+    leading
 }
 
 /// The child to follow towards `at`: the one that holds it outright, and

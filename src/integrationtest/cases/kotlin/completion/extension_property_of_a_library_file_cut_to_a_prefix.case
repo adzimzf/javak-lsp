@@ -1,0 +1,13 @@
+//- library: kotlin-compiler-embeddable
+//- /com/demo/Main.kt
+package com.demo
+
+class Main {
+    fun check(path: String) {
+        path.isUnix$0
+    }
+}
+//= expected
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"kind":10,"label":"isUnixStaticLib","labelDetails":{"description":"Boolean","detail":" for String in org.jetbrains.kotlin.konan.file"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}},"newText":"","replace":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}}}}]}
+//= kotlinlsp
+{"isIncomplete":true,"items":[{"command":{"arguments":[2],"command":"jetbrains.kotlin.completion.apply","title":"Apply Completion"},"data":{"KotlinCompletionItemKey":2,"configurationEntryId":"KotlinCompletionProvider"},"kind":10,"label":"isUnixStaticLib","labelDetails":{"description":"Boolean","detail":" for String in org.jetbrains.kotlin.konan.file"},"sortText":"0000000000","textEdit":{"insert":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}},"newText":"","replace":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}}}}]}
