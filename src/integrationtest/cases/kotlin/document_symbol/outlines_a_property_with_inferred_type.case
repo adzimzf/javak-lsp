@@ -1,0 +1,8 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box$0 {
+    val size = 1
+}
+//= expected (pending)
+[{"children":[{"deprecated":false,"kind":7,"name":"size","range":{"end":{"character":16,"line":3},"start":{"character":4,"line":3}},"selectionRange":{"end":{"character":12,"line":3},"start":{"character":8,"line":3}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":1,"line":4},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]

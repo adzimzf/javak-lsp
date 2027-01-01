@@ -1,0 +1,6 @@
+//- /com/demo/Box.kt
+package com.demo
+
+class Box$0(val a: Int, var b: String, c: Int)
+//= expected (pending)
+[{"children":[{"deprecated":false,"detail":": Int","kind":13,"name":"a","range":{"end":{"character":20,"line":2},"start":{"character":10,"line":2}},"selectionRange":{"end":{"character":15,"line":2},"start":{"character":14,"line":2}}},{"deprecated":false,"detail":": String","kind":13,"name":"b","range":{"end":{"character":35,"line":2},"start":{"character":22,"line":2}},"selectionRange":{"end":{"character":27,"line":2},"start":{"character":26,"line":2}}},{"deprecated":false,"detail":"(Int, String, Int)","kind":9,"name":"Box","range":{"end":{"character":44,"line":2},"start":{"character":9,"line":2}},"selectionRange":{"end":{"character":44,"line":2},"start":{"character":9,"line":2}}}],"deprecated":false,"kind":5,"name":"Box","range":{"end":{"character":44,"line":2},"start":{"character":0,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":6,"line":2}}}]
