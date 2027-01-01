@@ -50,6 +50,28 @@ fn no_blank_line_after_a_one_line_declaration() {
 }
 
 #[test]
+fn one_line_function_body_breaks() {
+    assert_eq!(
+        formatted("package a\n\nfun run(){println(1)}\n"),
+        "package a\n\nfun run() {\n    println(1)\n}\n"
+    );
+}
+
+#[test]
+fn one_line_nested_if_body_breaks() {
+    assert_eq!(
+        formatted("fun check(n:Int){if(n>0){println(n)}}\n"),
+        "fun check(n: Int) {\n    if (n > 0) {\n        println(n)\n    }\n}\n"
+    );
+}
+
+#[test]
+fn lambda_is_not_broken() {
+    let text = "fun run() {\n    list.forEach { println(it) }\n}\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
 fn syntax_error_is_left_alone() {
     let text = "class A {\n}\nfun f( =\n";
     assert!(format(text).is_empty());

@@ -1,12 +1,16 @@
 //! Kotlin formatting as kotlin-lsp formats: IntelliJ's Kotlin official
 //! style.
 //!
-//! Only whitespace changes, and no line break is added or removed, because
-//! a Kotlin line break can end a statement. Two things are laid out:
+//! Only whitespace changes: no token changes, and a line break is added
+//! only where it cannot end a statement. Laid out:
 //!
 //! - **Indentation**: a statement, a member and a closing brace are four
 //!   spaces past the line of their `{`. A continuation line moves as far as
 //!   the first line of its statement does.
+//! - **Blank lines**: at most two in a row; one after the package and the
+//!   last import, and one after a declaration with a `{ }` body.
+//! - **Breaks**: a one-line `{ }` body of a class, function or `if` gets
+//!   its own lines. A lambda is never broken.
 //! - **Spaces** where the style decides them; other gaps stay as they are.
 //!
 //! A file with a syntax error is left as it is.
@@ -180,6 +184,9 @@ impl Layout<'_> {
         let Some(previous) = previous_leaf(token) else {
             return;
         };
+        if self.break_body(from, previous, token) {
+            return;
+        }
         let Some(space) = space_between(previous, token) else {
             return;
         };
@@ -188,6 +195,34 @@ impl Layout<'_> {
         if old != new {
             self.replace(from, old, new);
         }
+    }
+
+    /// Breaks a one-line body: the `{` of a class, function or `if` body
+    /// goes onto its own line when a statement follows it on its line, and
+    /// its `}` when a statement precedes it. The body's lines are indented
+    /// one level past its owner. Returns whether the gap was broken.
+    fn break_body(&mut self, from: usize, previous: Node, token: Node) -> bool {
+        if is_comment(previous) || is_comment(token) {
+            return false;
+        }
+        let indent = if previous.kind() == "{" && token.kind() != "}" && body_brace(previous) {
+            self.body_indent(previous.parent()) + INDENT
+        } else if token.kind() == "}" && previous.kind() != "{" && body_brace(token) {
+            self.body_indent(token.parent())
+        } else {
+            return false;
+        };
+        let old = &self.text[from..token.start_byte()];
+        let new = format!("\n{}", " ".repeat(indent));
+        self.replace(from, old, &new);
+        self.indents.push((from, 0, indent));
+        true
+    }
+
+    /// The indentation of the line a body's owner starts on.
+    fn body_indent(&self, body: Option<Node>) -> usize {
+        body.and_then(anchor)
+            .map_or(0, |offset| self.line_of(offset).1)
     }
 
     /// The change from `old`, which starts at `from`, to `new`, keeping what
@@ -393,6 +428,18 @@ fn braces(brace: Node) -> bool {
     brace
         .parent()
         .is_some_and(|parent| CONTAINERS.contains(&parent.kind()))
+}
+
+/// Whether a brace opens or closes a class, a function or an `if` body. A
+/// lambda's or a `when`'s brace is not one of these.
+fn body_brace(brace: Node) -> bool {
+    brace.parent().is_some_and(|parent| match parent.kind() {
+        "class_body" | "enum_class_body" => true,
+        "block" => parent
+            .parent()
+            .is_some_and(|owner| matches!(owner.kind(), "function_body" | "if_expression")),
+        _ => false,
+    })
 }
 
 #[cfg(test)]
