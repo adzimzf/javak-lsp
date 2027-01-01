@@ -1194,4 +1194,12 @@ mod tests {
         let symbols = outline("val a = object : A,\n    B by b");
         assert_eq!(names(&symbols[0].children), [("object : A,\n    B by b".to_owned(), Kind::Object)]);
     }
+
+    #[test]
+    fn object_without_a_body_ends_where_the_next_declaration_starts() {
+        let symbols = outline("val a = object : A\n\nfun after(): Int = 2");
+        assert_eq!(symbols[0].end, at(4, 0));
+        assert_eq!(symbols[0].children[0].end, at(4, 0));
+        assert_eq!(symbols[1].start, at(4, 0));
+    }
 }

@@ -94,7 +94,9 @@ fn objectless(
 ) -> Option<(String, Syn, Vec<Position>)> {
     let tokens = super::errors::tokens(text)?;
     let word = |index: usize| &text[tokens[index].start..tokens[index].end];
-    let mut ends: Vec<usize> = Vec::new();
+    // Each end of a supertype list, and the start of the token after it when
+    // a line break ends the list (the Kotlin LSP ends the object there).
+    let mut ends: Vec<(usize, Option<usize>)> = Vec::new();
     for index in 0..tokens.len() {
         if index + 1 >= tokens.len() || word(index) != "object" || word(index + 1) != ":" {
             continue;
@@ -103,7 +105,11 @@ fn objectless(
             continue;
         }
         if let Some(last) = supertypes_end(text, &tokens, index + 2) {
-            ends.push(tokens[last].end);
+            let next = tokens
+                .get(last + 1)
+                .filter(|token| token.after_newline)
+                .map(|token| token.start);
+            ends.push((tokens[last].end, next));
         }
     }
     if ends.is_empty() {
@@ -111,14 +117,18 @@ fn objectless(
     }
     let mut written = String::with_capacity(text.len() + INSERTED_UNITS as usize * ends.len());
     let mut inserts: Vec<Position> = Vec::new();
+    let mut stretches: Vec<(Position, Position)> = Vec::new();
     let mut from = 0;
-    for end in ends {
+    for (end, next) in ends {
         let at = position_at(text, end);
         let before = inserts.iter().filter(|insert| insert.line == at.line).count() as u32;
         inserts.push(Position {
             line: at.line,
             column: at.column + INSERTED_UNITS * before,
         });
+        if let Some(next) = next {
+            stretches.push((at, position_at(text, next)));
+        }
         written.push_str(&text[from..end]);
         written.push_str(" {}");
         from = end;
@@ -130,6 +140,7 @@ fn objectless(
     }
     let mut fixed = parsed;
     map_tree(&mut fixed, &inserts);
+    stretch_tree(&mut fixed, &stretches);
     if !plan.parts.is_empty() {
         place(&mut fixed, &plan.parts)?;
     }
@@ -194,6 +205,21 @@ fn back(mut at: Position, inserts: &[Position]) -> Position {
         }
     }
     at
+}
+
+/// Moves the end of each node that ends at a `stretch` start to the stretch's
+/// end, so an object that a line break ends reaches the next token. The
+/// supertype list keeps its end: the name of the object is the list as written.
+fn stretch_tree(node: &mut Syn, stretches: &[(Position, Position)]) {
+    if node.kind == "delegation_specifiers" {
+        return;
+    }
+    if let Some((_, next)) = stretches.iter().find(|(at, _)| *at == node.end) {
+        node.end = *next;
+    }
+    for child in &mut node.children {
+        stretch_tree(child, stretches);
+    }
 }
 
 /// Moves every node position of `node` back over `inserts` (see [`back`]).
@@ -544,7 +570,6 @@ mod tests {
         assert_eq!(function.start, at(1, 0));
         assert_eq!(function.text, "fun after(): Int = 2");
         let property = child(&tree, "property_declaration");
-        assert_eq!(property.text, "val a = object : A");
-        assert_eq!(property.end, at(0, 18));
+        assert_eq!(property.end, at(1, 0));
     }
 }
