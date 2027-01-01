@@ -8,6 +8,7 @@ use crate::feature::semantic::{FileView, Found, Snapshot, is_type_declaration, p
 use crate::indexer::kotlin::extension_key;
 use crate::parser::kotlin::raw_tree;
 use crate::parser::{Position, Syn};
+use tower_lsp::lsp_types::Url;
 
 /// One block tag: `@param name text`.
 struct Tag {
@@ -633,61 +634,14 @@ impl Resolver<'_, '_> {
             }
             Some(self.expected_place(found))
         };
-        // A member of the type around, or of `Any` every type extends (an
-        // interface names no `Any` above it), or a name in scope there.
-        if !target.contains('.')
-            && let Some(owner) = self.snapshot.enclosing(file, self.found.node.start)
-            && let Some(member) = self.snapshot.member(&owner, target, None).or_else(|| {
-                let any = self.snapshot.type_named("Any", file)?;
-                self.snapshot.member(&any, target, None)
-            })
-        {
-            return place(&member);
-        }
-        // An extension property of the type the documented function
-        // extends (`[category]` in the KDoc of `Char.isLowerCase`).
-        if !target.contains('.')
-            && let Some(receiver) = self.found.node.child("receiver").map(type_of_node)
-            && let Some(property) = self.snapshot.extension_property(&receiver, target, file)
-        {
-            return place(&property);
-        }
-        if let Some(declared) = self.snapshot.type_named(target, file) {
-            return place(&declared);
-        }
-        if !target.contains('.')
-            && let Some(package) = self.snapshot.package(file)
-            && let Some(function) = self.snapshot.top_level_function_in(&package, target, file)
-        {
-            return place(&function);
-        }
-        if !target.contains('.')
-            && let Some(named) = self
-                .snapshot
-                .name_in_scope(target, file, self.found.node.start)
-        {
-            return place(&named);
-        }
-        // `Type.member`, `package.function`.
-        let (qualifier, last) = target.rsplit_once('.')?;
-        if let Some(owner) = self.snapshot.type_named(qualifier, file) {
-            // What every type has from `Any`.
-            let inherited = self.snapshot.member(&owner, last, None).or_else(|| {
-                let any = self.snapshot.type_named("Any", file)?;
-                self.snapshot.member(&any, last, None)
-            });
-            if let Some(member) = inherited {
-                return place(&member);
-            }
-        }
-        // `Type.extension`: an extension function of that type.
-        if let Some(extension) = self.snapshot.extension_function(qualifier, last, file) {
-            return place(&extension);
-        }
-        let package = qualifier;
-        self.snapshot
-            .top_level_function_in(package, last, file)
-            .and_then(|function| place(&function))
+        resolve_target(
+            self.snapshot,
+            file,
+            self.found.node.start,
+            self.found.node.child("receiver"),
+            target,
+        )
+        .and_then(|found| place(&found))
     }
 
     /// `text` with each `[reference]` a link, or code where it names nothing.
@@ -799,6 +753,212 @@ impl Resolver<'_, '_> {
     }
 }
 
+/// The declaration that a name written in a KDoc link means, seen from
+/// `file` at `at`: a member of the type around, an extension property of
+/// `receiver`, a type, a top-level function, a name in scope, `Type.member`
+/// or `Type.extension`.
+fn resolve_target<'a>(
+    snapshot: &'a Snapshot,
+    file: &'a FileView,
+    at: Position,
+    receiver: Option<&Syn>,
+    target: &str,
+) -> Option<Found<'a>> {
+    // A member of the type around, or of `Any` every type extends (an
+    // interface names no `Any` above it), or a name in scope there.
+    if !target.contains('.')
+        && let Some(owner) = snapshot.enclosing(file, at)
+        && let Some(member) = snapshot.member(&owner, target, None).or_else(|| {
+            let any = snapshot.type_named("Any", file)?;
+            snapshot.member(&any, target, None)
+        })
+    {
+        return Some(member);
+    }
+    // An extension property of the type the documented function extends
+    // (`[category]` in the KDoc of `Char.isLowerCase`).
+    if !target.contains('.')
+        && let Some(receiver) = receiver.map(type_of_node)
+        && let Some(property) = snapshot.extension_property(&receiver, target, file)
+    {
+        return Some(property);
+    }
+    if let Some(declared) = snapshot.type_named(target, file) {
+        return Some(declared);
+    }
+    if !target.contains('.')
+        && let Some(package) = snapshot.package(file)
+        && let Some(function) = snapshot.top_level_function_in(&package, target, file)
+    {
+        return Some(function);
+    }
+    if !target.contains('.')
+        && let Some(named) = snapshot.name_in_scope(target, file, at)
+    {
+        return Some(named);
+    }
+    // `Type.member`, `package.function`.
+    let (qualifier, last) = target.rsplit_once('.')?;
+    if let Some(owner) = snapshot.type_named(qualifier, file) {
+        // What every type has from `Any`.
+        let inherited = snapshot.member(&owner, last, None).or_else(|| {
+            let any = snapshot.type_named("Any", file)?;
+            snapshot.member(&any, last, None)
+        });
+        if let Some(member) = inherited {
+            return Some(member);
+        }
+    }
+    // `Type.extension`: an extension function of that type.
+    if let Some(extension) = snapshot.extension_function(qualifier, last, file) {
+        return Some(extension);
+    }
+    snapshot.top_level_function_in(qualifier, last, file)
+}
+
+/// The places where KDoc comments of the workspace's Kotlin files link to
+/// `declaration`: each `[Name]`, `[label][Name]` or `[a.Name]` that names it,
+/// at the name. Only files that hold the name are read.
+pub(super) fn link_uses<'a>(
+    snapshot: &'a Snapshot,
+    declaration: &Found<'_>,
+) -> Vec<(&'a Url, Position)> {
+    let name = declaration.name.text.as_str();
+    let wanted = (&declaration.file.uri, declaration.selection());
+    let mut places = Vec::new();
+    for file in snapshot.files.iter().filter(|file| {
+        !file.library && file.language == crate::language::Language::Kotlin && file.text.contains(name)
+    }) {
+        for comment in file.tree.walk() {
+            if !matches!(comment.kind.as_str(), "block_comment" | "multiline_comment")
+                || !comment.text.starts_with("/**")
+                || !comment.text.contains(name)
+            {
+                continue;
+            }
+            for (target, offset) in link_targets(&comment.text) {
+                // The last segment of `a.Name` is the name it links to.
+                let last = target.rfind('.').map_or(0, |dot| dot + 1);
+                if &target[last..] != name {
+                    continue;
+                }
+                let Some(found) = resolve_target(snapshot, file, comment.start, None, &target)
+                else {
+                    continue;
+                };
+                if (&found.file.uri, found.selection()) == wanted {
+                    let at = position_in(comment.start, &comment.text, offset + last);
+                    places.push((&file.uri, at));
+                }
+            }
+        }
+    }
+    places
+}
+
+/// The targets of the links in a KDoc comment, each with its byte offset in
+/// `comment`: `[Name]`, `[label][Name]`, `[a.Name]`. Code (fenced, indented
+/// or in backticks) and inline links `[text](url)` are skipped, as
+/// `Resolver::text` skips them.
+fn link_targets(comment: &str) -> Vec<(String, usize)> {
+    let mut targets = Vec::new();
+    let mut fenced = false;
+    let mut line_start = 0;
+    for line in comment.split('\n') {
+        let content_start = line_start + body_offset(line);
+        line_start += line.len() + 1;
+        let content = &comment[content_start..line_start - 1];
+        if content.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || content.starts_with("    ") {
+            continue;
+        }
+        let mut index = 0;
+        while index < content.len() {
+            match content.as_bytes()[index] {
+                b'`' => {
+                    index = match content[index + 1..].find('`') {
+                        Some(at) => index + 1 + at + 1,
+                        None => content.len(),
+                    };
+                }
+                b'[' => {
+                    let Some(close) = content[index + 1..].find(']').map(|at| index + 1 + at)
+                    else {
+                        break;
+                    };
+                    let label = &content[index + 1..close];
+                    let name_like = !label.is_empty()
+                        && label
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '`' | '$'));
+                    match content.as_bytes().get(close + 1) {
+                        Some(b'[') => {
+                            let Some(end) = content[close + 2..].find(']').map(|at| close + 2 + at)
+                            else {
+                                break;
+                            };
+                            push_target(&mut targets, &content[close + 2..end], content_start + close + 2);
+                            index = end + 1;
+                        }
+                        Some(b'(') => index = close + 1,
+                        _ => {
+                            if name_like {
+                                push_target(&mut targets, label, content_start + index + 1);
+                            }
+                            index = close + 1;
+                        }
+                    }
+                }
+                _ => index += 1,
+            }
+        }
+    }
+    targets
+}
+
+/// Adds `raw` as a link target at byte `at` of the comment, without the
+/// spaces and backticks around it.
+fn push_target(targets: &mut Vec<(String, usize)>, raw: &str, at: usize) {
+    let trimmed = raw.trim_matches(|c: char| c == '`' || c.is_whitespace());
+    if let Some(leading) = raw.find(trimmed).filter(|_| !trimmed.is_empty()) {
+        targets.push((trimmed.to_owned(), at + leading));
+    }
+}
+
+/// The byte where the text of a comment line starts, after the indent, the
+/// `/**` or the star, and one space.
+fn body_offset(line: &str) -> usize {
+    let mut rest = line.trim_start();
+    let mut offset = line.len() - rest.len();
+    for marker in ["/**", "*"] {
+        if let Some(after) = rest.strip_prefix(marker) {
+            offset += marker.len();
+            rest = after;
+            break;
+        }
+    }
+    if rest.starts_with(' ') {
+        offset += 1;
+    }
+    offset
+}
+
+/// The place of the byte `offset` of `text`, a comment that starts at
+/// `start`. Columns count UTF-16 units, as the LSP does.
+fn position_in(start: Position, text: &str, offset: usize) -> Position {
+    let before = &text[..offset];
+    let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+    let line = start.line + before.matches('\n').count() as u32;
+    let base = if line_start == 0 { start.column } else { 0 };
+    Position {
+        line,
+        column: base + before[line_start..].encode_utf16().count() as u32,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Found, Snapshot, expect_declaration};
@@ -851,6 +1011,31 @@ mod tests {
     fn kdoc_body(lines: &[&str]) -> Vec<String> {
         let comment: String = lines.iter().map(|line| format!(" *{line}\n")).collect();
         super::body_lines(&format!("/**{comment}*/"))
+    }
+
+    #[test]
+    fn a_kdoc_link_targets_are_found_at_their_offsets() {
+        // `[Report]`, `[label][Other.Name]`, `[a.b.Name]`; the code span,
+        // the inline link `[x](url)` and `[a b]` name nothing.
+        let comment = "/** Shows a [Report], [label][Other.Name], [a.b.Name] `[Code]` [x](url) [a b]. */";
+        let targets = super::link_targets(comment);
+        let names: Vec<&str> = targets.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["Report", "Other.Name", "a.b.Name"]);
+        for (name, offset) in &targets {
+            assert!(comment[*offset..].starts_with(name.as_str()));
+        }
+    }
+
+    #[test]
+    fn a_kdoc_link_in_a_fence_or_on_a_later_line_is_found_by_its_place() {
+        let comment = "/**\n * ```\n * [Hidden]\n * ```\n *   [Shown]\n */";
+        let targets = super::link_targets(comment);
+        assert_eq!(targets.len(), 1);
+        let (name, offset) = &targets[0];
+        assert_eq!(name, "Shown");
+        let start = Position { line: 10, column: 0 };
+        let place = super::position_in(start, comment, *offset);
+        assert_eq!(place, Position { line: 14, column: 6 });
     }
 
     #[test]
