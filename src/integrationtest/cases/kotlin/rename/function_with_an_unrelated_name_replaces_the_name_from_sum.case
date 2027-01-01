@@ -1,0 +1,10 @@
+//- /com/demo/Main.kt
+package com.demo
+
+fun sum$0(): Int = 1
+
+fun use(): Int = sum() + sum()
+//= expected (pending)
+{"documentChanges":[{"edits":[{"newText":"rena","range":{"end":{"character":6,"line":2},"start":{"character":4,"line":2}}},{"newText":"ed","range":{"end":{"character":7,"line":2},"start":{"character":7,"line":2}}},{"newText":"rena","range":{"end":{"character":19,"line":4},"start":{"character":17,"line":4}}},{"newText":"ed","range":{"end":{"character":20,"line":4},"start":{"character":20,"line":4}}},{"newText":"rena","range":{"end":{"character":27,"line":4},"start":{"character":25,"line":4}}},{"newText":"ed","range":{"end":{"character":28,"line":4},"start":{"character":28,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
+//= kotlinlsp
+{"documentChanges":[{"edits":[{"newText":"rena","range":{"end":{"character":6,"line":2},"start":{"character":4,"line":2}}},{"newText":"ed","range":{"end":{"character":7,"line":2},"start":{"character":7,"line":2}}},{"newText":"rena","range":{"end":{"character":19,"line":4},"start":{"character":17,"line":4}}},{"newText":"ed","range":{"end":{"character":20,"line":4},"start":{"character":20,"line":4}}},{"newText":"rena","range":{"end":{"character":27,"line":4},"start":{"character":25,"line":4}}},{"newText":"ed","range":{"end":{"character":28,"line":4},"start":{"character":28,"line":4}}}],"textDocument":{"uri":"file:///com/demo/Main.kt","version":1}}]}
