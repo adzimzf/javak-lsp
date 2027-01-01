@@ -97,9 +97,9 @@
       "priority": "P2"
     },
     "workspaceSymbol": {
-      "date": "2026-12-30",
+      "date": "2027-01-01",
       "lsp": "workspace/symbol",
-      "percent": 20.8,
+      "percent": 25.0,
       "priority": "P2"
     }
   },
