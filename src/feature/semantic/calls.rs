@@ -2,7 +2,7 @@
 
 use super::*;
 use super::function_types::is_function_type;
-use super::lookup::passed_arguments;
+use super::lookup::{passed_arguments, vararg_index};
 
 impl Snapshot {
     /// The type parameters of `method` that `call` binds: by its arguments,
@@ -1446,11 +1446,13 @@ fn bound_distance(declaration: &Syn, variable: &str, family: &[Found<'_>]) -> Op
 pub(super) fn takes_arguments(function: &Syn, given: usize) -> bool {
     let parameters = parameters_of(function);
     let defaulted = defaulted_parameters(function);
-    let variable = parameters
-        .last()
-        .is_some_and(|last| last.kind == "spread_parameter");
-    if variable {
-        return given + 1 >= parameters.len();
+    // Kotlin spec, Function declaration: the parameters after a `vararg`
+    // take no positional argument, so each needs a default value.
+    if let Some(at) = vararg_index(function) {
+        return given >= at
+            && defaulted
+                .get(at + 1..)
+                .is_some_and(|rest| rest.iter().all(|defaulted| *defaulted));
     }
     given <= parameters.len()
         && defaulted
