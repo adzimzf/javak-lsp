@@ -128,6 +128,10 @@ pub struct Indexer {
     pub workspace_pinned: AtomicBool,
     pub workspace_root: OnceLock<PathBuf>,
     documents: DashMap<Url, Document>,
+    /// The version the client sent with each open file (`didOpen` and
+    /// `didChange`). Kept apart from `Document` so that `open` and `change`
+    /// keep their signatures.
+    versions: DashMap<Url, i32>,
     /// The workspace's source files as they are on disk: what the server
     /// knows of a file no editor has open. Read once the workspace root is
     /// known ([`Self::read_workspace`]), again for each file the client says
@@ -156,6 +160,7 @@ impl Indexer {
             workspace_pinned: AtomicBool::new(false),
             workspace_root: OnceLock::new(),
             documents: DashMap::new(),
+            versions: DashMap::new(),
             on_disk: DashMap::new(),
             projects: RwLock::new(Projects::default()),
             reported: RwLock::new(Vec::new()),
@@ -317,6 +322,21 @@ impl Indexer {
 
     pub fn close(&self, uri: &Url) {
         self.documents.remove(uri);
+        self.versions.remove(uri);
+    }
+
+    /// Keeps the version the client sent for the open file `uri`.
+    pub fn set_version(&self, uri: &Url, version: i32) {
+        self.versions.insert(uri.clone(), version);
+    }
+
+    /// The version the client last sent for `uri`. `None` when the editor
+    /// does not have the file open.
+    pub fn version(&self, uri: &Url) -> Option<i32> {
+        if !self.documents.contains_key(uri) {
+            return None;
+        }
+        self.versions.get(uri).map(|version| *version)
     }
 
     /// The files an editor has open.
@@ -1265,5 +1285,23 @@ mod tests {
         .map(|offer| offer.name)
         .collect();
         assert_eq!(offered, vec!["first"]);
+    }
+
+    #[test]
+    fn the_version_of_an_open_file_is_kept_until_it_closes() {
+        let indexer = Indexer::new();
+        let uri = Url::parse("file:///work/Greeter.java").unwrap();
+        let never_opened = Url::parse("file:///work/Other.java").unwrap();
+        assert_eq!(indexer.version(&uri), None, "a file not open has no version");
+
+        indexer.open(uri.clone(), "class Greeter {}".to_owned(), Language::Java);
+        indexer.set_version(&uri, 1);
+        assert_eq!(indexer.version(&uri), Some(1));
+        indexer.set_version(&uri, 2);
+        assert_eq!(indexer.version(&uri), Some(2));
+
+        indexer.close(&uri);
+        assert_eq!(indexer.version(&uri), None, "a closed file has no version");
+        assert_eq!(indexer.version(&never_opened), None);
     }
 }
