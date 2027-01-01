@@ -133,13 +133,13 @@ language-servers = ["javak-lsp"]
 <!-- benchmark:start -->
 | Feature | Priority | Java (JDTLS) | Kotlin (Kotlin LSP) |
 | --- | --- | ---: | ---: |
-| Completion | P0 | 78.9% | 53.3% |
+| Completion | P0 | 94.4% | 53.3% |
 | Definition | P0 | 100% | 100% |
-| Diagnostics | P0 | 100% | 72.4% |
-| Hover | P0 | 96% | 88.4% |
-| References | P1 | 70.7% | 46.2% |
-| Rename | P1 | 97.7% | 37.5% |
-| Signature help | P1 | 100% | 40% |
+| Diagnostics | P0 | 100% | 86.2% |
+| Hover | P0 | 96% | 89.7% |
+| References | P1 | 70.7% | 50% |
+| Rename | P1 | 100% | 37.5% |
+| Signature help | P1 | 100% | 43.8% |
 | Call hierarchy | P2 | 5.3% | 9.1% |
 | Code action | P2 | 26.7% | 0% |
 | Declaration | P2 | 100% | 100% |
@@ -147,7 +147,7 @@ language-servers = ["javak-lsp"]
 | Implementation | P2 | 95.7% | 58.5% |
 | Prepare rename | P2 | 100% | 100% |
 | Selection range | P2 | 100% | 100% |
-| Type definition | P2 | 100% | 93.9% |
+| Type definition | P2 | 100% | 96.4% |
 | Type hierarchy | P2 | 88.2% | 33.3% |
 | Workspace symbol | P2 | 25% | 0% |
 
