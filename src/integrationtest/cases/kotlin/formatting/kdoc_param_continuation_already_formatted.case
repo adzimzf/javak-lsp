@@ -1,0 +1,16 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+/**
+ * List containing things.
+ *
+ * @param includeNested Whether to include nested things.
+ *        If `true`, the comparison will be case-insensitive.
+ *        If `false`, the comparison will consider case sensitivity.
+ * @return A list containing things.
+ */
+fun List<String>.things(includeNested: Boolean = true): List<String> = filter { includeNested || it.isNotEmpty() }
+//= expected (pending)
+[]
+//= kotlinlsp
+[]

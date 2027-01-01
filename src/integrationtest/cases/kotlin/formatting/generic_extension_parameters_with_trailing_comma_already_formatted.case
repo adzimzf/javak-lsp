@@ -1,0 +1,11 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+fun <T : Any> List<T>.firstOrDefaultOf(
+    fallback: T,
+    predicate: (T) -> Boolean,
+): T = firstOrNull(predicate) ?: fallback
+//= expected (pending)
+[]
+//= kotlinlsp
+[]

@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+class Main {
+ fun first(): Int {
+  return 1
+ }
+  fun second(): Int {
+      return 2
+  }
+}
+//= expected (pending)
+[{"newText":"   ","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}},{"newText":"      ","range":{"end":{"character":2,"line":4},"start":{"character":2,"line":4}}},{"newText":"   ","range":{"end":{"character":1,"line":5},"start":{"character":1,"line":5}}},{"newText":"\n","range":{"end":{"character":0,"line":6},"start":{"character":0,"line":6}}},{"newText":"  ","range":{"end":{"character":2,"line":6},"start":{"character":2,"line":6}}},{"newText":"  ","range":{"end":{"character":6,"line":7},"start":{"character":6,"line":7}}},{"newText":"  ","range":{"end":{"character":2,"line":8},"start":{"character":2,"line":8}}}]
+//= kotlinlsp
+[{"newText":"   ","range":{"end":{"character":1,"line":3},"start":{"character":1,"line":3}}},{"newText":"      ","range":{"end":{"character":2,"line":4},"start":{"character":2,"line":4}}},{"newText":"   ","range":{"end":{"character":1,"line":5},"start":{"character":1,"line":5}}},{"newText":"\n","range":{"end":{"character":0,"line":6},"start":{"character":0,"line":6}}},{"newText":"  ","range":{"end":{"character":2,"line":6},"start":{"character":2,"line":6}}},{"newText":"  ","range":{"end":{"character":6,"line":7},"start":{"character":6,"line":7}}},{"newText":"  ","range":{"end":{"character":2,"line":8},"start":{"character":2,"line":8}}}]

@@ -152,6 +152,7 @@ suites! {
         folding_range => FoldingRange,
         workspace_symbol => WorkspaceSymbol,
         diagnostics => Diagnostics,
+        formatting => Formatting,
     }
     // A fixture with both Java and Kotlin files, asked from either side:
     // what one language sees of the other's declarations.

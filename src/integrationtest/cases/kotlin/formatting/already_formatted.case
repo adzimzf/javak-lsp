@@ -1,0 +1,15 @@
+//- /com/demo/Main.kt
+$0package com.demo
+
+class Main {
+    val name: String = "a"
+
+    fun run(count: Int): Int {
+        val total = count + 1
+        return total
+    }
+}
+//= expected (pending)
+[]
+//= kotlinlsp
+[]
