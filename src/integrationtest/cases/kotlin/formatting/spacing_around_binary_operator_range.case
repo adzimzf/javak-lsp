@@ -6,7 +6,7 @@ fun sumTo(i: Int): Int {
     for (k in 0..i) total += k
     return total
 }
-//= expected (pending)
+//= expected
 []
 //= kotlinlsp
 []

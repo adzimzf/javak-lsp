@@ -4,7 +4,7 @@ $0package com.demo
 val a=1
 val b:Int=2
 val c = listOf(1,2,3)
-//= expected (pending)
+//= expected
 [{"newText":" ","range":{"end":{"character":5,"line":2},"start":{"character":5,"line":2}}},{"newText":" ","range":{"end":{"character":6,"line":2},"start":{"character":6,"line":2}}},{"newText":" ","range":{"end":{"character":6,"line":3},"start":{"character":6,"line":3}}},{"newText":" ","range":{"end":{"character":9,"line":3},"start":{"character":9,"line":3}}},{"newText":" ","range":{"end":{"character":10,"line":3},"start":{"character":10,"line":3}}},{"newText":" ","range":{"end":{"character":17,"line":4},"start":{"character":17,"line":4}}},{"newText":" ","range":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}}}]
 //= kotlinlsp
 [{"newText":" ","range":{"end":{"character":5,"line":2},"start":{"character":5,"line":2}}},{"newText":" ","range":{"end":{"character":6,"line":2},"start":{"character":6,"line":2}}},{"newText":" ","range":{"end":{"character":6,"line":3},"start":{"character":6,"line":3}}},{"newText":" ","range":{"end":{"character":9,"line":3},"start":{"character":9,"line":3}}},{"newText":" ","range":{"end":{"character":10,"line":3},"start":{"character":10,"line":3}}},{"newText":" ","range":{"end":{"character":17,"line":4},"start":{"character":17,"line":4}}},{"newText":" ","range":{"end":{"character":19,"line":4},"start":{"character":19,"line":4}}}]
