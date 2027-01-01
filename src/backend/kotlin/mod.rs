@@ -17,6 +17,11 @@ impl LanguageProtocol for Kotlin {
         true
     }
 
+    /// The Kotlin LSP sends only the part of a rename that differs from the old name.
+    fn sends_smallest_rename_edits(&self) -> bool {
+        true
+    }
+
     /// The Kotlin LSP sends `deprecated` on every document symbol.
     fn always_says_deprecated(&self) -> bool {
         true
