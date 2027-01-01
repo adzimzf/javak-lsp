@@ -50,7 +50,7 @@ pub fn format(text: &str, max_columns: usize) -> Vec<Edit> {
         return Vec::new();
     };
     let root = tree.root_node();
-    if root.has_error() {
+    if root.has_error() && !only_missing_member_separators(root) {
         return Vec::new();
     }
     let mut tokens = Vec::new();
@@ -88,6 +88,25 @@ pub fn format(text: &str, max_columns: usize) -> Vec<Edit> {
             text,
         })
         .collect()
+}
+
+/// Whether every error in the tree is a missing class member separator right
+/// before a `}`. tree-sitter-kotlin-ng reports one for `class A{val x=0}`,
+/// where no line break ends the member. Any other error fails the check.
+fn only_missing_member_separators(node: Node) -> bool {
+    if node.is_missing() {
+        return node.kind() == "_class_member_semi"
+            && node.next_sibling().is_some_and(|next| next.kind() == "}");
+    }
+    if node.is_error() {
+        return false;
+    }
+    if !node.has_error() {
+        return true;
+    }
+    let mut cursor = node.walk();
+    node.children(&mut cursor)
+        .all(only_missing_member_separators)
 }
 
 fn collect_tokens<'t>(node: Node<'t>, tokens: &mut Vec<Node<'t>>) {
