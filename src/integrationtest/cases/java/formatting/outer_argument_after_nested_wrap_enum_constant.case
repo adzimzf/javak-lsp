@@ -1,0 +1,11 @@
+//- /com/demo/Kind.java
+$0package com.demo;
+
+public enum Kind {
+	ONE("a" +
+			"b", String.class), TWO(1);
+	Kind(String a, Class<?> b) {}
+	Kind(int a) {}
+}
+//= expected (pending)
+[{"newText":"\n\t","range":{"end":{"character":23,"line":4},"start":{"character":22,"line":4}}},{"newText":"\n\n\t","range":{"end":{"character":1,"line":5},"start":{"character":30,"line":4}}},{"newText":"\n\t","range":{"end":{"character":29,"line":5},"start":{"character":29,"line":5}}},{"newText":"\n\n\t","range":{"end":{"character":1,"line":6},"start":{"character":30,"line":5}}},{"newText":"\n\t","range":{"end":{"character":14,"line":6},"start":{"character":14,"line":6}}}]

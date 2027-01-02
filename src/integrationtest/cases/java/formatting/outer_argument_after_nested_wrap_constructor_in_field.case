@@ -1,0 +1,10 @@
+//- /com/demo/Ctor.java
+$0package com.demo;
+
+public class Ctor {
+	Object field = new Wrapper(
+			"a" +
+					"b", String.class);
+}
+//= expected (pending)
+[{"newText":"\n\t\t\t","range":{"end":{"character":10,"line":5},"start":{"character":9,"line":5}}}]
