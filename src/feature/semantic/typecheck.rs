@@ -1125,7 +1125,8 @@ fn deprecated_enclosing_type(file: &FileView) -> Vec<Report> {
                     .filter_map(|declarator| declarator.child("name"))
                     .map(|name| (name.start, name.end))
                     .collect(),
-                "enum_constant" => member
+                // A nested class is reported on its name, as jdtls does.
+                "enum_constant" | "class_declaration" => member
                     .child("name")
                     .map(|name| (name.start, name.end))
                     .into_iter()
@@ -1391,5 +1392,33 @@ mod tests {
             "{HOLDER}  @SuppressWarnings(\"unchecked\")\n  void m() {{ Object x = (Map<String, String>) data(); }}\n}}\n"
         );
         assert_eq!(messages(&source), Vec::<String>::new());
+    }
+
+    fn enclosing_type_messages(source: &str) -> Vec<String> {
+        messages(source)
+            .into_iter()
+            .filter(|message| message.starts_with("The enclosing type "))
+            .collect()
+    }
+
+    #[test]
+    fn a_nested_class_of_a_deprecated_type_is_reported_once() {
+        let source = "package a;\n@Deprecated\npublic class Holder {\n  public static class Peek {}\n}\n";
+        assert_eq!(
+            enclosing_type_messages(source),
+            vec!["The enclosing type Holder is deprecated, perhaps this member should be marked as deprecated, too?".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_deprecated_nested_class_is_not_reported_again() {
+        let source = "package a;\n@Deprecated\npublic class Holder {\n  @Deprecated\n  public static class Peek {}\n}\n";
+        assert_eq!(enclosing_type_messages(source), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_private_nested_class_of_a_deprecated_type_is_not_reported() {
+        let source = "package a;\n@Deprecated\npublic class Holder {\n  private static class Peek {}\n}\n";
+        assert_eq!(enclosing_type_messages(source), Vec::<String>::new());
     }
 }
