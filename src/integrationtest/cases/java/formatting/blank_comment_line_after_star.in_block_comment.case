@@ -1,13 +1,13 @@
 //- /com/demo/BlockComment.java
 $0package com.demo;
 
-/*
- * First line.
- *   
- * Last line.
- */
 public class BlockComment {
-    int m(int value) { return value; }
+	/*
+	 * First line.
+	 *   
+	 * Last line.
+	 */
+	int a;
 }
-//= expected (pending)
-[{"newText":"\n\t","range":{"end":{"character":4,"line":8},"start":{"character":27,"line":7}}},{"newText":"\n\t\t","range":{"end":{"character":23,"line":8},"start":{"character":22,"line":8}}},{"newText":"\n\t","range":{"end":{"character":37,"line":8},"start":{"character":36,"line":8}}}]
+//= expected
+[{"newText":" \n\t ","range":{"end":{"character":2,"line":6},"start":{"character":3,"line":5}}}]
