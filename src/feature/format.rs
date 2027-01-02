@@ -223,8 +223,6 @@ struct Formatter<'a, 't> {
     blank_lines: Vec<usize>,
     /// The gap before a token is a place the line may wrap.
     wraps: Vec<Option<WrapPoint>>,
-    /// The wrap before a token is only for a line too long.
-    unkept: Vec<bool>,
     /// The gap before a token and the token are left as they are.
     verbatim: Vec<bool>,
     /// The leading comments of the file, left as they are.
@@ -250,7 +248,6 @@ impl<'a, 't> Formatter<'a, 't> {
             starts: vec![None; count],
             blank_lines: vec![0; count],
             wraps: vec![None; count],
-            unkept: vec![false; count],
             verbatim: vec![false; count],
             header: 0,
             range,
@@ -327,15 +324,6 @@ impl<'a, 't> Formatter<'a, 't> {
             index -= 1;
         }
         self.blank_lines[index] = self.blank_lines[index].max(count);
-    }
-
-    /// A place a line too long may wrap, where a line break in the source
-    /// is not kept.
-    fn long_only(&mut self, index: usize, point: WrapPoint) {
-        if index < self.tokens.len() && self.wraps[index].is_none() {
-            self.wraps[index] = Some(point);
-            self.unkept[index] = true;
-        }
     }
 
     fn wrap(&mut self, index: usize, point: WrapPoint) {
@@ -522,10 +510,7 @@ impl<'a, 't> Formatter<'a, 't> {
             long,
         };
         match kind {
-            "argument_list"
-            | "formal_parameters"
-            | "annotation_argument_list"
-            | "inferred_parameters" => {
+            "argument_list" | "formal_parameters" | "inferred_parameters" => {
                 // Wrapped arguments are indented past the call, but a line
                 // too long wraps the call's chain before its arguments. A
                 // lambda's parameters are not wrapped for length.
@@ -550,9 +535,9 @@ impl<'a, 't> Formatter<'a, 't> {
                     let empty = children
                         .get(index + 1)
                         .is_some_and(|next| next.kind() == ")");
-                    let (group, kept) = match child.kind() {
-                        "(" => (node, kind != "annotation_argument_list"),
-                        "," => (chain, true),
+                    let group = match child.kind() {
+                        "(" => node,
+                        "," => chain,
                         _ => continue,
                     };
                     let at = self.after(*child);
@@ -562,11 +547,7 @@ impl<'a, 't> Formatter<'a, 't> {
                         depth: depth_of(group),
                         long: long && !empty,
                     };
-                    if kept {
-                        self.wrap(at, point);
-                    } else {
-                        self.long_only(at, point);
-                    }
+                    self.wrap(at, point);
                 }
             }
             "array_initializer" | "element_value_array_initializer" => {
@@ -822,7 +803,7 @@ impl<'a, 't> Formatter<'a, 't> {
             return line(indent);
         }
         if let Some(point) = self.wraps[index]
-            && ((newlines > 0 && !self.unkept[index]) || forced)
+            && (newlines > 0 || forced)
         {
             return Gap {
                 breaks: 1,
@@ -883,7 +864,7 @@ impl<'a, 't> Formatter<'a, 't> {
             if self.starts[next] == Some(Indent::Structural) {
                 return Indent::StructuralOf(next);
             }
-            if let Some(point) = self.wraps[next].filter(|_| !self.unkept[next]) {
+            if let Some(point) = self.wraps[next] {
                 return point.indent;
             }
         }
