@@ -1,0 +1,8 @@
+//- /com/demo/TwoStrings.java
+$0package com.demo;
+
+public class TwoStrings {
+    @Hint(a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") void m() {}
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":25,"line":2}}},{"newText":"\n\t","range":{"end":{"character":147,"line":3},"start":{"character":146,"line":3}}},{"newText":"\n\t","range":{"end":{"character":157,"line":3},"start":{"character":157,"line":3}}}]

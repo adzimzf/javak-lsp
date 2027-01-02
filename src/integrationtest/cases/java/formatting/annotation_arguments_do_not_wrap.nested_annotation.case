@@ -1,0 +1,10 @@
+//- /com/demo/Nested.java
+$0package com.demo;
+
+public class Nested {
+    @Container(value = @Item(
+            "x"), count = 1)
+    void m() {}
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":21,"line":2}}},{"newText":"","range":{"end":{"character":12,"line":4},"start":{"character":29,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":5},"start":{"character":28,"line":4}}},{"newText":"\n\t","range":{"end":{"character":14,"line":5},"start":{"character":14,"line":5}}}]

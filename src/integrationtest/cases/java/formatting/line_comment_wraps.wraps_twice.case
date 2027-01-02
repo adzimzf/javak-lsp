@@ -1,0 +1,11 @@
+//- /com/demo/WrapsTwice.java
+$0package com.demo;
+
+public class WrapsTwice {
+    // This comment is longer than one line of eighty columns, so it wraps once. It is so long that it needs a second wrap, and then a third line at the end of the comment, which holds the last words.
+    int a;
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":25,"line":2}}},{"newText":"\n\t// ","range":{"end":{"character":84,"line":3},"start":{"character":83,"line":3}}},{"newText":"\n\t// ","range":{"end":{"character":160,"line":3},"start":{"character":159,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":200,"line":3}}}]
+//= jdtls
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":25,"line":2}}},{"newText":"\n\t// ","range":{"end":{"character":84,"line":3},"start":{"character":83,"line":3}}},{"newText":"\n\t// ","range":{"end":{"character":160,"line":3},"start":{"character":159,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":200,"line":3}}}]

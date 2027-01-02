@@ -1,0 +1,13 @@
+//- /com/demo/BlockComment.java
+$0package com.demo;
+
+public class BlockComment {
+	/*
+	 * First line.
+	 *   
+	 * Last line.
+	 */
+	int a;
+}
+//= expected
+[{"newText":" \n\t ","range":{"end":{"character":2,"line":6},"start":{"character":3,"line":5}}}]

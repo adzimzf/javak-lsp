@@ -1,0 +1,9 @@
+//- /com/demo/First.java
+$0package com.demo;
+
+public class First {
+	Object field = new Wrapper("a" +
+			"b", String.class);
+}
+//= expected
+[]
