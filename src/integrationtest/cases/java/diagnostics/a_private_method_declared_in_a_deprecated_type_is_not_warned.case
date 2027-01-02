@@ -1,0 +1,15 @@
+//- /src/main/java/com/demo/legacy/Old.java
+$0package com.demo.legacy;
+
+@Deprecated
+public class Old {
+  private static boolean check(boolean value) { return value; }
+
+  private static class Peek {
+    static boolean look(boolean flag) { return check(flag); }
+  }
+}
+//= expected (pending)
+[{"code":"553648135","message":"The type Old.Peek is never used locally","range":{"end":{"character":27,"line":6},"start":{"character":23,"line":6}},"severity":2,"source":"Java"},{"code":"603979894","message":"The method look(boolean) from the type Old.Peek is never used locally","range":{"end":{"character":37,"line":7},"start":{"character":19,"line":7}},"severity":2,"source":"Java"}]
+//= jdtls
+[{"code":"553648135","message":"The type Old.Peek is never used locally","range":{"end":{"character":27,"line":6},"start":{"character":23,"line":6}},"severity":2,"source":"Java"},{"code":"603979894","message":"The method look(boolean) from the type Old.Peek is never used locally","range":{"end":{"character":37,"line":7},"start":{"character":19,"line":7}},"severity":2,"source":"Java"}]

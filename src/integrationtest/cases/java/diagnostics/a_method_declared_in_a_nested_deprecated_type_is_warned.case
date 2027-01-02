@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/legacy/Outer.java
+$0package com.demo.legacy;
+
+public class Outer {
+  @Deprecated
+  public static class Old {
+    public static boolean check(boolean value) { return value; }
+  }
+}
+//= expected (pending)
+[{"code":"16778649","message":"The enclosing type Outer.Old is deprecated, perhaps this member should be marked as deprecated, too?","range":{"end":{"character":46,"line":5},"start":{"character":26,"line":5}},"severity":3,"source":"Java"}]
+//= jdtls
+[{"code":"16778649","message":"The enclosing type Outer.Old is deprecated, perhaps this member should be marked as deprecated, too?","range":{"end":{"character":46,"line":5},"start":{"character":26,"line":5}},"severity":3,"source":"Java"}]
