@@ -445,6 +445,12 @@ pub fn problem_id(message: &str) -> Option<u32> {
         16_778_626
     } else if has(" must implement the inherited abstract method ") {
         67_109_264
+    } else if message.starts_with("The enclosing type ")
+        && message.ends_with(
+            " is deprecated, perhaps this member should be marked as deprecated, too?",
+        )
+    {
+        16_778_649
     } else if TASK_TAGS.iter().any(|tag| message.starts_with(tag)) {
         536_871_362
     } else {
@@ -1088,4 +1094,15 @@ fn mentioned_names(file: &FileView) -> HashSet<&str> {
         }
     }
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn member_of_deprecated_type_has_code() {
+        let message = "The enclosing type Old is deprecated, perhaps this member should be marked as deprecated, too?";
+        assert_eq!(problem_id(message), Some(16_778_649));
+    }
 }
