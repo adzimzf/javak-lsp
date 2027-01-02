@@ -453,6 +453,10 @@ impl Snapshot {
         if spread {
             return None;
         }
+        // A method of a raw receiver returns the erasure of its result.
+        if object.kind == "method_invocation" && self.is_call_on_raw(object, file) {
+            return self.call_result_type(object, file);
+        }
         // A type variable is no type the sources declare.
         let type_variable = path_to(&written_in.tree, written.start)
             .into_iter()
@@ -463,8 +467,13 @@ impl Snapshot {
         let found = self.written_type(written, written_in)?;
         // Type variables of another file's declaration stand for what the
         // call binds them to there: not said here.
-        let shown = self.rendered(written, written_in, written_in.uri == file.uri)?;
-        Some((found, shown))
+        match self.rendered(written, written_in, written_in.uri == file.uri) {
+            Some(shown) => Some((found, shown)),
+            // The method returns a type of its class's parameters: the
+            // receiver's type arguments fill them in.
+            None if object.kind == "method_invocation" => self.call_result_type(object, file),
+            None => None,
+        }
     }
 
     /// A member type named in front of a static call
@@ -1062,7 +1071,7 @@ fn promoted(left: &str, right: &str) -> Option<String> {
 }
 
 /// A type's name with the types it is nested in: `Token.Doctype`.
-fn plain_name(of: &Found<'_>) -> String {
+pub(super) fn plain_name(of: &Found<'_>) -> String {
     let mut names: Vec<String> = path_to(&of.file.tree, of.name.start)
         .iter()
         .filter(|node| is_type_declaration(node))
