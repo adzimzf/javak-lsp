@@ -1,0 +1,13 @@
+//- /com/demo/Three.java
+$0package com.demo;
+
+public class Three {
+	void run() {
+		call(
+				"a" +
+						"b", String.class, Integer.class);
+	}
+	void call(String a, Class<?> b, Class<?> c) {}
+}
+//= expected
+[{"newText":"\n\t\t\t\t","range":{"end":{"character":11,"line":6},"start":{"character":10,"line":6}}},{"newText":"\n\n\t","range":{"end":{"character":1,"line":8},"start":{"character":2,"line":7}}},{"newText":"\n\t","range":{"end":{"character":46,"line":8},"start":{"character":46,"line":8}}}]
