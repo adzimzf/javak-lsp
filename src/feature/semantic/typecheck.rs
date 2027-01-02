@@ -1135,8 +1135,13 @@ fn deprecated_enclosing_type(file: &FileView) -> Vec<Report> {
                     .filter_map(|declarator| declarator.child("name"))
                     .map(|name| (name.start, name.end))
                     .collect(),
-                // A nested class is reported on its name, as jdtls does.
-                "enum_constant" | "class_declaration" => member
+                // A nested type is reported on its name, as jdtls does.
+                "enum_constant"
+                | "class_declaration"
+                | "interface_declaration"
+                | "enum_declaration"
+                | "record_declaration"
+                | "annotation_type_declaration" => member
                     .child("name")
                     .map(|name| (name.start, name.end))
                     .into_iter()
@@ -1418,6 +1423,23 @@ mod tests {
             enclosing_type_messages(source),
             vec!["The enclosing type Holder is deprecated, perhaps this member should be marked as deprecated, too?".to_owned()]
         );
+    }
+
+    #[test]
+    fn a_nested_interface_enum_record_or_annotation_of_a_deprecated_type_is_reported_once() {
+        for kind in [
+            "public interface Peek {}",
+            "public enum Peek { A }",
+            "public record Peek(int x) {}",
+            "public @interface Peek {}",
+        ] {
+            let source = format!("package a;\n@Deprecated\npublic class Holder {{\n  {kind}\n}}\n");
+            assert_eq!(
+                enclosing_type_messages(&source),
+                vec!["The enclosing type Holder is deprecated, perhaps this member should be marked as deprecated, too?".to_owned()],
+                "{kind}"
+            );
+        }
     }
 
     #[test]
