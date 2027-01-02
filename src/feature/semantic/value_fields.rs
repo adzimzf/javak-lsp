@@ -29,7 +29,9 @@ impl Snapshot {
             if written.kind != "type_identifier" {
                 return None;
             }
-            let bound = member.bindings.get(&written.text)?;
+            let Some(bound) = member.bindings.get(&written.text) else {
+                return self.raw_erasure(object, file, &member, written);
+            };
             let named = self.type_named(&bound.name, member.file)?;
             return (bound.arguments.is_empty()
                 && bound.wildcard.is_none()
@@ -38,6 +40,48 @@ impl Snapshot {
         }
         self.rendered(written, member.file, false)
             .or_else(|| self.rendered_captured(written, member.file))
+    }
+
+    /// The type of a type-variable field read through a raw receiver: a
+    /// variable named without type arguments (`B rr; rr.val`). JLS 4.8: the
+    /// type of a member of a raw type is the erasure of its declared type.
+    /// An unbounded variable erases to `Object`; a bounded one to the
+    /// erasure of its first bound. `None` for `this` and any other receiver
+    /// that is not a raw generic type, and for a field an ancestor declares.
+    fn raw_erasure(
+        &self,
+        object: &Syn,
+        file: &FileView,
+        member: &Found<'_>,
+        written: &Syn,
+    ) -> Option<String> {
+        let (receiver, receiver_in) = self.value_declared(object, file)?;
+        if !matches!(receiver.kind.as_str(), "type_identifier" | "scoped_type_identifier") {
+            return None;
+        }
+        let owner = self.written_type(receiver, receiver_in)?;
+        let declaring = path_to(&member.file.tree, member.name.start)
+            .into_iter()
+            .rev()
+            .find(|node| is_type_declaration(node))?;
+        if owner.node.child("type_parameters").is_none() || !std::ptr::eq(owner.node, declaring) {
+            return None;
+        }
+        let parameter = declaring
+            .child("type_parameters")?
+            .all("type_parameter")
+            .find(|parameter| {
+                parameter
+                    .first("type_identifier")
+                    .is_some_and(|named| named.text == written.text)
+            })?;
+        // JLS 4.6: an unbounded type parameter has the bound `Object`.
+        if parameter.first("type_bound").is_none() {
+            return Some("Object".to_owned());
+        }
+        let bound = erased_bound_of(parameter)?;
+        let named = self.type_named(&bound.name, member.file)?;
+        (bound.dimensions == 0 && is_type_declaration(named.node)).then(|| bound.written())
     }
 
     /// The written type of a value that is a variable, a field or a
@@ -305,6 +349,65 @@ mod tests {
     fn this_in_an_anonymous_class_says_nothing() {
         let body = "  void run() {\n    Objects.equalsMissing(new Job() {\n      void go() { Objects.equalsMissing(this.id); }\n    }.id);\n  }";
         assert_eq!(main_with(body, &[]), Vec::<String>::new());
+    }
+
+    /// `Box` is the generic class read through; `body` is the class `Main`.
+    fn with_box(box_source: &str, body: &str) -> Vec<String> {
+        let main = format!("package a;\nclass Main {{\n{body}\n}}\n");
+        let files = [
+            ("file:///work/java/lang/Object.java", "package java.lang;\npublic class Object {}\n"),
+            ("file:///work/java/lang/Long.java", "package java.lang;\npublic final class Long {}\n"),
+            ("file:///work/a/Objects.java", "package a;\npublic final class Objects {}\n"),
+            ("file:///work/a/Job.java", JOB),
+            ("file:///work/a/Box.java", box_source),
+            ("file:///work/a/Main.java", main.as_str()),
+        ];
+        messages(&files)
+    }
+
+    #[test]
+    fn an_unbounded_type_variable_field_through_a_raw_receiver_is_object() {
+        let box_source = "package a;\npublic class Box<K, V> {\n  public V val;\n}\n";
+        let body = "  void run(Box rr) {\n    Objects.equalsMissing(rr.val);\n  }";
+        assert_eq!(with_box(box_source, body), [equals_missing("Object")]);
+    }
+
+    #[test]
+    fn a_bounded_type_variable_field_through_a_raw_receiver_is_its_bound() {
+        let box_source = "package a;\npublic class Box<V extends Job> {\n  public V val;\n}\n";
+        let body = "  void run(Box rr) {\n    Objects.equalsMissing(rr.val);\n  }";
+        assert_eq!(with_box(box_source, body), [equals_missing("Job")]);
+    }
+
+    #[test]
+    fn a_type_variable_field_through_a_raw_receiver_with_a_type_variable_bound_says_nothing() {
+        let box_source = "package a;\npublic class Box<K, V extends K> {\n  public V val;\n}\n";
+        let body = "  void run(Box rr) {\n    Objects.equalsMissing(rr.val);\n  }";
+        assert_eq!(with_box(box_source, body), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_raw_receiver_gives_object_and_a_parameterized_receiver_is_unchanged() {
+        let box_source = "package a;\npublic class Box<K, V> {\n  public V val;\n}\n";
+        // The parameterized receiver says nothing, as before this rule:
+        // only the raw one is erased.
+        let body = "  void run(Box<String, Long> p, Box rr) {\n    Objects.equalsMissing(p.val);\n    Objects.equalsMissing(rr.val);\n  }";
+        assert_eq!(with_box(box_source, body), [equals_missing("Object")]);
+    }
+
+    #[test]
+    fn this_in_a_generic_class_says_nothing_beside_a_raw_receiver() {
+        // `Box` is the last file, so its messages are the ones read.
+        let main = "package a;\nclass Main {\n}\n";
+        let box_source = "package a;\npublic class Box<X> {\n  X x;\n  void run(Box rr) {\n    Objects.equalsMissing(this.x);\n    Objects.equalsMissing(rr.x);\n  }\n}\n";
+        let files = [
+            ("file:///work/java/lang/Object.java", "package java.lang;\npublic class Object {}\n"),
+            ("file:///work/java/lang/Long.java", "package java.lang;\npublic final class Long {}\n"),
+            ("file:///work/a/Objects.java", "package a;\npublic final class Objects {}\n"),
+            ("file:///work/a/Main.java", main),
+            ("file:///work/a/Box.java", box_source),
+        ];
+        assert_eq!(messages(&files), [equals_missing("Object")]);
     }
 }
 
