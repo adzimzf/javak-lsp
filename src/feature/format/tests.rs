@@ -1,9 +1,13 @@
 use super::*;
 
 fn formatted(text: &str) -> String {
+    formatted_with(text, false)
+}
+
+fn formatted_with(text: &str, insert_spaces: bool) -> String {
     let options = Options {
         tab_size: 4,
-        insert_spaces: false,
+        insert_spaces,
         max_line_length: 120,
         indent_size: 4,
     };
@@ -70,6 +74,39 @@ fn wraps_a_line_comment_at_eighty_columns() {
     let laid_out = line_comment(&comment, "", 0);
     assert!(laid_out.lines().all(|line| line.len() <= COMMENT_LENGTH));
     assert!(laid_out.lines().all(|line| line.starts_with("// word")));
+}
+
+/// A trailing line comment long enough to wrap, after `code`.
+fn trailing_comment(code: &str) -> String {
+    let words: Vec<&str> = std::iter::repeat_n("word", 30).collect();
+    format!("class A {{\n{code} // {}\n}}\n", words.join(" "))
+}
+
+#[test]
+fn trailing_comment_wrap_with_tabs_goes_to_the_next_tab_stop() {
+    // "//" at column 11 (not a tab stop) -> 3 tabs, column 12.
+    let out = formatted(&trailing_comment("\tint a;"));
+    assert!(out.lines().nth(2).unwrap().starts_with("\t\t\t// word"));
+    // "//" at column 13 -> 4 tabs, column 16.
+    let out = formatted(&trailing_comment("\tint abc;"));
+    assert!(out.lines().nth(2).unwrap().starts_with("\t\t\t\t// word"));
+}
+
+#[test]
+fn trailing_comment_wrap_with_tabs_stays_on_a_tab_stop() {
+    // "//" at column 12, a tab stop -> 3 tabs, the same column.
+    let out = formatted(&trailing_comment("\tint ab;"));
+    assert!(out.lines().nth(2).unwrap().starts_with("\t\t\t// word"));
+}
+
+#[test]
+fn trailing_comment_wrap_with_spaces_goes_to_the_exact_column() {
+    // "//" at column 11 -> 11 spaces, no rounding.
+    let out = formatted_with(&trailing_comment("    int a;"), true);
+    assert!(out.lines().nth(2).unwrap().starts_with(&format!("{}// word", " ".repeat(11))));
+    // "//" at column 13 -> 13 spaces.
+    let out = formatted_with(&trailing_comment("    int abc;"), true);
+    assert!(out.lines().nth(2).unwrap().starts_with(&format!("{}// word", " ".repeat(13))));
 }
 
 /// An annotation on a field, so that a wrapped line has the indent of a member.
