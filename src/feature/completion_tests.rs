@@ -697,3 +697,24 @@ fn a_value_of_an_enum_has_the_members_of_enum_and_the_static_ones() {
         ["String name", "int rank", "Class<T> type, String name"]
     );
 }
+
+/// JLS 4.5.1: a type argument list is `<T1,...,Tn>`; jdtls writes a
+/// variable's type from its signature with no space after the comma,
+/// nested arguments too. The expression keeps the text as written.
+#[test]
+fn var_writes_the_type_arguments_of_its_variable_without_a_space_after_the_comma() {
+    let var_of = |body: &str| -> String {
+        postfix_at(body)
+            .into_iter()
+            .find(|(name, _)| name == "var")
+            .map(|(_, text)| text)
+            .unwrap_or_default()
+    };
+    assert!(
+        var_of("Map<String, Integer> m = null; m.|").starts_with("Map<String,Integer> ${1:"),
+        "{}",
+        var_of("Map<String, Integer> m = null; m.|")
+    );
+    let nested = var_of("Map<String, List<Integer>> m = null; m.|");
+    assert!(nested.starts_with("Map<String,List<Integer>> ${1:"), "{nested}");
+}

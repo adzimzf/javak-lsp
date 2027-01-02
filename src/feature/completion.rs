@@ -23,7 +23,7 @@ pub use shown::{ItemKind, Shown};
 use gather::*;
 pub(crate) use members::Request;
 use members::*;
-pub use text::typed_prefix;
+pub use text::{tight_type_arguments, typed_prefix};
 use text::*;
 use visible::*;
 
