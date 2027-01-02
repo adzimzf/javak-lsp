@@ -134,3 +134,96 @@ fn annotation_line_comment_keeps_its_line_break() {
     let text = annotated("@Q(value = 1, // why\n\t\t\tc = 3)");
     assert_eq!(formatted(&text), text);
 }
+
+/// A statement in a method body, so that a wrapped line has the indent of a statement.
+fn in_method(statement: &str) -> String {
+    format!("class A {{\n\tvoid m() {{\n\t\t{statement}\n\t}}\n}}\n")
+}
+
+#[test]
+fn outer_wrap_before_an_argument_after_a_wrapped_argument_in_a_field() {
+    assert_eq!(
+        formatted("class A {\n\tB t = new C<>(\n\t\t\t\"a\" +\n\t\t\t\t\t\"b\", String.class);\n}\n"),
+        "class A {\n\tB t = new C<>(\n\t\t\t\"a\" +\n\t\t\t\t\t\"b\",\n\t\t\tString.class);\n}\n"
+    );
+}
+
+#[test]
+fn outer_wrap_before_the_second_argument_after_a_wrapped_argument() {
+    assert_eq!(
+        formatted(&in_method("foo(\n\t\t\t\ta +\n\t\t\t\t\t\tb, c, d);")),
+        in_method("foo(\n\t\t\t\ta +\n\t\t\t\t\t\tb,\n\t\t\t\tc, d);")
+    );
+}
+
+#[test]
+fn outer_wrap_before_an_argument_after_a_nested_wrapped_call() {
+    assert_eq!(
+        formatted(&in_method("foo(\n\t\t\t\tbar(a,\n\t\t\t\t\t\tb), c).baz().qux();")),
+        in_method("foo(\n\t\t\t\tbar(a,\n\t\t\t\t\t\tb),\n\t\t\t\tc).baz().qux();")
+    );
+}
+
+#[test]
+fn outer_wrap_before_a_chain_dot_after_a_wrapped_receiver() {
+    assert_eq!(
+        formatted(&in_method("foo(a)\n\t\t\t\t.bar(b +\n\t\t\t\t\t\tc).baz(d);")),
+        in_method("foo(a)\n\t\t\t\t.bar(b +\n\t\t\t\t\t\tc)\n\t\t\t\t.baz(d);")
+    );
+}
+
+#[test]
+fn outer_wrap_before_an_enum_constant_after_a_wrapped_constant() {
+    assert_eq!(
+        formatted("enum E {\n\tX(1,\n\t\t\t2), Y(3);\n}\n"),
+        "enum E {\n\tX(1,\n\t\t\t2),\n\tY(3);\n}\n"
+    );
+}
+
+#[test]
+fn outer_wrap_keeps_arguments_on_the_line_when_the_first_is_on_the_call_line() {
+    let text = in_method("foo(a +\n\t\t\t\tb, c, d);");
+    assert_eq!(formatted(&text), text);
+}
+
+#[test]
+fn outer_wrap_keeps_a_conditional_after_a_wrapped_call_argument() {
+    let text = in_method("int x = a + foo(1,\n\t\t\t\t2) + c;");
+    assert_eq!(formatted(&text), text);
+}
+
+#[test]
+fn outer_wrap_keeps_a_later_declarator_after_a_wrapped_initializer() {
+    let text = "class A {\n\tint a = foo(1 +\n\t\t\t2), b = 3;\n}\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn outer_wrap_keeps_throws_after_wrapped_parameters() {
+    let text = "class A {\n\tvoid m(int a,\n\t\t\tint b) throws E, F {\n\t}\n}\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn outer_wrap_keeps_arguments_after_a_lambda_body() {
+    let text = in_method("foo(() -> {\n\t\t\treturn 1;\n\t\t}, b);");
+    assert_eq!(formatted(&text), text);
+}
+
+#[test]
+fn outer_wrap_keeps_arguments_after_an_anonymous_class_body() {
+    let text = in_method("foo(new R() {\n\t\t\tint x;\n\t\t}, b);");
+    assert_eq!(formatted(&text), text);
+}
+
+#[test]
+fn outer_wrap_keeps_arguments_after_an_array_initializer() {
+    let text = in_method("foo(new int[] {\n\t\t\t\t1, 2\n\t\t}, b);");
+    assert_eq!(formatted(&text), text);
+}
+
+#[test]
+fn outer_wrap_keeps_a_conditional_condition_that_wraps_first() {
+    let text = in_method("int x = foo(\n\t\t\t\ta +\n\t\t\t\t\t\tb) > 0 ? c : d;");
+    assert_eq!(formatted(&text), text);
+}

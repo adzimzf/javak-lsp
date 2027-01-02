@@ -195,6 +195,10 @@ struct WrapPoint {
     owner: usize,
     depth: usize,
     long: bool,
+    /// The token the Eclipse anchor of a forced wrap is, when it is not the
+    /// anchor of `indent`: the last token of a conditional's condition, or
+    /// the last token of the innermost receiver of a call chain.
+    outer: Option<usize>,
 }
 
 /// The whitespace before a token, decided.
@@ -292,6 +296,29 @@ impl<'a, 't> Formatter<'a, 't> {
             index += 1;
         }
         index
+    }
+
+    /// The index of the last token of `node` that is not a comment.
+    fn last_token(&self, node: Node) -> usize {
+        let mut index = self.after(node) - 1;
+        while index > 0 && is_comment(self.tokens[index]) {
+            index -= 1;
+        }
+        index
+    }
+
+    /// The last token of the innermost receiver of a call chain `call`.
+    /// For `foo(...).bar()` that is the `)` of the first call.
+    fn receiver_end(&self, call: Node) -> usize {
+        let mut current = call;
+        while let Some(object) = current
+            .child_by_field_name("object")
+            .filter(|object| object.kind() == "method_invocation")
+        {
+            current = object;
+        }
+        let anchor = current.child_by_field_name("object").unwrap_or(current);
+        self.last_token(anchor)
     }
 
     fn index_of(&self, token: Node) -> usize {
@@ -508,6 +535,7 @@ impl<'a, 't> Formatter<'a, 't> {
             owner: owner.id(),
             depth: depth_of(owner),
             long,
+            outer: None,
         };
         match kind {
             "argument_list" | "formal_parameters" | "inferred_parameters" => {
@@ -546,6 +574,7 @@ impl<'a, 't> Formatter<'a, 't> {
                         owner: group.id(),
                         depth: depth_of(group),
                         long: long && !empty,
+                        outer: None,
                     };
                     self.wrap(at, point);
                 }
@@ -569,6 +598,7 @@ impl<'a, 't> Formatter<'a, 't> {
                                     owner: node.id(),
                                     depth,
                                     long: false,
+                                    outer: None,
                                 },
                             );
                         }
@@ -591,6 +621,7 @@ impl<'a, 't> Formatter<'a, 't> {
                                 owner: node.id(),
                                 depth,
                                 long: true,
+                                outer: None,
                             },
                         );
                     }
@@ -636,11 +667,17 @@ impl<'a, 't> Formatter<'a, 't> {
             "ternary_expression" => {
                 // A conditional nested in another's alternative wraps two
                 // levels past the line it starts on, each deeper than the last.
+                // Eclipse anchors a forced wrap before `?` or `:` on the
+                // last token of the condition.
+                let outer = node
+                    .child_by_field_name("condition")
+                    .map(|condition| self.last_token(condition));
                 for child in children
                     .iter()
                     .filter(|child| matches!(child.kind(), "?" | ":"))
                 {
-                    self.wrap(self.index_of(*child), point(node, true, self));
+                    let at = self.index_of(*child);
+                    self.wrap(at, WrapPoint { outer, ..point(node, true, self) });
                 }
             }
             "method_invocation" => {
@@ -663,12 +700,15 @@ impl<'a, 't> Formatter<'a, 't> {
                             | "parenthesized_expression"
                     )
                 });
+                // Eclipse anchors a forced wrap before `.` on the last token
+                // of the innermost receiver of the chain.
+                let outer = Some(self.receiver_end(node));
                 for child in children
                     .iter()
                     .filter(|child| child.kind() == "." && after_a_call)
                 {
                     let at = self.index_of(*child);
-                    self.wrap(at, point(owner, true, self));
+                    self.wrap(at, WrapPoint { outer, ..point(owner, true, self) });
                 }
             }
             _ => {}
@@ -1070,12 +1110,54 @@ impl<'a, 't> Formatter<'a, 't> {
             {
                 end += 1;
             }
-            if let Some(at) = self.wrap_in_line(index, end, gaps, indents, forced) {
+            let wrapped = self.wrap_in_line(index, end, gaps, indents, forced);
+            let forced_at = self.force_wrap(index, end, gaps, indents, forced);
+            let next = match (wrapped, forced_at) {
+                (Some(wrap), Some(force)) => Some(wrap.min(force)),
+                (wrap, force) => wrap.or(force),
+            };
+            if let Some(at) = next {
                 return Some(at);
             }
             index = end;
         }
         None
+    }
+
+    /// Eclipse's force wrap (WrapExecutor.checkForceWrap, with
+    /// wrap_outer_expressions_when_nested): the line of tokens `start..end`
+    /// starts with a token that can wrap, and a later token that can wrap
+    /// would get a smaller indent on a line of its own. That token wraps,
+    /// also when the line is short. Returns the first such token.
+    fn force_wrap(
+        &self,
+        start: usize,
+        end: usize,
+        gaps: &[Gap],
+        indents: &[usize],
+        forced: &[bool],
+    ) -> Option<usize> {
+        let first = self.wraps[start]?;
+        if gaps[start].breaks == 0 || matches!(first.indent, Indent::Closing(_)) {
+            return None;
+        }
+        (start + 1..end).find(|&index| {
+            if forced[index] || gaps[index].verbatim {
+                return false;
+            }
+            let Some(point) = self.wraps[index] else {
+                return false;
+            };
+            let own = match point.indent {
+                Indent::Closing(_) => return false,
+                Indent::Structural => self.structural(index, &|at| indents[at]),
+                Indent::Continuation(anchor) => {
+                    indents[point.outer.unwrap_or(anchor).min(index)] + CONTINUATION
+                }
+                Indent::StructuralOf(_) => return false,
+            };
+            own < indents[start]
+        })
     }
 
     fn newline_in_verbatim(&self, gaps: &[Gap], index: usize) -> bool {
