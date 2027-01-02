@@ -346,11 +346,48 @@ fn a_call_statement_on_an_expression_is_rewritten_whole() {
     );
 }
 
-/// Nothing typed after the `.` is no name to rewrite a call around.
+/// Nothing typed after the `.` is read as one typed: the call statement is
+/// rewritten the same way, and its end is in the written file.
 #[test]
-fn no_call_statement_is_rewritten_before_a_name_is_typed() {
+fn a_call_statement_is_rewritten_before_a_name_is_typed() {
+    let ends = |line: u32, column: u32| Some(Position { line, column });
+    // `    make().("x");`: the statement ends at column 17. A call with no
+    // arguments on a plain name or on nothing (`make()`) is read as a plain
+    // name while no name is typed (jdtls, `ops().|("a", "b")`): the name alone.
     assert_eq!(
         written_at("make().|(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
+    assert_eq!(
+        written_at("node.make().|(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
+    // In a recovered body the same call is rewritten.
+    assert_eq!(
+        written_at("if (node != null) make().|(\"x\");", "add").0,
+        "add(${1:key})"
+    );
+    // A call with an argument, or on `this` or on a call, is an expression.
+    assert_eq!(
+        written_at("this.make().|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 22))
+    );
+    assert_eq!(
+        written_at("make().make().|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 24))
+    );
+    assert_eq!(
+        written_at("node.add(\"y\").|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 24))
+    );
+    // A plain name receiver, in a recovered body: `    if (node != null) node.("x");`.
+    assert_eq!(
+        written_at("if (node != null) node.|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 33))
+    );
+    // A plain name receiver in a method's own body: the name alone.
+    assert_eq!(
+        written_at("node.|(\"x\");", "add"),
         ("add".to_owned(), None)
     );
 }
@@ -683,4 +720,65 @@ fn a_value_of_an_enum_has_the_members_of_enum_and_the_static_ones() {
         written("valueOf"),
         ["String name", "int rank", "Class<T> type, String name"]
     );
+}
+
+/// JLS 4.5.1: a type argument list is `<T1,...,Tn>`; jdtls writes a
+/// variable's type from its signature with no space after the comma,
+/// nested arguments too. The expression keeps the text as written.
+#[test]
+fn var_writes_the_type_arguments_of_its_variable_without_a_space_after_the_comma() {
+    let var_of = |body: &str| -> String {
+        postfix_at(body)
+            .into_iter()
+            .find(|(name, _)| name == "var")
+            .map(|(_, text)| text)
+            .unwrap_or_default()
+    };
+    assert!(
+        var_of("Map<String, Integer> m = null; m.|").starts_with("Map<String,Integer> ${1:"),
+        "{}",
+        var_of("Map<String, Integer> m = null; m.|")
+    );
+    let nested = var_of("Map<String, List<Integer>> m = null; m.|");
+    assert!(nested.starts_with("Map<String,List<Integer>> ${1:"), "{nested}");
+}
+
+/// The sort text jdtls gives `name` at the `|` of `body`, a statement in a
+/// `Holder` method (`make()` returns a `Holder`, `clear()` nothing).
+fn sort_at(body: &str, name: &str) -> String {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  Holder make() {{ return this; }}\n  void clear() {{}}\n  void m(Holder node) {{\n    {before}{after}\n  }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 5,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    proposals
+        .into_iter()
+        .find(|proposal| proposal.name == name)
+        .unwrap_or_else(|| panic!("{name} is offered in {body}"))
+        .sort
+}
+
+/// JLS 15.21: the right operand of `==` or `!=` is wanted as the type of
+/// the left one (as a cast reads it), so a method returning that type
+/// ranks before one returning nothing; a left `null` gives no points, so
+/// both rank alike.
+#[test]
+fn the_right_operand_of_an_equality_is_wanted_as_the_left_type() {
+    let ranks_first = sort_at("Holder h = null; if (make() == h.|) {}", "make")
+        < sort_at("Holder h = null; if (make() == h.|) {}", "clear");
+    assert!(ranks_first);
+    let alike = sort_at("Holder h = null; if (null == h.|) {}", "make")
+        == sort_at("Holder h = null; if (null == h.|) {}", "clear");
+    assert!(alike);
 }

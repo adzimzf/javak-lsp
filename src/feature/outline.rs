@@ -481,7 +481,7 @@ fn parameter_types(declaration: &Syn) -> Vec<String> {
         .collect()
 }
 
-fn is_type(node: &Syn) -> bool {
+pub(crate) fn is_type(node: &Syn) -> bool {
     matches!(
         node.kind.as_str(),
         "type_identifier"

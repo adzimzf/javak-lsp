@@ -30,10 +30,12 @@ use crate::parser::{Position, Syn};
 
 mod arguments;
 mod creation;
+mod equality;
 mod scope;
 
 use arguments::*;
 use creation::*;
+use equality::*;
 use scope::*;
 
 /// The order offers are sorted in: each group by name.
@@ -582,16 +584,19 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
+        // `Collections.<String>|name()`: the type arguments make it a call.
+        let explicit = super::members::explicit_type_arguments(path, name);
         // `Shape.ar|(…)`: a call on a type's own name, which jdtls offers no
         // member types or implicit enum methods for, once a name is begun.
         // A value's members are the same whatever follows the name.
-        let calling = !prefix.is_empty()
-            && path.iter().rev().any(|node| {
-                node.kind == "method_invocation"
-                    && node
-                        .child("name")
-                        .is_some_and(|called| called.start == name.start)
-            });
+        let calling = !explicit.is_empty()
+            || (!prefix.is_empty()
+                && path.iter().rev().any(|node| {
+                    node.kind == "method_invocation"
+                        && node
+                            .child("name")
+                            .is_some_and(|called| called.start == name.start)
+                }));
         // `(NodeList) expression.e|(…)`: a cast wants what it may narrow
         // or widen.
         let cast_type = path
@@ -616,7 +621,6 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     .flatten()
             })
             .map(|written| written.written());
-        let cast = cast_type.is_some();
         // What the place wants (`int value = Units.|`) ranks first. An
         // argument is wanted as the parameter at its position of every
         // overload of the call, and members are weighed by the name of the
@@ -627,8 +631,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 .any(|child| child.start == name.start && child.kind == name.kind)
         });
         let argument = access.and_then(|access| snapshot.argument_wanted(access, file));
-        let (own, also_expected, parameter_name) = match argument {
-            Some(wanted) => (
+        // The right operand of `==` or `!=` is wanted as the type of the
+        // left one, as a cast reads it; a left `null` wants nothing.
+        let equality = access.and_then(|access| equality_right_operand(snapshot, file, path, access));
+        let compared = equality.is_some();
+        let (own, also_expected, parameter_name) = match (argument, equality) {
+            (Some(wanted), _) => (
                 wanted.own,
                 wanted
                     .others
@@ -637,16 +645,18 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     .collect::<Vec<_>>(),
                 wanted.name,
             ),
-            None => (
+            (None, Some(wanted)) => (wanted, Vec::new(), None),
+            (None, None) => (
                 access.and_then(|access| snapshot.expected_type_of(access, file)),
                 Vec::new(),
                 None,
             ),
         };
+        let cast = cast_type.is_some() || (compared && own.is_some());
         let expected = own
             .map(|expected| expected.written())
             .or(cast_type)
-            .or_else(|| expected_from_text(file, path, receiver));
+            .or_else(|| (!compared).then(|| expected_from_text(file, path, receiver)).flatten());
         // `super.|` as a statement of its own, in a method: JDT weighs the
         // method of the same name the body is in (`computeRelevanceForSuper`).
         let overriding_statement = receiver.kind == "super"
@@ -671,7 +681,8 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             .starts_with('(');
         let later_operand =
             arguments_follow && access.is_some_and(|access| is_a_later_operand(path, access));
-        let methods_only = (super::in_recovered_body(path)
+        let methods_only = !explicit.is_empty()
+            || (super::in_recovered_body(path)
             && !access.is_some_and(|access| whole_condition(path, access, receiver))
             && arguments_follow)
             || later_operand
@@ -685,6 +696,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 calling,
                 expected: expected.as_deref(),
                 cast,
+                type_arguments: &explicit,
                 request: Some(&super::Request {
                     cursor: Position {
                         line: name.start.line,
@@ -769,7 +781,8 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         let continues = text_after(context)
             .starts_with(|next: char| next.is_alphanumeric() || next == '_' || next == '$');
         let shape = postfix_shape(context, path, receiver, names_a_type);
-        if continues || shape == PostfixShape::None {
+        // No template where type arguments are written (`a.<T>|`).
+        if continues || shape == PostfixShape::None || !explicit.is_empty() {
             // none
         } else if let Some((declared, written, from, as_a_type)) = initialized {
             offers.extend(super::templates::postfix(

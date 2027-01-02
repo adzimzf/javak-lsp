@@ -87,14 +87,47 @@ pub(super) fn receiver_of<'a>(path: &[&'a Syn], name: &Syn) -> Option<&'a Syn> {
             .iter()
             .any(|child| child.start == name.start && child.kind == name.kind)
     })?;
-    let at = parent
+    let mut at = parent
         .children
         .iter()
         .position(|child| child.start == name.start && child.kind == name.kind)?;
+    // JLS 15.12: type arguments may stand between the dot and the method
+    // name (`Collections.<String>name()`), so they are skipped.
+    if at >= 1 && parent.children[at - 1].kind == "type_arguments" {
+        at -= 1;
+    }
     if at < 2 || parent.children[at - 1].kind != "." {
         return None;
     }
     Some(&parent.children[at - 2])
+}
+
+/// The type arguments written between the dot and the name of a call
+/// (`Collections.<String>name()`), in order. Empty when none are written.
+pub(super) fn explicit_type_arguments(path: &[&Syn], name: &Syn) -> Vec<Type> {
+    let Some(parent) = path.iter().rev().find(|node| {
+        node.children
+            .iter()
+            .any(|child| child.start == name.start && child.kind == name.kind)
+    }) else {
+        return Vec::new();
+    };
+    let Some(at) = parent
+        .children
+        .iter()
+        .position(|child| child.start == name.start && child.kind == name.kind)
+    else {
+        return Vec::new();
+    };
+    match at.checked_sub(1).map(|before| &parent.children[before]) {
+        Some(written) if written.kind == "type_arguments" => written
+            .children
+            .iter()
+            .filter(|child| !matches!(child.kind.as_str(), "<" | ">" | ","))
+            .map(crate::feature::semantic::type_of_node)
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// The type a receiver has. A receiver written next to a name the parser
@@ -215,6 +248,7 @@ pub(super) fn members(
         expected,
         cast,
         request,
+        type_arguments,
     } = ask;
     // `names.length` of an array, and nothing else an array has.
     if let Some(written) = type_of_receiver(snapshot, file, receiver)
@@ -264,6 +298,7 @@ pub(super) fn members(
                 expected,
                 cast,
                 request: None,
+                type_arguments,
             },
         );
         // `Registry.INSTANCE`: the static field a Kotlin `object` is
@@ -321,8 +356,9 @@ pub(super) fn members(
             }
         }
         // `Suit.class`: a class literal, after the members; jdtls offers it
-        // as well where arguments follow (`Validate.|(ok)`).
-        if features(file.language).offers_jdt_completion_extras() {
+        // as well where arguments follow (`Validate.|(ok)`), not after type
+        // arguments (`Validate.<T>|`).
+        if features(file.language).offers_jdt_completion_extras() && type_arguments.is_empty() {
             let literal = format!(
                 "Class<{}>",
                 snapshot.qualified_type_name(declaration.file, declaration.node)
@@ -387,6 +423,7 @@ pub(super) fn members(
                 expected,
                 cast,
                 request: None,
+                type_arguments,
             },
         );
     }
@@ -408,6 +445,7 @@ pub(super) fn members(
                 expected,
                 cast,
                 request,
+                type_arguments,
             },
         );
     }
@@ -475,6 +513,7 @@ pub(super) fn members(
                     expected,
                     cast,
                     request,
+                    type_arguments,
                 },
             )
         })
@@ -608,6 +647,7 @@ pub(super) fn members_of_unimported(
         expected,
         cast,
         request,
+        type_arguments,
         ..
     } = ask;
     if written.dimensions > 0
@@ -700,6 +740,7 @@ pub(super) fn members_of_unimported(
                 expected,
                 cast,
                 request,
+                type_arguments,
             },
         );
         for mut offer in found {
@@ -840,6 +881,10 @@ pub(super) struct Ask<'a> {
     /// The completion is the operand of a cast.
     pub(super) cast: bool,
     pub(super) request: Option<&'a Request<'a>>,
+    /// The type arguments written before the name (`Collections.<String>|`):
+    /// only methods with as many type parameters are offered, each typed
+    /// with its argument.
+    pub(super) type_arguments: &'a [Type],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -866,8 +911,16 @@ pub(crate) struct Request<'a> {
     pub overriding: Option<&'a Syn>,
 }
 
-/// Whether a method takes a parameter that carries an annotation.
-pub(super) fn has_annotated_parameter(method: &Syn) -> bool {
+/// Whether a method takes a parameter that carries a declaration annotation:
+/// one that may sit on a parameter (JLS 9.6.4.1). An annotation whose
+/// `@Target` names only type uses (`TYPE_USE`) annotates the parameter's type
+/// instead (JLS 9.7.4), so it does not count. An annotation that cannot be
+/// resolved counts.
+pub(super) fn has_annotated_parameter(
+    snapshot: &Snapshot,
+    method_file: &FileView,
+    method: &Syn,
+) -> bool {
     crate::feature::semantic::parameters_of(method)
         .into_iter()
         .any(|parameter| {
@@ -875,9 +928,41 @@ pub(super) fn has_annotated_parameter(method: &Syn) -> bool {
                 modifiers
                     .children
                     .iter()
-                    .any(|child| child.kind.ends_with("annotation"))
+                    .filter(|child| child.kind.ends_with("annotation"))
+                    .any(|annotation| {
+                        may_annotate_a_parameter(snapshot, method_file, annotation)
+                    })
             })
         })
+}
+
+/// Whether an annotation written on a parameter may be declared on one: its
+/// type has no `@Target`, or its `@Target` names `PARAMETER`.
+fn may_annotate_a_parameter(snapshot: &Snapshot, from: &FileView, annotation: &Syn) -> bool {
+    let Some(name) = annotation.child("name") else {
+        return true;
+    };
+    let Some(declared) = snapshot.type_named(&name.text, from) else {
+        return true;
+    };
+    let Some(target) = declared
+        .node
+        .first("modifiers")
+        .and_then(|modifiers| {
+            modifiers.children.iter().find(|child| {
+                child.kind.ends_with("annotation")
+                    && child
+                        .child("name")
+                        .is_some_and(|named| named.text.rsplit('.').next() == Some("Target"))
+            })
+        })
+    else {
+        return true;
+    };
+    target
+        .text
+        .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+        .any(|word| word == "PARAMETER")
 }
 
 /// The UTF-16 offset of a position in `text`.

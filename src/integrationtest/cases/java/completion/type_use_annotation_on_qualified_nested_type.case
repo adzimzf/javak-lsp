@@ -1,0 +1,26 @@
+//- jdk: 25
+//- /com/demo/Ann.java
+package com.demo;
+
+import java.lang.annotation.*;
+
+@Target(ElementType.TYPE_USE)
+@interface Ann {}
+//- /com/demo/Ops.java
+package com.demo;
+
+import java.util.*;
+
+interface Ops<K, V> {
+    List<@Ann String> plain(Map.@Ann Entry<@Ann K, V> e);
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Ops<String, Integer> ops) {
+        ops.pl$0
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["4","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Ops.plain(Entry<String,Integer> e) : List<String>","filterText":"plain(Entry<String,Integer> e) : List<String>","insertText":"plain","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"plain","labelDetails":{"description":"List<String>","detail":"(Entry<String,Integer> e)"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"newText":"plain(${1:e})","replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"textEditText":"plain(${1:e})"}]}

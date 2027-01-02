@@ -335,6 +335,14 @@ fn type_without_mark(node: &Syn) -> Type {
                 None => Type::named("?"),
             }
         }
+        // JLS 9.7.4: an annotation on a type use is not part of the name of
+        // the type. `@NonNull K` is `K`, so the annotations are skipped and
+        // the type they annotate is read.
+        "annotated_type" => node
+            .children
+            .iter()
+            .find(|child| crate::feature::outline::is_type(child))
+            .map_or_else(|| Type::named(node.text.trim()), type_of_node),
         // A function type is named by all of it: `T.() -> R` is not `R`
         // qualified by `T.()`.
         "function_type" => Type::named(node.text.trim()),

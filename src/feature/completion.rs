@@ -23,7 +23,7 @@ pub use shown::{ItemKind, Shown};
 use gather::*;
 pub(crate) use members::Request;
 use members::*;
-pub use text::typed_prefix;
+pub use text::{tight_type_arguments, typed_prefix};
 use text::*;
 use visible::*;
 
@@ -557,7 +557,7 @@ pub fn items(
     let probe_file = world
         .file(&file.uri)
         .expect("the probed file is in the world");
-    let site = Site::at(file, at);
+    let site = Site::at(file, probe_file, at);
     for proposal in &mut proposals {
         describe(&world, probe_file, at, proposal, &site);
     }
@@ -577,7 +577,10 @@ struct Site {
 }
 
 impl Site {
-    fn at(file: &FileView, at: Position) -> Self {
+    /// `probed` is `file` with the name being typed completed by the
+    /// placeholder (see [`gather`]). The call statement is read from it, so
+    /// that a cursor with no name typed after the `.` is read as one typed.
+    fn at(file: &FileView, probed: &FileView, at: Position) -> Self {
         let line = file.text.lines().nth(at.line as usize).unwrap_or_default();
         let units: Vec<u16> = line.encode_utf16().collect();
         let split = (at.column as usize).min(units.len());
@@ -585,8 +588,11 @@ impl Site {
         // `settings().n|(key)`: the call's parentheses are written already.
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
+        // Something typed between the `.` and the cursor.
+        let named = !String::from_utf16_lossy(&units[..split]).ends_with('.');
         let call_ends = if features(file.language).offers_jdt_completion_extras() {
-            rewritten_call_statement(file, at)
+            rewritten_call_statement(probed, at, named)
+                .map(|end| written_position(file, probed, at, end))
         } else {
             None
         };
@@ -597,6 +603,27 @@ impl Site {
             bare: starts_a_declaration(&after) || written,
             call_ends,
         }
+    }
+}
+
+/// Maps `end`, a position in the probed file, back to the written file. The
+/// probe changes only the cursor's line, and only the text from the cursor
+/// on moves, so a position on that line moves by the change in its length.
+fn written_position(file: &FileView, probed: &FileView, at: Position, end: Position) -> Position {
+    if end.line != at.line {
+        return end;
+    }
+    let length = |text: &str| {
+        text.lines()
+            .nth(at.line as usize)
+            .unwrap_or_default()
+            .encode_utf16()
+            .count() as i64
+    };
+    let added = length(&probed.text) - length(&file.text);
+    Position {
+        line: end.line,
+        column: (i64::from(end.column) - added).max(0) as u32,
     }
 }
 
@@ -613,7 +640,7 @@ impl Site {
 /// not the whole statement (`a(x).b();`, `y = a(x);`, `f(a(x))`) or has no
 /// `;` right after its `)` is read as written, as is a call whose `;` is
 /// missing.
-fn rewritten_call_statement(file: &FileView, at: Position) -> Option<Position> {
+fn rewritten_call_statement(file: &FileView, at: Position, named: bool) -> Option<Position> {
     let path = path_to(&file.tree, at);
     let index = path.iter().rposition(|node| {
         node.kind == "method_invocation"
@@ -640,7 +667,22 @@ fn rewritten_call_statement(file: &FileView, at: Position) -> Option<Position> {
             _ => false,
         }
     }
-    (!plain_name(receiver) || in_recovered_body(&path[..index])).then_some(statement.end)
+    // With no name typed (`field.items().|(x);`, `items().|(x);`), a call
+    // with no arguments on a plain name or on nothing is read as a plain
+    // name is: in a method body the call is not rewritten, in a body JDT
+    // recovers its parse of it is. `this.items()` and `a().b()` are read as
+    // expressions, and so is any call once a name is typed.
+    let plain_call = !named
+        && receiver.kind == "method_invocation"
+        && receiver.child("arguments").is_some_and(|arguments| {
+            !arguments
+                .children
+                .iter()
+                .any(|child| !matches!(child.kind.as_str(), "(" | ")") && !child.kind.ends_with("comment"))
+        })
+        && receiver.child("object").is_none_or(plain_name);
+    (!(plain_name(receiver) || plain_call) || in_recovered_body(&path[..index]))
+        .then_some(statement.end)
 }
 
 /// Where jdtls writes a method's arguments though `(` follows the name: a

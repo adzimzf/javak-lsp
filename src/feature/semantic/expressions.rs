@@ -384,7 +384,7 @@ impl Snapshot {
             .child("arguments")?
             .children
             .iter()
-            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .filter(|child| is_argument(child))
             .collect();
         let mut bindings = Bindings::new();
         let parameters = parameters_of(method.node);
@@ -980,12 +980,12 @@ impl Snapshot {
         let list = path.iter().rposition(|node| node.kind == "argument_list")?;
         let call = path.get(list.checked_sub(1)?)?;
         if call.kind != "method_invocation" {
-            return None;
+            return self.constructor_wanted(call, path[list], expression, file);
         }
         let at = path[list]
             .children
             .iter()
-            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .filter(|child| is_argument(child))
             .position(|argument| {
                 argument.start == expression.start && argument.end == expression.end
             })?;
@@ -1064,7 +1064,7 @@ impl Snapshot {
                     let arguments: Vec<&Syn> = ancestor
                         .children
                         .iter()
-                        .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+                        .filter(|child| is_argument(child))
                         .collect();
                     let at = arguments.iter().position(|argument| {
                         argument.start == expression.start && argument.end == expression.end
