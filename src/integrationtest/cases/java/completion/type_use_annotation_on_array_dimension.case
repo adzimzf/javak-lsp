@@ -1,0 +1,26 @@
+//- jdk: 25
+//- /com/demo/Ann.java
+package com.demo;
+
+import java.lang.annotation.*;
+
+@Target(ElementType.TYPE_USE)
+@interface Ann {}
+//- /com/demo/Ops.java
+package com.demo;
+
+import java.util.*;
+
+interface Ops<K, V> {
+    @Ann String[] arr(String @Ann [] in);
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Ops<String, Integer> ops) {
+        ops.ar$0
+    }
+}
+//= expected
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["2","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Ops.arr(String[] in) : String[]","filterText":"arr(String[] in) : String[]","insertText":"arr","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"arr","labelDetails":{"description":"String[]","detail":"(String[] in)"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"newText":"arr(${1:in})","replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"textEditText":"arr(${1:in})"}]}

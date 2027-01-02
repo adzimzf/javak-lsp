@@ -1,0 +1,26 @@
+//- jdk: 25
+//- /com/demo/Ann.java
+package com.demo;
+
+import java.lang.annotation.*;
+
+@Target(ElementType.TYPE_USE)
+@interface Ann {}
+//- /com/demo/Ops.java
+package com.demo;
+
+import java.util.*;
+
+interface Ops<K, V> {
+    void put(Map<? extends @Ann K, ? super @Ann V> map);
+}
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run(Ops<String, Integer> ops) {
+        ops.pu$0
+    }
+}
+//= expected (pending)
+{"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["10","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Ops.put(Map<? extends String,? super Integer> map) : void","filterText":"put(Map<? extends String,? super Integer> map) : void","insertText":"put","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"put","labelDetails":{"description":"void","detail":"(Map<? extends String,? super Integer> map)"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"newText":"put(${1:map});","replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"textEditText":"put(${1:map});"}]}
