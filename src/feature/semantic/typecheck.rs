@@ -515,7 +515,7 @@ impl Snapshot {
 
     /// The declaration a type as written means in the file it is written
     /// in, where Java's rules alone say so.
-    fn written_type<'a>(&'a self, written: &Syn, written_in: &'a FileView) -> Option<Found<'a>> {
+    pub(super) fn written_type<'a>(&'a self, written: &Syn, written_in: &'a FileView) -> Option<Found<'a>> {
         let base = match written.kind.as_str() {
             "generic_type" => written.children.first()?,
             "type_identifier" | "scoped_type_identifier" => written,
@@ -531,7 +531,7 @@ impl Snapshot {
     /// `Document.OutputSettings`, `int[]`. Type variables only where
     /// `variables` allows them; nothing for a wildcard, which the compiler
     /// names as a capture.
-    fn rendered(&self, written: &Syn, written_in: &FileView, variables: bool) -> Option<String> {
+    pub(super) fn rendered(&self, written: &Syn, written_in: &FileView, variables: bool) -> Option<String> {
         match written.kind.as_str() {
             "integral_type" | "floating_point_type" | "boolean_type" => Some(written.text.clone()),
             "type_identifier" | "scoped_type_identifier" => {
@@ -576,7 +576,7 @@ impl Snapshot {
 
     /// A generic type with unbounded wildcards as an argument's type: the
     /// compiler names each wildcard a capture, `Class<capture#1-of ?>`.
-    fn rendered_captured(&self, written: &Syn, written_in: &FileView) -> Option<String> {
+    pub(super) fn rendered_captured(&self, written: &Syn, written_in: &FileView) -> Option<String> {
         if written.kind != "generic_type" {
             return None;
         }
@@ -621,7 +621,7 @@ impl Snapshot {
     /// The type node an expression's type is written as, the file it is
     /// written in, and whether it is a varargs parameter (an array of it):
     /// a variable's declared type, a method's return type, a created type.
-    fn where_type_is_written<'a>(
+    pub(super) fn where_type_is_written<'a>(
         &'a self,
         expression: &'a Syn,
         file: &'a FileView,
@@ -843,6 +843,12 @@ impl Snapshot {
                 .find(|node| node.kind == "enum_declaration")?;
             return self.shown_declaration(&self.declared(found.file, declaration)?);
         }
+        // A field read through a value: `j.id`, `this.id`, `(j).id`.
+        if argument.kind == "field_access"
+            && let Some(shown) = self.value_field_in_message(argument, file)
+        {
+            return Some(shown);
+        }
         // A call, a variable: its type where the type is certain.
         if matches!(
             argument.kind.as_str(),
@@ -992,7 +998,7 @@ fn suppresses_unchecked(declaration: &Syn) -> bool {
 }
 
 /// The names of the type variables a declaration declares.
-fn type_variables(declaration: &Syn) -> Vec<String> {
+pub(super) fn type_variables(declaration: &Syn) -> Vec<String> {
     declaration
         .child("type_parameters")
         .map(|parameters| {

@@ -43,6 +43,7 @@ mod type_parameters;
 mod typerules;
 mod uninferred;
 mod uses;
+mod value_fields;
 
 pub use tokens::{MODIFIERS as TOKEN_MODIFIERS, TYPES as TOKEN_TYPES, Token as SemanticToken};
 pub mod compiler;
