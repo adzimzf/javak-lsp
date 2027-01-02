@@ -1080,14 +1080,15 @@ impl<'a, 't> Formatter<'a, 't> {
         width.div_ceil(self.options.tab_size.max(1))
     }
 
-    /// Whitespace that reaches `column`: tabs as far as they go, unless the
-    /// client asks for spaces.
+    /// Whitespace that takes a wrapped trailing comment to `column`. With
+    /// tabs it goes to the next tab stop (a column that is one already stays):
+    /// jdtls 1.63.0 rounds up. With spaces it reaches `column` exactly.
     fn alignment(&self, column: usize) -> String {
         let tab = self.options.tab_size.max(1);
         if self.options.insert_spaces {
             " ".repeat(column)
         } else {
-            "\t".repeat(column / tab) + &" ".repeat(column % tab)
+            "\t".repeat(column.div_ceil(tab))
         }
     }
 
