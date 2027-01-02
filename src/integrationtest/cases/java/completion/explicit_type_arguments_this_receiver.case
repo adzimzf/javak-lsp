@@ -1,0 +1,13 @@
+//- jdk: 25
+//- /com/demo/Main.java
+package com.demo;
+
+class Main {
+    void run() {
+        Object x = this.<String>$0();
+    }
+}
+//= expected (pending)
+null
+//= jdtls
+null
