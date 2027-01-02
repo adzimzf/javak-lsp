@@ -557,7 +557,7 @@ pub fn items(
     let probe_file = world
         .file(&file.uri)
         .expect("the probed file is in the world");
-    let site = Site::at(file, at);
+    let site = Site::at(file, probe_file, at);
     for proposal in &mut proposals {
         describe(&world, probe_file, at, proposal, &site);
     }
@@ -577,7 +577,10 @@ struct Site {
 }
 
 impl Site {
-    fn at(file: &FileView, at: Position) -> Self {
+    /// `probed` is `file` with the name being typed completed by the
+    /// placeholder (see [`gather`]). The call statement is read from it, so
+    /// that a cursor with no name typed after the `.` is read as one typed.
+    fn at(file: &FileView, probed: &FileView, at: Position) -> Self {
         let line = file.text.lines().nth(at.line as usize).unwrap_or_default();
         let units: Vec<u16> = line.encode_utf16().collect();
         let split = (at.column as usize).min(units.len());
@@ -586,7 +589,8 @@ impl Site {
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
         let call_ends = if features(file.language).offers_jdt_completion_extras() {
-            rewritten_call_statement(file, at)
+            rewritten_call_statement(probed, at)
+                .map(|end| written_position(file, probed, at, end))
         } else {
             None
         };
@@ -597,6 +601,27 @@ impl Site {
             bare: starts_a_declaration(&after) || written,
             call_ends,
         }
+    }
+}
+
+/// Maps `end`, a position in the probed file, back to the written file. The
+/// probe changes only the cursor's line, and only the text from the cursor
+/// on moves, so a position on that line moves by the change in its length.
+fn written_position(file: &FileView, probed: &FileView, at: Position, end: Position) -> Position {
+    if end.line != at.line {
+        return end;
+    }
+    let length = |text: &str| {
+        text.lines()
+            .nth(at.line as usize)
+            .unwrap_or_default()
+            .encode_utf16()
+            .count() as i64
+    };
+    let added = length(&probed.text) - length(&file.text);
+    Position {
+        line: end.line,
+        column: (i64::from(end.column) - added).max(0) as u32,
     }
 }
 

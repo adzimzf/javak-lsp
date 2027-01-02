@@ -346,11 +346,24 @@ fn a_call_statement_on_an_expression_is_rewritten_whole() {
     );
 }
 
-/// Nothing typed after the `.` is no name to rewrite a call around.
+/// Nothing typed after the `.` is read as one typed: the call statement is
+/// rewritten the same way, and its end is in the written file.
 #[test]
-fn no_call_statement_is_rewritten_before_a_name_is_typed() {
+fn a_call_statement_is_rewritten_before_a_name_is_typed() {
+    let ends = |line: u32, column: u32| Some(Position { line, column });
+    // `    make().("x");`: the statement ends at column 17.
     assert_eq!(
         written_at("make().|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 17))
+    );
+    // A plain name receiver, in a recovered body: `    if (node != null) node.("x");`.
+    assert_eq!(
+        written_at("if (node != null) node.|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 33))
+    );
+    // A plain name receiver in a method's own body: the name alone.
+    assert_eq!(
+        written_at("node.|(\"x\");", "add"),
         ("add".to_owned(), None)
     );
 }
