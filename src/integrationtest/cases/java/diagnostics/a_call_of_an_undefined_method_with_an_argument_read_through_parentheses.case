@@ -1,0 +1,22 @@
+//- /src/main/java/com/demo/Job.java
+package com.demo;
+
+public class Job {
+    public Long id;
+    public Job next;
+    public Long[] ids;
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+import java.util.Objects;
+
+class Ma$0in {
+    void run(Job j) {
+        Objects.equalsMissing((j).id);
+    }
+}
+//= expected (pending)
+[{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Objects","range":{"end":{"character":29,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Objects","range":{"end":{"character":29,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]
