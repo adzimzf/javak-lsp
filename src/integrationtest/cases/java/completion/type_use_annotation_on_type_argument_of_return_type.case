@@ -22,5 +22,5 @@ class Main {
         ops.mu$0
     }
 }
-//= expected (pending)
+//= expected
 {"isIncomplete":false,"itemDefaults":{"editRange":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"insertTextFormat":2,"insertTextMode":2},"items":[{"command":{"arguments":["8","0"],"command":"java.completion.onDidSelect","title":""},"detail":"Ops.multi(Collection<String> keys) : List<Integer>","filterText":"multi(Collection<String> keys) : List<Integer>","insertText":"multi","insertTextFormat":2,"insertTextMode":2,"kind":2,"label":"multi","labelDetails":{"description":"List<Integer>","detail":"(Collection<String> keys)"},"sortText":"999999035","textEdit":{"insert":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}},"newText":"multi(${1:keys})","replace":{"end":{"character":14,"line":4},"start":{"character":12,"line":4}}},"textEditText":"multi(${1:keys})"}]}

@@ -7,7 +7,7 @@ class Main {
         Object x = this.<String>$0();
     }
 }
-//= expected (pending)
+//= expected
 null
 //= jdtls
 null
