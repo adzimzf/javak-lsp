@@ -69,7 +69,8 @@ pub(super) fn block_comment(source: &str, indent: &str, starts_line: bool) -> St
         out.push('\n');
         out.push_str(indent);
         match line {
-            CommentLine::Blank => out.push_str(" *"),
+            CommentLine::Blank(true) => out.push_str(" * "),
+            CommentLine::Blank(false) => out.push_str(" *"),
             CommentLine::Inserted => out.push_str(" * "),
             CommentLine::Text(text) => {
                 out.push_str(" * ");
@@ -104,8 +105,9 @@ fn closing_line(source: &str) -> &str {
 }
 
 enum CommentLine {
-    /// A blank line the source has.
-    Blank,
+    /// A blank line the source has. `true` when it has a space after its
+    /// `*`.
+    Blank(bool),
     /// A blank line the formatter puts in.
     Inserted,
     Text(String),
@@ -149,7 +151,9 @@ fn comment_lines(inner: &str, javadoc: bool) -> Vec<CommentLine> {
             match &with_raw[number].1 {
                 // A line of a `<pre>` written without its `*`: as it is.
                 Some(raw) if javadoc => lines.push(CommentLine::Raw(raw.clone())),
-                _ if line.trim().is_empty() => lines.push(CommentLine::Blank),
+                _ if line.trim().is_empty() => {
+                    lines.push(CommentLine::Blank(line.as_str() == " "))
+                }
                 _ => lines.push(CommentLine::Text(line.trim_end().to_owned())),
             }
             continue;
@@ -162,7 +166,7 @@ fn comment_lines(inner: &str, javadoc: bool) -> Vec<CommentLine> {
             lines.push(if javadoc && unstarred {
                 CommentLine::Inserted
             } else {
-                CommentLine::Blank
+                CommentLine::Blank(line == " ")
             });
             after_pre = false;
             continue;
@@ -284,6 +288,16 @@ fn stripped_with_raw(inner: &str) -> Vec<(String, Option<String>)> {
         if index + 1 == count && rest.trim().is_empty() {
             continue;
         }
+        // A blank line with a `*` keeps one space after it when the source
+        // has whitespace there. Eclipse writes that space too.
+        let rest = if index > 0 && starred && rest.is_empty() {
+            match trimmed.strip_prefix('*') {
+                Some("" | "\r") | None => "",
+                Some(_) => " ",
+            }
+        } else {
+            rest
+        };
         stripped.push((
             rest.to_owned(),
             (!starred).then(|| line.trim_end_matches('\r').to_owned()),
@@ -576,4 +590,37 @@ pub(super) fn columns(text: &str, tab_size: usize) -> usize {
             width + 1
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_line_with_space_after_star_keeps_the_space() {
+        // Before a tag, before text, in a `/* */` comment and in a `<pre>`.
+        let javadoc = "/**\n     * Text.\n     * \n     * @param x the x\n     */";
+        assert_eq!(block_comment(javadoc, "    ", false), javadoc);
+        let text = "/**\n     * Text.\n     * \n     * More.\n     */";
+        assert_eq!(block_comment(text, "    ", false), text);
+        let plain = "/*\n     * Text.\n     * \n     * More.\n     */";
+        assert_eq!(block_comment(plain, "    ", false), plain);
+        let pre = "/**\n     * <pre>\n     * a\n     * \n     * b\n     * </pre>\n     */";
+        assert_eq!(block_comment(pre, "    ", false), pre);
+    }
+
+    #[test]
+    fn blank_star_alone_stays_alone() {
+        let source = "/**\n     * Text.\n     *\n     * More.\n     */";
+        assert_eq!(block_comment(source, "    ", false), source);
+    }
+
+    #[test]
+    fn blank_star_with_spaces_or_tab_gets_one_space() {
+        let expected = "/**\n     * Text.\n     * \n     * More.\n     */";
+        let spaces = "/**\n     * Text.\n     *   \n     * More.\n     */";
+        assert_eq!(block_comment(spaces, "    ", false), expected);
+        let tab = "/**\n     * Text.\n     *\t\n     * More.\n     */";
+        assert_eq!(block_comment(tab, "    ", false), expected);
+    }
 }
