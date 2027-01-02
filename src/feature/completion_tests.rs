@@ -351,10 +351,34 @@ fn a_call_statement_on_an_expression_is_rewritten_whole() {
 #[test]
 fn a_call_statement_is_rewritten_before_a_name_is_typed() {
     let ends = |line: u32, column: u32| Some(Position { line, column });
-    // `    make().("x");`: the statement ends at column 17.
+    // `    make().("x");`: the statement ends at column 17. A call with no
+    // arguments on a plain name or on nothing (`make()`) is read as a plain
+    // name while no name is typed (jdtls, `ops().|("a", "b")`): the name alone.
     assert_eq!(
         written_at("make().|(\"x\");", "add"),
-        ("add(${1:key})".to_owned(), ends(6, 17))
+        ("add".to_owned(), None)
+    );
+    assert_eq!(
+        written_at("node.make().|(\"x\");", "add"),
+        ("add".to_owned(), None)
+    );
+    // In a recovered body the same call is rewritten.
+    assert_eq!(
+        written_at("if (node != null) make().|(\"x\");", "add").0,
+        "add(${1:key})"
+    );
+    // A call with an argument, or on `this` or on a call, is an expression.
+    assert_eq!(
+        written_at("this.make().|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 22))
+    );
+    assert_eq!(
+        written_at("make().make().|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 24))
+    );
+    assert_eq!(
+        written_at("node.add(\"y\").|(\"x\");", "add"),
+        ("add(${1:key})".to_owned(), ends(6, 24))
     );
     // A plain name receiver, in a recovered body: `    if (node != null) node.("x");`.
     assert_eq!(

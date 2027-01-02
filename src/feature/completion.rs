@@ -588,8 +588,10 @@ impl Site {
         // `settings().n|(key)`: the call's parentheses are written already.
         let rest_of_name = after
             .trim_start_matches(|character: char| character.is_alphanumeric() || character == '_');
+        // Something typed between the `.` and the cursor.
+        let named = !String::from_utf16_lossy(&units[..split]).ends_with('.');
         let call_ends = if features(file.language).offers_jdt_completion_extras() {
-            rewritten_call_statement(probed, at)
+            rewritten_call_statement(probed, at, named)
                 .map(|end| written_position(file, probed, at, end))
         } else {
             None
@@ -638,7 +640,7 @@ fn written_position(file: &FileView, probed: &FileView, at: Position, end: Posit
 /// not the whole statement (`a(x).b();`, `y = a(x);`, `f(a(x))`) or has no
 /// `;` right after its `)` is read as written, as is a call whose `;` is
 /// missing.
-fn rewritten_call_statement(file: &FileView, at: Position) -> Option<Position> {
+fn rewritten_call_statement(file: &FileView, at: Position, named: bool) -> Option<Position> {
     let path = path_to(&file.tree, at);
     let index = path.iter().rposition(|node| {
         node.kind == "method_invocation"
@@ -665,7 +667,22 @@ fn rewritten_call_statement(file: &FileView, at: Position) -> Option<Position> {
             _ => false,
         }
     }
-    (!plain_name(receiver) || in_recovered_body(&path[..index])).then_some(statement.end)
+    // With no name typed (`field.items().|(x);`, `items().|(x);`), a call
+    // with no arguments on a plain name or on nothing is read as a plain
+    // name is: in a method body the call is not rewritten, in a body JDT
+    // recovers its parse of it is. `this.items()` and `a().b()` are read as
+    // expressions, and so is any call once a name is typed.
+    let plain_call = !named
+        && receiver.kind == "method_invocation"
+        && receiver.child("arguments").is_some_and(|arguments| {
+            !arguments
+                .children
+                .iter()
+                .any(|child| !matches!(child.kind.as_str(), "(" | ")") && !child.kind.ends_with("comment"))
+        })
+        && receiver.child("object").is_none_or(plain_name);
+    (!(plain_name(receiver) || plain_call) || in_recovered_body(&path[..index]))
+        .then_some(statement.end)
 }
 
 /// Where jdtls writes a method's arguments though `(` follows the name: a

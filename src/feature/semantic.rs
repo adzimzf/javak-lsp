@@ -10,6 +10,7 @@ mod calls;
 mod checks;
 mod compound_assign;
 mod constructor_arguments;
+use constructor_arguments::is_argument;
 mod contracts;
 mod declarations;
 mod definition;

@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// Whether a child of an argument list is an argument: not a parenthesis, a
+/// comma or a comment (`f(a, // why\n b)` has two arguments).
+pub(super) fn is_argument(child: &Syn) -> bool {
+    !matches!(child.kind.as_str(), "(" | ")" | ",") && !child.kind.ends_with("comment")
+}
+
 impl Snapshot {
     /// What an argument of `new T(…)` is wanted as. `n` is the number of
     /// arguments written, the one being completed included. JDT takes every
@@ -24,7 +30,7 @@ impl Snapshot {
         let arguments: Vec<&Syn> = list
             .children
             .iter()
-            .filter(|child| !matches!(child.kind.as_str(), "(" | ")" | ","))
+            .filter(|child| is_argument(child))
             .collect();
         let at = arguments.iter().position(|argument| {
             argument.start == expression.start && argument.end == expression.end
@@ -134,6 +140,16 @@ mod tests {
         assert_eq!(wanted("new Job(box, 1, pick())"), (Some("boolean".into()), vec![]));
         // With one argument, every constructor counts: Box, then Other.
         assert_eq!(wanted("new Job(pick())"), (Some("Box".into()), vec!["Other".into()]));
+    }
+
+    #[test]
+    fn comments_between_the_arguments_are_not_arguments() {
+        // Two comments must not count as arguments: Job(Box, int, boolean)
+        // still takes the third argument.
+        assert_eq!(
+            wanted("new Job(box, // first\n 1, /* second */ pick())"),
+            (Some("boolean".into()), vec![])
+        );
     }
 
     #[test]
