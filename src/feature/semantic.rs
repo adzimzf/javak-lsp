@@ -9,6 +9,7 @@ mod callable_refs;
 mod calls;
 mod checks;
 mod compound_assign;
+mod constructor_arguments;
 mod contracts;
 mod declarations;
 mod definition;
