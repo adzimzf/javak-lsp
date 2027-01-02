@@ -718,3 +718,43 @@ fn var_writes_the_type_arguments_of_its_variable_without_a_space_after_the_comma
     let nested = var_of("Map<String, List<Integer>> m = null; m.|");
     assert!(nested.starts_with("Map<String,List<Integer>> ${1:"), "{nested}");
 }
+
+/// The sort text jdtls gives `name` at the `|` of `body`, a statement in a
+/// `Holder` method (`make()` returns a `Holder`, `clear()` nothing).
+fn sort_at(body: &str, name: &str) -> String {
+    use crate::indexer::Indexer;
+    use tower_lsp::lsp_types::Url;
+    let (before, after) = body.split_once('|').expect("the cursor is marked");
+    let text = format!(
+        "package p;\nclass Holder {{\n  Holder make() {{ return this; }}\n  void clear() {{}}\n  void m(Holder node) {{\n    {before}{after}\n  }}\n}}\n"
+    );
+    let indexer = Indexer::new();
+    let uri = Url::parse("file:///work/p/Holder.java").unwrap();
+    indexer.open(uri.clone(), text, Language::Java);
+    let snapshot = indexer.snapshot();
+    let file = snapshot.file(&uri).unwrap();
+    let at = Position {
+        line: 5,
+        column: 4 + before.encode_utf16().count() as u32,
+    };
+    let (proposals, _) = items(&snapshot, file, at, None);
+    proposals
+        .into_iter()
+        .find(|proposal| proposal.name == name)
+        .unwrap_or_else(|| panic!("{name} is offered in {body}"))
+        .sort
+}
+
+/// JLS 15.21: the right operand of `==` or `!=` is wanted as the type of
+/// the left one (as a cast reads it), so a method returning that type
+/// ranks before one returning nothing; a left `null` gives no points, so
+/// both rank alike.
+#[test]
+fn the_right_operand_of_an_equality_is_wanted_as_the_left_type() {
+    let ranks_first = sort_at("Holder h = null; if (make() == h.|) {}", "make")
+        < sort_at("Holder h = null; if (make() == h.|) {}", "clear");
+    assert!(ranks_first);
+    let alike = sort_at("Holder h = null; if (null == h.|) {}", "make")
+        == sort_at("Holder h = null; if (null == h.|) {}", "clear");
+    assert!(alike);
+}

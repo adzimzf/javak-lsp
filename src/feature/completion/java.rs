@@ -30,10 +30,12 @@ use crate::parser::{Position, Syn};
 
 mod arguments;
 mod creation;
+mod equality;
 mod scope;
 
 use arguments::*;
 use creation::*;
+use equality::*;
 use scope::*;
 
 /// The order offers are sorted in: each group by name.
@@ -619,7 +621,6 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     .flatten()
             })
             .map(|written| written.written());
-        let cast = cast_type.is_some();
         // What the place wants (`int value = Units.|`) ranks first. An
         // argument is wanted as the parameter at its position of every
         // overload of the call, and members are weighed by the name of the
@@ -630,8 +631,12 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 .any(|child| child.start == name.start && child.kind == name.kind)
         });
         let argument = access.and_then(|access| snapshot.argument_wanted(access, file));
-        let (own, also_expected, parameter_name) = match argument {
-            Some(wanted) => (
+        // The right operand of `==` or `!=` is wanted as the type of the
+        // left one, as a cast reads it; a left `null` wants nothing.
+        let equality = access.and_then(|access| equality_right_operand(snapshot, file, path, access));
+        let compared = equality.is_some();
+        let (own, also_expected, parameter_name) = match (argument, equality) {
+            (Some(wanted), _) => (
                 wanted.own,
                 wanted
                     .others
@@ -640,16 +645,18 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                     .collect::<Vec<_>>(),
                 wanted.name,
             ),
-            None => (
+            (None, Some(wanted)) => (wanted, Vec::new(), None),
+            (None, None) => (
                 access.and_then(|access| snapshot.expected_type_of(access, file)),
                 Vec::new(),
                 None,
             ),
         };
+        let cast = cast_type.is_some() || (compared && own.is_some());
         let expected = own
             .map(|expected| expected.written())
             .or(cast_type)
-            .or_else(|| expected_from_text(file, path, receiver));
+            .or_else(|| (!compared).then(|| expected_from_text(file, path, receiver)).flatten());
         // `super.|` as a statement of its own, in a method: JDT weighs the
         // method of the same name the body is in (`computeRelevanceForSuper`).
         let overriding_statement = receiver.kind == "super"
