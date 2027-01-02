@@ -7,7 +7,7 @@ class Ma$0in {
     missing(Arrays.asList(array));
   }
 }
-//= expected (pending)
+//= expected
 [{"code":"67108964","message":"The method missing(Arrays.asList(array)) is undefined for the type Main","range":{"end":{"character":11,"line":5},"start":{"character":4,"line":5}},"severity":1,"source":"Java"}]
 //= jdtls
 [{"code":"67108964","message":"The method missing(Arrays.asList(array)) is undefined for the type Main","range":{"end":{"character":11,"line":5},"start":{"character":4,"line":5}},"severity":1,"source":"Java"}]

@@ -29,7 +29,7 @@ package com.demo;
 
 public class D<T> extends B<T,String> {
 }
-//= expected (pending)
+//= expected
 [{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,String>","range":{"end":{"character":24,"line":4},"start":{"character":17,"line":4}},"severity":1,"source":"Java"}]
 //= jdtls
 [{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,String>","range":{"end":{"character":24,"line":4},"start":{"character":17,"line":4}},"severity":1,"source":"Java"}]

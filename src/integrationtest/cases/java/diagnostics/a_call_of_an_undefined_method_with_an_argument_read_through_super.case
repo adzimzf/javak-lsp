@@ -19,7 +19,7 @@ class Ma$0in extends Job {
         Ids.equalsMissing(super.id);
     }
 }
-//= expected (pending)
+//= expected
 [{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Ids","range":{"end":{"character":25,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"}]
 //= jdtls
 [{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Ids","range":{"end":{"character":25,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"}]
