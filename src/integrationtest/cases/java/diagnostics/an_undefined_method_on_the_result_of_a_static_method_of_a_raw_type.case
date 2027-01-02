@@ -1,0 +1,24 @@
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    void run(B c) {
+        c.st().missing(1);
+        B.st().missing(1);
+    }
+}
+//- /src/main/java/com/demo/Box.java
+package com.demo;
+
+public class Box<K,V> {
+}
+//- /src/main/java/com/demo/B.java
+package com.demo;
+
+public class B<K,V> {
+    public static Box<String,String> st() { return null; }
+}
+//= expected (pending)
+[{"code":"16777788","message":"B is a raw type. References to generic type B<K,V> should be parameterized","range":{"end":{"character":14,"line":3},"start":{"character":13,"line":3}},"severity":2,"source":"Java"},{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,String>","range":{"end":{"character":22,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"},{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,String>","range":{"end":{"character":22,"line":5},"start":{"character":15,"line":5}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"603979893","message":"The static method st() from the type B should be accessed in a static way","range":{"end":{"character":14,"line":4},"start":{"character":8,"line":4}},"severity":2,"source":"Java"},{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,String>","range":{"end":{"character":22,"line":4},"start":{"character":15,"line":4}},"severity":1,"source":"Java"},{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,String>","range":{"end":{"character":22,"line":5},"start":{"character":15,"line":5}},"severity":1,"source":"Java"},{"code":"16777788","message":"B is a raw type. References to generic type B<K,V> should be parameterized","range":{"end":{"character":14,"line":3},"start":{"character":13,"line":3}},"severity":2,"source":"Java"}]
