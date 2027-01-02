@@ -971,8 +971,10 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
             }
         })
         .unwrap_or_else(|| "Object".to_owned());
+    // JDT writes the variable's type from its signature: no space after the
+    // comma of its type arguments, nested ones too. The expression stays as written.
     let variable_type = written_type.map_or("Object".to_owned(), |written| {
-        raw_variables_as_object(written).written()
+        super::text::tight_type_arguments(&raw_variables_as_object(written).written())
     });
     POSTFIX
         .iter()

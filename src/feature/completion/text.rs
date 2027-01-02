@@ -15,6 +15,31 @@ pub fn typed_prefix(text: &str, at: Position) -> String {
     characters[start..column].iter().collect()
 }
 
+/// `text` with the space after each comma inside `<…>` dropped. jdtls
+/// prints a type from its signature, so its type arguments are written
+/// with no space after the comma (`Map<String,Integer>`).
+pub fn tight_type_arguments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut depth = 0usize;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            ',' if depth > 0 => {
+                out.push(',');
+                while characters.peek() == Some(&' ') {
+                    characters.next();
+                }
+                continue;
+            }
+            _ => {}
+        }
+        out.push(character);
+    }
+    out
+}
+
 pub(super) fn is_name_character(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || character == '$'
 }

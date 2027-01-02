@@ -1,27 +1,5 @@
 use super::*;
-
-/// `text` with the space after each comma inside `<…>` dropped.
-pub(super) fn tight_type_arguments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut depth = 0usize;
-    let mut characters = text.chars().peekable();
-    while let Some(character) = characters.next() {
-        match character {
-            '<' => depth += 1,
-            '>' => depth = depth.saturating_sub(1),
-            ',' if depth > 0 => {
-                out.push(',');
-                while characters.peek() == Some(&' ') {
-                    characters.next();
-                }
-                continue;
-            }
-            _ => {}
-        }
-        out.push(character);
-    }
-    out
-}
+use crate::feature::completion::tight_type_arguments;
 
 /// An empty range at a declaration's name: what a client is sent to.
 /// A Java proposal as the item jdtls sends: the label with its parameters
