@@ -1,0 +1,23 @@
+//- /src/main/java/com/demo/B.java
+package com.demo;
+
+public class B<K, V> {
+    public V val;
+}
+//- /src/main/java/com/demo/Ids.java
+package com.demo;
+
+public class Ids {
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+    void run(B rr) {
+        Ids.equalsMissing(rr.val);
+    }
+}
+//= expected
+[{"code":"16777788","message":"B is a raw type. References to generic type B<K,V> should be parameterized","range":{"end":{"character":14,"line":3},"start":{"character":13,"line":3}},"severity":2,"source":"Java"},{"code":"67108964","message":"The method equalsMissing(Object) is undefined for the type Ids","range":{"end":{"character":25,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"16777788","message":"B is a raw type. References to generic type B<K,V> should be parameterized","range":{"end":{"character":14,"line":3},"start":{"character":13,"line":3}},"severity":2,"source":"Java"},{"code":"67108964","message":"The method equalsMissing(Object) is undefined for the type Ids","range":{"end":{"character":25,"line":4},"start":{"character":12,"line":4}},"severity":1,"source":"Java"}]

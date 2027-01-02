@@ -1,0 +1,30 @@
+//- /src/main/java/com/demo/E.java
+package com.demo;
+
+public class E$0 extends C {
+    void run() {
+        box().missing(1);
+    }
+}
+//- /src/main/java/com/demo/Box.java
+package com.demo;
+
+public class Box<K,V> {
+}
+//- /src/main/java/com/demo/B.java
+package com.demo;
+
+public class B<K,V> {
+    public Box<K,V> box() { return null; }
+    public Box<String,V> half() { return null; }
+    public Box<String,String> full() { return null; }
+}
+//- /src/main/java/com/demo/C.java
+package com.demo;
+
+public class C extends B<String,Long> {
+}
+//= expected
+[{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,Long>","range":{"end":{"character":21,"line":4},"start":{"character":14,"line":4}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"67108964","message":"The method missing(int) is undefined for the type Box<String,Long>","range":{"end":{"character":21,"line":4},"start":{"character":14,"line":4}},"severity":1,"source":"Java"}]

@@ -1,0 +1,11 @@
+//- /src/main/java/com/demo/legacy/Old.java
+$0package com.demo.legacy;
+
+@Deprecated
+public class Old {
+  private static class Peek {}
+}
+//= expected
+[{"code":"553648135","message":"The type Old.Peek is never used locally","range":{"end":{"character":27,"line":4},"start":{"character":23,"line":4}},"severity":2,"source":"Java"}]
+//= jdtls
+[{"code":"553648135","message":"The type Old.Peek is never used locally","range":{"end":{"character":27,"line":4},"start":{"character":23,"line":4}},"severity":2,"source":"Java"}]

@@ -453,6 +453,10 @@ impl Snapshot {
         if spread {
             return None;
         }
+        // A method of a raw receiver returns the erasure of its result.
+        if object.kind == "method_invocation" && self.is_call_on_raw(object, file) {
+            return self.call_result_type(object, file);
+        }
         // A type variable is no type the sources declare.
         let type_variable = path_to(&written_in.tree, written.start)
             .into_iter()
@@ -463,8 +467,13 @@ impl Snapshot {
         let found = self.written_type(written, written_in)?;
         // Type variables of another file's declaration stand for what the
         // call binds them to there: not said here.
-        let shown = self.rendered(written, written_in, written_in.uri == file.uri)?;
-        Some((found, shown))
+        match self.rendered(written, written_in, written_in.uri == file.uri) {
+            Some(shown) => Some((found, shown)),
+            // The method returns a type of its class's parameters: the
+            // receiver's type arguments fill them in.
+            None if object.kind == "method_invocation" => self.call_result_type(object, file),
+            None => None,
+        }
     }
 
     /// A member type named in front of a static call
@@ -515,7 +524,7 @@ impl Snapshot {
 
     /// The declaration a type as written means in the file it is written
     /// in, where Java's rules alone say so.
-    fn written_type<'a>(&'a self, written: &Syn, written_in: &'a FileView) -> Option<Found<'a>> {
+    pub(super) fn written_type<'a>(&'a self, written: &Syn, written_in: &'a FileView) -> Option<Found<'a>> {
         let base = match written.kind.as_str() {
             "generic_type" => written.children.first()?,
             "type_identifier" | "scoped_type_identifier" => written,
@@ -531,7 +540,7 @@ impl Snapshot {
     /// `Document.OutputSettings`, `int[]`. Type variables only where
     /// `variables` allows them; nothing for a wildcard, which the compiler
     /// names as a capture.
-    fn rendered(&self, written: &Syn, written_in: &FileView, variables: bool) -> Option<String> {
+    pub(super) fn rendered(&self, written: &Syn, written_in: &FileView, variables: bool) -> Option<String> {
         match written.kind.as_str() {
             "integral_type" | "floating_point_type" | "boolean_type" => Some(written.text.clone()),
             "type_identifier" | "scoped_type_identifier" => {
@@ -576,7 +585,7 @@ impl Snapshot {
 
     /// A generic type with unbounded wildcards as an argument's type: the
     /// compiler names each wildcard a capture, `Class<capture#1-of ?>`.
-    fn rendered_captured(&self, written: &Syn, written_in: &FileView) -> Option<String> {
+    pub(super) fn rendered_captured(&self, written: &Syn, written_in: &FileView) -> Option<String> {
         if written.kind != "generic_type" {
             return None;
         }
@@ -621,7 +630,7 @@ impl Snapshot {
     /// The type node an expression's type is written as, the file it is
     /// written in, and whether it is a varargs parameter (an array of it):
     /// a variable's declared type, a method's return type, a created type.
-    fn where_type_is_written<'a>(
+    pub(super) fn where_type_is_written<'a>(
         &'a self,
         expression: &'a Syn,
         file: &'a FileView,
@@ -843,6 +852,22 @@ impl Snapshot {
                 .find(|node| node.kind == "enum_declaration")?;
             return self.shown_declaration(&self.declared(found.file, declaration)?);
         }
+        // A field read through a value: `j.id`, `this.id`, `(j).id`.
+        if argument.kind == "field_access"
+            && let Some(shown) = self.value_field_in_message(argument, file)
+        {
+            return Some(shown);
+        }
+        // A poly argument (JLS 15.2): ecj writes its source text, not its type.
+        if self.is_poly_argument(argument, file) {
+            return self.reprinted(argument);
+        }
+        // A generic call with explicit type arguments is standalone: its type.
+        if argument.kind == "method_invocation"
+            && let Some(shown) = self.explicit_call_type(argument, file)
+        {
+            return Some(shown);
+        }
         // A call, a variable: its type where the type is certain.
         if matches!(
             argument.kind.as_str(),
@@ -992,7 +1017,7 @@ fn suppresses_unchecked(declaration: &Syn) -> bool {
 }
 
 /// The names of the type variables a declaration declares.
-fn type_variables(declaration: &Syn) -> Vec<String> {
+pub(super) fn type_variables(declaration: &Syn) -> Vec<String> {
     declaration
         .child("type_parameters")
         .map(|parameters| {
@@ -1046,7 +1071,7 @@ fn promoted(left: &str, right: &str) -> Option<String> {
 }
 
 /// A type's name with the types it is nested in: `Token.Doctype`.
-fn plain_name(of: &Found<'_>) -> String {
+pub(super) fn plain_name(of: &Found<'_>) -> String {
     let mut names: Vec<String> = path_to(&of.file.tree, of.name.start)
         .iter()
         .filter(|node| is_type_declaration(node))
@@ -1119,7 +1144,13 @@ fn deprecated_enclosing_type(file: &FileView) -> Vec<Report> {
                     .filter_map(|declarator| declarator.child("name"))
                     .map(|name| (name.start, name.end))
                     .collect(),
-                "enum_constant" => member
+                // A nested type is reported on its name, as jdtls does.
+                "enum_constant"
+                | "class_declaration"
+                | "interface_declaration"
+                | "enum_declaration"
+                | "record_declaration"
+                | "annotation_type_declaration" => member
                     .child("name")
                     .map(|name| (name.start, name.end))
                     .into_iter()
@@ -1385,5 +1416,50 @@ mod tests {
             "{HOLDER}  @SuppressWarnings(\"unchecked\")\n  void m() {{ Object x = (Map<String, String>) data(); }}\n}}\n"
         );
         assert_eq!(messages(&source), Vec::<String>::new());
+    }
+
+    fn enclosing_type_messages(source: &str) -> Vec<String> {
+        messages(source)
+            .into_iter()
+            .filter(|message| message.starts_with("The enclosing type "))
+            .collect()
+    }
+
+    #[test]
+    fn a_nested_class_of_a_deprecated_type_is_reported_once() {
+        let source = "package a;\n@Deprecated\npublic class Holder {\n  public static class Peek {}\n}\n";
+        assert_eq!(
+            enclosing_type_messages(source),
+            vec!["The enclosing type Holder is deprecated, perhaps this member should be marked as deprecated, too?".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_nested_interface_enum_record_or_annotation_of_a_deprecated_type_is_reported_once() {
+        for kind in [
+            "public interface Peek {}",
+            "public enum Peek { A }",
+            "public record Peek(int x) {}",
+            "public @interface Peek {}",
+        ] {
+            let source = format!("package a;\n@Deprecated\npublic class Holder {{\n  {kind}\n}}\n");
+            assert_eq!(
+                enclosing_type_messages(&source),
+                vec!["The enclosing type Holder is deprecated, perhaps this member should be marked as deprecated, too?".to_owned()],
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deprecated_nested_class_is_not_reported_again() {
+        let source = "package a;\n@Deprecated\npublic class Holder {\n  @Deprecated\n  public static class Peek {}\n}\n";
+        assert_eq!(enclosing_type_messages(source), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_private_nested_class_of_a_deprecated_type_is_not_reported() {
+        let source = "package a;\n@Deprecated\npublic class Holder {\n  private static class Peek {}\n}\n";
+        assert_eq!(enclosing_type_messages(source), Vec::<String>::new());
     }
 }
