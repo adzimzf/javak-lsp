@@ -21,9 +21,20 @@ pub(super) fn gap_edits(
     let mut old_chars = old.char_indices().peekable();
     let mut new_chars = new.char_indices().peekable();
     let (mut old_gap, mut new_gap) = (0, 0);
+    let line_comment = old.starts_with("//");
     loop {
         while old_chars.next_if(|(_, c)| c.is_whitespace()).is_some() {}
         while new_chars.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+        // A line comment that jdtls wrapped: the new line starts with "//".
+        // Those two "/" belong to the gap, so skip them and the space after.
+        if let (true, Some(&(at, _))) = (line_comment, new_chars.peek())
+            && new[new_gap..at].contains('\n')
+            && new[at..].starts_with("//")
+        {
+            new_chars.next();
+            new_chars.next();
+            while new_chars.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+        }
         let old_at = old_chars.peek().copied();
         let new_at = new_chars.peek().copied();
         match (old_at, new_at) {
@@ -96,5 +107,54 @@ fn push(
     }
     if old_gap != new_gap {
         edits.push((start, start + old_gap.len(), new_gap.to_owned()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gap_edits;
+
+    #[test]
+    fn line_comment_wrapped_once_is_one_edit() {
+        // "// aaa bbb" -> "// aaa" + newline + indent + "// bbb"
+        let edits = gap_edits("// aaa bbb", "// aaa\n    // bbb", false);
+        assert_eq!(edits, Some(vec![(6, 7, "\n    // ".to_owned())]));
+    }
+
+    #[test]
+    fn line_comment_wrapped_twice_is_two_edits() {
+        let edits = gap_edits("// aaa bbb ccc", "// aaa\n// bbb\n// ccc", false);
+        assert_eq!(
+            edits,
+            Some(vec![(6, 7, "\n// ".to_owned()), (10, 11, "\n// ".to_owned())])
+        );
+    }
+
+    #[test]
+    fn line_comment_wrapped_with_two_spaces_between_words() {
+        // The wrap gap becomes one edit; each other two-space gap becomes one space.
+        let edits = gap_edits("// aaa  bbb  ccc", "// aaa\n// bbb ccc", false);
+        assert_eq!(
+            edits,
+            Some(vec![(6, 8, "\n// ".to_owned()), (11, 13, " ".to_owned())])
+        );
+    }
+
+    #[test]
+    fn line_comment_wrapped_before_a_path_is_one_edit() {
+        let edits = gap_edits("// aaa /path/to/x", "// aaa\n// /path/to/x", false);
+        assert_eq!(edits, Some(vec![(6, 7, "\n// ".to_owned())]));
+    }
+
+    #[test]
+    fn line_comment_wrapped_before_a_double_slash_word_is_one_edit() {
+        let edits = gap_edits("// aaa //x", "// aaa\n// //x", false);
+        assert_eq!(edits, Some(vec![(6, 7, "\n// ".to_owned())]));
+    }
+
+    #[test]
+    fn line_comment_without_wrap_inserts_space_after_slashes() {
+        let edits = gap_edits("//word", "// word", false);
+        assert_eq!(edits, Some(vec![(2, 2, " ".to_owned())]));
     }
 }
