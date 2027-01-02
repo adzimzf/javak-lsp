@@ -1,0 +1,8 @@
+//- /com/demo/TwoStrings.java
+$0package com.demo;
+
+public class TwoStrings {
+    @SuppressWarnings({"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}) void m() {}
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":25,"line":2}}},{"newText":" ","range":{"end":{"character":23,"line":3},"start":{"character":23,"line":3}}},{"newText":"\n\t\t\t","range":{"end":{"character":77,"line":3},"start":{"character":76,"line":3}}},{"newText":" ","range":{"end":{"character":148,"line":3},"start":{"character":148,"line":3}}},{"newText":"\n\t","range":{"end":{"character":151,"line":3},"start":{"character":150,"line":3}}},{"newText":"\n\t","range":{"end":{"character":161,"line":3},"start":{"character":161,"line":3}}}]
