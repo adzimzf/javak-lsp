@@ -1,0 +1,12 @@
+//- /src/main/java/com/demo/legacy/Old.java
+$0package com.demo.legacy;
+
+@Deprecated
+public class Old {
+  @Deprecated
+  public static class Peek {}
+}
+//= expected
+[]
+//= jdtls
+[]
