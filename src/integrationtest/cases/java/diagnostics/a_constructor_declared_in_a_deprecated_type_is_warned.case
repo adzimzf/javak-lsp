@@ -5,7 +5,7 @@ $0package com.demo.legacy;
 public class Old {
   public Old(String name) {}
 }
-//= expected (pending)
+//= expected
 [{"code":"16778649","message":"The enclosing type Old is deprecated, perhaps this member should be marked as deprecated, too?","range":{"end":{"character":25,"line":4},"start":{"character":9,"line":4}},"severity":3,"source":"Java"}]
 //= jdtls
 [{"code":"16778649","message":"The enclosing type Old is deprecated, perhaps this member should be marked as deprecated, too?","range":{"end":{"character":25,"line":4},"start":{"character":9,"line":4}},"severity":3,"source":"Java"}]
