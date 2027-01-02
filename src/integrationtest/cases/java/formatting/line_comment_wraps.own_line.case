@@ -1,0 +1,11 @@
+//- /com/demo/OwnLine.java
+$0package com.demo;
+
+public class OwnLine {
+    // This comment sits on its own line, and it is longer than eighty columns, so the formatter wraps it.
+    int a;
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":22,"line":2}}},{"newText":"\n\t// ","range":{"end":{"character":83,"line":3},"start":{"character":82,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":106,"line":3}}}]
+//= jdtls
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":22,"line":2}}},{"newText":"\n\t// ","range":{"end":{"character":83,"line":3},"start":{"character":82,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":106,"line":3}}}]

@@ -1,0 +1,11 @@
+//- /com/demo/TwoSpaces.java
+$0package com.demo;
+
+public class TwoSpaces {
+    // This comment has  two spaces  between its words, and it is longer than eighty columns,  so the wrap comes near a double  space.
+    int a;
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":24,"line":2}}},{"newText":" ","range":{"end":{"character":25,"line":3},"start":{"character":23,"line":3}}},{"newText":" ","range":{"end":{"character":37,"line":3},"start":{"character":35,"line":3}}},{"newText":"\n\t// ","range":{"end":{"character":85,"line":3},"start":{"character":84,"line":3}}},{"newText":" ","range":{"end":{"character":95,"line":3},"start":{"character":93,"line":3}}},{"newText":" ","range":{"end":{"character":128,"line":3},"start":{"character":126,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":134,"line":3}}}]
+//= jdtls
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":24,"line":2}}},{"newText":" ","range":{"end":{"character":25,"line":3},"start":{"character":23,"line":3}}},{"newText":" ","range":{"end":{"character":37,"line":3},"start":{"character":35,"line":3}}},{"newText":"\n\t// ","range":{"end":{"character":85,"line":3},"start":{"character":84,"line":3}}},{"newText":" ","range":{"end":{"character":95,"line":3},"start":{"character":93,"line":3}}},{"newText":" ","range":{"end":{"character":128,"line":3},"start":{"character":126,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":134,"line":3}}}]
