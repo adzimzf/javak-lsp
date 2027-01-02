@@ -866,8 +866,16 @@ pub(crate) struct Request<'a> {
     pub overriding: Option<&'a Syn>,
 }
 
-/// Whether a method takes a parameter that carries an annotation.
-pub(super) fn has_annotated_parameter(method: &Syn) -> bool {
+/// Whether a method takes a parameter that carries a declaration annotation:
+/// one that may sit on a parameter (JLS 9.6.4.1). An annotation whose
+/// `@Target` names only type uses (`TYPE_USE`) annotates the parameter's type
+/// instead (JLS 9.7.4), so it does not count. An annotation that cannot be
+/// resolved counts.
+pub(super) fn has_annotated_parameter(
+    snapshot: &Snapshot,
+    method_file: &FileView,
+    method: &Syn,
+) -> bool {
     crate::feature::semantic::parameters_of(method)
         .into_iter()
         .any(|parameter| {
@@ -875,9 +883,41 @@ pub(super) fn has_annotated_parameter(method: &Syn) -> bool {
                 modifiers
                     .children
                     .iter()
-                    .any(|child| child.kind.ends_with("annotation"))
+                    .filter(|child| child.kind.ends_with("annotation"))
+                    .any(|annotation| {
+                        may_annotate_a_parameter(snapshot, method_file, annotation)
+                    })
             })
         })
+}
+
+/// Whether an annotation written on a parameter may be declared on one: its
+/// type has no `@Target`, or its `@Target` names `PARAMETER`.
+fn may_annotate_a_parameter(snapshot: &Snapshot, from: &FileView, annotation: &Syn) -> bool {
+    let Some(name) = annotation.child("name") else {
+        return true;
+    };
+    let Some(declared) = snapshot.type_named(&name.text, from) else {
+        return true;
+    };
+    let Some(target) = declared
+        .node
+        .first("modifiers")
+        .and_then(|modifiers| {
+            modifiers.children.iter().find(|child| {
+                child.kind.ends_with("annotation")
+                    && child
+                        .child("name")
+                        .is_some_and(|named| named.text.rsplit('.').next() == Some("Target"))
+            })
+        })
+    else {
+        return true;
+    };
+    target
+        .text
+        .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+        .any(|word| word == "PARAMETER")
 }
 
 /// The UTF-16 offset of a position in `text`.

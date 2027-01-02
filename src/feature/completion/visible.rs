@@ -192,7 +192,7 @@ pub(super) fn visible(
                 && !type_of.file.library
                 && features(type_of.file.language).offers_jdt_completion_extras()
                 && type_of.file.uri != from.uri
-                && has_annotated_parameter(member)
+                && has_annotated_parameter(snapshot, type_of.file, member)
             {
                 let request = *request_offset.get_or_insert_with(|| {
                     utf16_offset(
@@ -1125,5 +1125,63 @@ mod tests {
             relevance("yes"),
             relevance::NON_INHERITED + relevance::EXACT_EXPECTED_TYPE
         );
+    }
+
+    /// Whether the request falls inside the method `name`'s declaration in
+    /// the first file, and whether that method has a parameter annotation
+    /// that may sit on a parameter. The quirk leaves the method out when both
+    /// hold.
+    fn quirk_parts(sources: &[(&str, &str)], name: &str) -> (bool, bool) {
+        let files: Vec<FileView> = sources
+            .iter()
+            .map(|(path, text)| FileView {
+                uri: tower_lsp::lsp_types::Url::parse(&format!("file:///demo/{path}"))
+                    .expect("a url"),
+                language: Language::Java,
+                text: std::sync::Arc::new(text.to_string()),
+                tree: std::sync::Arc::new(crate::parser::syntax(Language::Java).tree(text)),
+                library: false,
+            })
+            .collect();
+        let uris: Vec<_> = files.iter().map(|file| file.uri.clone()).collect();
+        let snapshot = Snapshot::new(files);
+        let declared = snapshot.file(&uris[0]).expect("the declaring file");
+        let from = snapshot.file(&uris[sources.len() - 1]).expect("the request file");
+        let method = declared
+            .tree
+            .walk()
+            .into_iter()
+            .find(|node| {
+                node.kind == "method_declaration"
+                    && node.child("name").is_some_and(|named| named.text == name)
+            })
+            .expect("the method");
+        let request = utf16_offset(&from.text, crate::parser::Position { line: 4, column: 12 });
+        let within = utf16_offset(&declared.text, method.start) <= request
+            && request < utf16_offset(&declared.text, method.end);
+        (within, has_annotated_parameter(&snapshot, declared, method))
+    }
+
+    const CALLER: &str = "package com.demo;\n\nclass Main {\n    void run(Ops<String, Integer> ops) {\n        ops.on\n    }\n}\n";
+
+    #[test]
+    fn a_declaration_annotation_on_a_parameter_is_left_out_by_the_quirk() {
+        let nullable = ("Nullable.java", "package com.demo;\n\n@interface Nullable {}\n");
+        let ops = "package com.demo;\n\ninterface Ops<K, V> {\n    void one(@Nullable K key) {\n        /* filler so the declaration covers the request offset of the caller */\n    }\n}\n";
+        assert_eq!(quirk_parts(&[("Ops.java", ops), nullable, ("Main.java", CALLER)], "one"), (true, true));
+    }
+
+    #[test]
+    fn a_type_use_annotation_on_a_parameter_is_not_left_out_by_the_quirk() {
+        let ann = ("Ann.java", "package com.demo;\n\nimport java.lang.annotation.*;\n\n@Target(ElementType.TYPE_USE)\n@interface Ann {}\n");
+        let ops = "package com.demo;\n\ninterface Ops<K, V> {\n    @Ann V one(@Ann K key) {\n        /* filler so the declaration covers the request offset of the caller */\n    }\n}\n";
+        assert_eq!(quirk_parts(&[("Ops.java", ops), ann, ("Main.java", CALLER)], "one"), (true, false));
+    }
+
+    #[test]
+    fn an_annotation_that_may_sit_on_a_parameter_is_left_out_by_the_quirk() {
+        let both = ("Both.java", "package com.demo;\n\nimport java.lang.annotation.*;\n\n@Target({ElementType.PARAMETER, ElementType.TYPE_USE})\n@interface Both {}\n");
+        let ops = "package com.demo;\n\ninterface Ops<K, V> {\n    @Both V one(@Both K key) {\n        /* filler so the declaration covers the request offset of the caller */\n    }\n}\n";
+        assert_eq!(quirk_parts(&[("Ops.java", ops), both, ("Main.java", CALLER)], "one"), (true, true));
     }
 }
