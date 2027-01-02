@@ -10,5 +10,5 @@ public class Nested {
 	void outer(Object a, Object b) {}
 	void inner(String a, String b) {}
 }
-//= expected (pending)
+//= expected
 [{"newText":"\n\t\t\t\t","range":{"end":{"character":12,"line":6},"start":{"character":11,"line":6}}},{"newText":"\n\n\t","range":{"end":{"character":1,"line":8},"start":{"character":2,"line":7}}},{"newText":"\n\t","range":{"end":{"character":33,"line":8},"start":{"character":33,"line":8}}},{"newText":"\n\n\t","range":{"end":{"character":1,"line":9},"start":{"character":34,"line":8}}},{"newText":"\n\t","range":{"end":{"character":33,"line":9},"start":{"character":33,"line":9}}}]

@@ -5,5 +5,5 @@ public class Probe {
     Object field = new Wrapper("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
         "b", String.class);
 }
-//= expected (pending)
+//= expected
 [{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":20,"line":2}}},{"newText":"\n\t\t\t","range":{"end":{"character":31,"line":3},"start":{"character":31,"line":3}}},{"newText":"\n\t\t\t\t\t","range":{"end":{"character":8,"line":4},"start":{"character":135,"line":3}}},{"newText":"\n\t\t\t","range":{"end":{"character":13,"line":4},"start":{"character":12,"line":4}}}]
