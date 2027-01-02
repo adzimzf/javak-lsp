@@ -1,0 +1,13 @@
+//- /src/main/java/com/demo/legacy/Old.java
+$0package com.demo.legacy;
+
+@Deprecated
+public class Old {
+  public static class Mid {
+    public static class Peek {}
+  }
+}
+//= expected
+[{"code":"16778649","message":"The enclosing type Old is deprecated, perhaps this member should be marked as deprecated, too?","range":{"end":{"character":25,"line":4},"start":{"character":22,"line":4}},"severity":3,"source":"Java"}]
+//= jdtls
+[{"code":"16778649","message":"The enclosing type Old is deprecated, perhaps this member should be marked as deprecated, too?","range":{"end":{"character":25,"line":4},"start":{"character":22,"line":4}},"severity":3,"source":"Java"}]
