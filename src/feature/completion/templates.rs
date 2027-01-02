@@ -916,8 +916,9 @@ pub(super) fn postfix(context: &Context<'_>, receiver: &Syn, around_it: Around<'
             context,
             receiver,
             written_type,
-            (in_call_argument(context) && !call.is_some_and(|call| call.names_taken))
-                || in_condition(context),
+            (in_call_argument(&context.path) && !call.is_some_and(|call| call.names_taken))
+                || in_logical_parenthesis(&context.path)
+                || in_condition(&context.path),
         )
     };
     let fits = |wants: Wants| -> bool {
@@ -1072,12 +1073,18 @@ fn imports_of(context: &Context<'_>, written: &Type) -> Option<String> {
     (!imports.is_empty()).then(|| imports.concat())
 }
 
-/// Whether the completed expression is an argument of a call, with no
-/// statement or declaration between it and the call.
-fn in_call_argument(context: &Context<'_>) -> bool {
-    for node in context.path.iter().rev() {
+/// Whether the completed expression is the argument of a call itself, not
+/// an operand inside it (`take(o.|)` yes, `take(p == o.|)` no), with no
+/// statement or declaration between it and the call. jdtls keeps the
+/// receiver's name for the argument itself.
+fn in_call_argument(path: &[&Syn]) -> bool {
+    for (index, node) in path.iter().enumerate().rev() {
         match node.kind.as_str() {
-            "argument_list" => return true,
+            "argument_list" => {
+                return path
+                    .get(index + 1)
+                    .is_some_and(|argument| !is_operation(argument));
+            }
             "variable_declarator" | "block" | "class_body" => return false,
             kind if kind.ends_with("_statement") || kind.ends_with("_declaration") => {
                 return false;
@@ -1088,28 +1095,98 @@ fn in_call_argument(context: &Context<'_>) -> bool {
     false
 }
 
+/// An expression whose value is computed from its operands.
+fn is_operation(node: &Syn) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "binary_expression"
+            | "unary_expression"
+            | "parenthesized_expression"
+            | "ternary_expression"
+            | "instanceof_expression"
+            | "cast_expression"
+            | "assignment_expression"
+            | "update_expression"
+    )
+}
+
 /// Whether the completed expression stands in the condition of an `if`,
-/// `while` or `do`: jdtls keeps the receiver's name there, as it does in a
-/// call's argument (`if (!(node.var` writes `Node node = node;`).
-fn in_condition(context: &Context<'_>) -> bool {
-    let path = &context.path;
+/// `while` or `do`, and jdtls keeps the receiver's name there: nested in
+/// another body (`super::in_recovered_body`), and the value is first in the
+/// condition (`if (o.| == null)`, `if (!(o.| == null && x))`) or the right
+/// operand in an inner parenthesis (`if (!(p == o.|))`). Elsewhere in a
+/// condition it is numbered (`if (p == o.|)`, `if (o.| == null)` not nested).
+fn in_condition(path: &[&Syn]) -> bool {
+    let mut condition = None;
     for (index, node) in path.iter().enumerate().rev() {
         match node.kind.as_str() {
-            "parenthesized_expression" => {
+            "parenthesized_expression"
                 if index > 0
                     && matches!(
                         path[index - 1].kind.as_str(),
                         "if_statement" | "while_statement" | "do_statement"
-                    )
-                {
-                    return true;
-                }
+                    ) =>
+            {
+                condition = Some(index);
+                break;
             }
             "block" | "class_body" | "variable_declarator" => return false,
             _ => {}
         }
     }
+    let Some(index) = condition else {
+        return false;
+    };
+    let below = &path[index + 1..];
+    super::in_recovered_body(&path[..index - 1])
+        && (first_in_expression(below) || right_in_inner_parenthesis(below))
+}
+
+/// Whether the completed expression is in a parenthesis that is the right
+/// operand of `&&` or `||`, in any statement (`boolean b = x && (p == o.|);`
+/// keeps the name).
+fn in_logical_parenthesis(path: &[&Syn]) -> bool {
+    path.windows(2).any(|pair| {
+        pair[0].kind == "binary_expression"
+            && pair[0]
+                .child("operator")
+                .is_some_and(|operator| matches!(operator.kind.as_str(), "&&" | "||"))
+            && pair[1].kind == "parenthesized_expression"
+            && pair[1].field.as_deref() == Some("right")
+    })
+}
+
+/// Whether the path's last node is the first thing of the expression: it
+/// is reached only through left operands, the operand of `!` and parentheses.
+fn first_in_expression(path: &[&Syn]) -> bool {
+    for (index, node) in path.iter().enumerate() {
+        let next = path.get(index + 1);
+        match node.kind.as_str() {
+            "binary_expression" => {
+                if !next.is_some_and(|next| next.field.as_deref() == Some("left")) {
+                    return false;
+                }
+            }
+            "unary_expression" => {
+                if !next.is_some_and(|next| next.field.as_deref() == Some("operand")) {
+                    return false;
+                }
+            }
+            "parenthesized_expression" => {}
+            _ => return true,
+        }
+    }
     false
+}
+
+/// Whether the path goes through a parenthesis and then the right operand
+/// of a binary operation inside it.
+fn right_in_inner_parenthesis(path: &[&Syn]) -> bool {
+    path.windows(3).any(|triple| {
+        triple[0].kind == "parenthesized_expression"
+            && triple[1].kind == "binary_expression"
+            && triple[2].field.as_deref() == Some("right")
+    })
 }
 
 /// `List<T>` with its unbound type variable as `Object`, as JDT infers
@@ -1292,7 +1369,80 @@ pub(super) fn in_a_block(path: &[&Syn]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_string_name;
+    use super::{in_call_argument, in_condition, in_logical_parenthesis, is_string_name};
+    use crate::language::Language;
+    use crate::parser::{Syn, syntax};
+
+    /// The path from the root to the last `o` in the tree: the receiver
+    /// of `o.x()` in the method body.
+    fn path_to_receiver<'a>(
+        node: &'a Syn,
+        path: &mut Vec<&'a Syn>,
+        found: &mut Option<Vec<&'a Syn>>,
+    ) {
+        path.push(node);
+        if node.kind == "identifier" && node.text == "o" {
+            *found = Some(path.clone());
+        }
+        for child in &node.children {
+            path_to_receiver(child, path, found);
+        }
+        path.pop();
+    }
+
+    /// Whether the receiver of `o.x()` in the statement keeps its name.
+    fn kept(statement: &str) -> bool {
+        let text = format!(
+            "class A {{\n void a(Object o, Object p, boolean x, int d) {{\n {statement}\n }}\n}}\n"
+        );
+        let tree = syntax(Language::Java).tree(&text);
+        let mut found = None;
+        path_to_receiver(&tree, &mut Vec::new(), &mut found);
+        let path = found.expect("the receiver");
+        in_call_argument(&path) || in_logical_parenthesis(&path) || in_condition(&path)
+    }
+
+    #[test]
+    fn a_name_is_kept_for_the_argument_of_a_call_itself() {
+        assert!(kept("take(o.x());"));
+        assert!(kept("Objects.equals(p, o.x());"));
+        assert!(!kept("take(p == o.x());"));
+    }
+
+    #[test]
+    fn a_name_is_kept_in_a_parenthesis_right_of_and_or_or_in_a_condition() {
+        assert!(kept("if (d > 0 && (p == o.x())) { d--; }"));
+        assert!(kept("if (d > 0 || (o.x() == p)) { d--; }"));
+        assert!(!kept("if (d > 0 && p == o.x()) { d--; }"));
+        assert!(kept("boolean b = d > 0 && (p == o.x());"));
+        assert!(!kept("boolean b = (p == o.x());"));
+    }
+
+    #[test]
+    fn a_name_is_kept_nested_when_the_value_is_first_in_the_condition() {
+        assert!(kept("if (d > 1) { if (o.x() == null) { d--; } }"));
+        assert!(kept("if (d > 1) { if (!(o.x() == null && x)) { d--; } }"));
+        assert!(!kept("if (o.x() == null) { d--; }"));
+        assert!(!kept("if (!(o.x() == null && x)) { d--; }"));
+    }
+
+    #[test]
+    fn a_name_is_kept_nested_when_the_value_is_the_right_operand_of_an_inner_parenthesis() {
+        assert!(kept("if (d > 1) { if (!(p == o.x())) { d--; } }"));
+        assert!(!kept("if (!(p == o.x())) { d--; }"));
+    }
+
+    #[test]
+    fn a_name_is_numbered_everywhere_else() {
+        assert!(!kept("if (p == o.x()) { d--; }"));
+        assert!(!kept("if (d > 1) { if (p == o.x()) { d--; } }"));
+        assert!(!kept("if ((p == o.x())) { d--; }"));
+        assert!(!kept("if (d > 0 && o.x() == null) { d--; }"));
+        assert!(!kept("if (!o.x()) { d--; }"));
+        assert!(!kept("while (p != o.x()) { d--; }"));
+        assert!(!kept("do { d--; } while (p != o.x());"));
+        assert!(!kept("boolean b = p == o.x();"));
+    }
 
     #[test]
     fn format_is_offered_on_a_type_named_after_string() {
