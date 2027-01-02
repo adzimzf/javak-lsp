@@ -1,0 +1,10 @@
+//- /com/demo/AfterCodeTabStop.java
+$0package com.demo;
+
+public class AfterCodeTabStop {
+    int abcdefgh = 12; // This comment follows code on the same line, and it is longer than eighty columns, so it wraps.
+}
+//= expected (pending)
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":31,"line":2}}},{"newText":"\n\t\t\t\t\t\t// ","range":{"end":{"character":99,"line":3},"start":{"character":98,"line":3}}}]
+//= jdtls
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":31,"line":2}}},{"newText":"\n\t\t\t\t\t\t// ","range":{"end":{"character":99,"line":3},"start":{"character":98,"line":3}}}]
