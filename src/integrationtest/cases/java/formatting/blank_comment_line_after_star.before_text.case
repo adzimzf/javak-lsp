@@ -1,0 +1,13 @@
+//- /com/demo/TextAfter.java
+$0package com.demo;
+
+/**
+ * Does things.
+ *   
+ * Then more text about the things.
+ */
+public class TextAfter {
+    int m(int value) { return value; }
+}
+//= expected
+[{"newText":" \n ","range":{"end":{"character":1,"line":5},"start":{"character":2,"line":4}}},{"newText":"\n\t","range":{"end":{"character":4,"line":8},"start":{"character":24,"line":7}}},{"newText":"\n\t\t","range":{"end":{"character":23,"line":8},"start":{"character":22,"line":8}}},{"newText":"\n\t","range":{"end":{"character":37,"line":8},"start":{"character":36,"line":8}}}]
