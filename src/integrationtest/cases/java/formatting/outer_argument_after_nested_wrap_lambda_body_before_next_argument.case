@@ -1,0 +1,11 @@
+//- /com/demo/Lambda.java
+$0package com.demo;
+
+public class Lambda {
+	Object field = new Wrapper(() -> {
+		Object x = "a" +
+				"b";
+	}, String.class);
+}
+//= expected
+[]
