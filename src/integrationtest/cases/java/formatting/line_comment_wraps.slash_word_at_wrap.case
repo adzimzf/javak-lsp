@@ -1,0 +1,11 @@
+//- /com/demo/SlashWord.java
+$0package com.demo;
+
+public class SlashWord {
+    // The file lives in the directory of the project, and the path to it is /usr/local/share/javak/extra/data/cache/index/entries, so it wraps here.
+    int a;
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":24,"line":2}}},{"newText":"\n\t// ","range":{"end":{"character":77,"line":3},"start":{"character":76,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":149,"line":3}}}]
+//= jdtls
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":24,"line":2}}},{"newText":"\n\t// ","range":{"end":{"character":77,"line":3},"start":{"character":76,"line":3}}},{"newText":"\n\t","range":{"end":{"character":4,"line":4},"start":{"character":149,"line":3}}}]
