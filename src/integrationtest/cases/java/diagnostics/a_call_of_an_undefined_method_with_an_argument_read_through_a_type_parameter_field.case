@@ -1,0 +1,25 @@
+//- /src/main/java/com/demo/B.java
+package com.demo;
+
+public class B<K, V> {
+    public V val;
+}
+//- /src/main/java/com/demo/C.java
+package com.demo;
+
+public class C extends B<String, Long> {
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+import java.util.Objects;
+
+class Ma$0in {
+    void run(C c) {
+        Objects.equalsMissing(c.val);
+    }
+}
+//= expected (pending)
+[{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Objects","range":{"end":{"character":29,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Objects","range":{"end":{"character":29,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]

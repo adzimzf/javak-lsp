@@ -1,0 +1,25 @@
+//- /src/main/java/com/demo/Base.java
+package com.demo;
+
+public class Base {
+    public Long id;
+}
+//- /src/main/java/com/demo/Sub.java
+package com.demo;
+
+public class Sub extends Base {
+}
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+import java.util.Objects;
+
+class Ma$0in {
+    void run(Sub s) {
+        Objects.equalsMissing(s.id);
+    }
+}
+//= expected (pending)
+[{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Objects","range":{"end":{"character":29,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"67108964","message":"The method equalsMissing(Long) is undefined for the type Objects","range":{"end":{"character":29,"line":6},"start":{"character":16,"line":6}},"severity":1,"source":"Java"}]
