@@ -1,0 +1,9 @@
+//- /com/demo/OnType.java
+$0package com.demo;
+
+@SuppressWarnings(
+        "all")
+public class OnType {
+}
+//= expected
+[{"newText":"","range":{"end":{"character":8,"line":3},"start":{"character":18,"line":2}}}]

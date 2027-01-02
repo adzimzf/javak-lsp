@@ -1,0 +1,9 @@
+//- /com/demo/OnParameter.java
+$0package com.demo;
+
+public class OnParameter {
+    void m(@SuppressWarnings(
+            "x") int p) {}
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":26,"line":2}}},{"newText":"","range":{"end":{"character":12,"line":4},"start":{"character":29,"line":3}}},{"newText":"\n\t","range":{"end":{"character":25,"line":4},"start":{"character":25,"line":4}}}]
