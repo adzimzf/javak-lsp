@@ -1,0 +1,14 @@
+//- /src/main/java/com/demo/Main.java
+package com.demo;
+
+class Ma$0in {
+  static <X> int count(X value) { return 0; }
+
+  void run() {
+    missing(count("a"));
+  }
+}
+//= expected
+[{"code":"67108964","message":"The method missing(int) is undefined for the type Main","range":{"end":{"character":11,"line":6},"start":{"character":4,"line":6}},"severity":1,"source":"Java"}]
+//= jdtls
+[{"code":"67108964","message":"The method missing(int) is undefined for the type Main","range":{"end":{"character":11,"line":6},"start":{"character":4,"line":6}},"severity":1,"source":"Java"}]
