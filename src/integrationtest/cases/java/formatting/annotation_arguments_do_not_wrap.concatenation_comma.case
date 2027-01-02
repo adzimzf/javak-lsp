@@ -1,0 +1,9 @@
+//- /com/demo/Concat.java
+$0package com.demo;
+
+public class Concat {
+    @Hint(name = "first" + "part",
+            label = "second") void m() {}
+}
+//= expected (pending)
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":21,"line":2}}},{"newText":" ","range":{"end":{"character":12,"line":4},"start":{"character":34,"line":3}}},{"newText":"\n\t","range":{"end":{"character":30,"line":4},"start":{"character":29,"line":4}}},{"newText":"\n\t","range":{"end":{"character":40,"line":4},"start":{"character":40,"line":4}}}]

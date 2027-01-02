@@ -1,0 +1,11 @@
+//- /com/demo/OnLocal.java
+$0package com.demo;
+
+public class OnLocal {
+    void m() {
+        @SuppressWarnings(
+                "x") int b = 1;
+    }
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":22,"line":2}}},{"newText":"\n\t\t","range":{"end":{"character":8,"line":4},"start":{"character":14,"line":3}}},{"newText":"","range":{"end":{"character":16,"line":5},"start":{"character":26,"line":4}}},{"newText":"\n\t\t","range":{"end":{"character":21,"line":5},"start":{"character":20,"line":5}}},{"newText":"\n\t","range":{"end":{"character":4,"line":6},"start":{"character":31,"line":5}}}]

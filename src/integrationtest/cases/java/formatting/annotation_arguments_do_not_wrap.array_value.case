@@ -1,0 +1,11 @@
+//- /com/demo/ArrayValue.java
+$0package com.demo;
+
+public class ArrayValue {
+    @SuppressWarnings({
+            "a",
+            "b"})
+    void m() {}
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":25,"line":2}}},{"newText":"\n\t\t\t","range":{"end":{"character":12,"line":4},"start":{"character":23,"line":3}}},{"newText":"\n\t\t\t","range":{"end":{"character":12,"line":5},"start":{"character":16,"line":4}}},{"newText":" ","range":{"end":{"character":15,"line":5},"start":{"character":15,"line":5}}},{"newText":"\n\t","range":{"end":{"character":4,"line":6},"start":{"character":17,"line":5}}},{"newText":"\n\t","range":{"end":{"character":14,"line":6},"start":{"character":14,"line":6}}}]

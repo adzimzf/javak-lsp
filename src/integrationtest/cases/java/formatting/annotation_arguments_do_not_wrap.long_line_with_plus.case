@@ -1,0 +1,8 @@
+//- /com/demo/WithPlus.java
+$0package com.demo;
+
+public class WithPlus {
+    @Hint(name = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + "cccccccccccccccccccccccccccccccccccccccc") void m() {}
+}
+//= expected
+[{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":23,"line":2}}},{"newText":"\n\t\t\t","range":{"end":{"character":113,"line":3},"start":{"character":112,"line":3}}},{"newText":"\n\t","range":{"end":{"character":159,"line":3},"start":{"character":158,"line":3}}},{"newText":"\n\t","range":{"end":{"character":169,"line":3},"start":{"character":169,"line":3}}}]
