@@ -22,6 +22,7 @@ pub(super) fn visible(
         expected,
         cast,
         request,
+        type_arguments,
     } = ask;
     let mut offers: Vec<Offer> = Vec::new();
     // The names offered, each with whether it is a method: a Java field and a
@@ -180,6 +181,14 @@ pub(super) fn visible(
             if !offered || !(object_method || reachable(snapshot, from, &type_of, member)) {
                 continue;
             }
+            // JDT (completionOnMessageSendName): with explicit type arguments,
+            // only a method with as many type parameters is offered.
+            if !type_arguments.is_empty()
+                && (member.kind != "method_declaration"
+                    || type_parameter_names(member).len() != type_arguments.len())
+            {
+                continue;
+            }
             // jdtls quirk, kept for compatibility: a method with an annotated
             // parameter, declared in another source file, is left out when the
             // request's offset (UTF-16 units, as written in the request's own
@@ -285,8 +294,18 @@ pub(super) fn visible(
                     continue;
                 }
             }
+            // The method's type parameters bound to the explicit arguments,
+            // for the label, the detail and the return type. The signature
+            // above stays as declared, so overrides match as before.
+            let bound = (is_method && !type_arguments.is_empty()).then(|| Found {
+                file: type_of.file,
+                node: member,
+                name: named,
+                bindings: bind_type_parameters(&type_of.bindings, member, type_arguments),
+            });
+            let displayed = bound.as_ref().unwrap_or(&found);
             let parameters: Option<Vec<String>> = is_method.then(|| {
-                crate::feature::semantic::parameters(member, &type_of.bindings)
+                crate::feature::semantic::parameters(member, &displayed.bindings)
                     .iter()
                     .map(|parameter| features(from.language).parameter(parameter))
                     .collect()
@@ -302,7 +321,7 @@ pub(super) fn visible(
             };
             // A Kotlin function, called from Java, takes and returns the
             // JVM types (`Double` is `double`, `Unit` is `void`).
-            let on_jvm = (jvm && is_method).then(|| shown::jvm_method(snapshot, from, &type_of, &found));
+            let on_jvm = (jvm && is_method).then(|| shown::jvm_method(snapshot, from, &type_of, displayed));
             let (parameters, (shown, names), jvm_returns) = match on_jvm {
                 Some(on_jvm) => (Some(on_jvm.parameters), (on_jvm.shown, on_jvm.names), on_jvm.returns),
                 None => {
@@ -310,7 +329,7 @@ pub(super) fn visible(
                         Some(_) if accessor => {
                             (shown::accessor(snapshot, &type_of, &found), Vec::new())
                         }
-                        Some(written) => shown::method(snapshot, &type_of, &found, written),
+                        Some(written) => shown::method(snapshot, &type_of, displayed, written),
                         None => (shown::field(snapshot, from, &type_of, &found), Vec::new()),
                     };
                     (parameters, shown, None)
@@ -320,7 +339,7 @@ pub(super) fn visible(
                 names,
                 shown,
                 parameters,
-                returns: jvm_returns.or_else(|| snapshot.return_written(&found)).or_else(|| {
+                returns: jvm_returns.or_else(|| snapshot.return_written(displayed)).or_else(|| {
                     (!is_method)
                         .then(|| {
                             snapshot
@@ -1090,6 +1109,36 @@ const PRIMITIVES: [&str; 8] = [
     "boolean", "byte", "char", "short", "int", "long", "float", "double",
 ];
 
+/// The type parameters of a generic method, by name, in order.
+fn type_parameter_names(method: &Syn) -> Vec<String> {
+    method
+        .child("type_parameters")
+        .map(|parameters| {
+            parameters
+                .all("type_parameter")
+                .filter_map(|parameter| parameter.first("type_identifier"))
+                .map(|name| name.text.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `bindings`, with the type parameters of `method` bound to the explicit
+/// type arguments of the call, in order.
+fn bind_type_parameters(
+    bindings: &Bindings,
+    method: &Syn,
+    arguments: &[Type],
+) -> Bindings {
+    let mut bound = bindings.clone();
+    bound.extend(
+        type_parameter_names(method)
+            .into_iter()
+            .zip(arguments.iter().cloned()),
+    );
+    bound
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1114,6 +1163,7 @@ mod tests {
             expected: Some("boolean"),
             cast: false,
             request: None,
+            type_arguments: &[],
         };
         let offers = visible(&snapshot, file, &owner, Wanted::Static, None, false, ask);
         let relevance = |name: &str| {
@@ -1125,5 +1175,37 @@ mod tests {
             relevance("yes"),
             relevance::NON_INHERITED + relevance::EXACT_EXPECTED_TYPE
         );
+    }
+
+    #[test]
+    fn explicit_type_arguments_keep_the_generic_methods_of_their_count() {
+        // JLS 15.12.2.1: type arguments name the type parameters of a generic
+        // method. JDT keeps only the methods with as many type parameters,
+        // and types each parameter as its argument.
+        let text = "class T {\n static void plain() {}\n static <A> A one(A a) { return a; }\n static <A, B> B two(A a, B b) { return b; }\n}\n";
+        let file = FileView {
+            uri: tower_lsp::lsp_types::Url::parse("file:///demo/T.java").expect("a url"),
+            language: Language::Java,
+            text: std::sync::Arc::new(text.to_owned()),
+            tree: std::sync::Arc::new(crate::parser::syntax(Language::Java).tree(text)),
+            library: false,
+        };
+        let uri = file.uri.clone();
+        let snapshot = Snapshot::new(vec![file]);
+        let file = snapshot.file(&uri).expect("the file");
+        let owner = snapshot.type_named("T", file).expect("T");
+        let arguments = [Type::named("String")];
+        let ask = Ask {
+            calling: true,
+            expected: None,
+            cast: false,
+            request: None,
+            type_arguments: &arguments,
+        };
+        let offers = visible(&snapshot, file, &owner, Wanted::Static, None, false, ask);
+        let names: Vec<&str> = offers.iter().map(|offer| offer.name.as_str()).collect();
+        assert_eq!(names, ["one"]);
+        let shown = &offers[0].declarations[0].shown;
+        assert_eq!(shown.detail.as_deref(), Some("T.one(String a) : String"));
     }
 }

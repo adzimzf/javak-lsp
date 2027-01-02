@@ -582,16 +582,19 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         return offers;
     }
     if let Some(receiver) = receiver_of(path, name) {
+        // `Collections.<String>|name()`: the type arguments make it a call.
+        let explicit = super::members::explicit_type_arguments(path, name);
         // `Shape.ar|(…)`: a call on a type's own name, which jdtls offers no
         // member types or implicit enum methods for, once a name is begun.
         // A value's members are the same whatever follows the name.
-        let calling = !prefix.is_empty()
-            && path.iter().rev().any(|node| {
-                node.kind == "method_invocation"
-                    && node
-                        .child("name")
-                        .is_some_and(|called| called.start == name.start)
-            });
+        let calling = !explicit.is_empty()
+            || (!prefix.is_empty()
+                && path.iter().rev().any(|node| {
+                    node.kind == "method_invocation"
+                        && node
+                            .child("name")
+                            .is_some_and(|called| called.start == name.start)
+                }));
         // `(NodeList) expression.e|(…)`: a cast wants what it may narrow
         // or widen.
         let cast_type = path
@@ -671,7 +674,8 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
             .starts_with('(');
         let later_operand =
             arguments_follow && access.is_some_and(|access| is_a_later_operand(path, access));
-        let methods_only = (super::in_recovered_body(path)
+        let methods_only = !explicit.is_empty()
+            || (super::in_recovered_body(path)
             && !access.is_some_and(|access| whole_condition(path, access, receiver))
             && arguments_follow)
             || later_operand
@@ -685,6 +689,7 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
                 calling,
                 expected: expected.as_deref(),
                 cast,
+                type_arguments: &explicit,
                 request: Some(&super::Request {
                     cursor: Position {
                         line: name.start.line,
@@ -769,7 +774,8 @@ pub(super) fn contextual(context: &Context<'_>) -> Vec<Offer> {
         let continues = text_after(context)
             .starts_with(|next: char| next.is_alphanumeric() || next == '_' || next == '$');
         let shape = postfix_shape(context, path, receiver, names_a_type);
-        if continues || shape == PostfixShape::None {
+        // No template where type arguments are written (`a.<T>|`).
+        if continues || shape == PostfixShape::None || !explicit.is_empty() {
             // none
         } else if let Some((declared, written, from, as_a_type)) = initialized {
             offers.extend(super::templates::postfix(
