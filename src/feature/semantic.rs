@@ -30,6 +30,7 @@ mod member_extensions;
 mod modern;
 mod overrides;
 mod patterns;
+mod poly_arguments;
 mod problems;
 mod resolve;
 mod return_types;

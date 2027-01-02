@@ -849,6 +849,16 @@ impl Snapshot {
         {
             return Some(shown);
         }
+        // A poly argument (JLS 15.2): ecj writes its source text, not its type.
+        if self.is_poly_argument(argument, file) {
+            return self.reprinted(argument);
+        }
+        // A generic call with explicit type arguments is standalone: its type.
+        if argument.kind == "method_invocation"
+            && let Some(shown) = self.explicit_call_type(argument, file)
+        {
+            return Some(shown);
+        }
         // A call, a variable: its type where the type is certain.
         if matches!(
             argument.kind.as_str(),
