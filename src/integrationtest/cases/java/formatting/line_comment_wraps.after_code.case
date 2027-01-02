@@ -4,7 +4,7 @@ $0package com.demo;
 public class AfterCode {
     int a = 1; // This comment follows code on the same line, and it is longer than eighty columns, so it wraps.
 }
-//= expected (pending)
+//= expected
 [{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":24,"line":2}}},{"newText":"\n\t\t\t\t// ","range":{"end":{"character":91,"line":3},"start":{"character":90,"line":3}}}]
 //= jdtls
 [{"newText":"\n\t","range":{"end":{"character":4,"line":3},"start":{"character":24,"line":2}}},{"newText":"\n\t\t\t\t// ","range":{"end":{"character":91,"line":3},"start":{"character":90,"line":3}}}]
