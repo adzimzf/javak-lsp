@@ -1334,3 +1334,81 @@ mod lambda_receiver_from_expected_type {
         }
     }
 }
+
+#[cfg(test)]
+mod type_use_annotation_tests {
+    use crate::feature::semantic::type_of_node;
+    use crate::language::Language;
+    use crate::parser::Syn;
+
+    fn find<'a>(node: &'a Syn, kind: &str) -> Option<&'a Syn> {
+        if node.kind == kind {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| find(child, kind))
+    }
+
+    fn written(found: &crate::feature::semantic::Type) -> String {
+        let mut text = found.wildcard.unwrap_or("").to_owned();
+        if let Some(qualifier) = &found.qualifier {
+            text.push_str(qualifier);
+            text.push('.');
+        }
+        text.push_str(&found.name);
+        if !found.arguments.is_empty() {
+            let arguments: Vec<String> = found.arguments.iter().map(written).collect();
+            text.push_str(&format!("<{}>", arguments.join(", ")));
+        }
+        text.push_str(&"[]".repeat(found.dimensions));
+        text
+    }
+
+    /// The written type of the return type of the one method in `source`.
+    fn returned(source: &str) -> String {
+        let text = format!("class A {{\n {source}\n}}\n");
+        let tree = crate::parser::syntax(Language::Java).tree(&text);
+        let method = find(&tree, "method_declaration").expect("a method");
+        written(&type_of_node(method.child("type").expect("a return type")))
+    }
+
+    /// The written type of the first parameter of the one method in `source`.
+    fn parameter(source: &str) -> String {
+        let text = format!("class A {{\n {source}\n}}\n");
+        let tree = crate::parser::syntax(Language::Java).tree(&text);
+        let parameter = find(&tree, "formal_parameter").expect("a parameter");
+        written(&type_of_node(parameter.child("type").expect("a type")))
+    }
+
+    #[test]
+    fn a_type_use_annotation_on_a_type_argument_is_not_in_the_name() {
+        assert_eq!(returned("List<@Ann V> multi();"), "List<V>");
+        assert_eq!(returned("List<@Ann(\"x\") V> bad();"), "List<V>");
+    }
+
+    #[test]
+    fn a_type_use_annotation_on_a_wildcard_bound_is_not_in_the_name() {
+        assert_eq!(parameter("void put(Map<? extends @Ann K, ? super @Ann V> map);"), "Map<? extends K, ? super V>");
+    }
+
+    #[test]
+    fn a_type_use_annotation_on_a_return_type_is_not_in_the_name() {
+        assert_eq!(returned("@Ann V one();"), "V");
+        assert_eq!(returned("@Ann String[] arr();"), "String[]");
+    }
+
+    #[test]
+    fn a_type_use_annotation_on_an_array_element_or_dimension_is_not_in_the_name() {
+        assert_eq!(parameter("void arr(String @Ann [] in);"), "String[]");
+        assert_eq!(parameter("void arr(@Ann String[] in);"), "String[]");
+    }
+
+    #[test]
+    fn a_type_use_annotation_on_a_qualified_nested_type_is_not_in_the_name() {
+        assert_eq!(parameter("void plain(Map.@Ann Entry<@Ann K, V> e);"), "Map.Entry<K, V>");
+    }
+
+    #[test]
+    fn a_declaration_annotation_on_a_parameter_is_not_a_type_use() {
+        assert_eq!(parameter("V one(@Ann K key);"), "K");
+    }
+}
